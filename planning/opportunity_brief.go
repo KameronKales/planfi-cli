@@ -16,9 +16,10 @@ import (
 )
 
 // OpportunityBriefRequest configures a single-snapshot read-only household
-// opportunity brief across Tier 1 DB-native checks and optional Tier 2 inputs.
+// opportunity brief across DB-native checks and optional inline overrides.
 type OpportunityBriefRequest struct {
 	AsOf              string                         `json:"asOf"`
+	Scenario          string                         `json:"scenario,omitempty"`
 	CashCalendar      *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
 	RothConversion    *RothConversionBriefInput      `json:"rothConversion,omitempty"`
 	DebtPayoff        *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
@@ -31,8 +32,43 @@ type OpportunityBriefRequest struct {
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
-	type wire OpportunityBriefRequest
-	return contractjson.Object(raw, (*wire)(q))
+	var wire struct {
+		AsOf              string                         `json:"asOf"`
+		Scenario          *string                        `json:"scenario,omitempty"`
+		CashCalendar      *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
+		RothConversion    *RothConversionBriefInput      `json:"rothConversion,omitempty"`
+		DebtPayoff        *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
+		MortgageRefinance *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
+		RMD               *RMDBriefInput                 `json:"rmd,omitempty"`
+		SocialSecurity    *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
+		Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
+		HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
+		HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	scenario := ""
+	if wire.Scenario != nil {
+		if err := validScenarioID(*wire.Scenario); err != nil {
+			return contractjson.At("scenario", err)
+		}
+		scenario = *wire.Scenario
+	}
+	*q = OpportunityBriefRequest{
+		AsOf:              wire.AsOf,
+		Scenario:          scenario,
+		CashCalendar:      wire.CashCalendar,
+		RothConversion:    wire.RothConversion,
+		DebtPayoff:        wire.DebtPayoff,
+		MortgageRefinance: wire.MortgageRefinance,
+		RMD:               wire.RMD,
+		SocialSecurity:    wire.SocialSecurity,
+		Education529:      wire.Education529,
+		HSAStrategy:       wire.HSAStrategy,
+		HealthcareBridge:  wire.HealthcareBridge,
+	}
+	return nil
 }
 
 // CashCalendarBriefOptions overrides the default single-month $0.00 reserve
@@ -299,6 +335,12 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		}
 	}
 
+	if req.Scenario != "" {
+		if err := validScenarioID(req.Scenario); err != nil {
+			return empty, contractjson.At("scenario", err)
+		}
+	}
+
 	if req.RothConversion != nil {
 		if err := validScenarioID(req.RothConversion.Scenario); err != nil {
 			return empty, contractjson.At("rothConversion", contractjson.At("scenario", err))
@@ -314,6 +356,10 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			return empty, err
 		}
 		budgetPlan, err := budget.Records(ctx, tx)
+		if err != nil {
+			return empty, err
+		}
+		briefScenario, err := resolveBriefScenario(tx, req.Scenario, asOfUTC)
 		if err != nil {
 			return empty, err
 		}
@@ -386,7 +432,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, ssItems...)
 
 		// 9. education_529
-		sec529, eduItems, err := briefEducation529(ctx, tx, req.AsOf, req.Education529)
+		sec529, eduItems, err := briefEducation529(ctx, tx, req.AsOf, asOfDate, req.Education529)
 		if err != nil {
 			return empty, err
 		}
@@ -394,7 +440,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, eduItems...)
 
 		// 10. hsa_strategy
-		secHSA, hsaItems, err := briefHSAStrategy(ctx, tx, req.HSAStrategy)
+		secHSA, hsaItems, err := briefHSAStrategy(ctx, tx, asOfDate, briefScenario, req.HSAStrategy)
 		if err != nil {
 			return empty, err
 		}
@@ -831,18 +877,14 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 }
 
 func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPayoffBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "debt_payoff",
-		DetailOp:    "compare-debt-payoff",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply debtPayoff inputs (extraMonthlyPayment and savedLoans/inlineLoans) to evaluate debt avalanche savings.",
-		}}
-		return sec, nil, nil
+		return briefDebtPayoffAuto(ctx, p, asOf, USD{})
+	}
+	if len(in.SavedLoans) == 0 && len(in.InlineLoans) == 0 {
+		if in.ExtraMonthlyPayment.Cents() < 0 {
+			return OpportunitySectionSummary{}, nil, contractjson.At("debtPayoff", contractjson.At("extraMonthlyPayment", errors.New("extraMonthlyPayment must be nonnegative")))
+		}
+		return briefDebtPayoffAuto(ctx, p, asOf, in.ExtraMonthlyPayment)
 	}
 	res, err := compareDebtPayoffWithPlan(ctx, p, CompareDebtPayoffRequest{
 		AsOf:                asOf,
@@ -853,13 +895,23 @@ func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPa
 	if err != nil {
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("debtPayoff", err)
 	}
+	sec, items := formatDebtPayoffBriefResult(res)
+	return sec, items, nil
+}
+
+func formatDebtPayoffBriefResult(res CompareDebtPayoffReport) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "debt_payoff",
+		DetailOp:    "compare-debt-payoff",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
 	if res.Avalanche.Status != DebtPayoffPaidOff {
 		sec.Status = "incomplete"
 		sec.Diagnostics = []OpportunityDiagnostic{{
 			Code:    fmt.Sprintf("avalanche_%s", res.Avalanche.Status),
 			Message: fmt.Sprintf("Avalanche strategy did not pay off all selected loans (%s).", res.Avalanche.Status),
 		}}
-		return sec, nil, nil
+		return sec, nil
 	}
 	if res.Baseline.Status != DebtPayoffPaidOff {
 		sec.Status = "incomplete"
@@ -889,7 +941,7 @@ func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPa
 			},
 		}
 		sec.OpportunityCount = 1
-		return sec, []opportunityWork{item}, nil
+		return sec, []opportunityWork{item}
 	}
 
 	sec.Status = "ready"
@@ -899,7 +951,7 @@ func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPa
 		Value: KnownBalance(saved),
 	}
 	if saved.Cents() <= 0 {
-		return sec, nil, nil
+		return sec, nil
 	}
 	monthsSaved := 0
 	if res.Avalanche.MonthsSavedVsBaseline != nil {
@@ -923,7 +975,7 @@ func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPa
 		},
 	}
 	sec.OpportunityCount = 1
-	return sec, []opportunityWork{item}, nil
+	return sec, []opportunityWork{item}
 }
 
 func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in *MortgageRefinanceBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
@@ -933,16 +985,22 @@ func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in 
 		Diagnostics: []OpportunityDiagnostic{},
 	}
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply mortgageRefinance inputs (loanId or currentBalance and refinance offer terms) to evaluate refinance savings.",
-		}}
-		return sec, nil, nil
+		return briefMortgageRefinanceAuto(p, asOf)
+	}
+	resolvedLoanID := in.LoanID
+	if resolvedLoanID == "" && in.CurrentBalance == nil {
+		loanID, earlySec, err := resolveBriefMortgageLoanID(p, asOf)
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		if earlySec != nil {
+			return *earlySec, nil, nil
+		}
+		resolvedLoanID = loanID
 	}
 	res, err := compareMortgageRefinanceWithPlan(ctx, p, MortgageRefinanceRequest{
 		AsOf:                   asOf,
-		LoanID:                 in.LoanID,
+		LoanID:                 resolvedLoanID,
 		CurrentBalance:         in.CurrentBalance,
 		CurrentAnnualRate:      in.CurrentAnnualRate,
 		CurrentRemainingMonths: in.CurrentRemainingMonths,
@@ -1015,8 +1073,8 @@ func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in 
 		return sec, nil, nil
 	}
 	loanKey := "inline"
-	if in.LoanID != "" {
-		loanKey = in.LoanID
+	if resolvedLoanID != "" {
+		loanKey = resolvedLoanID
 	}
 	caveats := []string{"nominal_pre_tax_excludes_opportunity_cost"}
 	if res.NetWorthReversalMonth != nil {
@@ -1250,23 +1308,30 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 	return sec, []opportunityWork{{item: item}}, nil
 }
 
-func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in *Education529ComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
+func briefEducation529(ctx context.Context, tx household.Reader, asOf string, asOfDate time.Time, in *Education529ComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	sec := OpportunitySectionSummary{
 		Section:     "education_529",
 		DetailOp:    "compare-529-funding",
 		Diagnostics: []OpportunityDiagnostic{},
 	}
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply education529 inputs to evaluate 529 education funding and SECURE 2.0 Roth rollover eligibility.",
-		}}
-		return sec, nil, nil
+		return briefEducation529Auto(tx, asOf, asOfDate)
 	}
 
 	req := *in
-	if req.AccountID == "" && req.AsOf == "" {
+	if req.AccountID == "" && req.OpeningBalance == nil {
+		acctID, earlySec, err := resolveBrief529AccountID(tx)
+		if err != nil {
+			return sec, nil, err
+		}
+		if earlySec != nil {
+			return *earlySec, nil, nil
+		}
+		req.AccountID = acctID
+		if req.AsOf == "" {
+			req.AsOf = asOf
+		}
+	} else if req.AccountID == "" && req.AsOf == "" {
 		req.AsOf = asOf
 	}
 	res, err := compare529FundingWithTx(ctx, tx, req)
@@ -1343,19 +1408,9 @@ func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in
 	return sec, []opportunityWork{{item: item}}, nil
 }
 
-func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategyComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "hsa_strategy",
-		DetailOp:    "compare-hsa-strategy",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
+func briefHSAStrategy(ctx context.Context, tx household.Reader, asOfDate time.Time, sc resolvedBriefScenario, opt *HSAStrategyComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	if opt == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply hsaStrategy inputs to evaluate HSA spend-now versus invest-and-defer compounding advantage.",
-		}}
-		return sec, nil, nil
+		return briefHSAStrategyAuto(ctx, tx, asOfDate, sc)
 	}
 
 	res, err := compareHSAStrategyTx(ctx, tx, *opt)
@@ -1363,6 +1418,16 @@ func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategy
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("hsaStrategy", err)
 	}
 
+	sec, items := formatHSAStrategyBriefResult(res, nil)
+	return sec, items, nil
+}
+
+func formatHSAStrategyBriefResult(res HSAStrategyComparisonResult, extraCaveats []string) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "hsa_strategy",
+		DetailOp:    "compare-hsa-strategy",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
 	if res.Status != "complete" {
 		sec.Status = res.Status
 		seen := make(map[string]struct{}, len(res.Issues))
@@ -1383,12 +1448,12 @@ func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategy
 				Message: "HSA strategy comparison did not complete.",
 			})
 		}
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	sec.Status = "ready"
 	if res.NetAdvantage == nil {
-		return sec, nil, nil
+		return sec, nil
 	}
 	adv := *res.NetAdvantage
 	metric := OpportunityMetric{
@@ -1398,11 +1463,16 @@ func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategy
 	sec.HeadlineMetric = &metric
 
 	if adv.Cents() <= 0 {
-		return sec, nil, nil
+		return sec, nil
 	}
-	caveats := []string{}
+	caveats := make([]string, 0, 1+len(extraCaveats))
 	if res.BreakEvenYear != nil {
 		caveats = append(caveats, fmt.Sprintf("Invest-and-defer breaks even in year %d of the %d-year horizon.", *res.BreakEvenYear, res.HorizonYears))
+	}
+	for _, c := range extraCaveats {
+		if !slices.Contains(caveats, c) {
+			caveats = append(caveats, c)
+		}
 	}
 	sec.OpportunityCount = 1
 	item := OpportunityItem{
@@ -1417,7 +1487,7 @@ func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategy
 		Caveats:      caveats,
 		DetailOp:     "compare-hsa-strategy",
 	}
-	return sec, []opportunityWork{{item: item}}, nil
+	return sec, []opportunityWork{{item: item}}
 }
 
 func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *HealthcareBridgeRequest) (OpportunitySectionSummary, []opportunityWork, error) {

@@ -1386,6 +1386,19 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = h.Close() })
 
+			// 1. Empty-DB backward compatibility: hsa_strategy & healthcare_bridge report insufficient_input (not_configured).
+			emptyBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertBriefCanonicalSectionsAndNoNulls(t, emptyBrief)
+			for _, secName := range []string{"hsa_strategy", "healthcare_bridge"} {
+				s := findBriefSection(t, emptyBrief, secName)
+				if s.Status != "insufficient_input" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "not_configured" {
+					t.Fatalf("expected not_configured for empty DB %s, got %+v", secName, s)
+				}
+			}
+
 			// Seed a saved HSA investment account ($10,000.00).
 			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
 				Account: planning.InvestmentAccount{
@@ -1401,17 +1414,19 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// 1. Omitted backward compatibility: hsa_strategy & healthcare_bridge report insufficient_input (not_configured).
+			// 1b. Standalone HSA inventory without scenario assumptions reports missing_hsa_strategy_assumptions.
 			omittedBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			assertBriefCanonicalSectionsAndNoNulls(t, omittedBrief)
-			for _, secName := range []string{"hsa_strategy", "healthcare_bridge"} {
-				s := findBriefSection(t, omittedBrief, secName)
-				if s.Status != "insufficient_input" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "not_configured" {
-					t.Fatalf("expected not_configured for omitted %s, got %+v", secName, s)
-				}
+			hsaOmitted := findBriefSection(t, omittedBrief, "hsa_strategy")
+			if hsaOmitted.Status != "insufficient_input" || len(hsaOmitted.Diagnostics) != 1 || hsaOmitted.Diagnostics[0].Code != "missing_hsa_strategy_assumptions" || !strings.Contains(hsaOmitted.Diagnostics[0].Message, "$10,000.00") {
+				t.Fatalf("expected missing_hsa_strategy_assumptions for standalone HSA inventory, got %+v", hsaOmitted)
+			}
+			hbOmitted := findBriefSection(t, omittedBrief, "healthcare_bridge")
+			if hbOmitted.Status != "insufficient_input" || len(hbOmitted.Diagnostics) != 1 || hbOmitted.Diagnostics[0].Code != "not_configured" {
+				t.Fatalf("expected not_configured for omitted healthcare_bridge, got %+v", hbOmitted)
 			}
 
 			// 2. Complete DB-linked HSA strategy + Healthcare Bridge (with COBRA + pre-reconciliation cash shortfall).
@@ -1602,4 +1617,771 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func makeBriefHSARetirementPlan(t *testing.T, taxableIncome string, filing planning.FilingStatus) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "plan.json")
+	plan.Years = 10
+	plan.Stocks.AnnualAppreciationRate = 0.07
+	cov := planning.EarnersTaxAdvantagedAccountsHSACoverageTypeKindFamily
+	bal := usd(t, "10000.00")
+	contrib := usd(t, "4000.00")
+	expRet := 0.07
+	medSpend := usd(t, "2500.00")
+	margRate := 0.24
+	inc := usd(t, taxableIncome)
+	mode := planning.HSARetirementDrawdownModeKindMedicalFirst
+	plan.HSARetirement = &planning.HSARetirement{
+		CurrentAge:                  45,
+		RetirementAge:               65,
+		CoverageType:                &cov,
+		FilingStatus:                &filing,
+		CurrentHSABalance:           &bal,
+		AnnualContribution:          &contrib,
+		ExpectedReturn:              &expRet,
+		AnnualQualifiedMedicalSpend: &medSpend,
+		MarginalRateOverride:        &margRate,
+		CurrentTaxableIncome:        &inc,
+		DrawdownMode:                &mode,
+	}
+	return plan
+}
+
+func TestOpportunityBriefScenarioResolution(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Invalid explicit scenario rejected at /scenario (JSON and Go).
+		var badJSON planning.OpportunityBriefRequest
+		if err := json.Unmarshal([]byte(`{"asOf":"2026-06-15","scenario":"   "}`), &badJSON); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for blank JSON scenario, got %v", err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/scenario" {
+			t.Fatalf("blank JSON scenario pointer = (%q, %v), want /scenario", ptr, ok)
+		}
+		if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "   "}); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for blank Go scenario, got %v", err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/scenario" {
+			t.Fatalf("blank Go scenario pointer = (%q, %v), want /scenario", ptr, ok)
+		}
+
+		// Missing explicit scenario fails with ErrNotFound at /scenario.
+		if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "does-not-exist"}); !errors.Is(err, household.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound for missing scenario, got %v", err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/scenario" {
+			t.Fatalf("missing scenario pointer = (%q, %v), want /scenario", ptr, ok)
+		}
+
+		// Empty DB (scenarioState=none): bare brief succeeds with not_configured.
+		resNone, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, resNone)
+		if sec := findBriefSection(t, resNone, "hsa_strategy"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB hsa_strategy = %+v, want not_configured", sec)
+		}
+
+		// Save an active loan so non-scenario sections can be verified alongside ambiguous scenario state.
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "card-high", Date: "2026-06-01", Principal: usd(t, "1000.00"),
+			DefaultAPR: new(0.24), DefaultMinPayment: new(usd(t, "100.00")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "loan-small", Date: "2026-06-01", Principal: usd(t, "200.00"),
+			DefaultAPR: new(0.06), DefaultMinPayment: new(usd(t, "100.00")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Sole active non-default scenario is auto-selected when req.Scenario == "".
+		planA := makeBriefHSARetirementPlan(t, "180000.00", planning.FilingStatusMarriedJoint)
+		revA, err := h.CreateScenario(ctx, "retire-a", planA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resSole, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resSole, "hsa_strategy"); sec.Status != "ready" {
+			t.Fatalf("sole active scenario hsa_strategy = %+v, want ready", sec)
+		}
+
+		// Second non-default active scenario -> ambiguous_scenario without failing non-scenario sections.
+		planB := makeBriefHSARetirementPlan(t, "80000.00", planning.FilingStatusMarriedJoint)
+		if _, err := h.CreateScenario(ctx, "retire-b", planB); err != nil {
+			t.Fatal(err)
+		}
+		resAmb, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hsaAmb := findBriefSection(t, resAmb, "hsa_strategy")
+		if hsaAmb.Status != "insufficient_input" || len(hsaAmb.Diagnostics) != 1 || hsaAmb.Diagnostics[0].Code != "ambiguous_scenario" {
+			t.Fatalf("ambiguous scenario hsa_strategy = %+v, want ambiguous_scenario", hsaAmb)
+		}
+		if debtAmb := findBriefSection(t, resAmb, "debt_payoff"); debtAmb.Status != "ready" {
+			t.Fatalf("non-scenario debt_payoff must still succeed under ambiguous_scenario, got %+v", debtAmb)
+		}
+
+		// Explicit scenario disambiguates cleanly.
+		resExplicit, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "retire-a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resExplicit, "hsa_strategy"); sec.Status != "ready" {
+			t.Fatalf("explicit scenario hsa_strategy = %+v, want ready", sec)
+		}
+
+		// Adding active "default" scenario takes priority when req.Scenario == "".
+		if _, err := h.CreateScenario(ctx, "default", planB); err != nil {
+			t.Fatal(err)
+		}
+		resDefault, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hsaDefault := findBriefSection(t, resDefault, "hsa_strategy")
+		if hsaDefault.Status != "ready" || hsaDefault.HeadlineMetric == nil {
+			t.Fatalf("default scenario hsa_strategy = %+v, want ready", hsaDefault)
+		}
+		// Verify default (planB, 0% LTCG) differs from retire-a (planA, 15% LTCG).
+		valA, _ := findBriefSection(t, resExplicit, "hsa_strategy").HeadlineMetric.Value.Value()
+		valDef, _ := hsaDefault.HeadlineMetric.Value.Value()
+		if valA == valDef {
+			t.Fatalf("expected default scenario (0%% LTCG) headline %s to differ from retire-a (15%% LTCG) %s", valDef, valA)
+		}
+
+		// Archived explicit scenario fails with ErrNotFound at /scenario.
+		if _, err := h.ArchiveScenario(ctx, "retire-a", revA.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "retire-a"}); !errors.Is(err, household.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound for archived scenario, got %v", err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/scenario" {
+			t.Fatalf("archived scenario pointer = (%q, %v), want /scenario", ptr, ok)
+		}
+	})
+}
+
+func TestOpportunityBriefAutoHydrationDebtPayoffCaseF1(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// 0 loans -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "debt_payoff"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB debt_payoff = %+v, want not_configured", sec)
+		}
+
+		// Case F-1 setup: card-high ($1,000 @ 24% / $100 min) + loan-small ($200 @ 6% / $100 min).
+		cardHigh, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "card-high", Date: "2026-06-01", Principal: usd(t, "1000.00"),
+			DefaultAPR: new(0.24), DefaultMinPayment: new(usd(t, "100.00")),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loanSmall, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "loan-small", Date: "2026-06-01", Principal: usd(t, "200.00"),
+			DefaultAPR: new(0.06), DefaultMinPayment: new(usd(t, "100.00")),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Bare brief auto-hydrates at ExtraMonthlyPayment = $0.00 with exact-cent parity to compare-debt-payoff.
+		resAuto, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		directZero, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-06-15",
+			ExtraMonthlyPayment: usd(t, "0.00"),
+			SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "card-high"}, {LoanID: "loan-small"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secAuto := findBriefSection(t, resAuto, "debt_payoff")
+		if secAuto.Status != "ready" || secAuto.OpportunityCount != 1 || secAuto.HeadlineMetric == nil {
+			t.Fatalf("Case F-1 debt_payoff = %+v, want ready with 1 item", secAuto)
+		}
+		autoSaved, ok := secAuto.HeadlineMetric.Value.Value()
+		if !ok || autoSaved.Cents() <= 0 || autoSaved != *directZero.Avalanche.InterestSavedVsBaseline {
+			t.Fatalf("Case F-1 interest saved = (%s, %v), want positive exact parity %s", autoSaved, ok, *directZero.Avalanche.InterestSavedVsBaseline)
+		}
+
+		// Additive extraMonthlyPayment-only input (omitting savedLoans/inlineLoans) auto-selects active loans.
+		resExtraOnly, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:       "2026-06-15",
+			DebtPayoff: &planning.DebtPayoffBriefInput{ExtraMonthlyPayment: usd(t, "50.00")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		directExtra, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-06-15",
+			ExtraMonthlyPayment: usd(t, "50.00"),
+			SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "card-high"}, {LoanID: "loan-small"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		extraSaved, ok := findBriefSection(t, resExtraOnly, "debt_payoff").HeadlineMetric.Value.Value()
+		if !ok || extraSaved != *directExtra.Avalanche.InterestSavedVsBaseline {
+			t.Fatalf("extra-only debt_payoff = %s, want exact parity %s", extraSaved, *directExtra.Avalanche.InterestSavedVsBaseline)
+		}
+
+		// Explicit inline override takes full precedence over saved DB loans.
+		resInline, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			DebtPayoff: &planning.DebtPayoffBriefInput{
+				ExtraMonthlyPayment: usd(t, "0.00"),
+				InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "solo", Balance: usd(t, "500.00"), APR: 0.12, MinPayment: usd(t, "100.00")},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inlineSec := findBriefSection(t, resInline, "debt_payoff")
+		inlineVal, ok := inlineSec.HeadlineMetric.Value.Value()
+		if inlineSec.Status != "ready" || inlineSec.OpportunityCount != 0 || !ok || inlineVal != usd(t, "0.00") {
+			t.Fatalf("inline override debt_payoff = %+v, want ready $0.00", inlineSec)
+		}
+
+		// Adjacent Boundary 1: adding car-no-apr ($5,000, defaultApr: nil) downgrades to incomplete/partial_loan_terms with unknown Balance{}.
+		carNoAPR, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "car-no-apr", Date: "2026-06-01", Principal: usd(t, "5000.00"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resPartial, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secPartial := findBriefSection(t, resPartial, "debt_payoff")
+		if secPartial.Status != "incomplete" || secPartial.HeadlineMetric == nil {
+			t.Fatalf("partial loan terms debt_payoff = %+v, want incomplete", secPartial)
+		}
+		if _, known := secPartial.HeadlineMetric.Value.Value(); known {
+			t.Fatalf("partial loan terms headlineMetric.value must be unknown Balance{}, got %+v", secPartial.HeadlineMetric.Value)
+		}
+		foundPartialDiag := false
+		for _, d := range secPartial.Diagnostics {
+			if d.Code == "partial_loan_terms" && strings.Contains(d.Message, "car-no-apr") {
+				foundPartialDiag = true
+			}
+		}
+		if !foundPartialDiag {
+			t.Fatalf("expected partial_loan_terms diagnostic naming car-no-apr, got %+v", secPartial.Diagnostics)
+		}
+
+		// 0 evaluable positive loans -> missing_loan_terms naming car-no-apr.
+		if _, err := h.ArchiveLenderLoan(ctx, "card-high", cardHigh.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ArchiveLenderLoan(ctx, "loan-small", loanSmall.Revision); err != nil {
+			t.Fatal(err)
+		}
+		resMissingTerms, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secMissingTerms := findBriefSection(t, resMissingTerms, "debt_payoff")
+		if secMissingTerms.Status != "insufficient_input" || len(secMissingTerms.Diagnostics) != 1 || secMissingTerms.Diagnostics[0].Code != "missing_loan_terms" || !strings.Contains(secMissingTerms.Diagnostics[0].Message, "car-no-apr") {
+			t.Fatalf("missing loan terms debt_payoff = %+v, want missing_loan_terms naming car-no-apr", secMissingTerms)
+		}
+
+		// Adjacent Boundary 2: pay off remaining active loan to $0.00 -> not_applicable / no_outstanding_debt.
+		_ = carNoAPR
+		payoffPost, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID:          "payoff-1",
+			Destination: "checking",
+			Date:        "2026-06-10",
+			Payee:       "Auto Payoff",
+			Amount:      usd(t, "-5000.00"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+			LoanID:      "car-no-apr",
+			Principal:   usd(t, "5000.00"),
+			Interest:    usd(t, "0.00"),
+			Destination: "checking",
+			FITID:       payoffPost.FITID,
+			Revision:    payoffPost.Revision,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resPaidOff, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secPaidOff := findBriefSection(t, resPaidOff, "debt_payoff")
+		if secPaidOff.Status != "not_applicable" || len(secPaidOff.Diagnostics) != 1 || secPaidOff.Diagnostics[0].Code != "no_outstanding_debt" {
+			t.Fatalf("paid-off debt_payoff = %+v, want not_applicable/no_outstanding_debt", secPaidOff)
+		}
+	})
+}
+
+func TestOpportunityBriefAutoHydrationMortgageRefinanceCaseF2(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// 0 loans -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "mortgage_refinance"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB mortgage_refinance = %+v, want not_configured", sec)
+		}
+
+		// Case F-2 setup: home-mtg dated 2024-06-01 -> 2026-06-15 (24 elapsed months -> 336 remaining / 36 PMI months).
+		homeMtg, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID:                 "home-mtg",
+			Date:               "2024-06-01",
+			Principal:          usd(t, "300000.00"),
+			DefaultAPR:         new(0.07),
+			OriginalTermMonths: new(360),
+			PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "150.00"), Months: 60},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Case F-2a (bare request, mortgageRefinance: nil): never fabricate a refinance offer.
+		resNil, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secNil := findBriefSection(t, resNil, "mortgage_refinance")
+		if secNil.Status != "insufficient_input" || secNil.OpportunityCount != 0 || len(secNil.Diagnostics) != 1 ||
+			secNil.Diagnostics[0].Code != "missing_refinance_offer" ||
+			!strings.Contains(secNil.Diagnostics[0].Message, "home-mtg") ||
+			!strings.Contains(secNil.Diagnostics[0].Message, "336 months remaining") ||
+			!strings.Contains(secNil.Diagnostics[0].Message, "36 PMI months remaining") {
+			t.Fatalf("Case F-2a mortgage_refinance = %+v, want missing_refinance_offer naming home-mtg with 336/36 remaining", secNil)
+		}
+
+		// Case F-2b (offer-only omitting loanId/currentBalance): auto-selects home-mtg to exact-cent parity.
+		zeroPMI := &planning.MortgagePMIQuote{Monthly: usd(t, "0.00"), Months: 0}
+		resOfferOnly, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			MortgageRefinance: &planning.MortgageRefinanceBriefInput{
+				NewAnnualRate:   0.055,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "4000.00"),
+				NewPMI:          zeroPMI,
+				HorizonMonths:   60,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		directRefi, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+			AsOf:            "2026-06-15",
+			LoanID:          "home-mtg",
+			NewAnnualRate:   0.055,
+			NewTermMonths:   360,
+			ClosingCostMode: "upfront_cash",
+			ClosingCosts:    usd(t, "4000.00"),
+			NewPMI:          zeroPMI,
+			HorizonMonths:   60,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Also verify elapsed-month subtraction actually changed the answer vs unadjusted 360/60 months.
+		unadjustedRefi, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+			AsOf:                   "2026-06-15",
+			CurrentBalance:         new(usd(t, "300000.00")),
+			CurrentAnnualRate:      new(0.07),
+			CurrentRemainingMonths: new(360),
+			CurrentPMI:             &planning.MortgagePMIQuote{Monthly: usd(t, "150.00"), Months: 60},
+			NewAnnualRate:          0.055,
+			NewTermMonths:          360,
+			ClosingCostMode:        "upfront_cash",
+			ClosingCosts:           usd(t, "4000.00"),
+			NewPMI:                 zeroPMI,
+			HorizonMonths:          60,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secOffer := findBriefSection(t, resOfferOnly, "mortgage_refinance")
+		nwOffer, ok := secOffer.HeadlineMetric.Value.Value()
+		if secOffer.Status != "ready" || !ok || nwOffer != directRefi.AtHorizon.NetWorthSavings {
+			t.Fatalf("Case F-2b offer-only mortgage_refinance = (%+v, %s), want exact parity %s", secOffer, nwOffer, directRefi.AtHorizon.NetWorthSavings)
+		}
+		if nwOffer == unadjustedRefi.AtHorizon.NetWorthSavings {
+			t.Fatalf("elapsed-month adjustment must differ from raw 360/60 result (%s)", nwOffer)
+		}
+		foundMtgItem := false
+		for _, it := range resOfferOnly.Opportunities {
+			if it.ID == "mortgage_refinance:home-mtg" {
+				foundMtgItem = true
+			}
+		}
+		if !foundMtgItem {
+			t.Fatalf("expected mortgage_refinance:home-mtg item in %+v", resOfferOnly.Opportunities)
+		}
+
+		// Multiple active mortgages on offer-only request -> ambiguous_saved_mortgage.
+		vacMtg, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID:                 "vacation-mtg",
+			Date:               "2025-01-01",
+			Principal:          usd(t, "150000.00"),
+			DefaultAPR:         new(0.068),
+			OriginalTermMonths: new(180),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resAmbMtg, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			MortgageRefinance: &planning.MortgageRefinanceBriefInput{
+				NewAnnualRate:   0.055,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "4000.00"),
+				NewPMI:          zeroPMI,
+				HorizonMonths:   60,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secAmbMtg := findBriefSection(t, resAmbMtg, "mortgage_refinance")
+		if secAmbMtg.Status != "insufficient_input" || len(secAmbMtg.Diagnostics) != 1 || secAmbMtg.Diagnostics[0].Code != "ambiguous_saved_mortgage" {
+			t.Fatalf("multiple mortgages offer-only = %+v, want ambiguous_saved_mortgage", secAmbMtg)
+		}
+
+		// Paid-off active loan boundary -> not_applicable / no_outstanding_balance.
+		_ = homeMtg
+		if _, err := h.ArchiveLenderLoan(ctx, "vacation-mtg", vacMtg.Revision); err != nil {
+			t.Fatal(err)
+		}
+		mtgPayoffPost, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID:          "mtg-payoff",
+			Destination: "checking",
+			Date:        "2026-06-10",
+			Payee:       "Mortgage Payoff",
+			Amount:      usd(t, "-300000.00"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+			LoanID:      "home-mtg",
+			Principal:   usd(t, "300000.00"),
+			Interest:    usd(t, "0.00"),
+			Destination: "checking",
+			FITID:       mtgPayoffPost.FITID,
+			Revision:    mtgPayoffPost.Revision,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resPaidOff, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resPaidOff, "mortgage_refinance"); sec.Status != "not_applicable" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "no_outstanding_balance" {
+			t.Fatalf("paid-off mortgage_refinance = %+v, want not_applicable/no_outstanding_balance", sec)
+		}
+	})
+}
+
+func TestOpportunityBriefAutoHydrationEducation529CaseF4(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// 0 active 529 accounts -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "education_529"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB education_529 = %+v, want not_configured", sec)
+		}
+
+		// Zero-balance active 529 -> not_applicable (zero_529_balance).
+		zeroSaved, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "empty-529", Name: "Empty 529", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "529", OpenedOn: "2010-01-15", AsOf: "2026-06-15",
+				Balance: planning.KnownBalance(usd(t, "0.00")),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resZero, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resZero, "education_529"); sec.Status != "not_applicable" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "zero_529_balance" {
+			t.Fatalf("zero 529 = %+v, want not_applicable/zero_529_balance", sec)
+		}
+
+		// Case F-4 under-15y: kid-529 openedOn 2018-09-01 at asOf 2026-06-15 -> not_applicable (account_under_15_years, matures 2033-09-01).
+		kidSaved, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "kid-529", Name: "Kid 529", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "529", OpenedOn: "2018-09-01", AsOf: "2026-06-15",
+				Balance:           planning.KnownBalance(usd(t, "25000.00")),
+				ContributionBasis: new(usd(t, "18000.00")),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resUnder15, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secUnder15 := findBriefSection(t, resUnder15, "education_529")
+		if secUnder15.Status != "not_applicable" || len(secUnder15.Diagnostics) != 1 ||
+			secUnder15.Diagnostics[0].Code != "account_under_15_years" ||
+			!strings.Contains(secUnder15.Diagnostics[0].Message, "kid-529") ||
+			!strings.Contains(secUnder15.Diagnostics[0].Message, "2033-09-01") {
+			t.Fatalf("under-15y 529 = %+v, want account_under_15_years citing 2033-09-01", secUnder15)
+		}
+
+		// Case F-4 mature: mature-529 openedOn 2010-01-15 -> insufficient_input (missing_529_rollover_evidence).
+		if _, err := h.ArchiveInvestmentAccount(ctx, "empty-529", zeroSaved.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ArchiveInvestmentAccount(ctx, "kid-529", kidSaved.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "mature-529", Name: "Mature 529", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "529", OpenedOn: "2010-01-15", AsOf: "2026-06-15",
+				Balance:           planning.KnownBalance(usd(t, "15000.00")),
+				ContributionBasis: new(usd(t, "8000.00")),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resMature, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secMature := findBriefSection(t, resMature, "education_529")
+		if secMature.Status != "insufficient_input" || secMature.OpportunityCount != 0 ||
+			len(secMature.Diagnostics) == 0 || secMature.Diagnostics[0].Code != "missing_529_rollover_evidence" ||
+			!strings.Contains(secMature.Diagnostics[0].Message, "mature-529") {
+			t.Fatalf("mature 529 = %+v, want missing_529_rollover_evidence naming mature-529", secMature)
+		}
+
+		// Inline rollover omitting accountId/openingBalance auto-resolves sole active 529 to exact-cent parity.
+		sameBen := true
+		benAge := 24
+		ordBps := 2200
+		rolloverIn := &planning.Education529RolloverInput{
+			SameBeneficiarySinceOpening:      &sameBen,
+			BeneficiaryAgeAtYearEnd:          &benAge,
+			SeasonedBalance:                  new(usd(t, "15000.00")),
+			BeneficiaryCompensation:          new(usd(t, "25000.00")),
+			TraditionalContributionsThisYear: new(usd(t, "0.00")),
+			RothContributionsThisYear:        new(usd(t, "0.00")),
+			PriorRolloversThisYear:           new(usd(t, "0.00")),
+			PriorLifetimeRollovers:           new(usd(t, "0.00")),
+		}
+		resAutoAcct, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			Education529: &planning.Education529ComparisonRequest{
+				Years:                  []planning.Education529YearInput{},
+				OrdinaryFederalRateBps: &ordBps,
+				Rollover:               rolloverIn,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		direct529, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+			AccountID:              "mature-529",
+			AsOf:                   "2026-06-15",
+			Years:                  []planning.Education529YearInput{},
+			OrdinaryFederalRateBps: &ordBps,
+			Rollover:               rolloverIn,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secAuto529 := findBriefSection(t, resAutoAcct, "education_529")
+		netCash, _ := direct529.Liquidation.NetCash.Value()
+		wantAdv := planning.USDFromCents(direct529.LeftoverBalance.Cents() - netCash.Cents())
+		gotAdv, ok := secAuto529.HeadlineMetric.Value.Value()
+		if secAuto529.Status != "ready" || secAuto529.OpportunityCount != 1 || !ok || gotAdv != wantAdv {
+			t.Fatalf("auto-selected 529 = (%+v, %s), want ready parity %s", secAuto529, gotAdv, wantAdv)
+		}
+	})
+}
+
+func TestOpportunityBriefAutoHydrationHSAStrategyCaseF4(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Save active HSA inventory account + $1,250.50 unreimbursed receipt.
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "hsa-shoebox", Name: "Family HSA", Owners: []string{"Alex"}, Institution: "Example HSA",
+				Kind: "hsa", OpenedOn: "2020-01-01", AsOf: "2026-06-15",
+				Balance: planning.KnownBalance(usd(t, "10000.00")),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+			Receipt: planning.HSAReceipt{
+				ID:           "rx-dental",
+				HSAAccountID: "hsa-shoebox",
+				ServiceDate:  "2025-05-10",
+				Provider:     "Example Dental",
+				Amount:       usd(t, "1250.50"),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Standalone HSA inventory + receipt without scenario -> missing_hsa_strategy_assumptions naming balance & receipt total.
+		resStandalone, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secStandalone := findBriefSection(t, resStandalone, "hsa_strategy")
+		if secStandalone.Status != "insufficient_input" || len(secStandalone.Diagnostics) != 1 ||
+			secStandalone.Diagnostics[0].Code != "missing_hsa_strategy_assumptions" ||
+			!strings.Contains(secStandalone.Diagnostics[0].Message, "$10,000.00") ||
+			!strings.Contains(secStandalone.Diagnostics[0].Message, "$1,250.50") {
+			t.Fatalf("standalone HSA inventory = %+v, want missing_hsa_strategy_assumptions naming $10,000.00 and $1,250.50", secStandalone)
+		}
+
+		// Case F-4 full scenario: MFJ $180,000.00 -> 15% 2026 LTCG rate + $1,250.50 receipt exact-cent parity.
+		plan15 := makeBriefHSARetirementPlan(t, "180000.00", planning.FilingStatusMarriedJoint)
+		if _, err := h.CreateScenario(ctx, "default", plan15); err != nil {
+			t.Fatal(err)
+		}
+		res15, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		startYear := 2026
+		receipts := usd(t, "1250.50")
+		direct15, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
+			Scenario:                     "default",
+			StartYear:                    &startYear,
+			HorizonYears:                 10,
+			ExistingUnreimbursedReceipts: &receipts,
+			ContributionChannel:          "direct_form_8889",
+			AlternativeAnnualReturn:      0.07,
+			AlternativeAnnualYieldRate:   0.0,
+			AlternativeYieldTaxKind:      "qualified_dividend",
+			LongTermCapitalGainsRate:     0.15,
+			TerminalWithdrawalKind:       "qualified_medical",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sec15 := findBriefSection(t, res15, "hsa_strategy")
+		if sec15.Status != "ready" || sec15.OpportunityCount != 1 || sec15.HeadlineMetric == nil {
+			t.Fatalf("Case F-4 HSA 15%% LTCG = %+v, want ready with 1 item", sec15)
+		}
+		adv15, ok := sec15.HeadlineMetric.Value.Value()
+		if !ok || direct15.NetAdvantage == nil || adv15 != *direct15.NetAdvantage {
+			t.Fatalf("Case F-4 HSA 15%% LTCG = (%+v, %s), want exact parity %v", sec15, adv15, direct15.NetAdvantage)
+		}
+		foundHSACaveat := false
+		for _, it := range res15.Opportunities {
+			if it.ID == "hsa_strategy:invest_and_defer" && slices.Contains(it.Caveats, "zero_assumed_alternative_dividend_yield") {
+				foundHSACaveat = true
+			}
+		}
+		if !foundHSACaveat {
+			t.Fatalf("expected zero_assumed_alternative_dividend_yield caveat on HSA item, got %+v", res15.Opportunities)
+		}
+
+		// Verify 20% LTCG bracket parity ($700,000.00 MFJ) via explicit scenario selector.
+		plan20 := makeBriefHSARetirementPlan(t, "700000.00", planning.FilingStatusMarriedJoint)
+		if _, err := h.CreateScenario(ctx, "high-income", plan20); err != nil {
+			t.Fatal(err)
+		}
+		res20, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "high-income"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		direct20, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
+			Scenario:                     "high-income",
+			StartYear:                    &startYear,
+			HorizonYears:                 10,
+			ExistingUnreimbursedReceipts: &receipts,
+			ContributionChannel:          "direct_form_8889",
+			AlternativeAnnualReturn:      0.07,
+			AlternativeAnnualYieldRate:   0.0,
+			AlternativeYieldTaxKind:      "qualified_dividend",
+			LongTermCapitalGainsRate:     0.20,
+			TerminalWithdrawalKind:       "qualified_medical",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sec20 := findBriefSection(t, res20, "hsa_strategy")
+		if sec20.Status != "ready" || sec20.HeadlineMetric == nil {
+			t.Fatalf("HSA 20%% LTCG = %+v, want ready", sec20)
+		}
+		adv20, ok := sec20.HeadlineMetric.Value.Value()
+		if !ok || direct20.NetAdvantage == nil || adv20 != *direct20.NetAdvantage {
+			t.Fatalf("HSA 20%% LTCG = %s, want exact parity %v", adv20, direct20.NetAdvantage)
+		}
+
+		// Missing LTCG inputs boundary -> missing_hsa_ltcg_rate.
+		planNoLTCG := makeBriefHSARetirementPlan(t, "180000.00", planning.FilingStatusMarriedJoint)
+		planNoLTCG.HSARetirement.FilingStatus = nil
+		planNoLTCG.HSARetirement.CurrentTaxableIncome = nil
+		if _, err := h.CreateScenario(ctx, "no-ltcg", planNoLTCG); err != nil {
+			t.Fatal(err)
+		}
+		resNoLTCG, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "no-ltcg"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secNoLTCG := findBriefSection(t, resNoLTCG, "hsa_strategy")
+		if secNoLTCG.Status != "insufficient_input" || len(secNoLTCG.Diagnostics) != 1 ||
+			secNoLTCG.Diagnostics[0].Code != "missing_hsa_ltcg_rate" ||
+			!strings.Contains(secNoLTCG.Diagnostics[0].Message, "$1,250.50") {
+			t.Fatalf("missing LTCG HSA = %+v, want missing_hsa_ltcg_rate naming $1,250.50", secNoLTCG)
+		}
+
+		// Missing strategy assumption (annualQualifiedMedicalSpend) -> missing_hsa_strategy_assumptions.
+		planNoSpend := makeBriefHSARetirementPlan(t, "180000.00", planning.FilingStatusMarriedJoint)
+		planNoSpend.HSARetirement.AnnualQualifiedMedicalSpend = nil
+		if _, err := h.CreateScenario(ctx, "no-spend", planNoSpend); err != nil {
+			t.Fatal(err)
+		}
+		resNoSpend, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "no-spend"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secNoSpend := findBriefSection(t, resNoSpend, "hsa_strategy")
+		if secNoSpend.Status != "insufficient_input" || len(secNoSpend.Diagnostics) != 1 ||
+			secNoSpend.Diagnostics[0].Code != "missing_hsa_strategy_assumptions" ||
+			!strings.Contains(secNoSpend.Diagnostics[0].Message, "annualQualifiedMedicalSpend") {
+			t.Fatalf("missing spend HSA = %+v, want missing_hsa_strategy_assumptions", secNoSpend)
+		}
+	})
 }

@@ -522,6 +522,7 @@ planning/household_benefits_test.go
 planning/household_state.go
 planning/household_state_test.go
 planning/opportunity_brief.go
+planning/opportunity_brief_hydrate.go
 planning/opportunity_brief_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
