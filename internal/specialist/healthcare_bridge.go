@@ -77,49 +77,19 @@ func InstallmentCents(annualCents int64, month int) int64 {
 
 // FederalOrdinaryTax2026Cents computes 2026 federal ordinary income tax
 // (IRS Rev. Proc. 2025-32 standard deduction + brackets) in exact integer cents
-// using the embedded 2026 tax tables without duplicating bracket data.
+// by delegating to the canonical TaxRulesYear engine.
 func FederalOrdinaryTax2026Cents(ordinaryIncomeCents int64, filingStatus string) (int64, error) {
 	if ordinaryIncomeCents < 0 {
 		return 0, fmt.Errorf("ordinary income must be nonnegative: %d", ordinaryIncomeCents)
 	}
-	stdVal := get(federal_tax_STANDARD_DEDUCTION_2026, filingStatus)
-	bracketsVal := get(federal_tax_BRACKETS_2026, filingStatus)
-	if nullish(stdVal) || nullish(bracketsVal) {
-		return 0, fmt.Errorf("unsupported 2026 federal filing status %q", filingStatus)
+	rules, err := ResolveTaxRulesYear(retirementTaxBaseYear, filingStatus, 0)
+	if err != nil {
+		return 0, fmt.Errorf("unsupported 2026 federal filing status %q: %w", filingStatus, err)
 	}
-	stdCents := int64(math.Round(number(stdVal) * 100))
-	if ordinaryIncomeCents <= stdCents {
+	if ordinaryIncomeCents <= rules.StandardDeductionCents {
 		return 0, nil
 	}
-	taxableCents := ordinaryIncomeCents - stdCents
-
-	var prevCapCents int64
-	totalTenThousandths := new(big.Int)
-	for _, row := range elements(bracketsVal) {
-		rateBps := int64(math.Round(number(get(row, "rate")) * 10000))
-		upTo := number(get(row, "upTo"))
-		if math.IsInf(upTo, 1) {
-			slice := taxableCents - prevCapCents
-			if slice > 0 {
-				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(rateBps)))
-			}
-			break
-		}
-		capCents := int64(math.Round(upTo * 100))
-		if taxableCents <= prevCapCents {
-			break
-		}
-		hi := taxableCents
-		if capCents < hi {
-			hi = capCents
-		}
-		slice := hi - prevCapCents
-		if slice > 0 {
-			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(rateBps)))
-		}
-		prevCapCents = capCents
-	}
-	return roundDivHalfAwayInt64(totalTenThousandths, bigTenThousand), nil
+	return rules.OrdinaryTaxCents(ordinaryIncomeCents - rules.StandardDeductionCents)
 }
 
 // InflatedMonthlyPremiumCents compounds a 2026-base monthly premium in exact

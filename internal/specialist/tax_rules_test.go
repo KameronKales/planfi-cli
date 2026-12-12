@@ -123,6 +123,23 @@ func TestFederalOrdinaryBracketBoundary(t *testing.T) {
 	if tax := ctx.federal_tax_federalTax(12500.0, "single"); tax != 1252.0 {
 		t.Fatalf("unexpected federal tax: %v", tax)
 	}
+	// Verify married_separate 2026 ordinary brackets (IRS Rev. Proc. 2025-32 §2.01 / IRC §1(j)(2)(D)).
+	mfsRows := elements(get(federal_tax_BRACKETS_2026, "married_separate"))
+	wantCaps := []float64{12400.0, 50400.0, 105700.0, 201775.0, 256225.0, 384350.0}
+	wantRates := []float64{0.1, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37}
+	if len(mfsRows) != 7 {
+		t.Fatalf("2026 married_separate ordinary brackets len = %d, want 7", len(mfsRows))
+	}
+	for i, capVal := range wantCaps {
+		if get(mfsRows[i], "upTo") != capVal || get(mfsRows[i], "rate") != wantRates[i] {
+			t.Fatalf("2026 married_separate bracket %d = (%v, %v), want (%v, %v)",
+				i, get(mfsRows[i], "upTo"), get(mfsRows[i], "rate"), capVal, wantRates[i])
+		}
+	}
+	if !math.IsInf(number(get(mfsRows[6], "upTo")), 1) || get(mfsRows[6], "rate") != wantRates[6] {
+		t.Fatalf("2026 married_separate top bracket = (%v, %v), want (+Inf, 0.37)",
+			get(mfsRows[6], "upTo"), get(mfsRows[6], "rate"))
+	}
 }
 
 func TestEducation529StatutoryCapsAndGiftExclusion(t *testing.T) {
