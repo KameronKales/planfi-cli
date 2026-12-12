@@ -100,10 +100,11 @@ def binary(task):
         or path.relative_to(example_root).parts[0] in {"benchmarks", "financial-cases"}))
     examples.append(example_root / "go-household/main.go")
     verification = sorted((source / "scripts/verification").glob("*.py"))
+    sdk = sorted(path for path in (source / "sdk").rglob("*") if path.is_file())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
                   "scripts/check-withdrawal-order-reference.py"]
-    for path in [*(source / name for name in references), *documents, *examples, *verification]:
+    for path in [*(source / name for name in references), *documents, *examples, *verification, *sdk]:
         members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     archive(work / "dist" / f"{name}-{version}-{system}-{arch}.zip", members)
     print(f"Built {name} for {system}/{arch}", flush=True)

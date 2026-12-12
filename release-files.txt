@@ -961,6 +961,7 @@ planning/inherited_ira.go
 planning/inherited_ira_test.go
 examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py
+sdk/python/README.md
 sdk/python/planfi_client.py
 sdk/python/test_planfi_client.py
 sdk/typescript/README.md
