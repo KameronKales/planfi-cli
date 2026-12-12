@@ -87,6 +87,80 @@ func normalizeSecurityAliases(raw map[string]string) (map[string]string, error) 
 	return out, nil
 }
 
+func containsOFXDirective(s string) bool {
+	upper := strings.ToUpper(s)
+	return strings.Contains(upper, "<!DOCTYPE") || strings.Contains(upper, "<!ENTITY")
+}
+
+func validateOFXXMLPrologue(header string) error {
+	if containsOFXDirective(header) {
+		return errors.New("XML directives are not allowed in OFX documents")
+	}
+	if header == "" {
+		return nil
+	}
+	decoder := xml.NewDecoder(strings.NewReader(header))
+	tokens := 0
+	for {
+		tok, err := decoder.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		tokens++
+		if tokens > ofxMaxXMLNodes {
+			return fmt.Errorf("OFX XML prologue exceeds maximum of %d tokens", ofxMaxXMLNodes)
+		}
+		switch t := tok.(type) {
+		case xml.Directive:
+			return errors.New("XML directives are not allowed in OFX documents")
+		case xml.ProcInst, xml.Comment:
+		case xml.CharData:
+			if strings.TrimSpace(string(t)) != "" {
+				return errors.New("unexpected content before OFX")
+			}
+		default:
+			return errors.New("unexpected content before OFX")
+		}
+	}
+}
+
+func prepareOFXBody(input, missingErr string) (string, error) {
+	if len(input) > ofxMaxBytes {
+		return "", errors.New("statement exceeds 4 MiB")
+	}
+	if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
+		return "", errors.New("OFX statement must contain valid UTF-8 text without NUL characters")
+	}
+	trimmed := strings.TrimPrefix(input, "\uFEFF")
+	start := strings.Index(trimmed, "<OFX>")
+	if start < 0 {
+		if containsOFXDirective(trimmed) {
+			return "", errors.New("XML directives are not allowed in OFX documents")
+		}
+		return "", errors.New(missingErr)
+	}
+	header, body := strings.TrimSpace(trimmed[:start]), strings.TrimSpace(trimmed[start:])
+	switch {
+	case strings.HasPrefix(header, "OFXHEADER:100"):
+		if containsOFXDirective(header) {
+			return "", errors.New("XML directives are not allowed in OFX documents")
+		}
+		body = closeLeaves(body)
+	case header == "", strings.HasPrefix(header, "<?xml"), strings.HasPrefix(header, "<?OFX"):
+		if err := validateOFXXMLPrologue(header); err != nil {
+			return "", err
+		}
+	case containsOFXDirective(header):
+		return "", errors.New("XML directives are not allowed in OFX documents")
+	default:
+		return "", errors.New("unsupported OFX header")
+	}
+	return body, nil
+}
+
 func decodeBoundedOFX(body string) (ofxNode, error) {
 	decoder := xml.NewDecoder(strings.NewReader(body))
 	var (
@@ -134,6 +208,10 @@ func decodeBoundedOFX(body string) (ofxNode, error) {
 				hasRoot = true
 			} else {
 				stack[top-1].Children = append(stack[top-1].Children, node)
+			}
+		case xml.ProcInst:
+			if hasRoot && len(stack) == 0 {
+				return ofxNode{}, errors.New("unexpected content after OFX")
 			}
 		case xml.CharData:
 			if len(stack) == 0 {
@@ -360,28 +438,13 @@ func parseOFXFeesAndTaxes(node ofxNode) (USD, bool, error) {
 
 func parseOFXInvestmentStatement(input string, rawAliases map[string]string) (parsedOFXInvestmentStatement, error) {
 	var out parsedOFXInvestmentStatement
-	if len(input) > ofxMaxBytes {
-		return out, contractjson.At("statement", errors.New("statement exceeds 4 MiB"))
-	}
-	if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
-		return out, contractjson.At("statement", errors.New("OFX statement must contain valid UTF-8 text without NUL characters"))
+	body, err := prepareOFXBody(input, "missing OFX document; for a brokerage CSV statement supply csvPreset or csvMapping")
+	if err != nil {
+		return out, contractjson.At("statement", err)
 	}
 	aliases, err := normalizeSecurityAliases(rawAliases)
 	if err != nil {
 		return out, err
-	}
-	trimmed := strings.TrimPrefix(input, "\uFEFF")
-	start := strings.Index(trimmed, "<OFX>")
-	if start < 0 {
-		return out, contractjson.At("statement", errors.New("missing OFX document; for a brokerage CSV statement supply csvPreset or csvMapping"))
-	}
-	header, body := strings.TrimSpace(trimmed[:start]), strings.TrimSpace(trimmed[start:])
-	switch {
-	case strings.HasPrefix(header, "OFXHEADER:100"):
-		body = closeLeaves(body)
-	case header == "", strings.HasPrefix(header, "<?xml"), strings.HasPrefix(header, "<?OFX"):
-	default:
-		return out, contractjson.At("statement", errors.New("unsupported OFX header"))
 	}
 	root, err := decodeBoundedOFX(body)
 	if err != nil {
