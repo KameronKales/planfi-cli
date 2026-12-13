@@ -31,7 +31,7 @@ def main():
             "from": fixture["opening"]["account"]["asOf"],
             "through": fixture["statement"]["account"]["asOf"],
         })
-        assert statement["revision"] == 4
+        assert statement["revision"] == "4"
         assert performance["household"]["netExternalFlow"]["amount"] == "0.00"
         assert performance["household"]["investmentGain"]["value"]["amount"] == "93.00"
         cash, stock = statement["account"]["holdings"]
