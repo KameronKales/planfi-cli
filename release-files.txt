@@ -93,7 +93,10 @@ cli/ops_typescript.go
 cli/ops_typescript_test.go
 cli/testdata/bundled-consumer.ts
 cli/testdata/operation-consumer.ts
+cli/review_assets/digest.html
 cli/review_brief.go
+cli/review_html.go
+cli/review_html_test.go
 cli/run.go
 cli/scenarios_test.go
 cli/sqlite_disabled_test.go
@@ -134,6 +137,7 @@ cmd/planfi/purchase_test.go
 cmd/planfi/reference_test.go
 cmd/planfi/rental_tax_test.go
 cmd/planfi/retirement_account_lifecycle_test.go
+cmd/planfi/review_html_test.go
 cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/envelopes_test.go
