@@ -117,6 +117,7 @@ cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
+cmd/planfi/family_brain_e2e_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/forecast_source_version_test.go
 cmd/planfi/benefit_accounts_test.go

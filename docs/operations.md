@@ -211,7 +211,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `fork-scenario` | `source`, `target`, `revision` | `h.ForkScenario(ctx, source, target, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
 | `get-scenario` | `scenario` | `h.GetScenario(ctx, id)` | `ScenarioRecord` with the saved plan, revision and selected cash source |
 | `household-changes` | Optional `since` (`HouseholdState`) | `h.StateChanges(ctx, planning.HouseholdChangesRequest{…})` | `HouseholdChangesResult` with `state`, `fullResyncRequired`, `changedDomains`, and exact changed/removed scenario IDs, account IDs, and budget keys |
-| `household-opportunity-brief` | `asOf` (optional `cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, `healthcareBridge`) | `h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{…})` | `OpportunityBriefResult` with `snapshotDigest`, 11 canonical `sections` with explicit completeness status, and urgency-ranked `opportunities` (never summing heterogeneous dollar units across domains). [Worked example](operations-forecasts.md#read-a-unified-household-opportunity-brief) |
+| `household-opportunity-brief` | `asOf` (optional `scenario`, `cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, `healthcareBridge`) | `h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{…})` | `OpportunityBriefResult` with `snapshotDigest`, 11 canonical `sections` with explicit completeness status, and urgency-ranked `opportunities` (never summing heterogeneous dollar units across domains). [Worked example](operations-forecasts.md#read-a-unified-household-opportunity-brief) |
 | `household-state` | `{}` | `h.StateSummary(ctx)` | Deterministic per-domain counts and digests across `budget`, `bank`, `envelopes`, `loans`, `scenarios`, `accounts` (including `v1/valuation`), `quotes`, `currency`, `reference`, and `reviews`, plus `budgetCursor`, `reportingCurrency`, optional `latestQuoteAsOf`, and scenario/account revision maps. [Multi-domain sync guide](household-sync.md) |
 | `list-scenarios` | Optional `includeArchived` | `h.ListScenarios(ctx, includeArchived)` | Array of `ScenarioInfo` values with `scenario`, `name`, `revision`, `archived` |
 | `review` | `scenario`, `asOf` | `h.Review(ctx, scenario, asOf)` | `scenario`, `asOf`, `engineVersion`, `cashSource`, `netWorth`, `liquidNetWorth`, `cash`, `stocks`, `warnings` |
@@ -222,6 +222,26 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `saved-spending-paths` | `scenario`, `months`, `seed`, `pathCount`, optional `accountIds`, `expectedRevisions`, `expectedSourceVersion`, `withdrawalMode`, `monthlyWithdrawal`, `blockMonths`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `spendingPolicy` | `h.SimulateSpendingPaths(ctx, req)` | `SavedSpendingPathsResult` with resolved opening liquid net worth, provenance and seeded `SeededSpendingResult` |
 | `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` for cash selection | `h.UseBudgetCash(ctx, planning.BudgetCashRequest{…})` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
 | `verify-household` | `{}` | `h.Verify(ctx)` | Read-only `HouseholdVerification` with `valid`, `schemaVersion`, logical collection `records` counts, and deterministic `issues` (`invalid_json`, `invalid_key`, `orphan_reference`) across all collections without mutating state |
+
+#### Unified Household Opportunity Brief (`household-opportunity-brief`)
+
+`household-opportunity-brief` evaluates all 11 canonical planning domains inside one read-only snapshot transaction (`snapshotDigest`) and ranks actionable items by urgency tier without ever summing heterogeneous dollar units across domains:
+
+- **Optional top-level `scenario` selector**: Supply `scenario` to bind scenario-backed domains (`roth_conversion`, `rmd_qcd`, `social_security`, `hsa_strategy`, `healthcare_bridge`) to one active scenario; an unknown or archived explicit ID fails with `not_found` at `/scenario`. When `scenario` is omitted, PlanFi selects active `"default"` if present, otherwise the sole active scenario. If two or more non-default active scenarios exist, scenario-backed domains report `insufficient_input` with diagnostic `ambiguous_scenario` while non-scenario domains still evaluate normally.
+- **11-domain DB auto-hydration**: Passing only `{"asOf":"YYYY-MM-DD"}` automatically hydrates every configured domain from saved household records:
+  - `cash_calendar` and `bill_variance` from Budget opening cash, schedules, and imported bank postings;
+  - `tax_loss_harvesting` from taxable brokerage lots and saved market quotes;
+  - `debt_payoff` and `mortgage_refinance` from active `LenderLoan` records (subtracting elapsed months between origination `date` and `asOf` when deriving remaining term and PMI months from saved defaults);
+  - `education_529` from active saved `529` accounts (checking statutory 15-year `openedOn` seasoning and basis evidence);
+  - `hsa_strategy` from saved `hsa` accounts, unreimbursed HSA receipts, and scenario `hsaRetirement` / `householdBenefits` assumptions;
+  - `roth_conversion`, `rmd_qcd`, `social_security`, and `healthcare_bridge` from the resolved saved scenario (`householdRmd`, `socialSecurity`, `lifeEvents`, `marketplaceCoverage`) and eligible retirement inventory.
+- **Inline override precedence**: Supplying any per-domain request object (`cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, `healthcareBridge`) overrides DB auto-hydration for that domain only; omitted domains continue to auto-hydrate from the same read-only snapshot. For example, passing a `mortgageRefinance` offer with `loanId` pairs the inline offer terms with the saved loan's elapsed-month adjusted remaining term and PMI months.
+- **Completeness statuses and missing-data diagnostics**: Each section reports an explicit `status` and deterministic `diagnostics` codes rather than silently omitting gaps or treating missing data as zero:
+  - `ready`: domain evaluated completely from saved or inline inputs.
+  - `incomplete`: partial data prevented a complete household-wide total (for example, `partial_loan_terms` when some active loans lack `defaultApr`/`defaultMinPayment`; headline value is omitted as unknown).
+  - `insufficient_input`: required configuration or evidence is missing (including diagnostic code `not_configured` when neither saved records nor inline input exist, `missing_refinance_offer`, `ambiguous_scenario`, or `missing_hsa_strategy_assumptions`).
+  - `not_applicable`: domain is configured but produces no applicable action as of `asOf` (for example, `no_outstanding_debt`, `zero_529_balance`, or `account_under_15_years`).
+  - `unsupported`: inputs cross a modeled statutory or engine boundary (for example, `unsupported_tax_year` or `scenario_rmd_during_bridge`).
 
 ### Budget and Cash Calendar
 

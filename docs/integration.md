@@ -153,6 +153,56 @@ JSON
 ./planfi --json ops replay-forecast < "$work/receipt.json"
 ```
 
+## Connect an AI assistant over MCP (`planfi mcp`)
+
+`planfi mcp` runs an offline, stdio Model Context Protocol (MCP) JSON-RPC 2.0 server backed by one household store. It reads newline-delimited JSON-RPC 2.0 frames from stdin and writes JSON-RPC responses to stdout, with no network calls and no non-JSON-RPC text on stdout.
+
+By default, `planfi mcp` starts in **read-only mode**:
+
+- Existing SQLite files are opened read-only (`mode=ro`) and all storage write transactions are blocked.
+- Write operations and mutating `use-budget-cash` actions fail with `isError: true` and `code: "write_not_permitted"` without modifying the database.
+- Pass `--allow-writes` explicitly only when you want the connected client to persist household edits.
+
+Point `--db` (or `PLANFI_DB`) at a temporary or explicitly authorized household file:
+
+```json
+{
+  "mcpServers": {
+    "planfi": {
+      "command": "planfi",
+      "args": ["--db", "/path/to/household.sqlite", "mcp"]
+    }
+  }
+}
+```
+
+To enable write operations, append `"--allow-writes"` to `args` (or run `planfi --db "$book" mcp --allow-writes`).
+
+### Curated MCP tool surface
+
+| Tool | Purpose | Key arguments | Read-only mode |
+| --- | --- | --- | --- |
+| `planfi_household_review` | Single-snapshot review combining dated Invest review, current-month `BudgetMonth`, and 30-day upcoming bills. | Optional `asOf` (`YYYY-MM-DD`), optional `scenario` | Permitted |
+| `planfi_opportunity_brief` | Single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides. | `asOf`, optional `scenario`, optional per-domain override objects | Permitted |
+| `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `search`, `includeWriteOps` | Permitted (hides write ops by default) |
+| `planfi_ops_schema` | Fetch Draft 2020-12 request/result JSON Schemas and optional synthetic example for one operation. | `operation`, optional `compact`, `includeExample` | Permitted |
+| `planfi_run_op` | Execute any registered typed operation against the configured store. | `operation`, optional `request` | Read-only and `use-budget-cash` `status` permitted; writes rejected unless `--allow-writes` |
+
+## Generate an offline HTML family digest (`planfi review --html`)
+
+Run `planfi review --html` (or its equivalent `-format html`) to emit a single-file, self-contained HTML digest for offline reading or sharing:
+
+```sh
+planfi --db "$book" review --html -as-of 2026-06-15 > family-digest.html
+```
+
+The digest combines the dated scenario review, monthly cash flow, 30-day reserve health, upcoming 30-day scheduled bills, goal outlook, review decisions, and the live 11-domain opportunity brief in one offline document:
+
+- **Strict offline security posture**: embeds a `Content-Security-Policy` meta tag (`default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'`), contains zero `<script>` tags and zero external URLs, and HTML-escapes all household labels.
+- **Known `$0.00` vs `Unavailable`**: missing Budget opening cash renders literally as `Unavailable` with an explicit missing-evidence note; a recorded `$0.00` opening cash balance renders literally as `$0.00`.
+- **Scenario and brief flags**: pass `-plan ID` to select a specific active scenario, `-no-brief` to omit the live opportunity brief while keeping cash flow and upcoming bills, `-save` to freeze an immutable review snapshot, and `-show YYYY-MM-DD --html` or `-replay YYYY-MM-DD --html` to render an archived snapshot without running live queries.
+- **Flag conflicts**: `--html` / `-format html` cannot be combined with global `--json`, `-format text`/`-format json`, or `-list`.
+
 ## Guided sessions
 
 Run `./planfi` in a terminal (or `.\planfi.exe` on Windows) to see the welcome menu. Choose Invest to create or reopen a plan, Budget to schedule income and bills, or Review to check a saved scenario. The menu stays available when the selected session finishes. Choose Exit to leave. Opening and quitting the menu does not create a household.
