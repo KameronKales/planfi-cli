@@ -1092,3 +1092,6 @@ planning/charitable_giving.go
 planning/charitable_giving_test.go
 planning/charitable_giving_qcd.go
 planning/charitable_giving_qcd_test.go
+planning/charitable_giving_household.go
+planning/charitable_giving_household_test.go
+cmd/planfi/charitable_store_test.go
