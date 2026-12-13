@@ -17,7 +17,7 @@ Produce a JSON `DecompositionPlan` embedded in the parent capability (`<!-- plan
 
 - `key`: unique slice identifier within the capability (for idempotent `cap-<N>:<key>` materialization).
 - `title` and `outcome`: user-visible or independently verifiable outcome.
-- `scope`: exact implementation scope targeting ~150–400 LOC as a heuristic (never force an unsafe or incomplete slice purely to hit a LOC target).
+- `scope`: exact implementation scope targeting ~150–400 LOC and **at most ~8–10 modified production files (1–2 domains)** so each slice builds, runs targeted tests/conformance, and opens a PR comfortably within 20–25 minutes (well under the factory's 40-minute soft deadline). Split cross-cutting migrations (e.g., touching 20+ structs across multiple domains plus receipts/conformance/SDKs) into 2–3 sequential dependency-ordered slices rather than one mega-slice. Never force an unsafe or incomplete slice purely to hit a LOC target.
 - `parent_capability`: parent issue number.
 - `acceptance_criteria`: observable slice-level criteria.
 - `shared_contracts` and `contract_versions`: shared contracts reused or introduced, with consistent versions across slices.
