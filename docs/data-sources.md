@@ -70,6 +70,7 @@ planfi data tax
 planfi data tax standard_deduction 2026 single
 planfi data tax amt_phaseout_start 2026 mfj
 planfi data tax mortgage_acquisition_debt_limit 2026 single
+planfi data tax charitable_agi_floor_rate 2026
 planfi data tax rmd_uniform_lifetime 2025 75
 planfi data tax savers_credit 2026 single 30000
 ```
@@ -79,6 +80,8 @@ The 2026 statutory registry also exposes the enacted federal AMT, real-estate, m
 - **Alternative Minimum Tax (`2026`):** `amt_phaseout_start` (`single`, `mfj`, `mfs`, `hoh`), `amt_phaseout_rate` (50%), `amt_28_breakpoint` (`single`, `mfj`, `mfs`, `hoh`), `amt_rate_low` (26%), and `amt_rate_high` (28%) per Pub. L. 119-21 §70107, IRC §55, and IRS Rev. Proc. 2025-32 §2.11.
 - **Mortgage & real estate (`2026`, statutorily unindexed):** `mortgage_acquisition_debt_limit` (`single`, `mfj`, `mfs`, `hoh`; $750,000 / $375,000 MFS per IRC §163(h)(3)(F)(i)(II) and Pub. L. 119-21 §70108), `section_121_exclusion_cap` (`single`, `mfj`, `mfs`, `hoh`; $250,000 / $500,000 MFJ per IRC §121(b)(1)-(2)), and `unrecaptured_1250_max_rate` (25% per IRC §1(h)(1)(E)).
 - **Supplemental wage withholding (`2026`, statutorily unindexed):** `supplemental_withholding_threshold` ($1,000,000), `supplemental_withholding_rate_low` (22%), and `supplemental_withholding_rate_high` (37%) per Treas. Reg. §31.3402(g)-1(a)(7) and IRS Pub. 15.
+- **Charitable giving & itemized deduction cap (`2026`, OBBBA / IRC §170 & §68, statutorily unindexed):** `charitable_non_itemizer_cash_limit` (`single`, `mfj`, `mfs`, `hoh`; $1,000 / $2,000 MFJ for direct cash gifts to public charities only, excluding DAFs, per Pub. L. 119-21 §70424 and IRC §170(p)), `charitable_agi_floor_rate` (0.5% AGI floor on itemized charitable contributions per Pub. L. 119-21 §70425 and IRC §170(b)(1)(I)), `charitable_cash_agi_limit` (60% AGI cash ceiling per Pub. L. 119-21 §70425 and IRC §170(b)(1)(G)), `charitable_ltcg_property_agi_limit` (30% AGI appreciated LTCG property ceiling per IRC §170(b)(1)(C)), `charitable_carryforward_years` (5-year carryforward window per IRC §170(d)(1)), and `itemized_deduction_cap_numerator` / `itemized_deduction_cap_denominator` (`2`/`37` top-bracket itemized reduction capping tax benefit at 35% per Pub. L. 119-21 §70111 and IRC §68(a)).
+- **Aged & enhanced senior deductions (`2026`, all four filing statuses):** `additional_aged_standard_deduction` (`single` and `hoh` $2,050; `mfj` and `mfs` $1,650 per IRS Rev. Proc. 2025-32) and `senior_deduction_phaseout_start` (`single` and `hoh` $75,000; `mfj` $150,000; `mfs` statutorily ineligible per Pub. L. 119-21 §70103).
 
 The monthly initial grace-year limits are one twelfth of the applicable annual limit, $2,040 or $5,430 in 2026. [SSA monthly rule](https://www.ssa.gov/benefits/retirement/planner/rule.html)
 

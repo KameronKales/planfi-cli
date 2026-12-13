@@ -2,7 +2,10 @@ package specialist
 
 import (
 	"math"
+	"strings"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 func TestRetirementTaxRulesScalingHelpers(t *testing.T) {
@@ -1152,5 +1155,471 @@ func TestFederalOrdinaryTax2026CentsDelegation(t *testing.T) {
 	}
 	if _, err := FederalOrdinaryTax2026Cents(100000, "invalid"); err == nil {
 		t.Fatal("expected error for invalid filing status in FederalOrdinaryTax2026Cents")
+	}
+}
+
+func TestTaxRulesYearCharitableAndSection68Helpers(t *testing.T) {
+	// 1. All 4 filing statuses: 2026 statutory parameters & 2027/2028/2029 indexed/unindexed/sunset behavior.
+	statuses2026 := []struct {
+		status            string
+		wantAged          int64
+		wantSeniorBasis   string
+		wantOBBBAPerFiler int64
+		wantOBBBAStart    int64
+		wantOBBBARateBps  int
+		wantNonItemCash   int64
+		wantBracket37     int64
+	}{
+		{"single", 205000, TaxRuleBasisStatutoryActive, 600000, 7500000, 600, 100000, 64060000},
+		{"married_joint", 165000, TaxRuleBasisStatutoryActive, 600000, 15000000, 600, 200000, 76870000},
+		{"married_separate", 165000, TaxRuleBasisNotApplicable, 0, 0, 0, 100000, 38435000},
+		{"head_of_household", 205000, TaxRuleBasisStatutoryActive, 600000, 7500000, 600, 100000, 64060000},
+	}
+	for _, tc := range statuses2026 {
+		yr2026, err := ResolveTaxRulesYear(2026, tc.status, 300)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		if yr2026.AdditionalAgedPerFilerCents != tc.wantAged ||
+			yr2026.SeniorDeductionBasis != tc.wantSeniorBasis ||
+			yr2026.OBBBAEnhancedPerFilerCents != tc.wantOBBBAPerFiler ||
+			yr2026.OBBBAPhaseoutStartCents != tc.wantOBBBAStart ||
+			yr2026.OBBBAPhaseoutRateBps != tc.wantOBBBARateBps ||
+			yr2026.CharitableNonItemizerCashLimitCents != tc.wantNonItemCash {
+			t.Fatalf("2026 %s charitable/senior fields mismatch: %+v", tc.status, yr2026)
+		}
+		if yr2026.CharitableAGIFloorRateBps != 50 ||
+			yr2026.CharitableCashAGILimitBps != 6000 ||
+			yr2026.CharitableLTCGPropertyAGILimitBps != 3000 ||
+			yr2026.CharitableCarryforwardYears != 5 ||
+			yr2026.ItemizedDeductionCapNumerator != 2 ||
+			yr2026.ItemizedDeductionCapDenominator != 37 ||
+			yr2026.QCDLimitBasis != TaxRuleBasisStatutory {
+			t.Fatalf("2026 %s statutory constants mismatch: %+v", tc.status, yr2026)
+		}
+		qcd2026, err := yr2026.QCDAnnualLimitCents()
+		wantQCD2026 := int64(retirement.QCDLimit2026) * 100
+		if err != nil || qcd2026 != wantQCD2026 || wantQCD2026 != 11100000 {
+			t.Fatalf("2026 %s QCDAnnualLimitCents = (%d, %v), want %d", tc.status, qcd2026, err, wantQCD2026)
+		}
+
+		// 2027 at 300 bps: aged standard deduction indexes, charitable/OBBBA stay unindexed, QCD indexes to nearest $1,000 ($114,000).
+		yr2027, err := ResolveTaxRulesYear(2027, tc.status, 300)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(2027, %s): %v", tc.status, err)
+		}
+		wantAged2027, err := ScaleDollarsHalfUp(tc.wantAged, 300, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if yr2027.AdditionalAgedPerFilerCents != wantAged2027 {
+			t.Fatalf("2027 %s aged = %d, want %d", tc.status, yr2027.AdditionalAgedPerFilerCents, wantAged2027)
+		}
+		if yr2027.CharitableNonItemizerCashLimitCents != tc.wantNonItemCash ||
+			yr2027.CharitableAGIFloorRateBps != 50 ||
+			yr2027.OBBBAEnhancedPerFilerCents != tc.wantOBBBAPerFiler ||
+			yr2027.OBBBAPhaseoutStartCents != tc.wantOBBBAStart ||
+			yr2027.QCDLimitBasis != TaxRuleBasisProjectedIndexed {
+			t.Fatalf("2027 %s unindexed/QCD fields drifted: %+v", tc.status, yr2027)
+		}
+		qcd2027, err := yr2027.QCDAnnualLimitCents()
+		if err != nil || qcd2027 != 11400000 {
+			t.Fatalf("2027 %s QCDAnnualLimitCents(300 bps) = (%d, %v), want 11400000", tc.status, qcd2027, err)
+		}
+
+		// 2029 senior deduction sunset (non-MFS transitions to statutory_sunset with $0 OBBBA; MFS stays not_applicable).
+		yr2029, err := ResolveTaxRulesYear(2029, tc.status, 300)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(2029, %s): %v", tc.status, err)
+		}
+		wantBasis2029 := TaxRuleBasisStatutorySunset
+		if tc.status == "married_separate" {
+			wantBasis2029 = TaxRuleBasisNotApplicable
+		}
+		if yr2029.SeniorDeductionBasis != wantBasis2029 || yr2029.OBBBAEnhancedPerFilerCents != 0 || yr2029.OBBBAPhaseoutStartCents != 0 || yr2029.OBBBAPhaseoutRateBps != 0 {
+			t.Fatalf("2029 %s senior sunset mismatch: basis=%q perFiler=%d start=%d rate=%d",
+				tc.status, yr2029.SeniorDeductionBasis, yr2029.OBBBAEnhancedPerFilerCents, yr2029.OBBBAPhaseoutStartCents, yr2029.OBBBAPhaseoutRateBps)
+		}
+
+		// IRC §68 exact 2/37 reduction boundary at each filing status's 37% bracket start.
+		if redAt, err := yr2026.ItemizedDeductionSection68ReductionCents(tc.wantBracket37, 5000000); err != nil || redAt != 0 {
+			t.Fatalf("2026 %s §68 at 37%% start = (%d, %v), want 0", tc.status, redAt, err)
+		}
+		// $10,000 excess above 37% start with $50,000 gross itemized -> min($50k, $10k) = $10k -> 2*$10,000/37 = $540.5405... -> $540.54.
+		if redPartial, err := yr2026.ItemizedDeductionSection68ReductionCents(tc.wantBracket37+1000000, 5000000); err != nil || redPartial != 54054 {
+			t.Fatalf("2026 %s §68 partial excess = (%d, %v), want 54054", tc.status, redPartial, err)
+		}
+		// Full $50,000 gross itemized inside 37% bracket -> 2*$50,000/37 = $2,702.7027... -> $2,702.70.
+		if redFull, err := yr2026.ItemizedDeductionSection68ReductionCents(tc.wantBracket37+10000000, 5000000); err != nil || redFull != 270270 {
+			t.Fatalf("2026 %s §68 full excess = (%d, %v), want 270270", tc.status, redFull, err)
+		}
+	}
+
+	// 2. Case F1: Half-up 0.5% AGI floor rounding boundaries ($200,001.00 -> $1,000.01; $200,000.03 -> $1,000.00).
+	single2026, err := ResolveTaxRulesYear(2026, "single", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f1High, err := single2026.CharitableItemizedAllowanceCents(20000100, 1000000, 0, 0, 0)
+	if err != nil || f1High.AGIFloorCents != 100001 || f1High.FloorDisallowedCents != 100001 ||
+		f1High.TotalAllowedCents != 899999 || f1High.FloorPermanentlyLostCents != 100001 {
+		t.Fatalf("Case F1 ($200,001.00 AGI) = (%+v, %v), want floor=100001 allowed=899999", f1High, err)
+	}
+	f1Low, err := single2026.CharitableItemizedAllowanceCents(20000003, 1000000, 0, 0, 0)
+	if err != nil || f1Low.AGIFloorCents != 100000 || f1Low.FloorDisallowedCents != 100000 ||
+		f1Low.TotalAllowedCents != 900000 || f1Low.FloorPermanentlyLostCents != 100000 {
+		t.Fatalf("Case F1 ($200,000.03 AGI) = (%+v, %v), want floor=100000 allowed=900000", f1Low, err)
+	}
+
+	// 3. CharitableItemizedAllowanceCents: Case D (30% cap + §170(d)(1)(C) floor rescue), non-rescue controls,
+	//    30% property-before-60% cash floor ordering, 50% combined coordination, and current-before-carryforward.
+	// Case D: AGI=$200,000, currentLTCGProperty=$70,000 -> floor $1,000, 30% cap $60,000, excess $9,000 > 0 rescues $1,000 floor -> $10,000 new property CF.
+	caseD, err := single2026.CharitableItemizedAllowanceCents(20000000, 0, 7000000, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caseD.AGIFloorCents != 100000 || caseD.FloorDisallowedPropertyCents != 100000 ||
+		caseD.FloorRescuedPropertyCents != 100000 || caseD.FloorPermanentlyLostCents != 0 ||
+		caseD.PropertyCeilingCents != 6000000 || caseD.CurrentPropertyAllowedCents != 6000000 ||
+		caseD.TotalAllowedCents != 6000000 || caseD.NewPropertyCarryforwardCents != 1000000 {
+		t.Fatalf("Case D Yr1 = %+v", caseD)
+	}
+	// Adjacent non-rescue controls: $60,000 and $60,500 property on $200,000 AGI have postFloor <= $60,000 -> $0 excess -> $1,000 floor permanently lost!
+	for _, propCents := range []int64{6000000, 6050000} {
+		ctrl, err := single2026.CharitableItemizedAllowanceCents(20000000, 0, propCents, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantAllowed := propCents - 100000
+		if ctrl.TotalAllowedCents != wantAllowed || ctrl.FloorRescuedPropertyCents != 0 ||
+			ctrl.FloorPermanentlyLostCents != 100000 || ctrl.NewPropertyCarryforwardCents != 0 {
+			t.Fatalf("non-rescue control prop=%d = %+v", propCents, ctrl)
+		}
+	}
+	// 30% property absorbs 0.5% floor before 60% cash; remaining floor spills to cash.
+	// AGI=$200,000 (floor $1,000), property=$600, cash=$5,000 -> property absorbs $600, cash absorbs $400 -> allowed=$4,600 cash + $0 property.
+	floorOrder, err := single2026.CharitableItemizedAllowanceCents(20000000, 500000, 60000, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if floorOrder.FloorDisallowedPropertyCents != 60000 || floorOrder.FloorDisallowedCashCents != 40000 ||
+		floorOrder.CurrentPropertyAllowedCents != 0 || floorOrder.CurrentCashAllowedCents != 460000 ||
+		floorOrder.TotalAllowedCents != 460000 || floorOrder.FloorPermanentlyLostCents != 100000 {
+		t.Fatalf("floor ordering property-before-cash = %+v", floorOrder)
+	}
+	// 50% combined coordination: AGI=$100,000 (floor $500, 60%=$60k, 50%=$50k, 30%=$30k).
+	// Cash=$30,000, property=$25,000 -> property absorbs $500 floor (postFloor=$24,500), cash allowed=$30,000,
+	// effective property ceiling = min($30k, $50k - $30k) = $20,000 -> property allowed=$20,000, excess=$4,500 > 0 rescues $500 floor -> $5,000 property CF.
+	combined50, err := single2026.CharitableItemizedAllowanceCents(10000000, 3000000, 2500000, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if combined50.CurrentCashAllowedCents != 3000000 || combined50.CurrentPropertyAllowedCents != 2000000 ||
+		combined50.TotalAllowedCents != 5000000 || combined50.FloorRescuedPropertyCents != 50000 ||
+		combined50.NewPropertyCarryforwardCents != 500000 || combined50.FloorPermanentlyLostCents != 0 {
+		t.Fatalf("50%% combined coordination = %+v", combined50)
+	}
+	// Cash exceeding 60% ceiling rescues cash floor; prior cash carryforward fills remaining room after current cash.
+	// AGI=$100,000 (floor $500, 60%=$60k): currentCash=$70,000 -> floor $500, postFloor $69,500, allowed $60,000, excess $9,500 rescues $500 -> $10,000 new cash CF; prior cash CF unused ($0).
+	cashCap, err := single2026.CharitableItemizedAllowanceCents(10000000, 7000000, 0, 500000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cashCap.CurrentCashAllowedCents != 6000000 || cashCap.PriorCashCarryforwardUsedCents != 0 ||
+		cashCap.FloorRescuedCashCents != 50000 || cashCap.NewCashCarryforwardCents != 1000000 ||
+		cashCap.FloorPermanentlyLostCents != 0 {
+		t.Fatalf("60%% cash cap + floor rescue = %+v", cashCap)
+	}
+	// Prior carryforward year (Case D Yr2): AGI=$200,000, no current gift, $10,000 prior property CF -> $0 floor disallowed, $10,000 prior CF used.
+	caseDYr2, err := single2026.CharitableItemizedAllowanceCents(20000000, 0, 0, 0, 1000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caseDYr2.FloorDisallowedCents != 0 || caseDYr2.PriorPropertyCarryforwardUsedCents != 1000000 ||
+		caseDYr2.TotalAllowedCents != 1000000 || caseDYr2.NewPropertyCarryforwardCents != 0 {
+		t.Fatalf("Case D Yr2 carryforward usage = %+v", caseDYr2)
+	}
+
+	// 4. Case A, Case B, Case C, HoH, MFS, and 2029 sunset through DeductionWithSeniorAndItemizedCents.
+	mfj2026, err := ResolveTaxRulesYear(2026, "married_joint", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Case A baseline: MFJ 2 seniors, AGI=MAGI=$200,000, otherItemized=$18,000, nonItemizerCash=$0 -> std+aged=$35,500 + senior=$6,000 = $41,500; tax=$24,294.00.
+	dedABase, err := mfj2026.DeductionWithSeniorAndItemizedCents(20000000, 20000000, 2, 1800000, 0)
+	if err != nil || dedABase.Method != "standard" || dedABase.StandardPlusAgedCents != 3550000 ||
+		dedABase.SeniorEnhancedDeductionCents != 600000 || dedABase.NonItemizerCashDeductionCents != 0 ||
+		dedABase.TotalDeductionCents != 4150000 {
+		t.Fatalf("Case A baseline ded = (%+v, %v)", dedABase, err)
+	}
+	if taxABase, err := mfj2026.OrdinaryTaxCents(20000000 - dedABase.TotalDeductionCents); err != nil || taxABase != 2429400 {
+		t.Fatalf("Case A baseline tax = (%d, %v), want 2429400", taxABase, err)
+	}
+	// Case A annual_cash: $10,000 direct cash -> itemized $27,000 < $37,500 -> standard + $2,000 §170(p) + $6,000 senior = $43,500.
+	dedACash, err := mfj2026.DeductionWithSeniorAndItemizedCents(20000000, 20000000, 2, 2700000, 1000000)
+	if err != nil || dedACash.Method != "standard" || dedACash.NonItemizerCashDeductionCents != 200000 ||
+		dedACash.SeniorEnhancedDeductionCents != 600000 || dedACash.TotalDeductionCents != 4350000 {
+		t.Fatalf("Case A annual_cash ded = (%+v, %v)", dedACash, err)
+	}
+	// Case A cash_daf_bunching Yr1: $30,000 DAF cash -> floor $1,000 -> itemized $47,000 (+ $6,000 senior = $53,000), nonItemizerCash=0.
+	dedADAF, err := mfj2026.DeductionWithSeniorAndItemizedCents(20000000, 20000000, 2, 4700000, 0)
+	if err != nil || dedADAF.Method != "itemized" || dedADAF.AllowedItemizedCents != 4700000 ||
+		dedADAF.SeniorEnhancedDeductionCents != 600000 || dedADAF.NonItemizerCashDeductionCents != 0 ||
+		dedADAF.TotalDeductionCents != 5300000 {
+		t.Fatalf("Case A cash_daf_bunching ded = (%+v, %v)", dedADAF, err)
+	}
+	// Case A qcd: MAGI drops to $190,000 -> senior deduction restores +$1,200 to $7,200 -> total ded $42,700.
+	dedAQCD, err := mfj2026.DeductionWithSeniorAndItemizedCents(19000000, 19000000, 2, 1800000, 0)
+	if err != nil || dedAQCD.Method != "standard" || dedAQCD.SeniorEnhancedDeductionCents != 720000 ||
+		dedAQCD.TotalDeductionCents != 4270000 {
+		t.Fatalf("Case A qcd ded = (%+v, %v)", dedAQCD, err)
+	}
+
+	// Case B: Single age 40, $100k income, $1,500 direct cash -> capped at $1,000 §170(p); DAF passes 0 non-itemizer cash.
+	dedBCash, err := single2026.DeductionWithSeniorAndItemizedCents(10000000, 10000000, 0, 100000, 150000)
+	if err != nil || dedBCash.Method != "standard" || dedBCash.NonItemizerCashDeductionCents != 100000 || dedBCash.TotalDeductionCents != 1710000 {
+		t.Fatalf("Case B direct cash ded = (%+v, %v)", dedBCash, err)
+	}
+	dedBDAF, err := single2026.DeductionWithSeniorAndItemizedCents(10000000, 10000000, 0, 100000, 0)
+	if err != nil || dedBDAF.Method != "standard" || dedBDAF.NonItemizerCashDeductionCents != 0 || dedBDAF.TotalDeductionCents != 1610000 {
+		t.Fatalf("Case B DAF cash ded = (%+v, %v)", dedBDAF, err)
+	}
+
+	// Case C: MFJ 37% bracket ($900k AGI), baseline itemized $40k (§68 red $2,162.16, allowed $37,837.84, tax $241,164.50)
+	// vs annual_cash $50k (floor $4,500, allowed char $45,500, gross itemized $85,500, §68 red $4,621.62, tax $225,239.50, savings $15,925.00 = 35.00% exact).
+	dedCBase, err := mfj2026.DeductionWithSeniorAndItemizedCents(90000000, 90000000, 0, 4000000, 0)
+	if err != nil || dedCBase.Method != "itemized" || dedCBase.Section68ReductionCents != 216216 ||
+		dedCBase.AllowedItemizedCents != 3783784 || dedCBase.TotalDeductionCents != 3783784 {
+		t.Fatalf("Case C baseline ded = (%+v, %v)", dedCBase, err)
+	}
+	taxCBase, err := mfj2026.OrdinaryTaxCents(90000000 - dedCBase.TotalDeductionCents)
+	if err != nil || taxCBase != 24116450 {
+		t.Fatalf("Case C baseline tax = (%d, %v), want 24116450", taxCBase, err)
+	}
+	charC, err := mfj2026.CharitableItemizedAllowanceCents(90000000, 5000000, 0, 0, 0)
+	if err != nil || charC.FloorDisallowedCents != 450000 || charC.TotalAllowedCents != 4550000 {
+		t.Fatalf("Case C charitable allowance = (%+v, %v)", charC, err)
+	}
+	dedCCash, err := mfj2026.DeductionWithSeniorAndItemizedCents(90000000, 90000000, 0, 4000000+charC.TotalAllowedCents, 5000000)
+	if err != nil || dedCCash.Method != "itemized" || dedCCash.Section68ReductionCents != 462162 ||
+		dedCCash.AllowedItemizedCents != 8087838 || dedCCash.NonItemizerCashDeductionCents != 0 {
+		t.Fatalf("Case C cash ded = (%+v, %v)", dedCCash, err)
+	}
+	taxCCash, err := mfj2026.OrdinaryTaxCents(90000000 - dedCCash.TotalDeductionCents)
+	if err != nil || taxCCash != 22523950 || taxCBase-taxCCash != 1592500 {
+		t.Fatalf("Case C cash tax = (%d, savings=%d, %v), want tax=22523950 savings=1592500", taxCCash, taxCBase-taxCCash, err)
+	}
+
+	// §68 crossover: gross itemized ($16,500) exceeds single standard ($16,100), but after 2/37 reduction ($891.89)
+	// allowed itemized ($15,608.11) < $16,100 -> automatically chooses standard deduction with $0 §68 reduction.
+	dedCrossover, err := single2026.DeductionWithSeniorAndItemizedCents(70000000, 70000000, 0, 1650000, 0)
+	if err != nil || dedCrossover.Method != "standard" || dedCrossover.Section68ReductionCents != 0 ||
+		dedCrossover.TotalDeductionCents != 1610000 {
+		t.Fatalf("§68 standard-fallback crossover = (%+v, %v)", dedCrossover, err)
+	}
+
+	// Head of Household aged ($2,050) + OBBBA senior ($6,000 phasing out at 6% above $75,000) + 2029 sunset.
+	hoh2026, err := ResolveTaxRulesYear(2026, "head_of_household", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dedHoH, err := hoh2026.DeductionWithSeniorAndItemizedCents(10000000, 10000000, 1, 0, 100000)
+	// std $24,150 + aged $2,050 = $26,200; §170(p) $1,000; senior = $6,000 - 6%*($100k-$75k) = $4,500 -> total $31,700.
+	if err != nil || dedHoH.Method != "standard" || dedHoH.StandardPlusAgedCents != 2620000 ||
+		dedHoH.NonItemizerCashDeductionCents != 100000 || dedHoH.SeniorEnhancedDeductionCents != 450000 ||
+		dedHoH.TotalDeductionCents != 3170000 {
+		t.Fatalf("2026 HoH senior ded = (%+v, %v)", dedHoH, err)
+	}
+	// HoH itemizer also retains the OBBBA senior deduction.
+	dedHoHItem, err := hoh2026.DeductionWithSeniorAndItemizedCents(10000000, 10000000, 1, 3000000, 100000)
+	if err != nil || dedHoHItem.Method != "itemized" || dedHoHItem.SeniorEnhancedDeductionCents != 450000 ||
+		dedHoHItem.TotalDeductionCents != 3450000 {
+		t.Fatalf("2026 HoH itemizer senior ded = (%+v, %v)", dedHoHItem, err)
+	}
+	hoh2029, err := ResolveTaxRulesYear(2029, "head_of_household", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dedHoH2029, err := hoh2029.DeductionWithSeniorAndItemizedCents(6000000, 6000000, 1, 0, 0)
+	if err != nil || dedHoH2029.SeniorEnhancedDeductionCents != 0 || dedHoH2029.TotalDeductionCents != 2620000 {
+		t.Fatalf("2029 HoH senior sunset ded = (%+v, %v)", dedHoH2029, err)
+	}
+
+	// Married Filing Separately: receives aged ($1,650) and §170(p) ($1,000), but $0 OBBBA enhanced senior deduction even below $75k.
+	mfs2026, err := ResolveTaxRulesYear(2026, "married_separate", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dedMFS, err := mfs2026.DeductionWithSeniorAndItemizedCents(5000000, 5000000, 1, 0, 150000)
+	// std $16,100 + aged $1,650 = $17,750; §170(p) $1,000; OBBBA $0 -> total $18,750.
+	if err != nil || dedMFS.Method != "standard" || dedMFS.StandardPlusAgedCents != 1775000 ||
+		dedMFS.NonItemizerCashDeductionCents != 100000 || dedMFS.SeniorEnhancedDeductionCents != 0 ||
+		dedMFS.TotalDeductionCents != 1875000 {
+		t.Fatalf("2026 MFS senior ded = (%+v, %v)", dedMFS, err)
+	}
+
+	// 5. Parity between TaxRulesYear.DeductionWithSeniorAndItemizedCents and FederalRetirementTaxRules.DeductionCents across 2026-2030.
+	for _, year := range []int{2026, 2027, 2028, 2029, 2030} {
+		for _, status := range []string{"single", "married_joint"} {
+			ret, err := ResolveFederalRetirementTaxRules(year, status, 250)
+			if err != nil {
+				t.Fatal(err)
+			}
+			yr, err := ResolveTaxRulesYear(year, status, 250)
+			if err != nil {
+				t.Fatal(err)
+			}
+			maxS := 1
+			if status == "married_joint" {
+				maxS = 2
+			}
+			for seniors := 0; seniors <= maxS; seniors++ {
+				for _, magi := range []int64{0, 7500000, 8783867, 15000000, 20000000, 30000000} {
+					want, err := ret.DeductionCents(seniors, magi)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := yr.DeductionWithSeniorAndItemizedCents(magi, magi, seniors, 0, 0)
+					if err != nil || got.TotalDeductionCents != want {
+						t.Fatalf("deduction parity year=%d status=%s seniors=%d magi=%d: got=(%d,%v) want=%d",
+							year, status, seniors, magi, got.TotalDeductionCents, err, want)
+					}
+				}
+			}
+		}
+	}
+
+	// 6. QCDAnnualLimitCents nearest-$1,000 projected indexing boundaries (including exact half-$1,000 tie).
+	qcdCases := []struct {
+		year int
+		bps  int
+		want int64
+	}{
+		{2026, 0, 11100000},
+		{2026, 300, 11100000},
+		{2027, 0, 11100000},
+		{2027, 250, 11400000},  // $111,000 * 1.025 = $113,775 -> $114,000
+		{2027, 300, 11400000},  // $111,000 * 1.03 = $114,330 -> $114,000
+		{2027, 315, 11400000},  // $111,000 * 1.0315 = $114,496.50 -> $114,497 -> $114,000
+		{2027, 316, 11500000},  // $111,000 * 1.0316 = $114,507.60 -> $114,508 -> $115,000
+		{2028, 300, 11800000},  // $111,000 * 1.03^2 = $117,759.90 -> $117,760 -> $118,000
+		{2027, 4999, 16600000}, // $111,000 * 1.4999 = $166,488.90 -> $166,489 -> $166,000
+		{2027, 5000, 16700000}, // $111,000 * 1.5000 = $166,500 exact tie -> half-up to $167,000
+	}
+	for _, tc := range qcdCases {
+		yr, err := ResolveTaxRulesYear(tc.year, "single", tc.bps)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(%d, single, %d): %v", tc.year, tc.bps, err)
+		}
+		got, err := yr.QCDAnnualLimitCents()
+		if err != nil || got != tc.want {
+			t.Fatalf("QCDAnnualLimitCents(year=%d, bps=%d) = (%d, %v), want %d", tc.year, tc.bps, got, err, tc.want)
+		}
+	}
+
+	// 7. TaxFigure public lookup checks for all new parameters and qualifiers.
+	lookups := []struct {
+		param string
+		qual  string
+		want  float64
+	}{
+		{"charitable_non_itemizer_cash_limit", "single", 1000},
+		{"charitable_non_itemizer_cash_limit", "mfj", 2000},
+		{"charitable_non_itemizer_cash_limit", "mfs", 1000},
+		{"charitable_non_itemizer_cash_limit", "hoh", 1000},
+		{"charitable_agi_floor_rate", "", 0.5},
+		{"charitable_cash_agi_limit", "", 60},
+		{"charitable_ltcg_property_agi_limit", "", 30},
+		{"charitable_carryforward_years", "", 5},
+		{"itemized_deduction_cap_numerator", "", 2},
+		{"itemized_deduction_cap_denominator", "", 37},
+		{"additional_aged_standard_deduction", "hoh", 2050},
+		{"additional_aged_standard_deduction", "mfs", 1650},
+		{"senior_deduction_phaseout_start", "hoh", 75000},
+	}
+	for _, tc := range lookups {
+		fig, err := TaxFigure(tc.param, 2026, tc.qual, nil)
+		if err != nil {
+			t.Fatalf("TaxFigure(%s, 2026, %s): %v", tc.param, tc.qual, err)
+		}
+		if fig["value"] != tc.want || fig["status"] != "enacted" {
+			t.Fatalf("TaxFigure(%s, 2026, %s) = %+v, want value=%v status=enacted", tc.param, tc.qual, fig, tc.want)
+		}
+		loc, _ := fig["sourceLocator"].(string)
+		if !strings.Contains(loc, "https://") {
+			t.Fatalf("TaxFigure(%s, 2026, %s) missing https:// sourceLocator: %q", tc.param, tc.qual, loc)
+		}
+	}
+}
+
+func TestTaxRulesYearCharitableAndSeniorDeductionValidation(t *testing.T) {
+	yr, err := ResolveTaxRulesYear(2026, "single", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Negative inputs rejected by CharitableItemizedAllowanceCents.
+	if _, err := yr.CharitableItemizedAllowanceCents(-1, 0, 0, 0, 0); err == nil {
+		t.Fatal("expected error for negative AGI")
+	}
+	if _, err := yr.CharitableItemizedAllowanceCents(100, -1, 0, 0, 0); err == nil {
+		t.Fatal("expected error for negative current cash")
+	}
+	if _, err := yr.CharitableItemizedAllowanceCents(100, 0, -1, 0, 0); err == nil {
+		t.Fatal("expected error for negative current property")
+	}
+	if _, err := yr.CharitableItemizedAllowanceCents(100, 0, 0, -1, 0); err == nil {
+		t.Fatal("expected error for negative prior cash carryforward")
+	}
+	if _, err := yr.CharitableItemizedAllowanceCents(100, 0, 0, 0, -1); err == nil {
+		t.Fatal("expected error for negative prior property carryforward")
+	}
+
+	// Negative inputs and invalid fraction rejected by ItemizedDeductionSection68ReductionCents.
+	if _, err := yr.ItemizedDeductionSection68ReductionCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative preItemizedTaxableCents")
+	}
+	if _, err := yr.ItemizedDeductionSection68ReductionCents(100, -1); err == nil {
+		t.Fatal("expected error for negative grossItemizedCents")
+	}
+	badFrac := yr
+	badFrac.ItemizedDeductionCapDenominator = 0
+	if _, err := badFrac.ItemizedDeductionSection68ReductionCents(100000000, 100000); err == nil {
+		t.Fatal("expected error for zero §68 denominator")
+	}
+	// Overflow-safe extreme values in §68.
+	if red, err := yr.ItemizedDeductionSection68ReductionCents(math.MaxInt64, math.MaxInt64); err != nil || red <= 0 {
+		t.Fatalf("ItemizedDeductionSection68ReductionCents(MaxInt64, MaxInt64) = (%d, %v), want positive without overflow", red, err)
+	}
+
+	// Negative inputs and senior count bounds rejected by DeductionWithSeniorAndItemizedCents.
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(-1, 0, 0, 0, 0); err == nil {
+		t.Fatal("expected error for negative AGI")
+	}
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(0, -1, 0, 0, 0); err == nil {
+		t.Fatal("expected error for negative MAGI")
+	}
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(0, 0, 0, -1, 0); err == nil {
+		t.Fatal("expected error for negative grossItemized")
+	}
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(0, 0, 0, 0, -1); err == nil {
+		t.Fatal("expected error for negative nonItemizerEligibleCash")
+	}
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(0, 0, -1, 0, 0); err == nil {
+		t.Fatal("expected error for negative eligibleSeniors")
+	}
+	if _, err := yr.DeductionWithSeniorAndItemizedCents(0, 0, 2, 0, 0); err == nil {
+		t.Fatal("expected error for 2 seniors on single return")
+	}
+
+	// QCDAnnualLimitCents validation on bad year / inflation.
+	badYear := yr
+	badYear.CalendarYear = 2025
+	if _, err := badYear.QCDAnnualLimitCents(); err == nil {
+		t.Fatal("expected error for CalendarYear < 2026 in QCDAnnualLimitCents")
+	}
+	badInfl := yr
+	badInfl.InflationBps = -1
+	if _, err := badInfl.QCDAnnualLimitCents(); err == nil {
+		t.Fatal("expected error for negative InflationBps in QCDAnnualLimitCents")
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 // Rule basis tags for multi-year retirement tax, Social Security, IRMAA, and ACA resolution.
@@ -38,16 +40,18 @@ const (
 	saltOBBBAScheduledRateBps  = 100
 	irmaaLastEnactedYear       = 2027
 
-	ltcgRate15Bps = 1500
-	ltcgRate20Bps = 2000
+	ltcgRate15Bps                 = 1500
+	ltcgRate20Bps                 = 2000
+	charitableCombinedAGILimitBps = 5000
 )
 
 var (
-	bigOne        = big.NewInt(1)
-	bigFifty      = big.NewInt(50)
-	bigEightyFive = big.NewInt(85)
-	bigLTCG15Bps  = big.NewInt(ltcgRate15Bps)
-	bigLTCG20Bps  = big.NewInt(ltcgRate20Bps)
+	bigOne             = big.NewInt(1)
+	bigFifty           = big.NewInt(50)
+	bigEightyFive      = big.NewInt(85)
+	bigHundredThousand = big.NewInt(100000)
+	bigLTCG15Bps       = big.NewInt(ltcgRate15Bps)
+	bigLTCG20Bps       = big.NewInt(ltcgRate20Bps)
 )
 
 // ScaleCentsHalfUp scales baseCents by (1 + bps/10000)^years using exact math/big
@@ -120,15 +124,26 @@ type TaxBracketCents struct {
 // in exact integer cents for a single calendar year (>= 2026) and canonical
 // filing status (single, married_joint, married_separate, head_of_household).
 type TaxRulesYear struct {
-	CalendarYear  int
-	FilingStatus  string
-	InflationBps  int
-	BracketsBasis string // "statutory" (2026) or "projected_indexed" (2027+)
-	SALTBasis     string // "statutory" (2026), "statutory_scheduled" (2027-2029), or "statutory_sunset" (2030+)
+	CalendarYear         int
+	FilingStatus         string
+	InflationBps         int
+	BracketsBasis        string // "statutory" (2026) or "projected_indexed" (2027+)
+	SALTBasis            string // "statutory" (2026), "statutory_scheduled" (2027-2029), or "statutory_sunset" (2030+)
+	SeniorDeductionBasis string // "statutory_active" (2026-2028), "statutory_sunset" (2029+), or "not_applicable" (married_separate)
+	QCDLimitBasis        string // "statutory" (2026) or "projected_indexed" (2027+)
 
-	// Ordinary income brackets and standard deduction (inflation-indexed 2027+).
-	OrdinaryBrackets       []TaxBracketCents
-	StandardDeductionCents int64
+	// Ordinary income brackets, standard deduction, and age-65+ additional
+	// standard deduction (inflation-indexed 2027+).
+	OrdinaryBrackets            []TaxBracketCents
+	StandardDeductionCents      int64
+	AdditionalAgedPerFilerCents int64
+
+	// OBBBA enhanced senior deduction (Pub. L. 119-21 §70103; unindexed
+	// 2026-2028 for single/married_joint/head_of_household; $0 for
+	// married_separate and 2029+ sunset).
+	OBBBAEnhancedPerFilerCents int64
+	OBBBAPhaseoutStartCents    int64
+	OBBBAPhaseoutRateBps       int
 
 	// Preferential LTCG 0%/15%/20% thresholds (inflation-indexed 2027+).
 	LTCGZeroBracketTopCents    int64
@@ -157,6 +172,16 @@ type TaxRulesYear struct {
 	SALTPhaseoutRateBps        int
 	SALTPhaseoutFloorCents     int64
 
+	// Charitable giving & IRC §68 itemized deduction cap (OBBBA 2026+,
+	// statutorily unindexed; QCD limit indexed to nearest $1,000 in 2027+).
+	CharitableNonItemizerCashLimitCents int64
+	CharitableAGIFloorRateBps           int
+	CharitableCashAGILimitBps           int
+	CharitableLTCGPropertyAGILimitBps   int
+	CharitableCarryforwardYears         int
+	ItemizedDeductionCapNumerator       int64
+	ItemizedDeductionCapDenominator     int64
+
 	// Real estate, mortgage, and supplemental withholding (statutorily unindexed).
 	MortgageAcquisitionDebtLimitCents     int64
 	Section121ExclusionCapCents           int64
@@ -164,6 +189,8 @@ type TaxRulesYear struct {
 	SupplementalWithholdingThresholdCents int64
 	SupplementalWithholdingLowerRateBps   int
 	SupplementalWithholdingUpperRateBps   int
+
+	qcdBaseLimitCents int64
 }
 
 // ResolveTaxRulesYear resolves canonical federal tax parameters and progressive
@@ -209,10 +236,57 @@ func ResolveTaxRulesYear(calendarYear int, filingStatus string, inflationBps int
 		brackets = append(brackets, TaxBracketCents{UpToCents: scaledUpTo, RateBps: rateBps})
 	}
 
-	// Standard deduction (inflation-indexed 2027+).
+	// Standard deduction and age-65+ additional standard deduction (inflation-indexed 2027+).
 	stdCents, err := scaledTaxFigureDollarsCents("standard_deduction", retirementTaxBaseYear, qual, inflationBps, years)
 	if err != nil {
 		return TaxRulesYear{}, err
+	}
+	agedCents, err := scaledTaxFigureDollarsCents("additional_aged_standard_deduction", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// OBBBA enhanced senior deduction (Pub. L. 119-21 §70103): unindexed
+	// 2026-2028 for single/married_joint/head_of_household, sunsets 2029+,
+	// statutorily ineligible (not_applicable) for married_separate.
+	var seniorBasis string
+	var obbbaPerFiler, obbbaStart int64
+	var obbbaRateBps int
+	switch {
+	case filingStatus == "married_separate":
+		seniorBasis = TaxRuleBasisNotApplicable
+	case calendarYear > obbbaLastActiveYear:
+		seniorBasis = TaxRuleBasisStatutorySunset
+	default:
+		seniorBasis = TaxRuleBasisStatutoryActive
+		rawEnhanced, err := taxFigureValue("enhanced_senior_deduction", retirementTaxBaseYear, "")
+		if err != nil {
+			return TaxRulesYear{}, err
+		}
+		rawStart, err := taxFigureValue("senior_deduction_phaseout_start", retirementTaxBaseYear, qual)
+		if err != nil {
+			return TaxRulesYear{}, err
+		}
+		rawRate, err := taxFigureValue("senior_deduction_phaseout_rate", retirementTaxBaseYear, "")
+		if err != nil {
+			return TaxRulesYear{}, err
+		}
+		obbbaPerFiler = dollarsToCents(rawEnhanced)
+		obbbaStart = dollarsToCents(rawStart)
+		obbbaRateBps = int(math.Round(rawRate * 10000))
+	}
+
+	// QCD annual limit basis and 2026 statutory base (IRC §408(d)(8), SECURE 2.0 §307).
+	qcdLimitBasis := TaxRuleBasisStatutory
+	if calendarYear > retirementTaxBaseYear {
+		qcdLimitBasis = TaxRuleBasisProjectedIndexed
+	}
+	qcdBaseCents, err := taxFigureDollarsCents("qcd_annual_limit", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	if wantQCD := int64(retirement.QCDLimit2026) * 100; qcdBaseCents != wantQCD {
+		return TaxRulesYear{}, fmt.Errorf("embedded qcd_annual_limit (%d) does not match retirement.QCDLimit2026 (%d)", qcdBaseCents, wantQCD)
 	}
 
 	// LTCG 0% and 15% bracket tops (inflation-indexed 2027+).
@@ -306,6 +380,39 @@ func ResolveTaxRulesYear(calendarYear int, filingStatus string, inflationBps int
 		saltPhaseoutThresholdCents = 0
 	}
 
+	// Charitable giving & IRC §68 itemized deduction cap (OBBBA 2026+, statutorily unindexed).
+	charNonItemizerLimitCents, err := taxFigureDollarsCents("charitable_non_itemizer_cash_limit", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	charAGIFloorBps, err := taxFigurePercentBps("charitable_agi_floor_rate", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	charCashAGILimitBps, err := taxFigurePercentBps("charitable_cash_agi_limit", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	charLTCGPropertyAGILimitBps, err := taxFigurePercentBps("charitable_ltcg_property_agi_limit", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	charCarryforwardYears, err := taxFigureInt64("charitable_carryforward_years", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	itemizedCapNum, err := taxFigureInt64("itemized_deduction_cap_numerator", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	itemizedCapDen, err := taxFigureInt64("itemized_deduction_cap_denominator", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	if itemizedCapDen <= 0 {
+		return TaxRulesYear{}, fmt.Errorf("invalid itemized_deduction_cap_denominator: %d", itemizedCapDen)
+	}
+
 	// Statutorily unindexed mortgage, IRC §121, unrecaptured §1250, and supplemental withholding rules.
 	mortgageLimitCents, err := taxFigureDollarsCents("mortgage_acquisition_debt_limit", retirementTaxBaseYear, qual)
 	if err != nil {
@@ -338,8 +445,14 @@ func ResolveTaxRulesYear(calendarYear int, filingStatus string, inflationBps int
 		InflationBps:                          inflationBps,
 		BracketsBasis:                         bracketsBasis,
 		SALTBasis:                             saltBasis,
+		SeniorDeductionBasis:                  seniorBasis,
+		QCDLimitBasis:                         qcdLimitBasis,
 		OrdinaryBrackets:                      brackets,
 		StandardDeductionCents:                stdCents,
+		AdditionalAgedPerFilerCents:           agedCents,
+		OBBBAEnhancedPerFilerCents:            obbbaPerFiler,
+		OBBBAPhaseoutStartCents:               obbbaStart,
+		OBBBAPhaseoutRateBps:                  obbbaRateBps,
 		LTCGZeroBracketTopCents:               ltcg0Cents,
 		LTCGFifteenBracketTopCents:            ltcg15Cents,
 		NIITThresholdCents:                    niitThresholdCents,
@@ -355,12 +468,20 @@ func ResolveTaxRulesYear(calendarYear int, filingStatus string, inflationBps int
 		SALTPhaseoutThresholdCents:            saltPhaseoutThresholdCents,
 		SALTPhaseoutRateBps:                   saltPhaseoutRateBps,
 		SALTPhaseoutFloorCents:                saltPhaseoutFloorCents,
+		CharitableNonItemizerCashLimitCents:   charNonItemizerLimitCents,
+		CharitableAGIFloorRateBps:             charAGIFloorBps,
+		CharitableCashAGILimitBps:             charCashAGILimitBps,
+		CharitableLTCGPropertyAGILimitBps:     charLTCGPropertyAGILimitBps,
+		CharitableCarryforwardYears:           int(charCarryforwardYears),
+		ItemizedDeductionCapNumerator:         itemizedCapNum,
+		ItemizedDeductionCapDenominator:       itemizedCapDen,
 		MortgageAcquisitionDebtLimitCents:     mortgageLimitCents,
 		Section121ExclusionCapCents:           section121CapCents,
 		Unrecaptured1250MaxRateBps:            unrecaptured1250MaxRateBps,
 		SupplementalWithholdingThresholdCents: suppThresholdCents,
 		SupplementalWithholdingLowerRateBps:   suppLowRateBps,
 		SupplementalWithholdingUpperRateBps:   suppHighRateBps,
+		qcdBaseLimitCents:                     qcdBaseCents,
 	}, nil
 }
 
@@ -698,6 +819,385 @@ func (r TaxRulesYear) SupplementalWithholdingCents(priorSupplementalCents, curre
 	return checkedRoundDivHalfAwayInt64(num, bigTenThousand)
 }
 
+// CharitableItemizedAllowanceResultCents reports the IRC §170 itemized
+// charitable deduction calculation in exact integer cents for a single tax
+// year, including the 2026 OBBBA 0.5% AGI floor (IRC §170(b)(1)(I)),
+// 30%-property-before-60%-cash floor ordering, 60%/30%/50% AGI percentage
+// ceilings (IRC §170(b)(1)(G)/(C)/(A)), current-year-before-carryforward usage,
+// and IRC §170(d)(1)(C) floor rescue into the 5-year carryforward pool.
+type CharitableItemizedAllowanceResultCents struct {
+	AGIFloorCents                      int64
+	FloorDisallowedCents               int64
+	FloorDisallowedPropertyCents       int64
+	FloorDisallowedCashCents           int64
+	FloorRescuedPropertyCents          int64
+	FloorRescuedCashCents              int64
+	FloorPermanentlyLostCents          int64
+	CashCeilingCents                   int64
+	CombinedCeilingCents               int64
+	PropertyCeilingCents               int64
+	CurrentCashAllowedCents            int64
+	PriorCashCarryforwardUsedCents     int64
+	CurrentPropertyAllowedCents        int64
+	PriorPropertyCarryforwardUsedCents int64
+	TotalAllowedCents                  int64
+	NewCashCarryforwardCents           int64
+	NewPropertyCarryforwardCents       int64
+}
+
+// CharitableItemizedAllowanceCents computes the allowable itemized charitable
+// contribution deduction and carryforward flows in exact integer cents for a
+// single tax year under 2026+ OBBBA IRC §170 rules:
+//  1. 0.5% AGI floor (MulBpsHalfUp) applied to current-year contributions
+//     before percentage ceilings, with 30% LTCG property absorbing the floor
+//     before 60% cash.
+//  2. 60% cash ceiling (current-year cash before prior-year cash carryforward).
+//  3. 30% LTCG property ceiling coordinated with the 50% combined ceiling
+//     (min(30% AGI, max(0, 50% AGI - deductedCash))), with current-year
+//     property before prior-year property carryforward.
+//  4. IRC §170(d)(1)(C) floor rescue: disallowed floor amounts for an asset
+//     class are rescued into that class's 5-year carryforward pool if and only
+//     if current-year post-floor contributions in that class exceed its
+//     applicable percentage ceiling; otherwise they are permanently lost.
+func (r TaxRulesYear) CharitableItemizedAllowanceCents(
+	agiCents,
+	currentCashCents,
+	currentLTCGPropertyCents,
+	priorCashCarryforwardCents,
+	priorLTCGPropertyCarryforwardCents int64,
+) (CharitableItemizedAllowanceResultCents, error) {
+	if agiCents < 0 {
+		return CharitableItemizedAllowanceResultCents{}, fmt.Errorf("AGI must be nonnegative: %d", agiCents)
+	}
+	if currentCashCents < 0 {
+		return CharitableItemizedAllowanceResultCents{}, fmt.Errorf("current cash charitable gift must be nonnegative: %d", currentCashCents)
+	}
+	if currentLTCGPropertyCents < 0 {
+		return CharitableItemizedAllowanceResultCents{}, fmt.Errorf("current LTCG property charitable gift must be nonnegative: %d", currentLTCGPropertyCents)
+	}
+	if priorCashCarryforwardCents < 0 {
+		return CharitableItemizedAllowanceResultCents{}, fmt.Errorf("prior cash charitable carryforward must be nonnegative: %d", priorCashCarryforwardCents)
+	}
+	if priorLTCGPropertyCarryforwardCents < 0 {
+		return CharitableItemizedAllowanceResultCents{}, fmt.Errorf("prior LTCG property charitable carryforward must be nonnegative: %d", priorLTCGPropertyCarryforwardCents)
+	}
+
+	agiFloorCents, err := MulBpsHalfUp(agiCents, r.CharitableAGIFloorRateBps)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+	cashCeilingCents, err := MulBpsHalfUp(agiCents, r.CharitableCashAGILimitBps)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+	combinedCeilingCents, err := MulBpsHalfUp(agiCents, charitableCombinedAGILimitBps)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+	propertyCeilingCents, err := MulBpsHalfUp(agiCents, r.CharitableLTCGPropertyAGILimitBps)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	// Lower-percentage-limit contributions (30% LTCG property) absorb the 0.5%
+	// AGI floor before higher-percentage-limit contributions (60% cash).
+	floorProp := min(currentLTCGPropertyCents, agiFloorCents)
+	remFloor := agiFloorCents - floorProp
+	floorCash := min(currentCashCents, remFloor)
+	floorDisallowed, err := checkedAddInt64(floorProp, floorCash)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	postFloorProp := currentLTCGPropertyCents - floorProp
+	postFloorCash := currentCashCents - floorCash
+
+	// 60% cash pool: current-year before prior-year carryforward.
+	currentCashAllowed := min(postFloorCash, cashCeilingCents)
+	currentCashExcess := postFloorCash - currentCashAllowed
+	priorCashUsed := min(priorCashCarryforwardCents, cashCeilingCents-currentCashAllowed)
+	totalCashAllowed, err := checkedAddInt64(currentCashAllowed, priorCashUsed)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	// 30% LTCG property pool coordinated with 50% combined ceiling:
+	// effectivePropertyCeiling = min(30% AGI, max(0, 50% AGI - deductedCash)).
+	var remaining50 int64
+	if combinedCeilingCents > totalCashAllowed {
+		remaining50 = combinedCeilingCents - totalCashAllowed
+	}
+	effectivePropCeiling := min(propertyCeilingCents, remaining50)
+	currentPropAllowed := min(postFloorProp, effectivePropCeiling)
+	currentPropExcess := postFloorProp - currentPropAllowed
+	priorPropUsed := min(priorLTCGPropertyCarryforwardCents, effectivePropCeiling-currentPropAllowed)
+	totalPropAllowed, err := checkedAddInt64(currentPropAllowed, priorPropUsed)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	totalAllowed, err := checkedAddInt64(totalCashAllowed, totalPropAllowed)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	// IRC §170(d)(1)(C) floor rescue: rescued into carryforward iff that class
+	// exceeds its applicable AGI percentage ceiling in the contribution year.
+	var floorRescuedProp, floorRescuedCash, newPropCF, newCashCF int64
+	if currentPropExcess > 0 {
+		floorRescuedProp = floorProp
+		newPropCF, err = checkedAddInt64(currentPropExcess, floorRescuedProp)
+		if err != nil {
+			return CharitableItemizedAllowanceResultCents{}, err
+		}
+	}
+	if currentCashExcess > 0 {
+		floorRescuedCash = floorCash
+		newCashCF, err = checkedAddInt64(currentCashExcess, floorRescuedCash)
+		if err != nil {
+			return CharitableItemizedAllowanceResultCents{}, err
+		}
+	}
+	floorPermanentlyLost, err := checkedAddInt64(floorProp-floorRescuedProp, floorCash-floorRescuedCash)
+	if err != nil {
+		return CharitableItemizedAllowanceResultCents{}, err
+	}
+
+	return CharitableItemizedAllowanceResultCents{
+		AGIFloorCents:                      agiFloorCents,
+		FloorDisallowedCents:               floorDisallowed,
+		FloorDisallowedPropertyCents:       floorProp,
+		FloorDisallowedCashCents:           floorCash,
+		FloorRescuedPropertyCents:          floorRescuedProp,
+		FloorRescuedCashCents:              floorRescuedCash,
+		FloorPermanentlyLostCents:          floorPermanentlyLost,
+		CashCeilingCents:                   cashCeilingCents,
+		CombinedCeilingCents:               combinedCeilingCents,
+		PropertyCeilingCents:               propertyCeilingCents,
+		CurrentCashAllowedCents:            currentCashAllowed,
+		PriorCashCarryforwardUsedCents:     priorCashUsed,
+		CurrentPropertyAllowedCents:        currentPropAllowed,
+		PriorPropertyCarryforwardUsedCents: priorPropUsed,
+		TotalAllowedCents:                  totalAllowed,
+		NewCashCarryforwardCents:           newCashCF,
+		NewPropertyCarryforwardCents:       newPropCF,
+	}, nil
+}
+
+// ItemizedDeductionSection68ReductionCents computes the IRC §68(a) (Pub. L.
+// 119-21 §70111) top-bracket itemized deduction reduction in exact integer
+// cents: roundHalfAway(numerator * min(grossItemizedCents, max(0,
+// preItemizedTaxableCents - bracket37Start)) / denominator), using the exact
+// 2/37 ratio from tax-rules-2026.json and the 35% ordinary bracket ceiling as
+// the 37% bracket start.
+func (r TaxRulesYear) ItemizedDeductionSection68ReductionCents(preItemizedTaxableCents, grossItemizedCents int64) (int64, error) {
+	if preItemizedTaxableCents < 0 {
+		return 0, fmt.Errorf("pre-itemized taxable income must be nonnegative: %d", preItemizedTaxableCents)
+	}
+	if grossItemizedCents < 0 {
+		return 0, fmt.Errorf("gross itemized deductions must be nonnegative: %d", grossItemizedCents)
+	}
+	if r.ItemizedDeductionCapNumerator < 0 || r.ItemizedDeductionCapDenominator <= 0 {
+		return 0, fmt.Errorf("invalid IRC §68 cap fraction %d/%d", r.ItemizedDeductionCapNumerator, r.ItemizedDeductionCapDenominator)
+	}
+	if grossItemizedCents == 0 || r.ItemizedDeductionCapNumerator == 0 {
+		return 0, nil
+	}
+	bracket37Start, ok := r.BracketTopCents(3500)
+	if !ok {
+		return 0, fmt.Errorf("missing 35%% ordinary bracket ceiling for %s", r.FilingStatus)
+	}
+	if preItemizedTaxableCents <= bracket37Start {
+		return 0, nil
+	}
+	excess := preItemizedTaxableCents - bracket37Start
+	base := min(grossItemizedCents, excess)
+	if base <= 0 {
+		return 0, nil
+	}
+	num := new(big.Int).Mul(big.NewInt(base), big.NewInt(r.ItemizedDeductionCapNumerator))
+	reduction, err := checkedRoundDivHalfAwayInt64(num, big.NewInt(r.ItemizedDeductionCapDenominator))
+	if err != nil {
+		return 0, err
+	}
+	if reduction > grossItemizedCents {
+		reduction = grossItemizedCents
+	}
+	return reduction, nil
+}
+
+// DeductionWithSeniorAndItemizedResultCents holds the resolved optimal federal
+// deduction method ("standard" or "itemized") and exact cent components across
+// all four filing statuses, combining standard+aged deduction, IRC §170(p)
+// non-itemizer cash charitable deduction, IRC §68(a) 2/37 itemized reduction,
+// and 2025-2028 OBBBA enhanced senior deduction (available to both standard
+// and itemized filers for single, married_joint, and head_of_household; $0 for
+// married_separate and 2029+ sunset).
+type DeductionWithSeniorAndItemizedResultCents struct {
+	Method                        string // "standard" or "itemized"
+	StandardPlusAgedCents         int64
+	NonItemizerCashDeductionCents int64
+	SeniorEnhancedDeductionCents  int64
+	GrossItemizedCents            int64
+	Section68ReductionCents       int64
+	AllowedItemizedCents          int64
+	TotalDeductionCents           int64
+}
+
+// DeductionWithSeniorAndItemizedCents computes the optimal federal deduction
+// ("standard" vs. "itemized") in exact integer cents across all four canonical
+// filing statuses, applying:
+//   - Base standard deduction plus age-65+ additional deduction per eligible
+//     senior (4-status, inflation-indexed 2027+).
+//   - IRC §170(p) non-itemizer direct-cash charitable deduction (capped at
+//     $1,000 single/HoH/MFS or $2,000 MFJ; applied only when taking standard).
+//   - IRC §68(a) 2/37 itemized deduction reduction above the 37% bracket start
+//     (applied when itemizing, using preItemizedTaxable = max(0, agi - senior)).
+//   - 2025-2028 OBBBA enhanced senior deduction ($6,000/eligible senior, 6%
+//     MAGI phaseout above $75k single/HoH or $150k MFJ, $0 MFS, $0 in 2029+),
+//     available to both standard and itemized filers.
+func (r TaxRulesYear) DeductionWithSeniorAndItemizedCents(
+	agiCents,
+	magiCents int64,
+	eligibleSeniors int,
+	grossItemizedCents,
+	nonItemizerEligibleCashCents int64,
+) (DeductionWithSeniorAndItemizedResultCents, error) {
+	if agiCents < 0 {
+		return DeductionWithSeniorAndItemizedResultCents{}, fmt.Errorf("AGI must be nonnegative: %d", agiCents)
+	}
+	if magiCents < 0 {
+		return DeductionWithSeniorAndItemizedResultCents{}, fmt.Errorf("MAGI must be nonnegative: %d", magiCents)
+	}
+	if grossItemizedCents < 0 {
+		return DeductionWithSeniorAndItemizedResultCents{}, fmt.Errorf("gross itemized deductions must be nonnegative: %d", grossItemizedCents)
+	}
+	if nonItemizerEligibleCashCents < 0 {
+		return DeductionWithSeniorAndItemizedResultCents{}, fmt.Errorf("non-itemizer eligible cash gift must be nonnegative: %d", nonItemizerEligibleCashCents)
+	}
+	maxFilers, err := canonicalMaxFilersForStatus(r.FilingStatus)
+	if err != nil {
+		return DeductionWithSeniorAndItemizedResultCents{}, err
+	}
+	if eligibleSeniors < 0 || eligibleSeniors > maxFilers {
+		return DeductionWithSeniorAndItemizedResultCents{}, fmt.Errorf("eligible senior count %d out of range [0, %d] for %s", eligibleSeniors, maxFilers, r.FilingStatus)
+	}
+
+	agedTotal, err := checkedMulInt64(int64(eligibleSeniors), r.AdditionalAgedPerFilerCents)
+	if err != nil {
+		return DeductionWithSeniorAndItemizedResultCents{}, err
+	}
+	standardPlusAged, err := checkedAddInt64(r.StandardDeductionCents, agedTotal)
+	if err != nil {
+		return DeductionWithSeniorAndItemizedResultCents{}, err
+	}
+
+	var seniorEnhanced int64
+	if eligibleSeniors > 0 && r.OBBBAEnhancedPerFilerCents > 0 {
+		perFiler := r.OBBBAEnhancedPerFilerCents
+		if magiCents > r.OBBBAPhaseoutStartCents {
+			excess := magiCents - r.OBBBAPhaseoutStartCents
+			reduction, mulErr := MulBpsHalfUp(excess, r.OBBBAPhaseoutRateBps)
+			if mulErr != nil {
+				return DeductionWithSeniorAndItemizedResultCents{}, mulErr
+			}
+			if reduction >= perFiler {
+				perFiler = 0
+			} else {
+				perFiler -= reduction
+			}
+		}
+		if perFiler > 0 {
+			seniorEnhanced, err = checkedMulInt64(int64(eligibleSeniors), perFiler)
+			if err != nil {
+				return DeductionWithSeniorAndItemizedResultCents{}, err
+			}
+		}
+	}
+
+	nonItemizerCash := min(nonItemizerEligibleCashCents, r.CharitableNonItemizerCashLimitCents)
+	standardSubtotal, err := checkedAddInt64(standardPlusAged, nonItemizerCash)
+	if err != nil {
+		return DeductionWithSeniorAndItemizedResultCents{}, err
+	}
+
+	var sec68Red, allowedItemized int64
+	if grossItemizedCents > 0 {
+		var preItemizedTaxable int64
+		if agiCents > seniorEnhanced {
+			preItemizedTaxable = agiCents - seniorEnhanced
+		}
+		sec68Red, err = r.ItemizedDeductionSection68ReductionCents(preItemizedTaxable, grossItemizedCents)
+		if err != nil {
+			return DeductionWithSeniorAndItemizedResultCents{}, err
+		}
+		allowedItemized = grossItemizedCents - sec68Red
+	}
+
+	if allowedItemized > standardSubtotal {
+		totalDed, err := checkedAddInt64(allowedItemized, seniorEnhanced)
+		if err != nil {
+			return DeductionWithSeniorAndItemizedResultCents{}, err
+		}
+		return DeductionWithSeniorAndItemizedResultCents{
+			Method:                        "itemized",
+			StandardPlusAgedCents:         standardPlusAged,
+			NonItemizerCashDeductionCents: 0,
+			SeniorEnhancedDeductionCents:  seniorEnhanced,
+			GrossItemizedCents:            grossItemizedCents,
+			Section68ReductionCents:       sec68Red,
+			AllowedItemizedCents:          allowedItemized,
+			TotalDeductionCents:           totalDed,
+		}, nil
+	}
+
+	totalDed, err := checkedAddInt64(standardSubtotal, seniorEnhanced)
+	if err != nil {
+		return DeductionWithSeniorAndItemizedResultCents{}, err
+	}
+	return DeductionWithSeniorAndItemizedResultCents{
+		Method:                        "standard",
+		StandardPlusAgedCents:         standardPlusAged,
+		NonItemizerCashDeductionCents: nonItemizerCash,
+		SeniorEnhancedDeductionCents:  seniorEnhanced,
+		GrossItemizedCents:            grossItemizedCents,
+		Section68ReductionCents:       0,
+		AllowedItemizedCents:          0,
+		TotalDeductionCents:           totalDed,
+	}, nil
+}
+
+// QCDAnnualLimitCents returns the per-owner annual Qualified Charitable
+// Distribution exclusion limit in exact integer cents under IRC §408(d)(8)
+// (SECURE 2.0 §307): $111,000.00 in 2026 (statutory), and for 2027+ scaled
+// from $111,000 by InflationBps via ScaleDollarsHalfUp and rounded
+// half-away-from-zero to the nearest $1,000 (projected_indexed).
+func (r TaxRulesYear) QCDAnnualLimitCents() (int64, error) {
+	if r.CalendarYear < retirementTaxBaseYear {
+		return 0, fmt.Errorf("calendar year must be >= %d: %d", retirementTaxBaseYear, r.CalendarYear)
+	}
+	if r.InflationBps < 0 {
+		return 0, fmt.Errorf("inflation basis points must be nonnegative: %d", r.InflationBps)
+	}
+	baseCents := r.qcdBaseLimitCents
+	if baseCents <= 0 {
+		baseCents = int64(retirement.QCDLimit2026) * 100
+	}
+	years := r.CalendarYear - retirementTaxBaseYear
+	if years == 0 || r.InflationBps == 0 {
+		return baseCents, nil
+	}
+	scaledCents, err := ScaleDollarsHalfUp(baseCents, r.InflationBps, years)
+	if err != nil {
+		return 0, fmt.Errorf("scale QCD annual limit: %w", err)
+	}
+	thousands, err := checkedRoundDivHalfAwayInt64(big.NewInt(scaledCents), bigHundredThousand)
+	if err != nil {
+		return 0, err
+	}
+	return checkedMulInt64(thousands, 100000)
+}
+
 // FederalRetirementTaxRules holds resolved federal ordinary brackets, LTCG
 // brackets, and standard/aged/OBBBA senior deduction rules in exact integer
 // cents for a single calendar year (>= 2026).
@@ -734,8 +1234,7 @@ type FederalTaxBreakdownCents struct {
 // Delegates core brackets, standard deduction, and LTCG resolution to
 // ResolveTaxRulesYear while preserving the single/married_joint retirement contract.
 func ResolveFederalRetirementTaxRules(calendarYear int, filingStatus string, inflationBps int) (FederalRetirementTaxRules, error) {
-	qual, err := retirementFilingQualifier(filingStatus)
-	if err != nil {
+	if _, err := retirementFilingQualifier(filingStatus); err != nil {
 		return FederalRetirementTaxRules{}, err
 	}
 	base, err := ResolveTaxRulesYear(calendarYear, filingStatus, inflationBps)
@@ -743,51 +1242,18 @@ func ResolveFederalRetirementTaxRules(calendarYear int, filingStatus string, inf
 		return FederalRetirementTaxRules{}, err
 	}
 
-	years := calendarYear - retirementTaxBaseYear
-	seniorBasis := TaxRuleBasisStatutoryActive
-	if calendarYear > obbbaLastActiveYear {
-		seniorBasis = TaxRuleBasisStatutorySunset
-	}
-
-	// Additional aged (65+) standard deduction from tax_figures_TAX_FIGURES.
-	agedCents, err := scaledTaxFigureDollarsCents("additional_aged_standard_deduction", retirementTaxBaseYear, qual, inflationBps, years)
-	if err != nil {
-		return FederalRetirementTaxRules{}, err
-	}
-
-	// OBBBA enhanced senior deduction (Pub. L. 119-21 §70103): unindexed 2026-2028, sunsets 2029+.
-	var obbbaPerFiler, obbbaStart int64
-	var obbbaRateBps int
-	if calendarYear <= obbbaLastActiveYear {
-		rawEnhanced, err := taxFigureValue("enhanced_senior_deduction", retirementTaxBaseYear, "")
-		if err != nil {
-			return FederalRetirementTaxRules{}, err
-		}
-		rawStart, err := taxFigureValue("senior_deduction_phaseout_start", retirementTaxBaseYear, qual)
-		if err != nil {
-			return FederalRetirementTaxRules{}, err
-		}
-		rawRate, err := taxFigureValue("senior_deduction_phaseout_rate", retirementTaxBaseYear, "")
-		if err != nil {
-			return FederalRetirementTaxRules{}, err
-		}
-		obbbaPerFiler = dollarsToCents(rawEnhanced)
-		obbbaStart = dollarsToCents(rawStart)
-		obbbaRateBps = int(math.Round(rawRate * 10000))
-	}
-
 	return FederalRetirementTaxRules{
 		CalendarYear:                base.CalendarYear,
 		FilingStatus:                base.FilingStatus,
 		InflationBps:                base.InflationBps,
 		BracketsBasis:               base.BracketsBasis,
-		SeniorDeductionBasis:        seniorBasis,
+		SeniorDeductionBasis:        base.SeniorDeductionBasis,
 		OrdinaryBrackets:            base.OrdinaryBrackets,
 		StandardDeductionCents:      base.StandardDeductionCents,
-		AdditionalAgedPerFilerCents: agedCents,
-		OBBBAEnhancedPerFilerCents:  obbbaPerFiler,
-		OBBBAPhaseoutStartCents:     obbbaStart,
-		OBBBAPhaseoutRateBps:        obbbaRateBps,
+		AdditionalAgedPerFilerCents: base.AdditionalAgedPerFilerCents,
+		OBBBAEnhancedPerFilerCents:  base.OBBBAEnhancedPerFilerCents,
+		OBBBAPhaseoutStartCents:     base.OBBBAPhaseoutStartCents,
+		OBBBAPhaseoutRateBps:        base.OBBBAPhaseoutRateBps,
 		LTCGZeroBracketTopCents:     base.LTCGZeroBracketTopCents,
 		LTCGFifteenBracketTopCents:  base.LTCGFifteenBracketTopCents,
 	}, nil
@@ -1370,6 +1836,17 @@ func maxFilersForStatus(filingStatus string) (int, error) {
 	}
 }
 
+func canonicalMaxFilersForStatus(filingStatus string) (int, error) {
+	switch filingStatus {
+	case "single", "married_separate", "head_of_household":
+		return 1, nil
+	case "married_joint":
+		return 2, nil
+	default:
+		return 0, fmt.Errorf("unsupported federal filing status %q", filingStatus)
+	}
+}
+
 func taxFigureValue(parameter string, year int, qualifier string) (float64, error) {
 	param := get(tax_figures_TAX_FIGURES, parameter)
 	if nullish(param) {
@@ -1424,6 +1901,17 @@ func taxFigurePercentBps(parameter string, year int, qualifier string) (int, err
 		return 0, fmt.Errorf("invalid percent figure %q (%d/%s): %v", parameter, year, qualifier, raw)
 	}
 	return int(math.Round(raw * 100)), nil
+}
+
+func taxFigureInt64(parameter string, year int, qualifier string) (int64, error) {
+	raw, err := taxFigureValue(parameter, year, qualifier)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 || math.Trunc(raw) != raw {
+		return 0, fmt.Errorf("invalid integer figure %q (%d/%s): %v", parameter, year, qualifier, raw)
+	}
+	return int64(raw), nil
 }
 
 func dollarsToCents(dollars float64) int64 {
