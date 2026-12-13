@@ -151,6 +151,59 @@
       }
     ]
   },
+  "compare-charitable-giving": {
+    "annualGiving": {
+      "amount": "15000.00",
+      "currency": "USD"
+    },
+    "appreciatedLots": [
+      {
+        "acquired": "2020-03-15",
+        "costBasis": {
+          "amount": "20000.00",
+          "currency": "USD"
+        },
+        "id": "vti-lot-1",
+        "marketValue": {
+          "amount": "60000.00",
+          "currency": "USD"
+        },
+        "shares": 200,
+        "symbol": "VTI"
+      }
+    ],
+    "bunchYears": 3,
+    "filingStatus": "married_joint",
+    "firstCalendarYear": 2026,
+    "ordinaryIncome": {
+      "amount": "180000.00",
+      "currency": "USD"
+    },
+    "otherItemizedDeductions": {
+      "amount": "10000.00",
+      "currency": "USD"
+    },
+    "stateAndLocalTaxesPaid": {
+      "amount": "20000.00",
+      "currency": "USD"
+    },
+    "taxpayerBirthDates": [
+      "1952-01-15",
+      "1953-06-20"
+    ],
+    "traditionalIras": [
+      {
+        "annualReturnBps": 500,
+        "id": "ira-primary",
+        "ownerBirthDate": "1952-01-15",
+        "priorDecemberBalance": {
+          "amount": "500000.00",
+          "currency": "USD"
+        }
+      }
+    ],
+    "years": 3
+  },
   "compare-debt-payoff": {
     "asOf": "2026-01-31",
     "extraMonthlyPayment": {
