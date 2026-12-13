@@ -376,11 +376,12 @@ func FuzzParseOFXInvestmentStatement(f *testing.F) {
 }
 
 func FuzzForecastReceiptUnmarshalJSON(f *testing.F) {
+	f.Add([]byte(`{"integrityDigest":"abc123","receiptVersion":6,"engineVersion":"0.1.0","taxRulesVersion":"2026","calculatedAt":"2026-01-01T00:00:00Z","scenario":"base","scenarioRevision":"1","months":12,"effectivePlan":{"age":40,"years":1},"historySource":"bundled","history":{"years":[]},"quotes":{"VTI":{"priceUsd":250.5,"source":"local"}},"rows":[]}`))
 	f.Add([]byte(`{"integrityDigest":"abc123","receiptVersion":4,"engineVersion":"0.1.0","taxRulesVersion":"2026","calculatedAt":"2026-01-01T00:00:00Z","scenario":"base","scenarioRevision":1,"months":12,"effectivePlan":{"age":40,"years":1},"historySource":"bundled","history":{"years":[]},"quotes":{"VTI":{"priceUsd":250.5,"source":"local"}},"rows":[]}`))
 	f.Add([]byte(`{}`))
 	f.Add([]byte(``))
 	f.Add([]byte(`null`))
-	f.Add([]byte(`{"receiptVersion":4,"effectivePlan":1e9999999999999,"history":null}`))
+	f.Add([]byte(`{"receiptVersion":6,"effectivePlan":1e9999999999999,"history":null}`))
 	f.Add([]byte(`{"a":` + strings.Repeat(`[`, 128) + `0` + strings.Repeat(`]`, 128) + `}`))
 	f.Add([]byte(strings.Repeat(`{"a":`, 128) + `0` + strings.Repeat(`}`, 128)))
 	f.Add([]byte(`{"receiptVersion":"not-an-int","months":-1,"quotes":{"VTI":{"priceUsd":"bad"}}}`))

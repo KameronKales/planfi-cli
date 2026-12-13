@@ -347,7 +347,7 @@
         {
           "operation": "save-reimbursement-claim",
           "input": {
-            "revision": 0,
+            "revision": "",
             "claim": {
               "id": "travel",
               "payer": "Employer",
@@ -918,8 +918,8 @@
           "finch-bonds"
         ],
         "expectedRevisions": {
-          "finch-ira": 1,
-          "finch-bonds": 1
+          "finch-ira": "1",
+          "finch-bonds": "1"
         },
         "targets": [
           {
@@ -4002,7 +4002,7 @@
           "operation": "use-budget-cash",
           "input": {
             "scenario": "river",
-            "revision": 1,
+            "revision": "1",
             "action": "link",
             "month": "2026-11"
           }
@@ -5632,7 +5632,7 @@
           "input": {
             "action": "link",
             "month": "2024-02",
-            "revision": 1,
+            "revision": "1",
             "scenario": "dated"
           }
         },
@@ -5744,7 +5744,7 @@
                 }
               }
             },
-            "revision": 0
+            "revision": ""
           }
         },
         {
@@ -5767,7 +5767,7 @@
                 }
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -5790,7 +5790,7 @@
                 }
               }
             },
-            "revision": 2
+            "revision": "2"
           }
         },
         {
@@ -5825,7 +5825,7 @@
                 }
               }
             },
-            "revision": 0
+            "revision": ""
           }
         },
         {
@@ -5848,7 +5848,7 @@
                 }
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -5871,7 +5871,7 @@
                 }
               }
             },
-            "revision": 2
+            "revision": "2"
           }
         },
         {
@@ -5894,7 +5894,7 @@
                 }
               }
             },
-            "revision": 0
+            "revision": ""
           }
         },
         {
@@ -5917,7 +5917,7 @@
                 }
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -6025,7 +6025,7 @@
                 }
               }
             },
-            "revision": 0
+            "revision": ""
           }
         },
         {
@@ -6048,7 +6048,7 @@
                 }
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -6071,7 +6071,7 @@
                 }
               }
             },
-            "revision": 2
+            "revision": "2"
           }
         },
         {
@@ -7572,7 +7572,7 @@
           "operation": "use-budget-cash",
           "input": {
             "scenario": "finch",
-            "revision": 1,
+            "revision": "1",
             "action": "link",
             "month": "2024-01"
           }
@@ -7765,7 +7765,7 @@
           "operation": "use-budget-cash",
           "input": {
             "scenario": "finch",
-            "revision": 1,
+            "revision": "1",
             "action": "link",
             "month": "2024-01"
           }
@@ -7890,7 +7890,7 @@
           "operation": "use-budget-cash",
           "input": {
             "scenario": "linked",
-            "revision": 1,
+            "revision": "1",
             "action": "link",
             "month": "2026-01"
           }
@@ -7939,7 +7939,7 @@
           "operation": "use-budget-cash",
           "input": {
             "scenario": "independent",
-            "revision": 1,
+            "revision": "1",
             "action": "link",
             "month": "2026-01"
           }
@@ -8232,7 +8232,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "buy-1",
               "date": "2026-01-05",
@@ -8257,7 +8257,7 @@
       ],
       "input": {
         "account": "juniper",
-        "revision": 2,
+        "revision": "2",
         "trade": {
           "id": "sell-1",
           "date": "2026-02-02",
@@ -9294,7 +9294,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "buy-1",
               "date": "2026-01-05",
@@ -9319,7 +9319,7 @@
       ],
       "input": {
         "account": "juniper",
-        "revision": 2,
+        "revision": "2",
         "dividend": {
           "id": "distribution-1",
           "date": "2026-01-20",
@@ -10511,7 +10511,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "buy-1",
               "date": "2026-01-05",
@@ -10533,7 +10533,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 2,
+            "revision": "2",
             "trade": {
               "id": "buy-2",
               "date": "2026-01-06",
@@ -10558,7 +10558,7 @@
       ],
       "input": {
         "account": "juniper",
-        "revision": 3,
+        "revision": "3",
         "split": {
           "id": "split",
           "date": "2026-01-15",
@@ -11246,7 +11246,7 @@
           "operation": "post-brokerage-interest",
           "input": {
             "account": "oak",
-            "revision": 1,
+            "revision": "1",
             "interest": {
               "id": "interest",
               "date": "2026-01-03",
@@ -11287,7 +11287,7 @@
                 }
               ]
             },
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true
           }
         },
@@ -11333,7 +11333,7 @@
                 }
               ]
             },
-            "revision": 3
+            "revision": "3"
           }
         }
       ],
@@ -12947,8 +12947,8 @@
         "id": "deliver",
         "fromAccount": "cedar",
         "toAccount": "alder",
-        "fromRevision": 1,
-        "toRevision": 1,
+        "fromRevision": "1",
+        "toRevision": "1",
         "lotId": "source",
         "date": "2026-03-02",
         "shares": 4,
@@ -13546,7 +13546,7 @@
       ],
       "input": {
         "account": "inherited",
-        "revision": 1,
+        "revision": "1",
         "trade": {
           "id": "sale",
           "date": "2026-03-01",
@@ -17190,7 +17190,7 @@
                 "source": "Synthetic custodian closing quote"
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -17213,7 +17213,7 @@
               "currency": "EUR",
               "amount": "100.00"
             },
-            "revision": 2
+            "revision": "2"
           }
         },
         {
@@ -17236,7 +17236,7 @@
               "currency": "EUR",
               "amount": "0.00"
             },
-            "revision": 3
+            "revision": "3"
           }
         }
       ],
@@ -17399,7 +17399,7 @@
                 "source": "Synthetic EUR per USD custodian close"
               }
             },
-            "revision": 1
+            "revision": "1"
           }
         }
       ],
@@ -18203,7 +18203,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "buy-1",
               "date": "2026-01-05",
@@ -18225,7 +18225,7 @@
           "operation": "post-brokerage-dividend",
           "input": {
             "account": "juniper",
-            "revision": 2,
+            "revision": "2",
             "dividend": {
               "id": "distribution-1",
               "date": "2026-01-20",
@@ -18285,7 +18285,7 @@
                 }
               ]
             },
-            "revision": 3,
+            "revision": "3",
             "reconcileTrades": true
           }
         }
@@ -19157,7 +19157,7 @@
         {
           "operation": "save-investment-account",
           "input": {
-            "revision": 1,
+            "revision": "1",
             "account": {
               "id": "house",
               "name": "Family brokerage",
@@ -19303,7 +19303,7 @@
         {
           "operation": "save-investment-account",
           "input": {
-            "revision": 1,
+            "revision": "1",
             "account": {
               "id": "house",
               "name": "Family brokerage",
@@ -19344,7 +19344,7 @@
         {
           "operation": "save-investment-account",
           "input": {
-            "revision": 2,
+            "revision": "2",
             "account": {
               "id": "house",
               "name": "Family brokerage",
@@ -19472,7 +19472,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "juniper",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "buy-1",
               "date": "2026-01-05",
@@ -19494,7 +19494,7 @@
           "operation": "post-brokerage-dividend",
           "input": {
             "account": "juniper",
-            "revision": 2,
+            "revision": "2",
             "dividend": {
               "id": "distribution-1",
               "date": "2026-01-20",
@@ -19554,7 +19554,7 @@
                 }
               ]
             },
-            "revision": 3,
+            "revision": "3",
             "reconcileTrades": true
           }
         }
@@ -19640,7 +19640,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "house",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "second",
               "date": "2025-02-01",
@@ -19661,7 +19661,7 @@
         {
           "operation": "save-investment-account",
           "input": {
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true,
             "account": {
               "id": "house",
@@ -19814,7 +19814,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "house",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "second",
               "date": "2024-01-01",
@@ -19898,7 +19898,7 @@
                 }
               ]
             },
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true
           }
         }
@@ -19996,7 +19996,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "house",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "second",
               "date": "2024-07-01",
@@ -20080,7 +20080,7 @@
                 }
               ]
             },
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true
           }
         }
@@ -20178,7 +20178,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "house",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "second",
               "date": "2024-12-29",
@@ -20262,7 +20262,7 @@
                 }
               ]
             },
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true
           }
         }
@@ -20349,7 +20349,7 @@
         {
           "operation": "save-investment-account",
           "input": {
-            "revision": 1,
+            "revision": "1",
             "account": {
               "id": "house",
               "name": "Family brokerage",
@@ -21207,7 +21207,7 @@
                 }
               ]
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {
@@ -21386,7 +21386,7 @@
           "operation": "post-brokerage-trade",
           "input": {
             "account": "house",
-            "revision": 1,
+            "revision": "1",
             "trade": {
               "id": "second",
               "date": "2025-07-02",
@@ -21470,7 +21470,7 @@
                 }
               ]
             },
-            "revision": 2,
+            "revision": "2",
             "reconcileTrades": true
           }
         },
@@ -21664,7 +21664,7 @@
                 }
               ]
             },
-            "revision": 1
+            "revision": "1"
           }
         },
         {

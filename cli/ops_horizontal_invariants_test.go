@@ -414,3 +414,146 @@ func TestRevisionWireSchemaStringType(t *testing.T) {
 		}
 	}
 }
+
+func TestUniformRevisionSchemaType(t *testing.T) {
+	resolveLocalRef := func(root map[string]any, node map[string]any) map[string]any {
+		seen := make(map[string]bool)
+		cur := node
+		for {
+			ref, ok := cur["$ref"].(string)
+			if !ok || !strings.HasPrefix(ref, "#/$defs/") || seen[ref] {
+				return cur
+			}
+			seen[ref] = true
+			name := strings.TrimPrefix(ref, "#/$defs/")
+			defs, _ := root["$defs"].(map[string]any)
+			target, ok := defs[name].(map[string]any)
+			if !ok {
+				return cur
+			}
+			cur = target
+		}
+	}
+
+	isStringSchema := func(root map[string]any, node map[string]any) bool {
+		resolved := resolveLocalRef(root, node)
+		if gotType, ok := resolved["type"].(string); ok && gotType == "string" {
+			return true
+		}
+		if _, ok := resolved["const"].(string); ok {
+			return true
+		}
+		return false
+	}
+
+	revisionPropsChecked := 0
+	revisionsMapsChecked := 0
+
+	var walk func(opName, side, path string, root map[string]any, node any)
+	walk = func(opName, side, path string, root map[string]any, node any) {
+		obj, ok := node.(map[string]any)
+		if !ok {
+			return
+		}
+		if defs, ok := obj["$defs"].(map[string]any); ok {
+			for defName, defSchema := range defs {
+				walk(opName, side, path+"/$defs/"+defName, root, defSchema)
+			}
+		}
+		if props, ok := obj["properties"].(map[string]any); ok {
+			for propName, rawProp := range props {
+				propPath := path + "/properties/" + propName
+				// In Draft 2020-12 JSON Schema, boolean schema `false` inside a
+				// conditional/oneOf branch forbids the property in that branch.
+				if forbidden, isBool := rawProp.(bool); isBool && !forbidden {
+					continue
+				}
+				propSchema, isObj := rawProp.(map[string]any)
+				if propName == "revision" || strings.HasSuffix(propName, "Revision") {
+					revisionPropsChecked++
+					if !isObj || !isStringSchema(root, propSchema) {
+						t.Errorf("%s %s %s: revision property must have schema type == \"string\" (or string const), got %#v", opName, side, propPath, rawProp)
+					}
+				} else if strings.HasSuffix(propName, "Revisions") {
+					revisionsMapsChecked++
+					if !isObj {
+						t.Errorf("%s %s %s: revisions map property must be an object schema, got %#v", opName, side, propPath, rawProp)
+					} else {
+						resolved := resolveLocalRef(root, propSchema)
+						gotType, _ := resolved["type"].(string)
+						addl, hasAddl := resolved["additionalProperties"].(map[string]any)
+						if gotType != "object" || !hasAddl || !isStringSchema(root, addl) {
+							t.Errorf("%s %s %s: revisions map property must be type \"object\" with additionalProperties.type == \"string\", got %#v", opName, side, propPath, resolved)
+						}
+					}
+				}
+				walk(opName, side, propPath, root, rawProp)
+			}
+		}
+		if items, ok := obj["items"]; ok {
+			switch it := items.(type) {
+			case map[string]any:
+				walk(opName, side, path+"/items", root, it)
+			case []any:
+				for i, elem := range it {
+					walk(opName, side, path+"/items["+string(rune('0'+i))+"]", root, elem)
+				}
+			}
+		}
+		if addl, ok := obj["additionalProperties"].(map[string]any); ok {
+			walk(opName, side, path+"/additionalProperties", root, addl)
+		}
+		for _, kw := range []string{"oneOf", "anyOf", "allOf"} {
+			if branches, ok := obj[kw].([]any); ok {
+				for _, branch := range branches {
+					walk(opName, side, path+"/"+kw, root, branch)
+				}
+			}
+		}
+		for _, kw := range []string{"if", "then", "else", "not"} {
+			if sub, ok := obj[kw].(map[string]any); ok {
+				walk(opName, side, path+"/"+kw, root, sub)
+			}
+		}
+		if dep, ok := obj["dependentSchemas"].(map[string]any); ok {
+			for k, sub := range dep {
+				walk(opName, side, path+"/dependentSchemas/"+k, root, sub)
+			}
+		}
+	}
+
+	if len(operationDefinitions) == 0 {
+		t.Fatal("operationDefinitions is empty")
+	}
+
+	for _, op := range operationDefinitions {
+		doc, err := describeOperation(op.Name, false)
+		if err != nil {
+			t.Fatalf("describeOperation(%q): %v", op.Name, err)
+		}
+		for _, entry := range []struct {
+			side   string
+			schema schema
+		}{
+			{"request", doc.Request},
+			{"result", doc.Result},
+		} {
+			raw, err := json.Marshal(entry.schema)
+			if err != nil {
+				t.Fatalf("marshal %s %s schema: %v", op.Name, entry.side, err)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				t.Fatalf("unmarshal %s %s schema: %v", op.Name, entry.side, err)
+			}
+			walk(op.Name, entry.side, "#", decoded, decoded)
+		}
+	}
+
+	if revisionPropsChecked < 50 {
+		t.Fatalf("expected at least 50 revision properties checked across catalog, checked %d", revisionPropsChecked)
+	}
+	if revisionsMapsChecked < 5 {
+		t.Fatalf("expected at least 5 *Revisions map properties checked across catalog, checked %d", revisionsMapsChecked)
+	}
+}

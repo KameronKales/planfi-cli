@@ -39,7 +39,7 @@ def example(binary, db, disposition):
         "P1": [{"category": "work", "amount": usd(150)}]})
     claim = {"id": "trip", "payer": "Example Employer", "expense": posting("T1"),
              "claimedAmount": usd(240), "repayments": [{"posting": posting("P1"), "amount": usd(150)}]}
-    request = {"claim": claim, "revision": 0}
+    request = {"claim": claim, "revision": ""}
     saved = run("save-reimbursement-claim", request)
     assert saved == run("save-reimbursement-claim", request)
     asset = {"initialValue": usd(0), "annualAppreciationRate": 0, "monthlyContribution": usd(0)}

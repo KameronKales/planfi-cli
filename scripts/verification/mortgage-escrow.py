@@ -54,7 +54,7 @@ def example(binary, directory, escrow):
             "stocks": account, "cash": account,
             "debts": [{"name": loan, "balance": usd(1000), "rate": 0, "minPayment": usd(1)}]}
     run("create-scenario", {"scenario": "home", "plan": plan})
-    run("use-budget-cash", {"scenario": "home", "revision": 1, "action": "link", **month})
+    run("use-budget-cash", {"scenario": "home", "revision": "1", "action": "link", **month})
     query = {"scenario": "home", "months": 1, "loanLiabilities": [close]}
     receipt = run("saved-forecast-receipt", query)
     row = receipt["rows"][0]

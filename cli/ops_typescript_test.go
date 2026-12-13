@@ -282,7 +282,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		t.Skip("TypeScript compiler unavailable")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-inherited-ira", "compare-debt-payoff", "compare-debt-vs-invest", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge", "compare-retirement-strategy", "plan-529-superfunding", "project-equity-comp", "project-real-estate"} {
+	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "saved-forecast-receipt", "replay-forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-inherited-ira", "compare-debt-payoff", "compare-debt-vs-invest", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge", "compare-retirement-strategy", "plan-529-superfunding", "project-equity-comp", "project-real-estate"} {
 		var output bytes.Buffer
 		err := (cli.Config{}).Run(t.Context(), []string{"ops", "typescript", name}, nil, &output)
 		if err != nil {

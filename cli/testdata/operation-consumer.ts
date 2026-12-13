@@ -27,6 +27,11 @@ if (!save.ok) {
 const status: Selection = { action: 'status', scenario: 'demo' };
 // @ts-expect-error a linking write requires a revision
 const link: Selection = { action: 'link', scenario: 'demo' };
+const linkWithStringRevision: Selection = { action: 'link', scenario: 'demo', revision: '1', month: '2026-01' };
+// @ts-expect-error revisions on the wire are canonical strings, never numbers
+const linkWithNumericRevision: Selection = { action: 'link', scenario: 'demo', revision: 1, month: '2026-01' };
+void linkWithStringRevision;
+void linkWithNumericRevision;
 declare const forecastReply: ForecastResponse;
 if (!forecastReply.ok) {
   const source: string | undefined = forecastReply.error.source;
@@ -622,4 +627,19 @@ if (reResponse.ok) {
     const code: string = res.issues[0].code;
     void code;
   }
+}
+
+import type { Response as SavedForecastReceiptResponse } from './saved-forecast-receipt';
+import type { Request as ReplayForecastRequest } from './replay-forecast';
+declare const receiptResponse: SavedForecastReceiptResponse;
+if (receiptResponse.ok) {
+  const receiptVersion: number = receiptResponse.result.receiptVersion;
+  const scenarioRevision: string = receiptResponse.result.scenarioRevision;
+  // @ts-expect-error scenarioRevision is a canonical string token, not a number
+  const numericScenarioRevision: number = receiptResponse.result.scenarioRevision;
+  const replayReq: ReplayForecastRequest = receiptResponse.result;
+  void receiptVersion;
+  void scenarioRevision;
+  void numericScenarioRevision;
+  void replayReq;
 }

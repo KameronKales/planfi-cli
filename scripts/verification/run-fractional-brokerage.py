@@ -53,7 +53,7 @@ def main():
             print(f"Dividend ${amount}: {10+shares:g} shares, $500 cash, ${close} close, $0 external flow.")
             if shares == 0.25:
                 for revision, (sold, basis) in enumerate([(0.0625, "3.13"), (0.1875, "9.37")], start=4):
-                    fill = run("post-brokerage-trade", {"account": "juniper", "revision": revision, "trade": {
+                    fill = run("post-brokerage-trade", {"account": "juniper", "revision": str(revision), "trade": {
                         "id": f"sale-{revision}", "date": "2026-02-01", "side": "sell", "symbol": "DEMO",
                         "lotId": bought["lot"]["id"], "shares": sold, "price": usd("40.00"),
                         "commission": usd("0.00")}})

@@ -48,7 +48,7 @@ def compare(binary, database):
         ("balance-only", 0, 0, 11000, 12100),
     ]:
         account = statement(name, cash, equity)
-        run("save-investment-account", {"account": account, "revision": 0})
+        run("save-investment-account", {"account": account, "revision": ""})
         request = {"scenario": "holdings", "accountIds": [name], "months": 24,
                    "brokerageAllocation": {"cashAnnualReturn": 0}}
         result = run("forecast-with-accounts", request)
