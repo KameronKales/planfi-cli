@@ -17,10 +17,13 @@ import type {
   ForecastRequest,
   ForecastResult,
   HouseholdCurrencyReportResult,
+  HouseholdStateResult,
   OperationMap,
   OperationName,
   OperationResponse,
   Plan,
+  ReplayForecastRequest,
+  SavedForecastReceiptResult,
   SetOpeningCashRequest,
   UseBudgetCashRequest,
 } from './planfi-all';
@@ -173,8 +176,31 @@ void errCol;
 const linkStatus: UseBudgetCashRequest = { action: 'status', scenario: 'demo' };
 // @ts-expect-error linking write requires a revision
 const linkMissingRev: UseBudgetCashRequest = { action: 'link', scenario: 'demo' };
+const linkValidRev: UseBudgetCashRequest = { action: 'link', scenario: 'demo', revision: '1', month: '2026-01' };
+// @ts-expect-error revisions on the wire are canonical strings, not numbers
+const linkNumericRev: UseBudgetCashRequest = { action: 'link', scenario: 'demo', revision: 1, month: '2026-01' };
 void linkStatus;
 void linkMissingRev;
+void linkValidRev;
+void linkNumericRev;
+
+declare const householdState: HouseholdStateResult;
+const scenarioRevMap: Record<string, string> = householdState.scenarioRevisions;
+const accountRevMap: Record<string, string> = householdState.accountRevisions;
+// @ts-expect-error scenarioRevisions values are canonical string tokens
+const badScenarioRevMap: Record<string, number> = householdState.scenarioRevisions;
+void scenarioRevMap;
+void accountRevMap;
+void badScenarioRevMap;
+
+declare const savedReceipt: SavedForecastReceiptResult;
+const receiptScenarioRev: string = savedReceipt.scenarioRevision;
+const replayRequest: ReplayForecastRequest = savedReceipt;
+// @ts-expect-error scenarioRevision on ForecastReceipt is a string, not a number
+const badReceiptRev: number = savedReceipt.scenarioRevision;
+void receiptScenarioRev;
+void replayRequest;
+void badReceiptRev;
 
 // @ts-expect-error loanId and currentBalance are mutually exclusive
 const refiBoth: CompareMortgageRefinanceRequest = {

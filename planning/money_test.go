@@ -2,7 +2,9 @@ package planning
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -123,5 +125,75 @@ func TestRecomputedReceiptRequiresIndependentDigestForTrust(t *testing.T) {
 	}
 	if _, err := ReplayForecast(t.Context(), receipt); err != nil {
 		t.Fatalf("self-consistent inputs still reproduce the same rows: %v", err)
+	}
+}
+
+func TestForecastReceiptV6V7ValidationAndLegacyRejection(t *testing.T) {
+	requireSQLite(t)
+	h, err := Open(t.Context(), t.TempDir()+"/synthetic.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.CreateScenario(t.Context(), "verified", retirementFixture(50000, 100000, 5000, false)); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.ForecastWithReceipt(t.Context(), "verified", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.ReceiptVersion != 6 || receipt.ScenarioRevision != "1" {
+		t.Fatalf("receiptVersion=%d scenarioRevision=%q, want 6 and \"1\"", receipt.ReceiptVersion, receipt.ScenarioRevision)
+	}
+
+	// Empty, whitespace, and literal "0" scenarioRevision are rejected even with a recomputed digest.
+	for _, badRev := range []Revision{"", "   ", "0"} {
+		altered := receipt
+		altered.ScenarioRevision = badRev
+		altered.IntegrityDigest, err = altered.digest()
+		if err != nil {
+			t.Fatalf("digest(%q): %v", badRev, err)
+		}
+		if _, err := ReplayForecast(t.Context(), altered); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("ReplayForecast(scenarioRevision=%q) err = %v, want ErrInvalidInput", badRev, err)
+		}
+	}
+
+	// Format-mismatch errors reference receipt format 7.
+	v7WithoutSources := receipt
+	v7WithoutSources.ReceiptVersion = 7
+	if _, err := ReplayForecast(t.Context(), v7WithoutSources); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "receipt format 7") {
+		t.Fatalf("v7 without accountSources err = %v, want ErrInvalidInput mentioning receipt format 7", err)
+	}
+	v6WithBudgetCash := receipt
+	v6WithBudgetCash.BudgetCashSource = &ForecastBudgetSource{Selector: "2026-01", AsOf: "2026-01-31", Kind: "projected"}
+	if _, err := ReplayForecast(t.Context(), v6WithBudgetCash); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "receipt format 7") {
+		t.Fatalf("v6 with budgetCashSource err = %v, want ErrInvalidInput mentioning receipt format 7", err)
+	}
+
+	// Legacy v4 and v5 receipts fail deterministically with ErrIncompatibleReceipt.
+	for _, legacyVersion := range []int{4, 5} {
+		legacy := receipt
+		legacy.ReceiptVersion = legacyVersion
+		if _, err := ReplayForecast(t.Context(), legacy); !errors.Is(err, ErrIncompatibleReceipt) {
+			t.Fatalf("ReplayForecast(v%d) err = %v, want ErrIncompatibleReceipt", legacyVersion, err)
+		}
+		raw, err := json.Marshal(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["scenarioRevision"] = 1 // Legacy integer wire form
+		legacyRaw, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded ForecastReceipt
+		if err := json.Unmarshal(legacyRaw, &decoded); !errors.Is(err, ErrIncompatibleReceipt) {
+			t.Fatalf("UnmarshalJSON(v%d legacy int) err = %v, want ErrIncompatibleReceipt", legacyVersion, err)
+		}
 	}
 }

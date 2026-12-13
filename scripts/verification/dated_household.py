@@ -66,6 +66,7 @@ def example(binary, directory):
     receipt = call("saved-forecast-receipt", {**request, "expectedRevisions": {"broker": second["revision"]}})
     path = directory / "receipt.json"
     path.write_text(json.dumps(receipt), encoding="utf-8")
+    assert receipt["receiptVersion"] == 7 and receipt["scenarioRevision"] == "3"
     assert receipt["rows"][0]["netWorth"] == usd("1300.00")
     assert receipt["budgetCashSource"]["asOf"] == receipt["accountSources"][0]["asOf"] == "2024-02-29"
 

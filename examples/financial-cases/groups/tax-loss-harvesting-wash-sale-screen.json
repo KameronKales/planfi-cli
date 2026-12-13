@@ -52,7 +52,7 @@
       "operation": "post-brokerage-trade",
       "input": {
         "account": "taxable-main",
-        "revision": 1,
+        "revision": "1",
         "trade": {
           "id": "buy-1",
           "date": "2025-06-01",
@@ -74,7 +74,7 @@
       "operation": "post-brokerage-dividend",
       "input": {
         "account": "taxable-main",
-        "revision": 2,
+        "revision": "2",
         "dividend": {
           "id": "div-1",
           "date": "2026-11-20",
@@ -96,7 +96,7 @@
     {
       "operation": "save-investment-account",
       "input": {
-        "revision": 3,
+        "revision": "3",
         "reconcileTrades": true,
         "account": {
           "id": "taxable-main",

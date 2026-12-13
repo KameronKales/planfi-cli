@@ -49,7 +49,7 @@
   ],
   "input": {
     "account": "preset-taxable",
-    "revision": 1,
+    "revision": "1",
     "csvPreset": "auto",
     "statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Acquisition Date,Cost Basis\n123,Example ETF,VTI,10,$300.00,$3000.00,2020-06-15,$2100.07"
   },

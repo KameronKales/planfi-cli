@@ -32,7 +32,7 @@ def exercise(binary, db):
     original_lot = "purchase-2020"
     sending = statement("cedar", "2026-02-27", 10, 500, 300, original_lot)
     receiving = statement("alder", "2026-02-27", 0, 0, 0, None)
-    revisions = {a["id"]: run("save-investment-account", {"account": a, "revision": 0})["revision"]
+    revisions = {a["id"]: run("save-investment-account", {"account": a, "revision": ""})["revision"]
                  for a in (sending, receiving)}
     transfer = {"id": "move-four", "date": "2026-03-02", "fromAccount": "cedar", "toAccount": "alder",
                 "fromRevision": revisions["cedar"], "toRevision": revisions["alder"], "lotId": "purchase-2020",

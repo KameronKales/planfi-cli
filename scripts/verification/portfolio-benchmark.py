@@ -48,8 +48,8 @@ def exercise(binary):
         price_rate = Decimal("15.05") / Decimal("15.21") - 1
         for fee in (3, 0):
             db = Path(scratch) / f"fee-{fee}.sqlite"
-            statement(db, start, 0, 0)
-            statement(db, end, "150.50", 1)
+            statement(db, start, 0, "")
+            statement(db, end, "150.50", "1")
             deposit(db, end, 150 + fee)
             result = report(db, start, end, 15.21, 15.05, "price", "Portfolio Performance benchmark tutorial")
             comparison = result["benchmark"]
@@ -67,10 +67,10 @@ def exercise(binary):
         start, mid, end = "2024-12-31", "2025-06-30", "2025-12-31"
         for contribution in (0, 990):
             db = Path(scratch) / f"flow-{contribution}.sqlite"
-            statement(db, start, 100, 0)
-            statement(db, mid, 110, 1)
+            statement(db, start, 100, "")
+            statement(db, mid, 110, "1")
             closing = (110 + contribution) * Decimal(".90")
-            statement(db, end, closing, 2)
+            statement(db, end, closing, "2")
             if contribution:
                 deposit(db, "2025-07-01", contribution)
             result = report(db, start, end, 100, 99, "total_return", "Synthetic reinvested-income series")

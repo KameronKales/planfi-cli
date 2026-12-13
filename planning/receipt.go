@@ -39,7 +39,7 @@ type ForecastReceipt struct {
 	TaxRulesVersion  string                    `json:"taxRulesVersion"`
 	CalculatedAt     time.Time                 `json:"calculatedAt"`
 	Scenario         string                    `json:"scenario"`
-	ScenarioRevision int64                     `json:"scenarioRevision"`
+	ScenarioRevision Revision                  `json:"scenarioRevision"`
 	Months           int                       `json:"months"`
 	EffectivePlan    json.RawMessage           `json:"effectivePlan"`
 	HistorySource    string                    `json:"historySource"`
@@ -49,8 +49,8 @@ type ForecastReceipt struct {
 	Rows             []MonthBalance            `json:"rows"`
 }
 
-const forecastReceiptVersion = 4
-const inventoryReceiptVersion = 5
+const forecastReceiptVersion = 6
+const inventoryReceiptVersion = 7
 
 // Normalize raw plan and history JSON before hashing. Struct field order in the
 // typed receipt is fixed, maps are sorted by encoding/json, and array order stays
@@ -233,7 +233,7 @@ func makeForecastReceipt(ctx context.Context, inputs invest.ForecastInputs, mont
 		return ForecastReceipt{}, err
 	}
 	r := ForecastReceipt{ReceiptVersion: forecastReceiptVersion, EngineVersion: engine.Version(), TaxRulesVersion: specialist.TaxRulesInfo().RulesVersion,
-		CalculatedAt: history.AsOf, Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
+		CalculatedAt: history.AsOf, Scenario: inputs.Scenario.ID, ScenarioRevision: RevisionFromInt64(inputs.Scenario.Revision),
 		Months: months, EffectivePlan: public, HistorySource: evidence.HistorySource, History: raw,
 		RentalMarkets: history.RentalMarkets, Quotes: make(map[string]ForecastQuote, len(evidence.Quotes)), Rows: rows}
 	if len(sources) > 0 {
@@ -276,7 +276,7 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	}
 	if r.ReceiptVersion == inventoryReceiptVersion && len(r.AccountSources) == 0 ||
 		r.ReceiptVersion == forecastReceiptVersion && (len(r.AccountSources) > 0 || r.BudgetCashSource != nil) {
-		return nil, contractjson.Invalid(errors.New("account source evidence requires receipt format 5"))
+		return nil, contractjson.Invalid(errors.New("account source evidence requires receipt format 7"))
 	}
 	if err := validateMonths(r.Months); err != nil {
 		return nil, err
@@ -284,8 +284,8 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	if r.CalculatedAt.IsZero() || len(r.Rows) != r.Months+1 {
 		return nil, contractjson.Invalid(errors.New("receipt requires its calculation time and one row per projected month plus the opening row"))
 	}
-	if strings.TrimSpace(r.Scenario) == "" || r.ScenarioRevision <= 0 || strings.TrimSpace(r.HistorySource) == "" || r.Quotes == nil {
-		return nil, contractjson.Invalid(errors.New("receipt requires scenario, positive scenarioRevision, historySource and quotes"))
+	if strings.TrimSpace(r.Scenario) == "" || strings.TrimSpace(string(r.ScenarioRevision)) == "" || r.ScenarioRevision == "0" || strings.TrimSpace(r.HistorySource) == "" || r.Quotes == nil {
+		return nil, contractjson.Invalid(errors.New("receipt requires scenario, non-empty scenarioRevision, historySource and quotes"))
 	}
 	for i, row := range r.Rows {
 		if row.PurchaseLoans == nil {

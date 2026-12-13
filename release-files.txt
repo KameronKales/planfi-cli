@@ -1082,6 +1082,7 @@ planning/household_changes.go
 planning/household_changes_test.go
 cmd/planfi/bill_variance_test.go
 cmd/planfi/revision_brokerage_domains_boundary_test.go
+cmd/planfi/revision_receipts_boundary_test.go
 cmd/planfi/revision_scenarios_boundary_test.go
 examples/financial-cases/groups/bill-variance.json
 planning/household_verify.go

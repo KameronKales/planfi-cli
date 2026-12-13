@@ -374,7 +374,9 @@ def main():
         if closing != {"status": "known", "value": usd("1100.07")} or review_cash != saved_cash or saved_cash != closing["value"]:
             raise ValueError("Linked cash changed units between operations")
         capture = typed("saved-forecast-receipt", {"scenario": "base", "months": 12})
-        if capture["receiptVersion"] != 4 or not capture["integrityDigest"].startswith("sha256:") or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
+        if (capture["receiptVersion"] != 6 or capture["scenarioRevision"] != "2"
+                or not capture["integrityDigest"].startswith("sha256:")
+                or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07")):
             raise ValueError("Receipt lacks the effective canonical plan and linked cash")
         typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("10.00"),
                                    "revision": recorded["value"]["revision"]})

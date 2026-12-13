@@ -167,8 +167,8 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := receipt.Quotes["EXAMPLE"]
-	if receipt.Rows[0].NetWorth.String() != "31000.00" || len(receipt.Quotes) != 1 || mark.PriceUSD != 100 || mark.AsOf == nil || mark.Source != "local-fixture" || receipt.HistorySource != "file" || len(receipt.RentalMarkets) != 1 || receipt.EngineVersion == "" || receipt.ScenarioRevision < 1 {
-		t.Fatal(mark, receipt.Rows[0], receipt.EngineVersion)
+	if receipt.ReceiptVersion != 6 || receipt.Rows[0].NetWorth.String() != "31000.00" || len(receipt.Quotes) != 1 || mark.PriceUSD != 100 || mark.AsOf == nil || mark.Source != "local-fixture" || receipt.HistorySource != "file" || len(receipt.RentalMarkets) != 1 || receipt.EngineVersion == "" || receipt.ScenarioRevision != "1" {
+		t.Fatal(mark, receipt.Rows[0], receipt.EngineVersion, receipt.ReceiptVersion, receipt.ScenarioRevision)
 	}
 	if !strings.Contains(string(receipt.History), "0.02") {
 		t.Fatalf("custom return series missing: %s", receipt.History)
@@ -225,7 +225,7 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 	// Digest mismatches, including evidence that cannot change balances, fail replay.
 	for _, change := range []func(*planning.ForecastReceipt){
 		func(r *planning.ForecastReceipt) { r.Scenario = "different-label" },
-		func(r *planning.ForecastReceipt) { r.ScenarioRevision++ },
+		func(r *planning.ForecastReceipt) { r.ScenarioRevision = "2" },
 		func(r *planning.ForecastReceipt) { r.CalculatedAt = r.CalculatedAt.Add(time.Hour) },
 		func(r *planning.ForecastReceipt) { r.HistorySource = "different feed" },
 		func(r *planning.ForecastReceipt) { r.IntegrityDigest = "sha256:changed" },

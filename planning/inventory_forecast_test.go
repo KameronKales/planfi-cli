@@ -213,7 +213,7 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if captured.Rows[0].NetWorth.Cents() != 130000 || captured.ReceiptVersion != 5 || captured.AccountSources[0].Revision != detail.Revision || *captured.BudgetCashSource != *correct.BudgetCashSource {
+	if captured.Rows[0].NetWorth.Cents() != 130000 || captured.ReceiptVersion != 7 || captured.AccountSources[0].Revision != detail.Revision || *captured.BudgetCashSource != *correct.BudgetCashSource {
 		t.Fatal(captured.AccountSources)
 	}
 	if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(50000), opening); err != nil {
