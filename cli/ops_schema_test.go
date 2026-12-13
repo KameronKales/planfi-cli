@@ -1547,6 +1547,21 @@ func TestOperationContracts(t *testing.T) {
 	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "firstCalendarYear": 2026, "years": 1})
 	run("compare-rmd-schedule", object{"accountIds": []string{"traditional"}, "ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1})
 	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "accountIds": []string{"traditional"}, "firstCalendarYear": 2026, "years": 1, "includeSavedQcds": true})
+	charitableComplete := run("compare-charitable-giving", examples["compare-charitable-giving"]).(object)
+	if charitableComplete["status"] != "complete" {
+		t.Fatalf("expected complete compare-charitable-giving sample, got %v", charitableComplete["status"])
+	}
+	charitableUnsupported := run("compare-charitable-giving", object{
+		"firstCalendarYear":     2026,
+		"years":                 2,
+		"filingStatus":          "single",
+		"annualGiving":          object{"currency": "USD", "amount": "10000.00"},
+		"ordinaryIncome":        object{"currency": "USD", "amount": "150000.00"},
+		"requiredTaxTreatments": []string{"state_tax"},
+	}).(object)
+	if charitableUnsupported["status"] != "unsupported" {
+		t.Fatalf("expected unsupported compare-charitable-giving result, got %v", charitableUnsupported["status"])
+	}
 	run("compare-inherited-ira", object{"accountId": "traditional", "ownerBirthDate": "1950-06-15", "ownerDeathDate": "2025-07-01", "beneficiaryBirthDate": "1971-06-15", "beneficiaryClass": "surviving_spouse"})
 	debtIncomplete := run("compare-debt-payoff", object{
 		"asOf":                "2026-01-31",
