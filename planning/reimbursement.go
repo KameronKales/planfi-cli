@@ -41,13 +41,13 @@ type ReimbursementClaim struct {
 }
 type SaveReimbursementClaimRequest struct {
 	Claim    ReimbursementClaim `json:"claim"`
-	Revision int64              `json:"revision"`
+	Revision Revision           `json:"revision,omitempty"`
 	// Void retires an erroneous claim, including one whose original bank row was deleted.
 	Void bool `json:"void,omitempty"`
 }
 type SavedReimbursementClaim struct {
 	Claim    ReimbursementClaim `json:"claim"`
-	Revision int64              `json:"revision"`
+	Revision Revision           `json:"revision"`
 	Void     bool               `json:"void,omitempty"`
 	// PostingVersions binds the claim to the reviewed bank observations.
 	PostingVersions []string `json:"postingVersions,omitempty"`
@@ -223,8 +223,8 @@ func (idx claimIndex) checkExclusive(c ReimbursementClaim) error {
 func (h *Household) SaveReimbursementClaim(ctx context.Context, q SaveReimbursementClaimRequest) (SavedReimbursementClaim, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (SavedReimbursementClaim, error) {
 		var empty SavedReimbursementClaim
-		if q.Revision < 0 {
-			return empty, claimInvalid("revision must be zero or positive")
+		if err := validateCreateOrEditCounterRevision("revision", q.Revision); err != nil {
+			return empty, err
 		}
 		if err := validScenarioID(q.Claim.ID); err != nil {
 			return empty, contractjson.At("claim.id", err)
@@ -262,13 +262,27 @@ func (h *Household) SaveReimbursementClaim(ctx context.Context, q SaveReimbursem
 			return empty, err
 		}
 		record := p.ReimbursementClaims[q.Claim.ID]
-		if bytes.Equal(current, record.Document) {
-			return old, nil
+		if exists {
+			oldEncoded, err := json.Marshal(old)
+			if err != nil {
+				return empty, err
+			}
+			if bytes.Equal(current, oldEncoded) {
+				return old, nil
+			}
 		}
-		if old.Revision != q.Revision {
-			return empty, ErrRevisionConflict
+		var currentCounter int64
+		if exists {
+			currentCounter = parseCanonicalCounterRevision(old.Revision)
+			if currentCounter <= 0 {
+				return empty, errors.New("invalid stored revision counter")
+			}
 		}
-		next.Revision++
+		nextCounter, err := checkCreateOrEditCounterRevision("revision", q.Revision, currentCounter)
+		if err != nil {
+			return empty, err
+		}
+		next.Revision = RevisionFromInt64(nextCounter)
 		document, err := json.Marshal(next)
 		if err != nil {
 			return empty, err
@@ -361,7 +375,11 @@ func applyClaimReceivables(ctx context.Context, tx household.Reader, p *Plan, se
 		if err != nil {
 			return nil, err
 		}
-		sources = append(sources, InventoryForecastSource{Kind: "reimbursement-claim", AccountID: c.Claim.ID, AsOf: selection.Date, Revision: c.Revision, Amount: c.Outstanding, Target: "/reimbursementReceivable", ReconciliationRevision: Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(raw)))})
+		revCounter := parseCanonicalCounterRevision(c.Revision)
+		if revCounter <= 0 {
+			return nil, errors.New("invalid stored reimbursement claim revision")
+		}
+		sources = append(sources, InventoryForecastSource{Kind: "reimbursement-claim", AccountID: c.Claim.ID, AsOf: selection.Date, Revision: revCounter, Amount: c.Outstanding, Target: "/reimbursementReceivable", ReconciliationRevision: Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(raw)))})
 	}
 	p.ReimbursementReceivable = &r.ReviewedOutstanding
 	return sources, nil

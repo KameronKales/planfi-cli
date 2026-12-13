@@ -17,11 +17,11 @@ import (
 
 // ScenarioInfo describes one saved scenario. Revision is scoped to this scenario.
 type ScenarioInfo struct {
-	Scenario         string `json:"scenario"`
-	Name             string `json:"name"`
-	Revision         int64  `json:"revision"`
-	Archived         bool   `json:"archived"`
-	BudgetCashSource string `json:"budgetCashSource,omitempty"`
+	Scenario         string   `json:"scenario"`
+	Name             string   `json:"name"`
+	Revision         Revision `json:"revision"`
+	Archived         bool     `json:"archived"`
+	BudgetCashSource string   `json:"budgetCashSource,omitempty"`
 }
 
 type ScenarioRecord struct {
@@ -30,7 +30,7 @@ type ScenarioRecord struct {
 }
 
 func scenarioInfo(id string, h storage.ScenarioHeader) ScenarioInfo {
-	info := ScenarioInfo{Scenario: id, Name: h.Name, Revision: h.Revision, Archived: h.ArchivedAt != nil}
+	info := ScenarioInfo{Scenario: id, Name: h.Name, Revision: RevisionFromInt64(h.Revision), Archived: h.ArchivedAt != nil}
 	if h.CashSource != nil {
 		info.BudgetCashSource = *h.CashSource
 	}
@@ -103,19 +103,19 @@ func (h *Household) ExtractScenario(ctx context.Context, id string) (Plan, error
 	})
 }
 
-func scenarioAtRevision(tx household.Reader, id string, revision int64) (storage.ScenarioHeader, error) {
+func scenarioAtRevision(tx household.Reader, id string, revision Revision) (storage.ScenarioHeader, error) {
 	if err := validScenarioID(id); err != nil {
 		return storage.ScenarioHeader{}, err
 	}
-	if revision <= 0 {
-		return storage.ScenarioHeader{}, contractjson.Invalid(errors.New("revision must be positive; use the revision returned for this scenario"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return storage.ScenarioHeader{}, err
 	}
 	header, err := storage.Get[storage.ScenarioHeader](tx, storage.K("scenario", id))
 	if err != nil {
 		return header, err
 	}
-	if revision != header.Revision {
-		return header, fmt.Errorf("%w: scenario %q is now revision %d", ErrRevisionConflict, id, header.Revision)
+	if revision != RevisionFromInt64(header.Revision) {
+		return header, fmt.Errorf("%w: scenario %q is now revision %s", ErrRevisionConflict, id, RevisionFromInt64(header.Revision))
 	}
 	if header.ArchivedAt != nil {
 		return header, fmt.Errorf("%w: scenario %q is archived", ErrScenarioNotFound, id)
@@ -123,9 +123,9 @@ func scenarioAtRevision(tx household.Reader, id string, revision int64) (storage
 	return header, nil
 }
 
-// ForkScenario freezes the source's effective cash and creates an independent scenario at revision 1.
+// ForkScenario freezes the source's effective cash and creates an independent scenario at revision "1".
 // Editing the source or its Budget balance cannot rewrite the fork.
-func (h *Household) ForkScenario(ctx context.Context, source, target string, revision int64) (ScenarioInfo, error) {
+func (h *Household) ForkScenario(ctx context.Context, source, target string, revision Revision) (ScenarioInfo, error) {
 	if err := validScenarioID(target); err != nil {
 		return ScenarioInfo{}, err
 	}
@@ -136,13 +136,13 @@ func (h *Household) ForkScenario(ctx context.Context, source, target string, rev
 		if err := invest.ForkScenario(tx, source, target, time.Now().UTC()); err != nil {
 			return ScenarioInfo{}, err
 		}
-		return ScenarioInfo{Scenario: target, Name: target, Revision: 1}, nil
+		return ScenarioInfo{Scenario: target, Name: target, Revision: RevisionFromInt64(1)}, nil
 	})
 }
 
 // EditScenario changes a canonical field at a dotted path, including array positions such as earners.0.retirementAge.
 // Pass the appropriate Go value (USD for money) or json.RawMessage containing its canonical form.
-func (h *Household) EditScenario(ctx context.Context, id string, revision int64, path string, value any) (ScenarioInfo, error) {
+func (h *Household) EditScenario(ctx context.Context, id string, revision Revision, path string, value any) (ScenarioInfo, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return ScenarioInfo{}, contractjson.Invalid(err)
@@ -173,7 +173,7 @@ func (h *Household) EditScenario(ctx context.Context, id string, revision int64,
 }
 
 // ArchiveScenario hides the scenario from active selection, preserving its inputs and history.
-func (h *Household) ArchiveScenario(ctx context.Context, id string, revision int64) (ScenarioInfo, error) {
+func (h *Household) ArchiveScenario(ctx context.Context, id string, revision Revision) (ScenarioInfo, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (ScenarioInfo, error) {
 		header, err := scenarioAtRevision(tx, id, revision)
 		if err != nil {

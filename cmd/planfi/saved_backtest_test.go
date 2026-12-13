@@ -92,7 +92,7 @@ func TestSavedBacktestAccountsLinkedCashQuotesHistoryAndValidation(t *testing.T)
 	goRes, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "retire-net",
 		AccountIDs:        []string{"broker-1"},
-		ExpectedRevisions: map[string]int64{"broker-1": acct.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"broker-1": planning.RevisionFromInt64(acct.Revision)},
 		Months:            12,
 		WithdrawalMode:    "scenario_net",
 	})
@@ -133,7 +133,7 @@ func TestSavedBacktestAccountsLinkedCashQuotesHistoryAndValidation(t *testing.T)
 	constGo, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "retire-net",
 		AccountIDs:        []string{"broker-1"},
-		ExpectedRevisions: map[string]int64{"broker-1": acct.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"broker-1": planning.RevisionFromInt64(acct.Revision)},
 		Months:            12,
 	})
 	if err != nil {

@@ -72,7 +72,7 @@ func TestSpendingChoicesCLI(t *testing.T) {
 			opening := c.must(`{"as_of":"2026-03-01","cash_cents":1800000}`, "--db", db, "budget", "set-starting-cash", "-")
 			call("use-budget-cash", planning.BudgetCashRequest{Scenario: "house", Action: planning.LinkBudgetCash, Revision: complete.Revision, Month: "opening"})
 			linked := run()
-			if linked.OpeningCash != m(1800000) || linked.ObservedBaseline.DesiredAnnualSpend == nil || linked.Revision != complete.Revision+1 {
+			if linked.OpeningCash != m(1800000) || linked.ObservedBaseline.DesiredAnnualSpend == nil || linked.Revision != "2" {
 				t.Fatal(linked)
 			}
 			var receipt struct{ Revision string }

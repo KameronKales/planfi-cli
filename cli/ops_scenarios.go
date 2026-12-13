@@ -3,6 +3,10 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
+	"sort"
+	"strconv"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -21,7 +25,7 @@ type savedReceiptRequest struct {
 	Scenario              string                                 `json:"scenario"`
 	Months                int                                    `json:"months"`
 	AccountIDs            []string                               `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64                       `json:"expectedRevisions,omitempty"`
+	ExpectedRevisions     map[string]planning.Revision           `json:"expectedRevisions,omitempty"`
 	ExpectedSourceVersion *planning.ForecastSourceVersion        `json:"expectedSourceVersion,omitempty"`
 }
 
@@ -44,16 +48,16 @@ type scenarioIDRequest struct {
 }
 
 type forkScenarioRequest struct {
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	Revision int64  `json:"revision"`
+	Source   string            `json:"source"`
+	Target   string            `json:"target"`
+	Revision planning.Revision `json:"revision"`
 }
 
 type editScenarioRequest struct {
-	Scenario string          `json:"scenario"`
-	Revision int64           `json:"revision"`
-	Path     string          `json:"path"`
-	Value    json.RawMessage `json:"value"`
+	Scenario string            `json:"scenario"`
+	Revision planning.Revision `json:"revision"`
+	Path     string            `json:"path"`
+	Value    json.RawMessage   `json:"value"`
 }
 
 type compareScenariosRequest struct {
@@ -63,8 +67,32 @@ type compareScenariosRequest struct {
 }
 
 type scenarioRevisionRequest struct {
-	Scenario string `json:"scenario"`
-	Revision int64  `json:"revision"`
+	Scenario string            `json:"scenario"`
+	Revision planning.Revision `json:"revision"`
+}
+
+func legacyExpectedRevisions(expected map[string]planning.Revision) (map[string]int64, error) {
+	if len(expected) == 0 {
+		return nil, nil
+	}
+	keys := make([]string, 0, len(expected))
+	for id := range expected {
+		keys = append(keys, id)
+	}
+	sort.Strings(keys)
+	out := make(map[string]int64, len(expected))
+	for _, id := range keys {
+		rev := expected[id]
+		if rev == "" || rev == "0" {
+			return nil, contractjson.At("expectedRevisions", contractjson.At(id, errors.New("supply the observed revision")))
+		}
+		if n, err := strconv.ParseInt(string(rev), 10, 64); err == nil && n > 0 && planning.RevisionFromInt64(n) == rev {
+			out[id] = n
+		} else {
+			out[id] = math.MaxInt64
+		}
+	}
+	return out, nil
 }
 
 func dispatchScenarioOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
@@ -83,7 +111,11 @@ func dispatchScenarioOp(ctx context.Context, path, op string, raw []byte) (any, 
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
 			if q.ReimbursementClaims != nil || q.BrokerageAllocation != nil || q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{ReimbursementClaims: q.ReimbursementClaims, BrokerageAllocation: q.BrokerageAllocation, Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
+				legacyExpected, err := legacyExpectedRevisions(q.ExpectedRevisions)
+				if err != nil {
+					return nil, err
+				}
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{ReimbursementClaims: q.ReimbursementClaims, BrokerageAllocation: q.BrokerageAllocation, Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: legacyExpected, ExpectedSourceVersion: q.ExpectedSourceVersion})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})

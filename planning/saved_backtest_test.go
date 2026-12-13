@@ -228,7 +228,7 @@ func TestSavedBacktestScenarioNetAccountsAndValidation(t *testing.T) {
 	res, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "retire-net",
 		AccountIDs:        []string{"broker-1"},
-		ExpectedRevisions: map[string]int64{"broker-1": acct.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"broker-1": planning.RevisionFromInt64(acct.Revision)},
 		Months:            3,
 		WithdrawalMode:    "scenario_net",
 	})
@@ -265,7 +265,7 @@ func TestSavedBacktestScenarioNetAccountsAndValidation(t *testing.T) {
 	if _, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "retire-net",
 		AccountIDs:        []string{"broker-1"},
-		ExpectedRevisions: map[string]int64{"broker-1": acct.Revision + 1},
+		ExpectedRevisions: map[string]planning.Revision{"broker-1": planning.RevisionFromInt64(acct.Revision + 1)},
 		Months:            3,
 		WithdrawalMode:    "scenario_net",
 	}); !errors.Is(err, planning.ErrRevisionConflict) {

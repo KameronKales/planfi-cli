@@ -29,15 +29,15 @@ func TestScenarioOperationsRoundTrip(t *testing.T) {
 	}
 	r := ok("create-scenario", `{"scenario":"baseline","plan":{"years":1,"stocks":{"initialValue":{"currency":"USD","amount":"100.01"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0}}}`)
 	var created map[string]json.RawMessage
-	if json.Unmarshal(r, &created) != nil || len(created) != 2 || string(created["scenario"]) != `"baseline"` || string(created["revision"]) != "1" {
+	if json.Unmarshal(r, &created) != nil || len(created) != 2 || string(created["scenario"]) != `"baseline"` || string(created["revision"]) != `"1"` {
 		t.Fatal(string(r))
 	}
-	ok("fork-scenario", `{"source":"baseline","target":"saver","revision":1}`)
-	fail("edit-scenario", `{"scenario":"saver","revision":1,"path":"stocks.initialVal","value":{"currency":"USD","amount":"200.03"}}`, "invalid_input")
-	ok("edit-scenario", `{"scenario":"saver","revision":1,"path":"stocks.initialValue","value":{"currency":"USD","amount":"200.03"}}`)
-	fail("edit-scenario", `{"scenario":"saver","revision":1,"path":"years","value":100}`, "revision_conflict")
+	ok("fork-scenario", `{"source":"baseline","target":"saver","revision":"1"}`)
+	fail("edit-scenario", `{"scenario":"saver","revision":"1","path":"stocks.initialVal","value":{"currency":"USD","amount":"200.03"}}`, "invalid_input")
+	ok("edit-scenario", `{"scenario":"saver","revision":"1","path":"stocks.initialValue","value":{"currency":"USD","amount":"200.03"}}`)
+	fail("edit-scenario", `{"scenario":"saver","revision":"1","path":"years","value":100}`, "revision_conflict")
 	var saved planning.ScenarioRecord
-	if err := json.Unmarshal(ok("get-scenario", `{"scenario":"saver"}`), &saved); err != nil || saved.Plan.Stocks.InitialValue.Cents() != 20003 || saved.Revision != 2 {
+	if err := json.Unmarshal(ok("get-scenario", `{"scenario":"saver"}`), &saved); err != nil || saved.Plan.Stocks.InitialValue.Cents() != 20003 || saved.Revision != "2" {
 		t.Fatal(saved, err)
 	}
 	var extracted planning.Plan
@@ -48,7 +48,7 @@ func TestScenarioOperationsRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(ok("compare-scenarios", `{"baseline":"baseline","alternative":"saver","months":1}`), &comparison); err != nil || comparison.Difference.ClosingNetWorth.Cents() != 10002 {
 		t.Fatal(comparison, err)
 	}
-	ok("archive-scenario", `{"scenario":"saver","revision":2}`)
+	ok("archive-scenario", `{"scenario":"saver","revision":"2"}`)
 	fail("saved-forecast", `{"scenario":"saver","months":1}`, "not_found")
 	for _, args := range [][]string{{"data", "list"}, {"invest", "plans", "-saved"}} {
 		if raw := mustCommand(t, cfg, db, "", args...); strings.Contains(string(raw), `"saver"`) {
@@ -79,11 +79,11 @@ func TestScenarioOperationsRoundTrip(t *testing.T) {
 	copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
 	mustCommand(t, cfg, db, "", "data", "copy", copyPath)
 	var copied planning.ScenarioRecord
-	if err := json.Unmarshal(mustCommand(t, cfg, copyPath, `{"scenario":"saver"}`, "ops", "get-scenario"), &copied); err != nil || !copied.Archived || copied.Revision != 3 || copied.Plan.Stocks.InitialValue.Cents() != 20003 {
+	if err := json.Unmarshal(mustCommand(t, cfg, copyPath, `{"scenario":"saver"}`, "ops", "get-scenario"), &copied); err != nil || !copied.Archived || copied.Revision != "3" || copied.Plan.Stocks.InitialValue.Cents() != 20003 {
 		t.Fatal(copied, err)
 	}
 	var list []planning.ScenarioInfo
-	if err := json.Unmarshal(ok("list-scenarios", `{"includeArchived":true}`), &list); err != nil || len(list) != 2 || !list[1].Archived || list[1].Revision != 3 {
+	if err := json.Unmarshal(ok("list-scenarios", `{"includeArchived":true}`), &list); err != nil || len(list) != 2 || !list[1].Archived || list[1].Revision != "3" {
 		t.Fatal(list, err)
 	}
 }

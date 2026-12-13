@@ -17,7 +17,7 @@ import (
 type SavedSpendingPathsRequest struct {
 	Scenario              string                 `json:"scenario"`
 	AccountIDs            []string               `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64       `json:"expectedRevisions,omitempty"`
+	ExpectedRevisions     map[string]Revision    `json:"expectedRevisions,omitempty"`
 	ExpectedSourceVersion *ForecastSourceVersion `json:"expectedSourceVersion,omitempty"`
 	Months                int                    `json:"months"`
 	WithdrawalMode        string                 `json:"withdrawalMode,omitempty"`
@@ -36,7 +36,7 @@ func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
 	type wire struct {
 		Scenario              string                 `json:"scenario"`
 		AccountIDs            []string               `json:"accountIds,omitempty"`
-		ExpectedRevisions     map[string]int64       `json:"expectedRevisions,omitempty"`
+		ExpectedRevisions     map[string]Revision    `json:"expectedRevisions,omitempty"`
 		ExpectedSourceVersion *ForecastSourceVersion `json:"expectedSourceVersion,omitempty"`
 		Months                int                    `json:"months"`
 		WithdrawalMode        *string                `json:"withdrawalMode,omitempty"`
@@ -85,7 +85,7 @@ func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
 // with the seeded path severity assessment.
 type SavedSpendingPathsResult struct {
 	Scenario          string                    `json:"scenario"`
-	ScenarioRevision  int64                     `json:"scenarioRevision"`
+	ScenarioRevision  Revision                  `json:"scenarioRevision"`
 	CashSource        string                    `json:"cashSource"`
 	Sources           []InventoryForecastSource `json:"sources,omitempty"`
 	SourceVersion     *ForecastSourceVersion    `json:"sourceVersion,omitempty"`
@@ -141,11 +141,15 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 		err           error
 	)
 	if len(q.AccountIDs) > 0 || len(q.ExpectedRevisions) > 0 || q.ExpectedSourceVersion != nil {
+		legacyExpected, convErr := expectedRevisionsToInt64(q.ExpectedRevisions)
+		if convErr != nil {
+			return empty, convErr
+		}
 		var invResult InventoryForecastResult
 		inputs, invResult, err = h.inventoryInputs(ctx, InventoryForecastRequest{
 			Scenario:              q.Scenario,
 			AccountIDs:            q.AccountIDs,
-			ExpectedRevisions:     q.ExpectedRevisions,
+			ExpectedRevisions:     legacyExpected,
 			ExpectedSourceVersion: q.ExpectedSourceVersion,
 			Months:                projectMonths,
 		}, &evidence)
@@ -305,7 +309,7 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 	}
 	return SavedSpendingPathsResult{
 		Scenario:          inputs.Scenario.ID,
-		ScenarioRevision:  inputs.Scenario.Revision,
+		ScenarioRevision:  RevisionFromInt64(inputs.Scenario.Revision),
 		CashSource:        cashSource,
 		Sources:           sources,
 		SourceVersion:     sourceVersion,

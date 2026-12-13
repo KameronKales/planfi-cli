@@ -78,6 +78,39 @@ func (r *Revision) UnmarshalJSON(data []byte) error {
 	}
 }
 
+// parseCanonicalCounterRevision parses a canonical positive base-10 counter revision.
+// Non-canonical strings (empty, "0", leading zeros, negative, non-numeric, overflow)
+// return 0.
+func parseCanonicalCounterRevision(rev Revision) int64 {
+	n, err := strconv.ParseInt(string(rev), 10, 64)
+	if err != nil || n <= 0 || RevisionFromInt64(n) != rev {
+		return 0
+	}
+	return n
+}
+
+// expectedRevisionsToInt64 validates a map of expected counter revisions and bridges
+// them to legacy int64 callers until InventoryForecastRequest.ExpectedRevisions is migrated.
+// Non-canonical opaque tokens map to math.MaxInt64 so downstream equality checks fail with
+// ErrRevisionConflict rather than silently matching.
+func expectedRevisionsToInt64(expected map[string]Revision) (map[string]int64, error) {
+	if err := validateExpectedRevisions("expectedRevisions", expected); err != nil {
+		return nil, err
+	}
+	if len(expected) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]int64, len(expected))
+	for id, rev := range expected {
+		if n := parseCanonicalCounterRevision(rev); n > 0 {
+			out[id] = n
+		} else {
+			out[id] = math.MaxInt64
+		}
+	}
+	return out, nil
+}
+
 // validateCreateOrEditCounterRevision validates a revision token for counter-backed
 // create-or-edit operations. Empty "" (from omitted field, "", or legacy JSON 0)
 // means create; literal string "0" is rejected with ErrInvalidInput at /<field>;

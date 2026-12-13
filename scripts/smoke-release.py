@@ -364,8 +364,8 @@ def main():
                     if usd(f"{native[source]:.2f}") != row[target]:
                         raise ValueError(f"Forecasts differ in {target} at month {row['month']}")
         typed("create-scenario", {"scenario": "base", "plan": sample["plan"]})
-        link = typed("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02", "revision": 1})
-        if link != {"revision": 2, "scenario": "base", "linked": True, "observation": {"status": "known", "value": {
+        link = typed("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02", "revision": "1"})
+        if link != {"revision": "2", "scenario": "base", "linked": True, "observation": {"status": "known", "value": {
                 "kind": "projected", "selector": "2024-02", "asOf": "2024-02-29", "amount": usd("1100.07")}}}:
             raise ValueError("Budget link lost its dated cash evidence")
         closing = typed("budget-month", period)["closing"]

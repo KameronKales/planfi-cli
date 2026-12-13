@@ -573,7 +573,7 @@ func TestMCPStorageLayerReadOnlyEnforcement(t *testing.T) {
 	}
 	if _, err := hSQLite.UseBudgetCash(ctx, planning.BudgetCashRequest{
 		Scenario: "default",
-		Revision: 1,
+		Revision: "1",
 		Action:   planning.LinkBudgetCash,
 		Month:    "opening",
 	}); !errors.Is(err, planning.ErrWriteNotPermitted) {
