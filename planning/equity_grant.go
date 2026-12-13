@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -61,10 +60,10 @@ func (g *EquityGrant) UnmarshalJSON(raw []byte) error {
 }
 
 // SaveEquityGrantRequest creates or updates an equity grant with optimistic revision locking.
-// Revision 0 creates a new grant at revision 1; a positive revision must match the stored revision.
+// An empty revision creates a new grant at revision "1"; a non-empty revision must match the stored revision.
 type SaveEquityGrantRequest struct {
 	Grant    EquityGrant `json:"grant"`
-	Revision int64       `json:"revision,omitempty"`
+	Revision Revision    `json:"revision,omitempty"`
 }
 
 func (q *SaveEquityGrantRequest) UnmarshalJSON(raw []byte) error {
@@ -75,7 +74,7 @@ func (q *SaveEquityGrantRequest) UnmarshalJSON(raw []byte) error {
 // EquityGrantRecord pairs a stored equity grant with its monotonic revision.
 type EquityGrantRecord struct {
 	Grant    EquityGrant `json:"grant"`
-	Revision int64       `json:"revision"`
+	Revision Revision    `json:"revision"`
 }
 
 func (r *EquityGrantRecord) UnmarshalJSON(raw []byte) error {
@@ -372,7 +371,7 @@ func (r equityGrantStoredRecord) decode(id string) (EquityGrantRecord, error) {
 	if err != nil {
 		return EquityGrantRecord{}, err
 	}
-	return EquityGrantRecord{Grant: normalized, Revision: r.Revision}, nil
+	return EquityGrantRecord{Grant: normalized, Revision: RevisionFromInt64(r.Revision)}, nil
 }
 
 func readEquityGrant(tx household.Reader, id string) (EquityGrantRecord, error) {
@@ -405,8 +404,8 @@ func (f EquityGrantFilter) matches(g EquityGrant) bool {
 // SaveEquityGrant creates or updates a household equity grant using optimistic revision locking.
 // Archived grants cannot be edited via SaveEquityGrant.
 func (h *Household) SaveEquityGrant(ctx context.Context, req SaveEquityGrantRequest) (EquityGrantRecord, error) {
-	if req.Revision < 0 || req.Revision == math.MaxInt64 {
-		return EquityGrantRecord{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
+	if err := validateCreateOrEditCounterRevision("revision", req.Revision); err != nil {
+		return EquityGrantRecord{}, err
 	}
 	if req.Grant.Archived {
 		return EquityGrantRecord{}, contractjson.At("grant", contractjson.At("archived", errors.New("archived is read-only on save; use archive-equity-grant")))
@@ -425,8 +424,15 @@ func (h *Household) SaveEquityGrant(ctx context.Context, req SaveEquityGrantRequ
 		if err != nil && !errors.Is(err, household.ErrNotFound) {
 			return EquityGrantRecord{}, err
 		}
-		if old.Revision != req.Revision {
-			return EquityGrantRecord{}, fmt.Errorf("%w: equity grant %q is at revision %d", ErrRevisionConflict, grant.ID, old.Revision)
+		nextRev, err := checkCreateOrEditCounterRevision("revision", req.Revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				if old.Revision == 0 {
+					return EquityGrantRecord{}, fmt.Errorf("%w: equity grant %q does not exist", ErrRevisionConflict, grant.ID)
+				}
+				return EquityGrantRecord{}, fmt.Errorf("%w: equity grant %q is at revision %s", ErrRevisionConflict, grant.ID, RevisionFromInt64(old.Revision))
+			}
+			return EquityGrantRecord{}, err
 		}
 		if old.Revision > 0 {
 			prior, err := old.decode(grant.ID)
@@ -437,12 +443,11 @@ func (h *Household) SaveEquityGrant(ctx context.Context, req SaveEquityGrantRequ
 				return EquityGrantRecord{}, contractjson.At("grant", contractjson.At("id", fmt.Errorf("cannot edit archived equity grant %q", grant.ID)))
 			}
 		}
-		nextRev := old.Revision + 1
 		stored := equityGrantStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return EquityGrantRecord{}, err
 		}
-		return EquityGrantRecord{Grant: grant, Revision: nextRev}, nil
+		return EquityGrantRecord{Grant: grant, Revision: RevisionFromInt64(nextRev)}, nil
 	})
 }
 
@@ -489,12 +494,12 @@ func (h *Household) ListEquityGrants(ctx context.Context, filter EquityGrantFilt
 }
 
 // ArchiveEquityGrant marks an active equity grant archived at its observed revision.
-func (h *Household) ArchiveEquityGrant(ctx context.Context, id string, revision int64) (EquityGrantRecord, error) {
+func (h *Household) ArchiveEquityGrant(ctx context.Context, id string, revision Revision) (EquityGrantRecord, error) {
 	if !equitySlugRe.MatchString(id) {
 		return EquityGrantRecord{}, contractjson.At("id", errors.New("id must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
 	}
-	if revision < 1 || revision == math.MaxInt64 {
-		return EquityGrantRecord{}, contractjson.At("revision", errors.New("supply the observed equity grant revision"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return EquityGrantRecord{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (EquityGrantRecord, error) {
 		key := storage.K(equityGrantCollection, id)
@@ -505,8 +510,12 @@ func (h *Household) ArchiveEquityGrant(ctx context.Context, id string, revision 
 			}
 			return EquityGrantRecord{}, err
 		}
-		if old.Revision != revision {
-			return EquityGrantRecord{}, fmt.Errorf("%w: equity grant %q is at revision %d", ErrRevisionConflict, id, old.Revision)
+		nextRev, err := checkRequiredCounterRevision("revision", revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return EquityGrantRecord{}, fmt.Errorf("%w: equity grant %q is at revision %s", ErrRevisionConflict, id, RevisionFromInt64(old.Revision))
+			}
+			return EquityGrantRecord{}, err
 		}
 		prior, err := old.decode(id)
 		if err != nil {
@@ -520,11 +529,10 @@ func (h *Household) ArchiveEquityGrant(ctx context.Context, id string, revision 
 		if err != nil {
 			return EquityGrantRecord{}, err
 		}
-		nextRev := old.Revision + 1
 		stored := equityGrantStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return EquityGrantRecord{}, err
 		}
-		return EquityGrantRecord{Grant: prior.Grant, Revision: nextRev}, nil
+		return EquityGrantRecord{Grant: prior.Grant, Revision: RevisionFromInt64(nextRev)}, nil
 	})
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -36,11 +35,11 @@ func (r *HSAReceipt) UnmarshalJSON(raw []byte) error {
 }
 
 // SaveHSAReceiptRequest creates or updates a household HSA receipt with
-// optimistic revision locking. Revision 0 creates a new receipt at revision 1;
-// a positive revision must match the stored revision.
+// optimistic revision locking. An empty revision creates a new receipt at
+// revision "1"; a non-empty revision must match the stored revision.
 type SaveHSAReceiptRequest struct {
 	Receipt  HSAReceipt `json:"receipt"`
-	Revision int64      `json:"revision,omitempty"`
+	Revision Revision   `json:"revision,omitempty"`
 }
 
 func (q *SaveHSAReceiptRequest) UnmarshalJSON(raw []byte) error {
@@ -52,7 +51,7 @@ func (q *SaveHSAReceiptRequest) UnmarshalJSON(raw []byte) error {
 // and derived unreimbursed amount (amount minus reimbursedAmount).
 type HSAReceiptRecord struct {
 	Receipt            HSAReceipt `json:"receipt"`
-	Revision           int64      `json:"revision"`
+	Revision           Revision   `json:"revision"`
 	UnreimbursedAmount USD        `json:"unreimbursedAmount"`
 }
 
@@ -148,7 +147,7 @@ func (r hsaReceiptStoredRecord) decode(id string) (HSAReceiptRecord, error) {
 	}
 	return HSAReceiptRecord{
 		Receipt:            normalized,
-		Revision:           r.Revision,
+		Revision:           RevisionFromInt64(r.Revision),
 		UnreimbursedAmount: unreimbursed,
 	}, nil
 }
@@ -172,8 +171,8 @@ func (f HSAReceiptFilter) matches(rec HSAReceiptRecord) bool {
 // satisfy serviceDate >= account.openedOn under IRC §223(d)(2). Archived
 // receipts cannot be edited via SaveHSAReceipt.
 func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptRequest) (HSAReceiptRecord, error) {
-	if req.Revision < 0 || req.Revision == math.MaxInt64 {
-		return HSAReceiptRecord{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
+	if err := validateCreateOrEditCounterRevision("revision", req.Revision); err != nil {
+		return HSAReceiptRecord{}, err
 	}
 	if req.Receipt.Archived {
 		return HSAReceiptRecord{}, contractjson.At("receipt", contractjson.At("archived", errors.New("archived is read-only on save; use archive-hsa-receipt")))
@@ -192,8 +191,15 @@ func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptReques
 		if err != nil && !errors.Is(err, household.ErrNotFound) {
 			return HSAReceiptRecord{}, err
 		}
-		if old.Revision != req.Revision {
-			return HSAReceiptRecord{}, fmt.Errorf("%w: HSA receipt %q is at revision %d", ErrRevisionConflict, receipt.ID, old.Revision)
+		nextRev, err := checkCreateOrEditCounterRevision("revision", req.Revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				if old.Revision == 0 {
+					return HSAReceiptRecord{}, fmt.Errorf("%w: HSA receipt %q does not exist", ErrRevisionConflict, receipt.ID)
+				}
+				return HSAReceiptRecord{}, fmt.Errorf("%w: HSA receipt %q is at revision %s", ErrRevisionConflict, receipt.ID, RevisionFromInt64(old.Revision))
+			}
+			return HSAReceiptRecord{}, err
 		}
 		if old.Revision > 0 {
 			prior, err := old.decode(receipt.ID)
@@ -227,14 +233,13 @@ func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptReques
 			return HSAReceiptRecord{}, contractjson.At("receipt", contractjson.At("serviceDate", fmt.Errorf("serviceDate %s precedes HSA account %q establishment date %s (IRC §223(d)(2))", receipt.ServiceDate, receipt.HSAAccountID, detail.Account.OpenedOn)))
 		}
 
-		nextRev := old.Revision + 1
 		stored := hsaReceiptStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return HSAReceiptRecord{}, err
 		}
 		return HSAReceiptRecord{
 			Receipt:            receipt,
-			Revision:           nextRev,
+			Revision:           RevisionFromInt64(nextRev),
 			UnreimbursedAmount: unreimbursed,
 		}, nil
 	})
@@ -273,12 +278,12 @@ func (h *Household) ListHSAReceipts(ctx context.Context, filter HSAReceiptFilter
 }
 
 // ArchiveHSAReceipt marks an active HSA receipt archived at its observed revision.
-func (h *Household) ArchiveHSAReceipt(ctx context.Context, id string, revision int64) (HSAReceiptRecord, error) {
+func (h *Household) ArchiveHSAReceipt(ctx context.Context, id string, revision Revision) (HSAReceiptRecord, error) {
 	if !equitySlugRe.MatchString(id) {
 		return HSAReceiptRecord{}, contractjson.At("id", errors.New("id must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
 	}
-	if revision < 1 || revision == math.MaxInt64 {
-		return HSAReceiptRecord{}, contractjson.At("revision", errors.New("supply the observed HSA receipt revision"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return HSAReceiptRecord{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (HSAReceiptRecord, error) {
 		key := storage.K(hsaReceiptCollection, id)
@@ -289,8 +294,12 @@ func (h *Household) ArchiveHSAReceipt(ctx context.Context, id string, revision i
 			}
 			return HSAReceiptRecord{}, err
 		}
-		if old.Revision != revision {
-			return HSAReceiptRecord{}, fmt.Errorf("%w: HSA receipt %q is at revision %d", ErrRevisionConflict, id, old.Revision)
+		nextRev, err := checkRequiredCounterRevision("revision", revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return HSAReceiptRecord{}, fmt.Errorf("%w: HSA receipt %q is at revision %s", ErrRevisionConflict, id, RevisionFromInt64(old.Revision))
+			}
+			return HSAReceiptRecord{}, err
 		}
 		prior, err := old.decode(id)
 		if err != nil {
@@ -304,14 +313,13 @@ func (h *Household) ArchiveHSAReceipt(ctx context.Context, id string, revision i
 		if err != nil {
 			return HSAReceiptRecord{}, err
 		}
-		nextRev := old.Revision + 1
 		stored := hsaReceiptStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return HSAReceiptRecord{}, err
 		}
 		return HSAReceiptRecord{
 			Receipt:            prior.Receipt,
-			Revision:           nextRev,
+			Revision:           RevisionFromInt64(nextRev),
 			UnreimbursedAmount: prior.UnreimbursedAmount,
 		}, nil
 	})

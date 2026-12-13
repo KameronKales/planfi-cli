@@ -44,13 +44,13 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			e := planning.Entry{ID: "transit", Name: "Transit", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-11-04", Amount: planning.USDFromCents(12550)}
 			budgetRevision, err := h.SaveEntry(ctx, e, "")
 			ok(err)
-			account := func(id string, cents int64, rev int64) {
+			account := func(id string, cents int64, rev planning.Revision) {
 				t.Helper()
 				_, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Revision: rev, Account: planning.InvestmentAccount{ID: id, Name: id, Kind: "brokerage", Institution: "Example", Owners: []string{id}, AsOf: "2026-11-30", Balance: planning.KnownBalance(planning.USDFromCents(cents))}})
 				ok(err)
 			}
-			account("robin", 25125, 0)
-			account("wren", 39975, 0)
+			account("robin", 25125, "")
+			account("wren", 39975, "")
 			q := planning.InventoryForecastRequest{Scenario: "river", Months: 2, AccountIDs: []string{"robin", "wren"}}
 			preview := func() planning.InventoryForecastResult {
 				t.Helper()
@@ -73,7 +73,7 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			if independent.SourceVersion.BudgetCashRevision != "" {
 				t.Fatal("unlinked scenario has a Budget source")
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "river", Revision: planning.RevisionFromInt64(independent.ScenarioRevision), Action: planning.LinkBudgetCash, Month: "2026-11"})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "river", Revision: independent.ScenarioRevision, Action: planning.LinkBudgetCash, Month: "2026-11"})
 			ok(err)
 			stale()
 			original := preview()
@@ -82,7 +82,7 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			}
 			receipt, err := h.ForecastWithAccountsReceipt(ctx, q)
 			ok(err)
-			account("unselected", 9999, 0)
+			account("unselected", 9999, "")
 			slices.Reverse(q.AccountIDs)
 			_, err = h.ForecastWithAccounts(ctx, q)
 			ok(err)
@@ -95,10 +95,10 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			}
 			_, err = h.ForecastWithAccountsReceipt(ctx, q)
 			ok(err)
-			account("robin", 25125, 1)
+			account("robin", 25125, "1")
 			stale()
 			refreshed := preview()
-			_, err = h.EditScenario(ctx, "river", planning.RevisionFromInt64(refreshed.ScenarioRevision), "inflationRate", 0.031)
+			_, err = h.EditScenario(ctx, "river", refreshed.ScenarioRevision, "inflationRate", 0.031)
 			ok(err)
 			stale()
 			preview()

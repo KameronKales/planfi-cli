@@ -113,16 +113,19 @@ func (q StatementQuote) usdPerUnit(currency, asOf string) (*big.Rat, error) {
 // eligible date, breaking a same-date tie by the later observation revision.
 func valuationAsOf(history []InvestmentAccountDetail, date string) (InvestmentAccountDetail, bool) {
 	var latest InvestmentAccountDetail
+	var latestRev int64
 	for _, d := range history {
 		at := d.Account.AsOf
 		if at == "" || at > date || at < latest.Account.AsOf {
 			continue
 		}
-		if at != latest.Account.AsOf || d.Revision > latest.Revision {
+		dRev := parseCanonicalCounterRevision(d.Revision)
+		if at != latest.Account.AsOf || dRev > latestRev {
 			latest = d
+			latestRev = dRev
 		}
 	}
-	return latest, latest.Revision != 0
+	return latest, latest.Revision != ""
 }
 
 // Active ISO 4217 codes with numeric minor units, SIX List One, 2026-09-17.

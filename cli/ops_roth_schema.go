@@ -21,7 +21,7 @@ func rothConversionContractSchema(root schema, request bool) {
 		}
 		fields["expectedRevisions"] = schema{
 			"type":                 "object",
-			"additionalProperties": schema{"type": "integer"},
+			"additionalProperties": schema{"type": "string", "minLength": 1},
 		}
 		fields["sourceId"] = schema{"type": "string", "minLength": 1}
 		fields["destinationId"] = schema{"type": "string", "minLength": 1}

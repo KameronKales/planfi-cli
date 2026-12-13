@@ -241,7 +241,7 @@ type householdChangesParitySnapshot struct {
 	ReferenceCount     int
 	ReviewsCount       int
 	ScenarioRevisions  map[string]planning.Revision
-	AccountRevisions   map[string]int64
+	AccountRevisions   map[string]planning.Revision
 	ReportingCurrency  string
 	LatestQuoteAsOf    *time.Time
 }

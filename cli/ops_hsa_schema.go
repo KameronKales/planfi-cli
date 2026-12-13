@@ -235,7 +235,7 @@ func hsaReceiptObjectSchema(saveRequest bool) schema {
 func hsaReceiptRecordSchema(target schema) {
 	fields := target["properties"].(schema)
 	fields["receipt"] = hsaReceiptObjectSchema(false)
-	fields["revision"] = schema{"type": "integer", "minimum": 1}
+	fields["revision"] = schema{"type": "string", "minLength": 1}
 	fields["unreimbursedAmount"] = nonNegativeUSDSchema()
 }
 
@@ -253,13 +253,13 @@ func hsaReceiptContractSchema(root schema, name string, request bool) {
 	switch name {
 	case "save-hsa-receipt":
 		fields["receipt"] = hsaReceiptObjectSchema(true)
-		fields["revision"] = schema{"type": "integer", "minimum": 0}
+		fields["revision"] = schema{"type": "string"}
 	case "list-hsa-receipts":
 		fields["hsaAccountId"] = schema{"type": "string", "minLength": 1}
 		fields["unreimbursedOnly"] = schema{"type": "boolean"}
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-hsa-receipt":
 		fields["id"] = schema{"type": "string", "pattern": hsaReceiptSlugPattern}
-		fields["revision"] = schema{"type": "integer", "minimum": 1}
+		fields["revision"] = schema{"type": "string", "minLength": 1}
 	}
 }

@@ -124,7 +124,7 @@ func TestHSAReceiptEstablishmentDateCliffAndValidation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected serviceDate == openedOn to succeed, got %v", err)
 			}
-			if rec.Revision != 1 || rec.Receipt.Provider != "First Day Clinic" || rec.Receipt.Description != "Initial lab panel" ||
+			if rec.Revision != "1" || rec.Receipt.Provider != "First Day Clinic" || rec.Receipt.Description != "Initial lab panel" ||
 				rec.UnreimbursedAmount.Cents() != 42550 {
 				t.Fatalf("unexpected saved receipt: %+v", rec)
 			}
@@ -233,7 +233,7 @@ func TestHSAReceiptEstablishmentDateCliffAndValidation(t *testing.T) {
 					ReimbursedOn:     "2020-04-01",
 				},
 			})
-			if err != nil || partial.Revision != 2 || partial.UnreimbursedAmount.Cents() != 30000 {
+			if err != nil || partial.Revision != "2" || partial.UnreimbursedAmount.Cents() != 30000 {
 				t.Fatalf("partial reimbursement update failed: %+v (%v)", partial, err)
 			}
 			unreimbList, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{HSAAccountID: "hsa-dated", UnreimbursedOnly: true})
@@ -253,7 +253,7 @@ func TestHSAReceiptEstablishmentDateCliffAndValidation(t *testing.T) {
 					ReimbursedOn:     "2020-05-01",
 				},
 			})
-			if err != nil || full.Revision != 3 || full.UnreimbursedAmount.Cents() != 0 {
+			if err != nil || full.Revision != "3" || full.UnreimbursedAmount.Cents() != 0 {
 				t.Fatalf("full reimbursement update failed: %+v (%v)", full, err)
 			}
 			unreimbAfterFull, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{HSAAccountID: "hsa-dated", UnreimbursedOnly: true})

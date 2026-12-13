@@ -956,7 +956,7 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 	savedOverlayRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
 		Scenario:          "baseline",
 		AccountIDs:        []string{"traditional", "roth"},
-		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
 		SourceID:          "traditional",
 		DestinationID:     "roth",
 		Month:             1,
@@ -992,7 +992,7 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 	overlayWireReq := planning.RothConversionComparisonRequest{
 		Scenario:          "baseline",
 		AccountIDs:        []string{"traditional", "roth"},
-		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
 		SourceID:          "traditional",
 		DestinationID:     "roth",
 		Month:             1,
@@ -1018,13 +1018,13 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(usd(t, "14321.09")),
 		},
 	})
-	if err != nil || tradRev2.Revision != 2 {
+	if err != nil || tradRev2.Revision != "2" {
 		t.Fatalf("SaveInvestmentAccount rev2: %+v (%v)", tradRev2, err)
 	}
 	_, err = h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
 		Scenario:          "baseline",
 		AccountIDs:        []string{"traditional", "roth"},
-		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
 		SourceID:          "traditional",
 		DestinationID:     "roth",
 		Month:             1,
@@ -1038,7 +1038,7 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 	freshOverlayRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
 		Scenario:          "baseline",
 		AccountIDs:        []string{"traditional", "roth"},
-		ExpectedRevisions: map[string]int64{"traditional": tradRev2.Revision, "roth": rothRev1.Revision},
+		ExpectedRevisions: map[string]planning.Revision{"traditional": tradRev2.Revision, "roth": rothRev1.Revision},
 		SourceID:          "traditional",
 		DestinationID:     "roth",
 		Month:             1,
@@ -1063,7 +1063,7 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		},
 		{
 			name:    "plan + expectedRevisions",
-			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]int64{"traditional": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]planning.Revision{"traditional": "1"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
 			pointer: "/expectedRevisions",
 		},
 		{
@@ -1083,12 +1083,12 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		},
 		{
 			name:    "scenario + expectedRevisions without accountIds",
-			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", ExpectedRevisions: map[string]int64{"traditional": 2}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", ExpectedRevisions: map[string]planning.Revision{"traditional": "2"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
 			pointer: "/expectedRevisions",
 		},
 		{
 			name:    "scenario + unselected expectedRevisions key",
-			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{"traditional"}, ExpectedRevisions: map[string]int64{"roth": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{"traditional"}, ExpectedRevisions: map[string]planning.Revision{"roth": "1"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
 			pointer: "/expectedRevisions",
 		},
 	} {
@@ -1110,7 +1110,7 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		},
 		{
 			name:    "standalone plan + expectedRevisions",
-			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]int64{"traditional": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]planning.Revision{"traditional": "1"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
 			pointer: "/expectedRevisions",
 		},
 	} {

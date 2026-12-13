@@ -451,7 +451,7 @@ func TestOFXInvestmentSGMLAndXMLEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import OFX 1.02: %v", err)
 	}
-	if !imp.Ready || imp.AppliedCount != 7 || imp.DuplicateCount != 0 || imp.Revision != 9 {
+	if !imp.Ready || imp.AppliedCount != 7 || imp.DuplicateCount != 0 || imp.Revision != "9" {
 		t.Fatalf("unexpected OFX import result: %+v", imp)
 	}
 	// Independently derived lot relief checks:
@@ -524,7 +524,7 @@ func TestOFXInvestmentSGMLAndXMLEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import overlapping OFX 2.20 XML: %v", err)
 	}
-	if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 2 || ovImp.Revision != 10 {
+	if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 2 || ovImp.Revision != "10" {
 		t.Fatalf("unexpected overlapping OFX 2.20 XML result: %+v", ovImp)
 	}
 	if ovImp.Rows[0].Status != "duplicate" || ovImp.Rows[1].Status != "duplicate" || ovImp.Rows[2].Status != "new" {
@@ -788,7 +788,7 @@ func TestOFXInvestmentPositionReconciliationStates(t *testing.T) {
 	// Stale revision on position-only statement must still fail with ErrRevisionConflict.
 	_, err = h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
 		Account:   acct.Account.ID,
-		Revision:  acct.Revision + 1,
+		Revision:  "99",
 		Statement: posOnlyOFX,
 	})
 	if !errors.Is(err, planning.ErrRevisionConflict) {
@@ -952,7 +952,7 @@ func TestOFXInvestmentExclusionsAndDoSBounds(t *testing.T) {
 			assertInvalidPointer(t, err, "/statement")
 			after, getErr := h.InvestmentAccount(ctx, acct.Account.ID)
 			if getErr != nil || after.Revision != acct.Revision {
-				t.Fatalf("expected zero persisted writes on directive rejection: rev=%d->%d err=%v", acct.Revision, after.Revision, getErr)
+				t.Fatalf("expected zero persisted writes on directive rejection: rev=%s->%s err=%v", acct.Revision, after.Revision, getErr)
 			}
 		})
 	}

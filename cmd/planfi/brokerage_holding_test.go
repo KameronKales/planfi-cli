@@ -101,7 +101,7 @@ func TestReplaysPreHoldingPeriodReceipt(t *testing.T) {
 	if err := json.Unmarshal(original.Execution, &receipt); err != nil {
 		t.Fatal(err)
 	}
-	retried, err := h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{Account: "legacy", Revision: 2, Trade: receipt.Trade})
+	retried, err := h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{Account: "legacy", Revision: "2", Trade: receipt.Trade})
 	if err != nil {
 		t.Fatal(err)
 	}

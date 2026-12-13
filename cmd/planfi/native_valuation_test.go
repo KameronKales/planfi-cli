@@ -72,21 +72,21 @@ func testNativeStatementHistory(t *testing.T, h *planning.Household, target stri
 	check(h, "2026-03-31", 1000, 1, 2)
 	q.Account.AsOf = "2026-04-30"
 	q.NativeStatement = &planning.NativeStatementBalance{Currency: "EUR", Amount: "0.00"}
-	q.Revision = 3
+	q.Revision = "3"
 	save(q)
 	check(h, "2026-04-30", 1000, 0, 2)
 	q.Account.AsOf = "2026-03-31" // Later-recorded correction to March only.
 	correction := quote
 	correction.BaseCurrency, correction.QuoteCurrency, correction.Rate = "USD", "EUR", "0.90"
 	q.NativeStatement = &planning.NativeStatementBalance{Currency: "EUR", Amount: "100.00", Quote: &correction}
-	q.Revision = 4
+	q.Revision = "4"
 	save(q)
 	check(h, "2026-03-31", 12111, 0, 2)
 	check(h, "2026-04-30", 1000, 0, 2)
 	if _, err = h.SaveInvestmentAccount(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
 		t.Fatal(err)
 	}
-	q.Revision = 5
+	q.Revision = "5"
 	q.Account.Balance = planning.KnownBalance(usd(12001))
 	if _, err = h.SaveInvestmentAccount(ctx, q); err == nil {
 		t.Fatal("conflicting USD value accepted")

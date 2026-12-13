@@ -35,7 +35,7 @@ type HouseholdState struct {
 	Scenarios         DomainState         `json:"scenarios"`
 	ScenarioRevisions map[string]Revision `json:"scenarioRevisions"`
 	Accounts          DomainState         `json:"accounts"`
-	AccountRevisions  map[string]int64    `json:"accountRevisions"`
+	AccountRevisions  map[string]Revision `json:"accountRevisions"`
 	Quotes            DomainState         `json:"quotes"`
 	LatestQuoteAsOf   *time.Time          `json:"latestQuoteAsOf,omitempty"`
 	Currency          DomainState         `json:"currency"`
@@ -170,7 +170,7 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	var err error
 	state := HouseholdState{
 		ScenarioRevisions: map[string]Revision{},
-		AccountRevisions:  map[string]int64{},
+		AccountRevisions:  map[string]Revision{},
 	}
 
 	// Partition v1/budget records into Budget, Bank, Envelopes, and Loans domains.
@@ -229,7 +229,7 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 			return HouseholdState{}, err
 		}
 		if len(row.Parts) > 0 {
-			state.AccountRevisions[row.Parts[0]] = rec.Revision
+			state.AccountRevisions[row.Parts[0]] = RevisionFromInt64(rec.Revision)
 		}
 	}
 	for _, collection := range []string{"valuation", "investflow"} {

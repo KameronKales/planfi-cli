@@ -61,7 +61,7 @@ func TestFractionalBrokerageAcrossStores(t *testing.T) {
 			d, err := h.PostBrokerageDividend(ctx, payment)
 			check(err)
 			lot := d.Account.Holdings[2]
-			if d.Revision != 3 || d.Dividend.CashChange.Cents() != 0 || lot.Lot.Quantity().String() != "0.25" || lot.CostBasis.Cents() != 1250 || lot.Lot.Acquired != payment.Dividend.Date {
+			if d.Revision != "3" || d.Dividend.CashChange.Cents() != 0 || lot.Lot.Quantity().String() != "0.25" || lot.CostBasis.Cents() != 1250 || lot.Lot.Acquired != payment.Dividend.Date {
 				t.Fatal(d)
 			}
 			conflict := payment
@@ -100,14 +100,14 @@ func TestFractionalBrokerageAcrossStores(t *testing.T) {
 			if p.Household.RecordedDividendIncome.Cents() != 1250 || p.Household.NetExternalFlow.Cents() != 0 || gain.Cents() != 1250 {
 				t.Fatal(p)
 			}
-			sale := planning.PostBrokerageTradeRequest{Account: "juniper", Revision: 4, Trade: planning.BrokerageTrade{ID: "sell-fraction", Date: "2026-02-01", Side: "sell", Symbol: "DEMO", LotID: lot.Lot.ID, Price: planning.USDFromCents(4000)}}
+			sale := planning.PostBrokerageTradeRequest{Account: "juniper", Revision: "4", Trade: planning.BrokerageTrade{ID: "sell-fraction", Date: "2026-02-01", Side: "sell", Symbol: "DEMO", LotID: lot.Lot.ID, Price: planning.USDFromCents(4000)}}
 			sale.Trade.SetQuantity(qty("0.250001"))
 			if _, err = h.PostBrokerageTrade(ctx, sale); err == nil {
 				t.Fatal("oversold by one millionth")
 			}
 			got, err := h.InvestmentAccount(ctx, "juniper")
 			check(err)
-			if got.Revision != 4 || got.Account.Holdings[2].Lot.Quantity().String() != "0.25" {
+			if got.Revision != "4" || got.Account.Holdings[2].Lot.Quantity().String() != "0.25" {
 				t.Fatal(got)
 			}
 			sale.Trade.SetQuantity(qty("0.0625"))
@@ -117,7 +117,7 @@ func TestFractionalBrokerageAcrossStores(t *testing.T) {
 				t.Fatal(partial)
 			}
 			sale.Trade.ID = "finish"
-			sale.Revision++
+			sale.Revision = partial.Revision
 			sale.Trade.SetQuantity(qty("0.1875"))
 			last, err := h.PostBrokerageTrade(ctx, sale)
 			check(err)
@@ -137,7 +137,7 @@ func TestFractionalBrokerageAcrossStores(t *testing.T) {
 			_, err = h.SaveInvestmentAccount(ctx, open)
 			check(err)
 			sale.Account = "existing"
-			sale.Revision = 1
+			sale.Revision = "1"
 			sale.Trade.ID = "sale"
 			sale.Trade.LotID = "old"
 			sale.Trade.SetQuantity(qty("0.125"))
@@ -148,7 +148,7 @@ func TestFractionalBrokerageAcrossStores(t *testing.T) {
 			}
 			buy := fixture.Buy
 			buy.Account = "existing"
-			buy.Revision = 2
+			buy.Revision = "2"
 			buy.Trade.ID = "buy-fraction"
 			buy.Trade.Date = "2026-02-02"
 			buy.Trade.Price = planning.USDFromCents(1335)

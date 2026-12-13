@@ -103,7 +103,7 @@ func equityGrantObjectSchema(saveRequest bool) schema {
 func equityGrantRecordSchema(target schema) {
 	fields := target["properties"].(schema)
 	fields["grant"] = equityGrantObjectSchema(false)
-	fields["revision"] = schema{"type": "integer", "minimum": 1}
+	fields["revision"] = schema{"type": "string", "minLength": 1}
 }
 
 func equityGrantContractSchema(root schema, name string, request bool) {
@@ -120,7 +120,7 @@ func equityGrantContractSchema(root schema, name string, request bool) {
 	switch name {
 	case "save-equity-grant":
 		fields["grant"] = equityGrantObjectSchema(true)
-		fields["revision"] = schema{"type": "integer", "minimum": 0}
+		fields["revision"] = schema{"type": "string"}
 	case "get-equity-grant":
 		fields["id"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
 	case "list-equity-grants":
@@ -130,7 +130,7 @@ func equityGrantContractSchema(root schema, name string, request bool) {
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-equity-grant":
 		fields["id"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
-		fields["revision"] = schema{"type": "integer", "minimum": 1}
+		fields["revision"] = schema{"type": "string", "minLength": 1}
 	}
 }
 
@@ -271,7 +271,7 @@ func projectEquityCompContractSchema(root schema, request bool) {
 	fields["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
 	fields["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
 	fields["grantId"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
-	fields["grantRevision"] = schema{"type": "integer", "minimum": 1}
+	fields["grantRevision"] = schema{"type": "string", "minLength": 1}
 	fields["grantKind"] = schema{"type": "string", "enum": []string{"rsu", "iso", "espp"}}
 	fields["eventKind"] = schema{"type": "string", "enum": eventKinds}
 	fields["exclusions"] = schema{

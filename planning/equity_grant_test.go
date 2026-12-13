@@ -3,7 +3,6 @@ package planning_test
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -112,14 +111,14 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 			if _, err := h.GetEquityGrant(ctx, "missing-grant"); !errors.Is(err, household.ErrNotFound) {
 				t.Fatalf("expected ErrNotFound, got %v", err)
 			}
-			if _, err := h.ArchiveEquityGrant(ctx, "missing-grant", 1); !errors.Is(err, household.ErrNotFound) {
+			if _, err := h.ArchiveEquityGrant(ctx, "missing-grant", "1"); !errors.Is(err, household.ErrNotFound) {
 				t.Fatalf("expected ErrNotFound archiving missing grant, got %v", err)
 			}
 
 			// Create with stale revision (> 0) for nonexistent grant fails with ErrRevisionConflict.
 			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
 				Grant:    sampleRSUGrant(t, "rsu-zeta"),
-				Revision: 1,
+				Revision: "1",
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict creating with revision 1, got %v", err)
 			}
@@ -131,21 +130,21 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if rsuSaved.Revision != 1 || rsuSaved.Grant.Symbol != "ACME" || rsuSaved.Grant.Owner != "Alex Rivera" || rsuSaved.Grant.Employer != "Acme Corp" {
+			if rsuSaved.Revision != "1" || rsuSaved.Grant.Symbol != "ACME" || rsuSaved.Grant.Owner != "Alex Rivera" || rsuSaved.Grant.Employer != "Acme Corp" {
 				t.Fatalf("unexpected saved RSU: %+v", rsuSaved)
 			}
 
 			isoSaved, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
 				Grant: sampleISOGrant(t, "iso-alpha"),
 			})
-			if err != nil || isoSaved.Revision != 1 {
+			if err != nil || isoSaved.Revision != "1" {
 				t.Fatalf("save ISO failed: %+v %v", isoSaved, err)
 			}
 
 			esppSaved, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
 				Grant: sampleESPPGrant(t, "espp-mid"),
 			})
-			if err != nil || esppSaved.Revision != 1 {
+			if err != nil || esppSaved.Revision != "1" {
 				t.Fatalf("save ESPP failed: %+v %v", esppSaved, err)
 			}
 			if esppSaved.Grant.TotalShares.String() != "117.647059" {
@@ -183,7 +182,7 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 				Grant:    updatedRSU,
 				Revision: rsuSaved.Revision,
 			})
-			if err != nil || rsuV2.Revision != 2 || rsuV2.Grant.Employer != "Acme Holdings" {
+			if err != nil || rsuV2.Revision != "2" || rsuV2.Grant.Employer != "Acme Holdings" {
 				t.Fatalf("update RSU 1->2 failed: %+v (%v)", rsuV2, err)
 			}
 
@@ -192,12 +191,12 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 			staleRSU.Employer = "Should Not Persist"
 			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
 				Grant:    staleRSU,
-				Revision: 1,
+				Revision: "1",
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale update, got %v", err)
 			}
 			gotRSU, err := h.GetEquityGrant(ctx, "rsu-zeta")
-			if err != nil || gotRSU.Revision != 2 || gotRSU.Grant.Employer != "Acme Holdings" {
+			if err != nil || gotRSU.Revision != "2" || gotRSU.Grant.Employer != "Acme Holdings" {
 				t.Fatalf("stale update mutated stored record: %+v (%v)", gotRSU, err)
 			}
 
@@ -230,17 +229,17 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 			}
 
 			// Archive RSU: stale revision fails, matching revision advances 2 -> 3.
-			if _, err := h.ArchiveEquityGrant(ctx, "rsu-zeta", 1); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveEquityGrant(ctx, "rsu-zeta", "1"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale archive, got %v", err)
 			}
 			rsuV3, err := h.ArchiveEquityGrant(ctx, "rsu-zeta", rsuV2.Revision)
-			if err != nil || rsuV3.Revision != 3 || !rsuV3.Grant.Archived {
+			if err != nil || rsuV3.Revision != "3" || !rsuV3.Grant.Archived {
 				t.Fatalf("archive RSU 2->3 failed: %+v (%v)", rsuV3, err)
 			}
 
 			// Get still returns archived grant; List hides archived unless includeArchived: true.
 			gotArchived, err := h.GetEquityGrant(ctx, "rsu-zeta")
-			if err != nil || !gotArchived.Grant.Archived || gotArchived.Revision != 3 {
+			if err != nil || !gotArchived.Grant.Archived || gotArchived.Revision != "3" {
 				t.Fatalf("GetEquityGrant on archived failed: %+v (%v)", gotArchived, err)
 			}
 			activeList, err := h.ListEquityGrants(ctx, planning.EquityGrantFilter{})
@@ -262,7 +261,7 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 			editArchived.Archived = false
 			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
 				Grant:    editArchived,
-				Revision: 2,
+				Revision: "2",
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale save to archived grant, got %v", err)
 			}
@@ -278,7 +277,7 @@ func TestEquityGrantCRUDAcrossBackends(t *testing.T) {
 				t.Fatalf("expected ErrInvalidInput double-archiving grant, got %v", err)
 			}
 			afterArchived, err := h.GetEquityGrant(ctx, "rsu-zeta")
-			if err != nil || !afterArchived.Grant.Archived || afterArchived.Revision != 3 {
+			if err != nil || !afterArchived.Grant.Archived || afterArchived.Revision != "3" {
 				t.Fatalf("archived grant changed unexpectedly: %+v (%v)", afterArchived, err)
 			}
 		})
@@ -356,16 +355,9 @@ func TestEquityGrantValidationAndPointers(t *testing.T) {
 		wantPtr string
 	}{
 		{
-			name: "negative revision",
+			name: "literal zero revision",
 			build: func() planning.SaveEquityGrantRequest {
-				return planning.SaveEquityGrantRequest{Grant: sampleRSUGrant(t, "rsu-1"), Revision: -1}
-			},
-			wantPtr: "/revision",
-		},
-		{
-			name: "max int64 revision",
-			build: func() planning.SaveEquityGrantRequest {
-				return planning.SaveEquityGrantRequest{Grant: sampleRSUGrant(t, "rsu-1"), Revision: math.MaxInt64}
+				return planning.SaveEquityGrantRequest{Grant: sampleRSUGrant(t, "rsu-1"), Revision: "0"}
 			},
 			wantPtr: "/revision",
 		},
@@ -643,13 +635,18 @@ func TestEquityGrantValidationAndPointers(t *testing.T) {
 	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/id" {
 		t.Fatalf("expected /id pointer, got %q", ptr)
 	}
-	if _, err := h.ArchiveEquityGrant(ctx, "BAD ID", 1); !errors.Is(err, planning.ErrInvalidInput) {
+	if _, err := h.ArchiveEquityGrant(ctx, "BAD ID", "1"); !errors.Is(err, planning.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput on bad archive id, got %v", err)
 	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/id" {
 		t.Fatalf("expected /id pointer, got %q", ptr)
 	}
-	if _, err := h.ArchiveEquityGrant(ctx, "rsu-1", 0); !errors.Is(err, planning.ErrInvalidInput) {
-		t.Fatalf("expected ErrInvalidInput on revision 0 archive, got %v", err)
+	if _, err := h.ArchiveEquityGrant(ctx, "rsu-1", ""); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput on empty revision archive, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/revision" {
+		t.Fatalf("expected /revision pointer, got %q", ptr)
+	}
+	if _, err := h.ArchiveEquityGrant(ctx, "rsu-1", "0"); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput on literal zero revision archive, got %v", err)
 	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/revision" {
 		t.Fatalf("expected /revision pointer, got %q", ptr)
 	}

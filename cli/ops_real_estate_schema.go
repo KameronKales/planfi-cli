@@ -75,7 +75,7 @@ func realEstatePropertyObjectSchema(saveRequest bool) schema {
 func realEstatePropertyRecordSchema(target schema) {
 	fields := target["properties"].(schema)
 	fields["property"] = realEstatePropertyObjectSchema(false)
-	fields["revision"] = schema{"type": "integer", "minimum": 1}
+	fields["revision"] = schema{"type": "string", "minLength": 1}
 }
 
 func realEstateContractSchema(root schema, name string, request bool) {
@@ -92,7 +92,7 @@ func realEstateContractSchema(root schema, name string, request bool) {
 	switch name {
 	case "save-real-estate-property":
 		fields["property"] = realEstatePropertyObjectSchema(true)
-		fields["revision"] = schema{"type": "integer", "minimum": 0}
+		fields["revision"] = schema{"type": "string"}
 	case "get-real-estate-property":
 		fields["id"] = schema{"type": "string", "pattern": realEstateSlugPattern}
 	case "list-real-estate-properties":
@@ -101,7 +101,7 @@ func realEstateContractSchema(root schema, name string, request bool) {
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-real-estate-property":
 		fields["id"] = schema{"type": "string", "pattern": realEstateSlugPattern}
-		fields["revision"] = schema{"type": "integer", "minimum": 1}
+		fields["revision"] = schema{"type": "string", "minLength": 1}
 	}
 }
 
@@ -161,7 +161,7 @@ func projectRealEstateContractSchema(root schema, request bool) {
 	fields["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
 	fields["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
 	fields["propertyId"] = schema{"type": "string", "pattern": realEstateSlugPattern}
-	fields["propertyRevision"] = schema{"type": "integer", "minimum": 1}
+	fields["propertyRevision"] = schema{"type": "string", "minLength": 1}
 	fields["propertyKind"] = schema{"type": "string", "enum": propertyKinds}
 	fields["lenderLoanId"] = schema{"type": "string", "pattern": lenderLoanSlugPattern}
 	fields["exclusions"] = schema{

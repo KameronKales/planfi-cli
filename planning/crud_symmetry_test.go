@@ -82,11 +82,11 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.ArchiveInvestmentAccount(ctx, "old-broker", acct.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveInvestmentAccount(ctx, "old-broker", "99"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected revision conflict, got %v", err)
 			}
 			archivedAcct, err := h.ArchiveInvestmentAccount(ctx, "old-broker", acct.Revision)
-			if err != nil || !archivedAcct.Account.Archived || archivedAcct.Revision != acct.Revision+1 {
+			if err != nil || !archivedAcct.Account.Archived || archivedAcct.Revision != "2" {
 				t.Fatalf("archive account failed: %+v %v", archivedAcct, err)
 			}
 			activeList, err := h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{})
@@ -99,7 +99,7 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 			}
 			// Archived investment account cannot be mutated, re-archived, or receive brokerage activity.
 			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
-				Revision: archivedAcct.Revision + 9,
+				Revision: "99",
 				Account: planning.InvestmentAccount{
 					ID: "old-broker", Name: "Old Broker", Kind: "brokerage", Institution: "Example",
 					Owners: []string{"Alex"}, AsOf: "2026-01-20", Balance: planning.KnownBalance(planning.USDFromCents(600000)),
@@ -411,14 +411,14 @@ NEWFILEUID:NONE
 					},
 				},
 			})
-			if err != nil || savedGrant.Revision != 1 {
+			if err != nil || savedGrant.Revision != "1" {
 				t.Fatalf("save equity grant failed: %+v %v", savedGrant, err)
 			}
-			if _, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", savedGrant.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", "99"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected revision conflict archiving grant, got %v", err)
 			}
 			archivedGrant, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", savedGrant.Revision)
-			if err != nil || !archivedGrant.Grant.Archived || archivedGrant.Revision != savedGrant.Revision+1 {
+			if err != nil || !archivedGrant.Grant.Archived || archivedGrant.Revision != "2" {
 				t.Fatalf("archive equity grant failed: %+v %v", archivedGrant, err)
 			}
 			activeGrants, err := h.ListEquityGrants(ctx, planning.EquityGrantFilter{})
@@ -430,7 +430,7 @@ NEWFILEUID:NONE
 				t.Fatalf("expected archived equity grant with IncludeArchived, got %+v %v", allGrants, err)
 			}
 			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
-				Revision: archivedGrant.Revision + 9,
+				Revision: "99",
 				Grant:    savedGrant.Grant,
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale save to archived grant, got %v", err)
@@ -470,14 +470,14 @@ NEWFILEUID:NONE
 					PrimaryResidenceEndDate:   "2026-07-15",
 				},
 			})
-			if err != nil || savedProp.Revision != 1 {
+			if err != nil || savedProp.Revision != "1" {
 				t.Fatalf("save real estate property failed: %+v %v", savedProp, err)
 			}
-			if _, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", savedProp.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", "99"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected revision conflict archiving property, got %v", err)
 			}
 			archivedProp, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", savedProp.Revision)
-			if err != nil || !archivedProp.Property.Archived || archivedProp.Revision != savedProp.Revision+1 {
+			if err != nil || !archivedProp.Property.Archived || archivedProp.Revision != "2" {
 				t.Fatalf("archive real estate property failed: %+v %v", archivedProp, err)
 			}
 			activeProps, err := h.ListRealEstateProperties(ctx, planning.RealEstatePropertyFilter{})
@@ -489,7 +489,7 @@ NEWFILEUID:NONE
 				t.Fatalf("expected archived real estate property with IncludeArchived, got %+v %v", allProps, err)
 			}
 			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
-				Revision: archivedProp.Revision + 9,
+				Revision: "99",
 				Property: savedProp.Property,
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale save to archived property, got %v", err)
@@ -536,14 +536,14 @@ NEWFILEUID:NONE
 					ReimbursedOn:     "2026-01-20",
 				},
 			})
-			if err != nil || savedReceipt.Revision != 1 || savedReceipt.UnreimbursedAmount.Cents() != 40000 {
+			if err != nil || savedReceipt.Revision != "1" || savedReceipt.UnreimbursedAmount.Cents() != 40000 {
 				t.Fatalf("save HSA receipt failed: %+v %v", savedReceipt, err)
 			}
-			if _, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", savedReceipt.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", "99"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected revision conflict archiving HSA receipt, got %v", err)
 			}
 			archivedReceipt, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", savedReceipt.Revision)
-			if err != nil || !archivedReceipt.Receipt.Archived || archivedReceipt.Revision != savedReceipt.Revision+1 {
+			if err != nil || !archivedReceipt.Receipt.Archived || archivedReceipt.Revision != "2" {
 				t.Fatalf("archive HSA receipt failed: %+v %v", archivedReceipt, err)
 			}
 			activeReceipts, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{})
@@ -555,7 +555,7 @@ NEWFILEUID:NONE
 				t.Fatalf("expected archived HSA receipt with IncludeArchived, got %+v %v", allReceipts, err)
 			}
 			if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
-				Revision: archivedReceipt.Revision + 9,
+				Revision: "99",
 				Receipt:  savedReceipt.Receipt,
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale save to archived HSA receipt, got %v", err)

@@ -39,14 +39,14 @@ func TestRebalanceSavedStatements(t *testing.T) {
 			if err = json.Unmarshal(data, &fixture); err != nil {
 				t.Fatal(err)
 			}
-			save := func(a planning.InvestmentAccount, rev int64) {
+			save := func(a planning.InvestmentAccount, rev planning.Revision) {
 				t.Helper()
 				if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a, Revision: rev}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			for _, a := range fixture.Accounts {
-				save(a, 0)
+				save(a, "")
 			}
 			q := fixture.Preview
 			preview := func() planning.InventoryRebalanceResult {
@@ -73,18 +73,18 @@ func TestRebalanceSavedStatements(t *testing.T) {
 			}
 			a := fixture.Accounts[1]
 			a.Holdings[0].AssetClass = ""
-			save(a, 1)
+			save(a, "1")
 			if _, err := h.RebalanceWithAccounts(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal(err)
 			}
-			q.ExpectedRevisions[a.ID] = 2
+			q.ExpectedRevisions[a.ID] = "2"
 			missing := preview()
 			if missing.Proposal != nil || len(missing.Missing) == 0 {
 				t.Fatal(missing)
 			}
 			a.Holdings = nil
-			save(a, 2)
-			q.ExpectedRevisions[a.ID] = 3
+			save(a, "2")
+			q.ExpectedRevisions[a.ID] = "3"
 			residual := preview()
 			amount, known := residual.Sources[1].UnitemizedBalance.Value()
 			if residual.Proposal != nil || !known || amount.Cents() != 200000 {
@@ -92,15 +92,15 @@ func TestRebalanceSavedStatements(t *testing.T) {
 			}
 			a = fixture.Accounts[1]
 			a.Holdings[0].CostBasis = nil
-			save(a, 3)
-			q.ExpectedRevisions[a.ID] = 4
+			save(a, "3")
+			q.ExpectedRevisions[a.ID] = "4"
 			if x := preview(); x.Proposal != nil || len(x.Missing) == 0 {
 				t.Fatal(x)
 			}
 			a = fixture.Accounts[1]
 			a.AsOf = "2026-02-28"
-			save(a, 4)
-			q.ExpectedRevisions[a.ID] = 5
+			save(a, "4")
+			q.ExpectedRevisions[a.ID] = "5"
 			if _, err = h.RebalanceWithAccounts(ctx, q); err == nil {
 				t.Fatal("mixed dates accepted")
 			}

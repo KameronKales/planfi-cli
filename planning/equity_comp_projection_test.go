@@ -378,7 +378,7 @@ func TestProjectEquityCompRSUReferenceCasesAndParity(t *testing.T) {
 					t.Fatalf("saved ProjectEquityComp: %v", err)
 				}
 				if savedRes.GrantRevision == nil || *savedRes.GrantRevision != saved.Revision {
-					t.Fatalf("saved GrantRevision = %v, want %d", savedRes.GrantRevision, saved.Revision)
+					t.Fatalf("saved GrantRevision = %v, want %s", savedRes.GrantRevision, saved.Revision)
 				}
 				// Differ ONLY by GrantRevision.
 				savedNoRev := savedRes
@@ -869,7 +869,7 @@ func TestProjectEquityCompESPPReferenceCasesAndLeapYear(t *testing.T) {
 			t.Fatalf("archived ESPP projection: %v", err)
 		}
 		if archRes.GrantRevision == nil || *archRes.GrantRevision != archived.Revision {
-			t.Fatalf("archived GrantRevision = %v, want %d", archRes.GrantRevision, archived.Revision)
+			t.Fatalf("archived GrantRevision = %v, want %s", archRes.GrantRevision, archived.Revision)
 		}
 		assertUSDExact(t, "archived F3a totalFederalTax", archRes.ESPPSale.TotalFederalTax, "1227.09")
 	})

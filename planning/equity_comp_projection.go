@@ -168,7 +168,7 @@ type EquityCompProjectionResult struct {
 	TaxYear         int                      `json:"taxYear"`
 	FilingStatus    string                   `json:"filingStatus"`
 	GrantID         string                   `json:"grantId"`
-	GrantRevision   *int64                   `json:"grantRevision,omitempty"`
+	GrantRevision   *Revision                `json:"grantRevision,omitempty"`
 	GrantKind       string                   `json:"grantKind"`
 	EventKind       string                   `json:"eventKind"`
 	Issues          []EquityCompIssue        `json:"issues"`
@@ -323,7 +323,7 @@ func (h *Household) ProjectEquityComp(ctx context.Context, req EquityCompProject
 	return projectEquityCompCore(req, rec.Grant, &rev)
 }
 
-func projectEquityCompCore(req EquityCompProjectionRequest, grant EquityGrant, grantRevision *int64) (EquityCompProjectionResult, error) {
+func projectEquityCompCore(req EquityCompProjectionRequest, grant EquityGrant, grantRevision *Revision) (EquityCompProjectionResult, error) {
 	if err := validateEquityCompTaxContext(req.TaxContext); err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", err)
 	}

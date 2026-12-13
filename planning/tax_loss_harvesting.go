@@ -577,7 +577,7 @@ func readTLHAccountSnapshots(ctx context.Context, tx household.Reader, asOf stri
 		}
 		if !hasSnap {
 			for _, d := range history {
-				if d.Account.AsOf == "" && (!item.hasUndated || d.Revision > item.undated.Revision) {
+				if d.Account.AsOf == "" && (!item.hasUndated || parseCanonicalCounterRevision(d.Revision) > parseCanonicalCounterRevision(item.undated.Revision)) {
 					item.hasUndated = true
 					item.undated = d
 				}
@@ -795,7 +795,7 @@ func collectTLHPurchaseEvents(
 			if at == "" || at > asOf {
 				continue
 			}
-			if prev, ok := latestByDate[at]; !ok || d.Revision > prev.Revision {
+			if prev, ok := latestByDate[at]; !ok || parseCanonicalCounterRevision(d.Revision) > parseCanonicalCounterRevision(prev.Revision) {
 				latestByDate[at] = d
 			}
 		}

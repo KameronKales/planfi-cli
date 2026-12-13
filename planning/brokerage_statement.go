@@ -27,7 +27,7 @@ const brokerageCSVRefKind = "brokerage-csv-ref"
 // brokerage statement into a saved itemized brokerage account.
 type BrokerageStatementRequest struct {
 	Account         string                             `json:"account"`
-	Revision        int64                              `json:"revision"`
+	Revision        Revision                           `json:"revision"`
 	Statement       string                             `json:"statement"`
 	CSVMapping      *BrokerageCSVMapping               `json:"csvMapping,omitempty"`
 	CSVPreset       string                             `json:"csvPreset,omitempty"`
@@ -118,7 +118,7 @@ type BrokerageStatementRow struct {
 // batch import, including readiness and applied/duplicate row counts.
 type BrokerageStatementResult struct {
 	Account                string                            `json:"account"`
-	Revision               int64                             `json:"revision"`
+	Revision               Revision                          `json:"revision"`
 	CSVPreset              string                            `json:"csvPreset,omitempty"`
 	Ready                  bool                              `json:"ready"`
 	Rows                   []BrokerageStatementRow           `json:"rows"`
@@ -1128,7 +1128,7 @@ func applyBrokerageOpeningLot(current InvestmentAccountDetail, r parsedBrokerage
 		a.AsOf = r.date
 	}
 	a.Balance = KnownBalance(bal)
-	return investmentDetail(a, current.Revision+1)
+	return investmentDetail(a, nextCounterRevision(current.Revision))
 }
 
 type brokeragePlannedOp struct {
@@ -1149,8 +1149,8 @@ func validateBrokerageStatementRequest(q BrokerageStatementRequest) (string, err
 	if !inventoryLabel(q.Account) {
 		return "", contractjson.At("account", errors.New("supply an account ID"))
 	}
-	if q.Revision < 1 || q.Revision == math.MaxInt64 {
-		return "", contractjson.At("revision", errors.New("supply the observed account revision"))
+	if err := validateRequiredCounterRevision("revision", q.Revision); err != nil {
+		return "", err
 	}
 	if strings.TrimSpace(q.Statement) == "" {
 		return "", contractjson.At("statement", errors.New("supply a brokerage statement payload"))
@@ -1261,8 +1261,10 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	if _, err := brokeragePositions(current.Account, false); err != nil {
 		return BrokerageStatementResult{}, nil, nil, contractjson.At("account", err)
 	}
-	if q.Revision > current.Revision {
-		return BrokerageStatementResult{}, nil, nil, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, q.Account, current.Revision)
+	qRev := parseCanonicalCounterRevision(q.Revision)
+	currRev := parseCanonicalCounterRevision(current.Revision)
+	if qRev == 0 || qRev > currRev {
+		return BrokerageStatementResult{}, nil, nil, fmt.Errorf("%w: account %q is at revision %s", ErrRevisionConflict, q.Account, current.Revision)
 	}
 
 	history, err := readValuations(tx, q.Account)
@@ -1609,7 +1611,7 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	if q.Revision != current.Revision {
 		allDuplicate := result.Ready && len(planned) == 0 && len(parsedRows) > 0 && result.DuplicateCount == len(parsedRows)
 		if !allDuplicate {
-			return BrokerageStatementResult{}, nil, nil, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, q.Account, current.Revision)
+			return BrokerageStatementResult{}, nil, nil, fmt.Errorf("%w: account %q is at revision %s", ErrRevisionConflict, q.Account, current.Revision)
 		}
 	}
 

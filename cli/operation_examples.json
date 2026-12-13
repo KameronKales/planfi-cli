@@ -824,7 +824,7 @@
       "synthetic-joint"
     ],
     "expectedRevisions": {
-      "synthetic-joint": 1
+      "synthetic-joint": "1"
     },
     "months": 2,
     "scenario": "base"
@@ -921,7 +921,7 @@
         }
       ]
     },
-    "revision": 1,
+    "revision": "1",
     "statement": "Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2024-06-15,opening_lot,VTI,10,$200.00,$0.00,,\"$2,000.00\",,lot-open-1\n2026-01-10,buy,VTI,5.5,$240.10,$1.07,\"($1,321.62)\",,,buy-1\n2026-02-01,dividend,VTI,,,,$42.15,,qualified,div-1\n2026-02-15,drip,VTI,0.25,$250.00,$0.00,$62.50,,qualified,drip-1\n2026-02-28,interest,,,,,$10.07,,,int-1\n2026-03-10,sell,VTI,12,$260.00,$1.20,\"$3,118.80\",,,sell-1\n"
   },
   "investable-surplus": {
@@ -1004,7 +1004,7 @@
       "id": "cash-payout",
       "symbol": "DEMO"
     },
-    "revision": 2
+    "revision": "2"
   },
   "post-brokerage-interest": {
     "account": "trade-broker",
@@ -1016,11 +1016,11 @@
       "date": "2026-02-06",
       "id": "sweep"
     },
-    "revision": 4
+    "revision": "4"
   },
   "post-brokerage-split": {
     "account": "trade-broker",
-    "revision": 3,
+    "revision": "3",
     "split": {
       "date": "2026-02-05",
       "id": "split",
@@ -1031,7 +1031,7 @@
   },
   "post-brokerage-trade": {
     "account": "trade-broker",
-    "revision": 1,
+    "revision": "1",
     "trade": {
       "commission": {
         "amount": "0.00",
@@ -1095,7 +1095,7 @@
   },
   "preview-brokerage-statement": {
     "account": "stmt-broker",
-    "revision": 1,
+    "revision": "1",
     "securityAliases": {
       "921908109": "VTSAX"
     },
@@ -1274,7 +1274,7 @@
   },
   "archive-investment-account": {
     "id": "brokerage",
-    "revision": 1
+    "revision": "1"
   },
   "save-equity-grant": {
     "grant": {
@@ -1308,7 +1308,7 @@
   },
   "archive-equity-grant": {
     "id": "rsu-acme-2025",
-    "revision": 1
+    "revision": "1"
   },
   "project-equity-comp": {
     "grant": {
@@ -1398,7 +1398,7 @@
   },
   "archive-real-estate-property": {
     "id": "home-oak-ave",
-    "revision": 1
+    "revision": "1"
   },
   "project-real-estate": {
     "property": {
@@ -1716,7 +1716,7 @@
   "transfer-brokerage-lot": {
     "date": "2026-02-06",
     "fromAccount": "trade-broker",
-    "fromRevision": 5,
+    "fromRevision": "5",
     "id": "deliver",
     "lotId": "first-buy",
     "price": {
@@ -1725,7 +1725,7 @@
     },
     "shares": 0.25,
     "toAccount": "receiving",
-    "toRevision": 1
+    "toRevision": "1"
   },
   "use-budget-cash": {
     "action": "link",
@@ -1830,6 +1830,6 @@
   },
   "archive-hsa-receipt": {
     "id": "dental-2026-01",
-    "revision": 1
+    "revision": "1"
   }
 }

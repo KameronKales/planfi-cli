@@ -121,7 +121,7 @@ func TestBrokerageStatementWorkedExampleAndIdempotency(t *testing.T) {
 		t.Fatal("expected ImportBrokerageStatement to fail closed when ready=false")
 	}
 	afterBlocked, err := h.InvestmentAccount(ctx, "oak-taxable")
-	if err != nil || afterBlocked.Revision != 1 || findCashCents(t, afterBlocked) != 1000000 {
+	if err != nil || afterBlocked.Revision != "1" || findCashCents(t, afterBlocked) != 1000000 {
 		t.Fatalf("account mutated after blocked import: %+v err=%v", afterBlocked, err)
 	}
 
@@ -138,7 +138,7 @@ func TestBrokerageStatementWorkedExampleAndIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PreviewBrokerageStatement(ready): %v", err)
 	}
-	if !prevReady.Ready || prevReady.AppliedCount != 0 || prevReady.Revision != 1 {
+	if !prevReady.Ready || prevReady.AppliedCount != 0 || prevReady.Revision != "1" {
 		t.Fatalf("expected ready preview at rev 1, got %+v", prevReady)
 	}
 	sellRow := prevReady.Rows[5]
@@ -163,7 +163,7 @@ func TestBrokerageStatementWorkedExampleAndIdempotency(t *testing.T) {
 		t.Fatalf("ImportBrokerageStatement: %v", err)
 	}
 	// 1 opening + 1 buy + 1 div + 1 drip + 1 interest + 2 sell legs = 7 snapshots -> revision 1 + 7 = 8
-	if !imp.Ready || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != 8 {
+	if !imp.Ready || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != "8" {
 		t.Fatalf("unexpected import result: %+v", imp)
 	}
 
@@ -365,7 +365,7 @@ func TestBrokerageStatementExclusions(t *testing.T) {
 		t.Fatal("expected import to fail closed on unsupported rows")
 	}
 	got, _ := h.InvestmentAccount(ctx, "excl-broker")
-	if got.Revision != 1 || findCashCents(t, got) != 500000 {
+	if got.Revision != "1" || findCashCents(t, got) != 500000 {
 		t.Fatalf("account mutated on excluded rows: %+v", got)
 	}
 }
@@ -429,7 +429,7 @@ func TestBrokerageStatementIDLessIdentityReview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import resolved ID-less rows: %v", err)
 	}
-	if !imp.Ready || imp.AppliedCount != 2 || imp.DuplicateCount != 0 || imp.Revision != 3 {
+	if !imp.Ready || imp.AppliedCount != 2 || imp.DuplicateCount != 0 || imp.Revision != "3" {
 		t.Fatalf("unexpected import result: %+v", imp)
 	}
 	got, _ := h.InvestmentAccount(ctx, "idless-broker")
@@ -496,7 +496,7 @@ func TestBrokerageStatementNewestFirstAndValidation(t *testing.T) {
 	}, "\n") + "\n"
 	_, err = h.ImportBrokerageStatement(ctx, planning.BrokerageStatementRequest{
 		Account:    "order-broker",
-		Revision:   1, // stale, current is 3
+		Revision:   "1", // stale, current is 3
 		Statement:  newCSV,
 		CSVMapping: standardBrokerageMapping(),
 	})
@@ -506,19 +506,19 @@ func TestBrokerageStatementNewestFirstAndValidation(t *testing.T) {
 
 	// Invalid policy, lotSelections with fifo, European decimal comma, and mismatched amount fail closed.
 	if _, err := h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
-		Account: "order-broker", Revision: 3, Statement: newCSV, CSVMapping: standardBrokerageMapping(), LotReliefPolicy: "average_cost",
+		Account: "order-broker", Revision: "3", Statement: newCSV, CSVMapping: standardBrokerageMapping(), LotReliefPolicy: "average_cost",
 	}); err == nil {
 		t.Fatal("expected error for invalid lotReliefPolicy")
 	}
 	if _, err := h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
-		Account: "order-broker", Revision: 3, Statement: newCSV, CSVMapping: standardBrokerageMapping(), LotReliefPolicy: "fifo",
+		Account: "order-broker", Revision: "3", Statement: newCSV, CSVMapping: standardBrokerageMapping(), LotReliefPolicy: "fifo",
 		LotSelections: map[string][]planning.BrokerageLotSelection{"sell-1": {{LotID: "buy-1", Shares: mustStmtShares(t, "1")}}},
 	}); err == nil {
 		t.Fatal("expected error for lotSelections combined with fifo")
 	}
 	euroCSV := "Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2026-02-15,interest,,,,,\"10,07\",,,int-euro\n"
 	if _, err := h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
-		Account: "order-broker", Revision: 3, Statement: euroCSV, CSVMapping: standardBrokerageMapping(),
+		Account: "order-broker", Revision: "3", Statement: euroCSV, CSVMapping: standardBrokerageMapping(),
 	}); err == nil {
 		t.Fatal("expected error for European decimal comma amount")
 	}
@@ -598,7 +598,7 @@ func TestBrokerageStatementAtomicRollbackOnMidTxFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Revision != 1 || findCashCents(t, got) != 500000 || len(got.Account.Holdings) != 1 {
+	if got.Revision != "1" || findCashCents(t, got) != 500000 || len(got.Account.Holdings) != 1 {
 		t.Fatalf("partial revision survived mid-tx failure: %+v", got)
 	}
 	vals, err := h.InvestmentValuations(ctx, "atomic-broker")

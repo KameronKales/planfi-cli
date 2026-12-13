@@ -26,17 +26,17 @@ import (
 // IRA conversion candidates for the decision tax year without mutating stored
 // household state.
 type RothConversionComparisonRequest struct {
-	Scenario              string           `json:"scenario,omitempty"`
-	AccountIDs            []string         `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64 `json:"expectedRevisions,omitempty"`
-	Plan                  Plan             `json:"plan,omitzero"`
-	SourceID              string           `json:"sourceId"`
-	DestinationID         string           `json:"destinationId"`
-	Month                 int              `json:"month"`
-	Amounts               []USD            `json:"amounts,omitempty"`
-	PreferentialIncome    *USD             `json:"preferentialIncome,omitempty"`
-	NetInvestmentIncome   *USD             `json:"netInvestmentIncome,omitempty"`
-	RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
+	Scenario              string              `json:"scenario,omitempty"`
+	AccountIDs            []string            `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]Revision `json:"expectedRevisions,omitempty"`
+	Plan                  Plan                `json:"plan,omitzero"`
+	SourceID              string              `json:"sourceId"`
+	DestinationID         string              `json:"destinationId"`
+	Month                 int                 `json:"month"`
+	Amounts               []USD               `json:"amounts,omitempty"`
+	PreferentialIncome    *USD                `json:"preferentialIncome,omitempty"`
+	NetInvestmentIncome   *USD                `json:"netInvestmentIncome,omitempty"`
+	RequiredTaxTreatments []string            `json:"requiredTaxTreatments,omitempty"`
 	hasPlan               bool
 }
 
@@ -45,17 +45,17 @@ type RothConversionComparisonRequest struct {
 // insufficient_input by CompareRothConversions.
 func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Scenario              *string          `json:"scenario,omitempty"`
-		AccountIDs            []string         `json:"accountIds,omitempty"`
-		ExpectedRevisions     map[string]int64 `json:"expectedRevisions,omitempty"`
-		Plan                  *json.RawMessage `json:"plan,omitempty"`
-		SourceID              string           `json:"sourceId"`
-		DestinationID         string           `json:"destinationId"`
-		Month                 int              `json:"month"`
-		Amounts               []USD            `json:"amounts,omitempty"`
-		PreferentialIncome    *USD             `json:"preferentialIncome,omitempty"`
-		NetInvestmentIncome   *USD             `json:"netInvestmentIncome,omitempty"`
-		RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
+		Scenario              *string             `json:"scenario,omitempty"`
+		AccountIDs            []string            `json:"accountIds,omitempty"`
+		ExpectedRevisions     map[string]Revision `json:"expectedRevisions,omitempty"`
+		Plan                  *json.RawMessage    `json:"plan,omitempty"`
+		SourceID              string              `json:"sourceId"`
+		DestinationID         string              `json:"destinationId"`
+		Month                 int                 `json:"month"`
+		Amounts               []USD               `json:"amounts,omitempty"`
+		PreferentialIncome    *USD                `json:"preferentialIncome,omitempty"`
+		NetInvestmentIncome   *USD                `json:"netInvestmentIncome,omitempty"`
+		RequiredTaxTreatments []string            `json:"requiredTaxTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -113,7 +113,7 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func validateRothInventorySelection(accountIDs []string, expectedRevisions map[string]int64) error {
+func validateRothInventorySelection(accountIDs []string, expectedRevisions map[string]Revision) error {
 	if accountIDs != nil {
 		if len(accountIDs) == 0 {
 			return contractjson.At("accountIds", errors.New("accountIds must contain at least one account ID"))
@@ -127,7 +127,7 @@ func validateRothInventorySelection(accountIDs []string, expectedRevisions map[s
 	if expectedRevisions != nil && len(accountIDs) == 0 {
 		return contractjson.At("expectedRevisions", errors.New("expectedRevisions requires accountIds"))
 	}
-	return nil
+	return validateExpectedRevisions("expectedRevisions", expectedRevisions)
 }
 
 // RothConversionComparisonResult reports exact threshold ceilings and

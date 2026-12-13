@@ -1053,7 +1053,7 @@ func TestHouseholdCompare529FundingParity(t *testing.T) {
 
 			wantAccount := &planning.Education529AccountSource{
 				AccountID:       "edu-529",
-				Revision:        1,
+				Revision:        "1",
 				AsOf:            "2025-07-01",
 				StatementAsOf:   "2025-07-01",
 				BalanceSource:   "account",

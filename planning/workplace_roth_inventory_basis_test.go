@@ -31,7 +31,7 @@ func TestObservedWorkplaceRothBasisAndReceipt(t *testing.T) {
 		DesignatedRothBasis: new(usd(900017)),
 	}
 	q := planning.InventoryForecastRequest{Scenario: "basis", AccountIDs: []string{a.ID}, Months: 1}
-	var revision int64
+	var revision planning.Revision
 	for _, tc := range []struct {
 		name      string
 		basis     *planning.USD

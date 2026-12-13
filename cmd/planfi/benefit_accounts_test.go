@@ -115,7 +115,7 @@ func TestSelectedBenefitAccountBalancesAndRevisions(t *testing.T) {
 	if _, err = h.CreateScenario(ctx, "base", p); err != nil {
 		t.Fatal(err)
 	}
-	q := planning.InventoryForecastRequest{Scenario: "base", Months: 12, ExpectedRevisions: map[string]int64{}}
+	q := planning.InventoryForecastRequest{Scenario: "base", Months: 12, ExpectedRevisions: map[string]planning.Revision{}}
 	for i, a := range p.HouseholdBenefits.Accounts {
 		value := a.OpeningBalance.Cents() + int64(i) + 1
 		record := planning.InvestmentAccount{ID: a.ID, Name: a.ID, Kind: string(a.Kind), Institution: "Cedar", Owners: []string{a.OwnerID}, Balance: planning.KnownBalance(planning.USDFromCents(value)), AsOf: "2025-12-31"}
@@ -127,7 +127,7 @@ func TestSelectedBenefitAccountBalancesAndRevisions(t *testing.T) {
 			t.Fatal(err)
 		}
 		q.AccountIDs = append(q.AccountIDs, a.ID)
-		q.ExpectedRevisions[a.ID] = 1
+		q.ExpectedRevisions[a.ID] = "1"
 	}
 	result, err := h.ForecastWithAccounts(ctx, q)
 	if err != nil {
@@ -136,7 +136,7 @@ func TestSelectedBenefitAccountBalancesAndRevisions(t *testing.T) {
 	if result.Rows[0].NetWorth.Cents() != 3725010 || result.Sources[0].Employer != "Spruce Group" || result.Sources[1].Target != "/householdBenefits/accounts/1/openingBalance" || result.Rows[0].Benefits.Accounts[2].Balance.Cents() != 100003 {
 		t.Fatal(result)
 	}
-	q.ExpectedRevisions[q.AccountIDs[0]] = 2
+	q.ExpectedRevisions[q.AccountIDs[0]] = "2"
 	if _, err = h.ForecastWithAccounts(ctx, q); err == nil {
 		t.Fatal("stale revision accepted")
 	}

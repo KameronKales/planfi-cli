@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -51,7 +50,7 @@ type BrokerageTrade struct {
 // PostBrokerageTradeRequest pins the account revision read before posting.
 type PostBrokerageTradeRequest struct {
 	Account  string         `json:"account"`
-	Revision int64          `json:"revision"`
+	Revision Revision       `json:"revision"`
 	Trade    BrokerageTrade `json:"trade"`
 }
 
@@ -315,7 +314,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	}
 	a.AsOf = t.Date
 	a.Balance = KnownBalance(total)
-	d, err := investmentDetail(a, current.Revision+1)
+	d, err := investmentDetail(a, nextCounterRevision(current.Revision))
 	d.Execution = &e
 	return d, err
 }
@@ -352,12 +351,12 @@ func (p brokeragePosting) terms() (field, id, date string, opensLot bool) {
 		return "split", p.split.ID, p.split.Date, false
 	}
 }
-func (h *Household) postBrokerageActivity(ctx context.Context, account string, revision int64, p brokeragePosting) (InvestmentAccountDetail, error) {
+func (h *Household) postBrokerageActivity(ctx context.Context, account string, revision Revision, p brokeragePosting) (InvestmentAccountDetail, error) {
 	if !inventoryLabel(account) {
 		return InvestmentAccountDetail{}, contractjson.At("account", errors.New("supply an account ID"))
 	}
-	if revision < 1 || revision == math.MaxInt64 {
-		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply the observed revision"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return InvestmentAccountDetail{}, err
 	}
 	field, id, date, opensLot := p.terms()
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
@@ -395,7 +394,7 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 			return current, err
 		}
 		if current.Revision != revision {
-			return current, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, account, current.Revision)
+			return current, fmt.Errorf("%w: account %q is at revision %s", ErrRevisionConflict, account, current.Revision)
 		}
 		if current.Account.Archived {
 			return current, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot accept brokerage activity", account))

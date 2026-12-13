@@ -185,7 +185,7 @@ type RealEstateProjectionResult struct {
 	TaxYear          int                       `json:"taxYear"`
 	FilingStatus     string                    `json:"filingStatus"`
 	PropertyID       string                    `json:"propertyId"`
-	PropertyRevision *int64                    `json:"propertyRevision,omitempty"`
+	PropertyRevision *Revision                 `json:"propertyRevision,omitempty"`
 	PropertyKind     string                    `json:"propertyKind"`
 	LenderLoanID     string                    `json:"lenderLoanId,omitempty"`
 	Issues           []RealEstateIssue         `json:"issues"`
@@ -446,7 +446,7 @@ func validateRealEstateSaleAgainstProperty(ev RealEstateSaleEvent, prop RealEsta
 func projectRealEstateCore(
 	req RealEstateProjectionRequest,
 	prop RealEstateProperty,
-	propertyRevision *int64,
+	propertyRevision *Revision,
 	lenderLoanID string,
 	loanPayoff USD,
 ) (RealEstateProjectionResult, error) {

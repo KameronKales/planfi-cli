@@ -147,15 +147,11 @@ func (h *Household) Backtest(ctx context.Context, q SavedBacktestRequest) (Saved
 		err           error
 	)
 	if len(q.AccountIDs) > 0 || len(q.ExpectedRevisions) > 0 || q.ExpectedSourceVersion != nil {
-		legacyExpected, convErr := expectedRevisionsToInt64(q.ExpectedRevisions)
-		if convErr != nil {
-			return empty, convErr
-		}
 		var invResult InventoryForecastResult
 		inputs, invResult, err = h.inventoryInputs(ctx, InventoryForecastRequest{
 			Scenario:              q.Scenario,
 			AccountIDs:            q.AccountIDs,
-			ExpectedRevisions:     legacyExpected,
+			ExpectedRevisions:     q.ExpectedRevisions,
 			ExpectedSourceVersion: q.ExpectedSourceVersion,
 			Months:                projectMonths,
 		}, &evidence)

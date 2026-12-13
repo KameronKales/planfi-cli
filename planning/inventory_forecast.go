@@ -26,7 +26,7 @@ type InventoryForecastRequest struct {
 	CardLiabilities       []CardLiabilitySelection      `json:"cardLiabilities,omitempty"`
 	Scenario              string                        `json:"scenario"`
 	AccountIDs            []string                      `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64              `json:"expectedRevisions,omitempty"`
+	ExpectedRevisions     map[string]Revision           `json:"expectedRevisions,omitempty"`
 	Months                int                           `json:"months"`
 	ExpectedSourceVersion *ForecastSourceVersion        `json:"expectedSourceVersion,omitempty"`
 }
@@ -61,7 +61,7 @@ type InventoryForecastSource struct {
 	AccountID              string            `json:"accountId"`
 	Employer               string            `json:"employer,omitempty"`
 	AsOf                   string            `json:"asOf"`
-	Revision               int64             `json:"revision"`
+	Revision               Revision          `json:"revision"`
 	Amount                 USD               `json:"amount"`
 	Target                 string            `json:"target"`
 }
@@ -80,11 +80,11 @@ type ForecastBudgetSource struct {
 // selected statement revisions for this household. Pass it back unchanged to
 // accept a fresh calculation only while those sources still match a prior preview.
 type ForecastSourceVersion struct {
-	ContentDigest      string           `json:"contentDigest"`
-	Scenario           string           `json:"scenario"`
-	ScenarioRevision   int64            `json:"scenarioRevision"`
-	BudgetCashRevision Revision         `json:"budgetCashRevision"` // Empty when the scenario uses its own cash.
-	AccountRevisions   map[string]int64 `json:"accountRevisions"`
+	ContentDigest      string              `json:"contentDigest"`
+	Scenario           string              `json:"scenario"`
+	ScenarioRevision   Revision            `json:"scenarioRevision"`
+	BudgetCashRevision Revision            `json:"budgetCashRevision"` // Empty when the scenario uses its own cash.
+	AccountRevisions   map[string]Revision `json:"accountRevisions"`
 }
 
 type InventoryForecastResult struct {
@@ -92,7 +92,7 @@ type InventoryForecastResult struct {
 	SourceVersion         ForecastSourceVersion     `json:"sourceVersion"`
 	BudgetCashSource      *ForecastBudgetSource     `json:"budgetCashSource,omitempty"`
 	Scenario              string                    `json:"scenario"`
-	ScenarioRevision      int64                     `json:"scenarioRevision"`
+	ScenarioRevision      Revision                  `json:"scenarioRevision"`
 	Sources               []InventoryForecastSource `json:"sources"`
 	Rows                  []MonthBalance            `json:"rows"`
 }
@@ -173,7 +173,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		}
 		if v := q.ExpectedSourceVersion; v != nil {
 			switch {
-			case v.Scenario != inputs.Scenario.ID || v.ScenarioRevision != inputs.Scenario.Revision:
+			case v.Scenario != inputs.Scenario.ID || v.ScenarioRevision != RevisionFromInt64(inputs.Scenario.Revision):
 				return inputs, staleForecastSource("scenario")
 			case v.BudgetCashRevision != cashRevision:
 				return inputs, staleForecastSource("effective Budget cash")
@@ -258,8 +258,8 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		if v := q.ExpectedSourceVersion; v != nil && v.ContentDigest != digest {
 			return inputs, staleForecastSource("scenario, Budget expense or selected statement contents")
 		}
-		version := ForecastSourceVersion{Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
-			ContentDigest: digest, BudgetCashRevision: cashRevision, AccountRevisions: make(map[string]int64, len(sources))}
+		version := ForecastSourceVersion{Scenario: inputs.Scenario.ID, ScenarioRevision: RevisionFromInt64(inputs.Scenario.Revision),
+			ContentDigest: digest, BudgetCashRevision: cashRevision, AccountRevisions: make(map[string]Revision, len(sources))}
 		for _, source := range sources {
 			if source.Kind == "reimbursement-claim" || source.Kind == "reconciled-card" || source.Kind == "lender-loan" {
 				continue
@@ -277,6 +277,9 @@ func staleForecastSource(source string) error {
 }
 
 func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, q InventoryForecastRequest) ([]InventoryForecastSource, error) {
+	if err := validateExpectedRevisions("expectedRevisions", q.ExpectedRevisions); err != nil {
+		return nil, err
+	}
 	seen := make(map[string]bool, len(q.AccountIDs))
 	sources := make([]InventoryForecastSource, 0, len(q.AccountIDs))
 	var brokerage, settled USD
@@ -309,7 +312,7 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		if rev, ok := q.ExpectedRevisions[id]; ok && rev != detail.Revision {
 			return nil, &locatedError{
 				pointer: "/expectedRevisions/" + contractjson.Escape(id),
-				cause:   fmt.Errorf("%w: account %q has revision %d; review its current statement", ErrRevisionConflict, id, detail.Revision),
+				cause:   fmt.Errorf("%w: account %q has revision %s; review its current statement", ErrRevisionConflict, id, detail.Revision),
 			}
 		}
 		a := detail.Account

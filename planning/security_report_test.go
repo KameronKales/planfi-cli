@@ -15,7 +15,7 @@ func TestStoredSecurityReport(t *testing.T) {
 	}
 	defer h.Close()
 	ctx := t.Context()
-	mark := func(day string, revision int64, a, b int64) {
+	mark := func(day string, revision Revision, a, b int64) {
 		_, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Revision: revision, Account: InvestmentAccount{
 			ID: "family", Name: "Family", Owners: []string{"Sam"}, Institution: "Synthetic", Kind: "brokerage",
 			AsOf: day, Balance: KnownBalance(USDFromCents(a + b)), Holdings: []InvestmentHolding{{Name: "Alpha", Symbol: "A", Value: USDFromCents(a)}, {Name: "Beta", Symbol: "B", Value: USDFromCents(b)}},
@@ -25,14 +25,14 @@ func TestStoredSecurityReport(t *testing.T) {
 		}
 	}
 	q := SecurityReportRequest{AccountIDs: []string{"family"}, From: "2024-12-31", Through: "2025-12-31", CompleteRecords: true}
-	mark(q.From, 0, 5000, 5000)
-	mark(q.Through, 1, 6500, 4500)
+	mark(q.From, "", 5000, 5000)
+	mark(q.Through, "1", 6500, 4500)
 	q.View = SecurityReportView{Outcome: "loss", SymbolContains: " b ", ClosingValue: "positive"}
 	r, err := h.SecurityReport(ctx, q)
 	if err != nil || len(r.Rows) != 1 || r.Rows[0].Symbol != "B" || r.FilteredGain != KnownBalance(USDFromCents(-500)) || r.HouseholdGain != KnownBalance(USDFromCents(1000)) || r.RemainingGain != KnownBalance(USDFromCents(0)) || r.SecurityCount != 2 {
 		t.Fatal(r, err)
 	}
-	mark(q.Through, 2, 5500, 5500)
+	mark(q.Through, "2", 5500, 5500)
 	r, err = h.SecurityReport(ctx, q)
 	if err != nil || len(r.Rows) != 0 || r.FilteredGain != KnownBalance(USDFromCents(0)) || r.HouseholdGain != KnownBalance(USDFromCents(1000)) {
 		t.Fatal(r, err)

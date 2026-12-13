@@ -43,21 +43,21 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 			cash := planning.InvestmentHolding{Name: "Settled USD", AssetClass: "cash", Value: cashBasis, CostBasis: &cashBasis}
 			ordinary := planning.InvestmentAccount{ID: "oak", Name: "Oak", Institution: "Test", Owners: []string{"Robin"}, Kind: "brokerage",
 				AsOf: "2026-01-02", Balance: planning.KnownBalance(cashBasis), Holdings: []planning.InvestmentHolding{cash}}
-			save := func(a planning.InvestmentAccount, rev int64, reconcile bool) planning.InvestmentAccountDetail {
+			save := func(a planning.InvestmentAccount, rev planning.Revision, reconcile bool) planning.InvestmentAccountDetail {
 				t.Helper()
 				d, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a, Revision: rev, ReconcileTrades: reconcile})
 				check(err)
 				return d
 			}
-			save(ordinary, 0, false)
+			save(ordinary, "", false)
 			// An account can hold statement-only instruments alongside its bank sweep.
 			mixed := ordinary
 			mixed.ID = "spruce"
 			fund := planning.InvestmentHolding{Name: "Money market fund", AssetClass: "cash", Symbol: "MMF", Value: usd(50000)}
 			mixed.Holdings = []planning.InvestmentHolding{cash, fund}
 			mixed.Balance = planning.KnownBalance(usd(150000))
-			save(mixed, 0, false)
-			q := planning.PostBrokerageInterestRequest{Account: "oak", Revision: 1,
+			save(mixed, "", false)
+			q := planning.PostBrokerageInterestRequest{Account: "oak", Revision: "1",
 				Interest: planning.BrokerageInterest{ID: "credit", Date: "2026-01-20", Amount: usd(417)}}
 			results := make(chan planning.InvestmentAccountDetail, 2)
 			errs := make(chan error, 2)
@@ -71,7 +71,7 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 			first, second := <-results, <-results
 			check(<-errs)
 			check(<-errs)
-			if first.Revision != 2 || first.Interest == nil || first.Interest.CashChange != usd(417) ||
+			if first.Revision != "2" || first.Interest == nil || first.Interest.CashChange != usd(417) ||
 				!reflect.DeepEqual(first, second) || *first.Account.Holdings[0].CostBasis != usd(100417) {
 				t.Fatal(first, second)
 			}
@@ -101,7 +101,7 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 				{ID: "old", Date: "2026-01-19", Amount: usd(1)},
 				{ID: "overflow", Date: q.Interest.Date, Amount: usd(math.MaxInt64)},
 			} {
-				if _, err := h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{Account: "oak", Revision: 2, Interest: invalid}); err == nil {
+				if _, err := h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{Account: "oak", Revision: "2", Interest: invalid}); err == nil {
 					t.Fatalf("accepted invalid credit: %+v", invalid)
 				}
 			}
@@ -127,11 +127,11 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 			mismatch := stmt
 			mismatch.Holdings = []planning.InvestmentHolding{cash, fund}
 			mismatch.Balance = planning.KnownBalance(usd(150000))
-			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: mismatch, Revision: 2, ReconcileTrades: true}); err == nil {
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: mismatch, Revision: "2", ReconcileTrades: true}); err == nil {
 				t.Fatal("accepted strict statement missing the interest credit")
 			}
-			save(stmt, 2, true)
-			trade := planning.PostBrokerageTradeRequest{Account: "oak", Revision: 2, Trade: planning.BrokerageTrade{
+			save(stmt, "2", true)
+			trade := planning.PostBrokerageTradeRequest{Account: "oak", Revision: "2", Trade: planning.BrokerageTrade{
 				ID: "credit", Date: q.Interest.Date, Side: "buy", Symbol: "EX", Shares: 1, Price: usd(100417)}}
 			if _, err := h.PostBrokerageTrade(ctx, trade); err == nil {
 				t.Fatal("trade reused interest ID")
@@ -143,12 +143,12 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 				t.Fatal("credit did not fund the purchase at par", buy)
 			}
 			bad = q
-			bad.Revision = 3
+			bad.Revision = "3"
 			bad.Interest.ID = "buy"
 			if _, err := h.PostBrokerageInterest(ctx, bad); err == nil {
 				t.Fatal("interest reused trade ID")
 			}
-			div := planning.PostBrokerageDividendRequest{Account: "oak", Revision: 3, Dividend: planning.BrokerageDividend{
+			div := planning.PostBrokerageDividendRequest{Account: "oak", Revision: "3", Dividend: planning.BrokerageDividend{
 				ID: "credit", Date: q.Interest.Date, Symbol: "EX", Amount: usd(100)}}
 			if _, err := h.PostBrokerageDividend(ctx, div); err == nil {
 				t.Fatal("dividend reused interest ID")
@@ -160,14 +160,14 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 				t.Fatal(payment)
 			}
 			q2 := q
-			q2.Revision = 4
+			q2.Revision = "4"
 			q2.Interest.ID = "next"
 			q2.Interest.Amount = usd(1)
 			d, err = h.PostBrokerageInterest(ctx, q2)
 			check(err)
 			closed := d.Account
 			closed.AsOf = "2026-01-31"
-			save(closed, 5, true)
+			save(closed, "5", true)
 			if target != "" {
 				check(h.Close())
 				h, err = planning.Open(ctx, target)
@@ -213,11 +213,11 @@ func TestInterestRequiresIdentifiableSettledUSD(t *testing.T) {
 		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{Account: c.id, Revision: 1, Interest: planning.BrokerageInterest{ID: "credit", Date: "2026-01-03", Amount: usd(1)}}); err == nil {
+		if _, err := h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{Account: c.id, Revision: "1", Interest: planning.BrokerageInterest{ID: "credit", Date: "2026-01-03", Amount: usd(1)}}); err == nil {
 			t.Fatal(c.id)
 		}
 		unchanged, err := h.InvestmentAccount(ctx, c.id)
-		if err != nil || unchanged.Revision != 1 {
+		if err != nil || unchanged.Revision != "1" {
 			t.Fatal(c.id, unchanged, err)
 		}
 	}
