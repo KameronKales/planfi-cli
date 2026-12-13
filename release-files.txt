@@ -1088,3 +1088,5 @@ examples/financial-cases/groups/bill-variance.json
 planning/household_verify.go
 planning/household_verify_test.go
 planning/tax_unification_test.go
+planning/charitable_giving.go
+planning/charitable_giving_test.go
