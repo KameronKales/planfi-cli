@@ -255,10 +255,11 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		_, err := fmt.Fprintln(out, "planfi", version)
 		return err
 	case "review":
-		if o.mode == cli.JSON {
-			rest = append([]string{"-format", "json"}, rest...)
-		}
-		return invest.ReviewWithBrief(ctx, rest, out, strings.TrimSpace(releaseVersion), renderReviewOpportunityBrief)
+		return invest.ReviewWithHooks(ctx, rest, out, strings.TrimSpace(releaseVersion), invest.ReviewHooks{
+			Brief:      renderReviewOpportunityBrief,
+			RenderHTML: renderReviewHTML,
+			ForceJSON:  o.mode == cli.JSON,
+		})
 	case "data":
 		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":

@@ -16,12 +16,12 @@ type nonClosingStore struct {
 
 func (nonClosingStore) Close() error { return nil }
 
-func renderReviewOpportunityBrief(ctx context.Context, store household.Store, asOf string) (string, error) {
+func renderReviewOpportunityBrief(ctx context.Context, store household.Store, scenario, asOf string) (string, error) {
 	h, err := planning.WithStore(nonClosingStore{Store: store})
 	if err != nil {
 		return "", err
 	}
-	res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+	res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf, Scenario: scenario})
 	if err != nil {
 		return "", err
 	}

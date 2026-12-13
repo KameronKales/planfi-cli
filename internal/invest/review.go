@@ -21,8 +21,43 @@ import (
 
 type reviewOptions struct {
 	path, plan, date, show, replay, cash, budgetMonth, format string
-	save, list, noBrief                                       bool
+	save, list, noBrief, html                                 bool
 	quoteDays                                                 int
+}
+
+// ReviewSnapshot captures the structured point-in-time review state passed to
+// custom renderers such as the offline HTML family digest.
+type ReviewSnapshot struct {
+	Scenario       string
+	AsOf           string
+	Captured       string
+	EngineVersion  string
+	RulesVersion   string
+	TaxYear        int
+	CashAsOf       string
+	CashSource     string
+	HistorySource  string
+	HistoryThrough string
+	Balances       map[string]float64
+	Decision       DecisionReport
+	Warnings       []string
+	Previous       string
+	Changes        []string
+	NoBrief        bool
+	Saved          bool
+	Archived       bool
+	ArchivedMode   string // "", "show", or "replay"
+}
+
+// ReviewHooks supplies optional live brief and HTML rendering callbacks to ReviewWithHooks.
+type ReviewHooks struct {
+	// Brief formats the live text-mode Household opportunities summary for the resolved scenario.
+	Brief func(ctx context.Context, store household.Store, scenario, asOf string) (string, error)
+	// RenderHTML writes a self-contained HTML5 digest directly to out.
+	// For archived reviews (-show/-replay), store is nil and snap.Archived is true.
+	RenderHTML func(ctx context.Context, out io.Writer, store household.Store, snap ReviewSnapshot) error
+	// ForceJSON indicates the global --json flag is active so conflicting HTML flags are rejected.
+	ForceJSON bool
 }
 
 type quoteObservation struct {
@@ -57,16 +92,56 @@ type review struct {
 	Changes              []string           `json:"changes"`
 }
 
+func (r review) snapshot(o reviewOptions, archivedMode string) ReviewSnapshot {
+	balances := make(map[string]float64, len(r.Balances))
+	for k, v := range r.Balances {
+		balances[k] = v
+	}
+	return ReviewSnapshot{
+		Scenario:       r.Scenario,
+		AsOf:           r.AsOf,
+		Captured:       r.Captured,
+		EngineVersion:  r.EngineVersion,
+		RulesVersion:   r.RulesVersion,
+		TaxYear:        r.TaxYear,
+		CashAsOf:       r.CashAsOf,
+		CashSource:     r.CashSource,
+		HistorySource:  r.HistorySource,
+		HistoryThrough: r.HistoryThrough,
+		Balances:       balances,
+		Decision:       r.Decision,
+		Warnings:       append([]string(nil), r.Warnings...),
+		Previous:       r.Previous,
+		Changes:        append([]string(nil), r.Changes...),
+		NoBrief:        o.noBrief,
+		Saved:          o.save,
+		Archived:       archivedMode != "",
+		ArchivedMode:   archivedMode,
+	}
+}
+
 // Review records a complete point-in-time view in one database transaction.
 // Source selection is local to the review and never invokes a vendor.
 func Review(ctx context.Context, args []string, out io.Writer, version string) error {
-	return ReviewWithBrief(ctx, args, out, version, nil)
+	return ReviewWithHooks(ctx, args, out, version, ReviewHooks{})
 }
 
 // ReviewWithBrief runs a household review and, on live text runs when -no-brief
 // is not set, invokes briefFn against the open store before closing it to append
 // a concise Household opportunities summary.
 func ReviewWithBrief(ctx context.Context, args []string, out io.Writer, version string, briefFn func(context.Context, household.Store, string) (string, error)) error {
+	var hooks ReviewHooks
+	if briefFn != nil {
+		hooks.Brief = func(ctx context.Context, store household.Store, _ string, asOf string) (string, error) {
+			return briefFn(ctx, store, asOf)
+		}
+	}
+	return ReviewWithHooks(ctx, args, out, version, hooks)
+}
+
+// ReviewWithHooks runs a household review with optional live text-brief and
+// offline HTML rendering callbacks.
+func ReviewWithHooks(ctx context.Context, args []string, out io.Writer, version string, hooks ReviewHooks) error {
 	var o reviewOptions
 	f := flag.NewFlagSet("review", flag.ContinueOnError)
 	f.SetOutput(out)
@@ -77,16 +152,43 @@ func ReviewWithBrief(ctx context.Context, args []string, out io.Writer, version 
 	f.StringVar(&o.show, "show", "", "Open a saved review by date")
 	f.StringVar(&o.replay, "replay", "", "Recalculate from a saved review's frozen inputs and check against its results")
 	f.BoolVar(&o.list, "list", false, "List saved dates for this scenario")
-	f.BoolVar(&o.noBrief, "no-brief", false, "Omit the live Household opportunities summary section from text output")
+	f.BoolVar(&o.noBrief, "no-brief", false, "Omit the live Household opportunities summary section from text and HTML output")
 	f.StringVar(&o.cash, "cash", "", "Observed cash in USD; saving also updates independent scenario cash")
 	f.StringVar(&o.budgetMonth, "budget-month", "", "Use a reconciled Budget month (YYYY-MM or latest) for this review")
 	f.IntVar(&o.quoteDays, "max-quote-days", 30, "Flag observations older than this many calendar days")
-	f.StringVar(&o.format, "format", "text", "Output format: text or json")
+	f.BoolVar(&o.html, "html", false, "Write a self-contained offline HTML5 family digest to stdout")
+	f.StringVar(&o.format, "format", "text", "Output format: text, json, or html")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
-	if f.NArg() != 0 || o.format != "text" && o.format != "json" || o.quoteDays < 0 {
-		return errors.New("usage: planfi review [options]; see planfi review -help")
+	var formatSet bool
+	f.Visit(func(fl *flag.Flag) {
+		if fl.Name == "format" {
+			formatSet = true
+		}
+	})
+	if hooks.ForceJSON {
+		if o.html || (formatSet && o.format == "html") {
+			return contractjson.Invalid(errors.New("--html and -format html cannot be combined with --json"))
+		}
+		if !formatSet {
+			o.format = "json"
+		}
+	}
+	if o.html {
+		if formatSet && o.format != "html" {
+			return contractjson.Invalid(fmt.Errorf("--html cannot be combined with -format %s", o.format))
+		}
+		o.format = "html"
+	}
+	if f.NArg() != 0 || (o.format != "text" && o.format != "json" && o.format != "html") || o.quoteDays < 0 {
+		return contractjson.Invalid(errors.New("usage: planfi review [options]; see planfi review -help"))
+	}
+	if o.format == "html" && o.list {
+		return contractjson.Invalid(errors.New("--html and -format html cannot be combined with -list"))
+	}
+	if o.format == "html" && hooks.RenderHTML == nil {
+		return errors.New("HTML review rendering is not configured")
 	}
 	historical := 0
 	if o.list {
@@ -131,7 +233,7 @@ func ReviewWithBrief(ctx context.Context, args []string, out io.Writer, version 
 			if o.list {
 				return listReviewDates(tx, id, o.format, out)
 			}
-			return openReview(ctx, tx, id, o, version, out)
+			return openReview(ctx, tx, id, o, version, out, hooks)
 		})
 	}
 	var r review
@@ -167,9 +269,12 @@ func ReviewWithBrief(ctx context.Context, args []string, out io.Writer, version 
 	if o.format == "json" {
 		return encodeReview(out, public)
 	}
+	if o.format == "html" {
+		return hooks.RenderHTML(ctx, out, db, r.snapshot(o, ""))
+	}
 	var briefText string
-	if briefFn != nil && o.format == "text" && !o.noBrief && !o.list && o.show == "" && o.replay == "" {
-		briefText, err = briefFn(ctx, db, o.date)
+	if hooks.Brief != nil && o.format == "text" && !o.noBrief && !o.list && o.show == "" && o.replay == "" {
+		briefText, err = hooks.Brief(ctx, db, r.Scenario, r.AsOf)
 		if err != nil {
 			return err
 		}
@@ -225,10 +330,12 @@ func listReviewDates(tx storage.Reader, id, format string, out io.Writer) error 
 	return err
 }
 
-func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptions, version string, out io.Writer) error {
+func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptions, version string, out io.Writer, hooks ReviewHooks) error {
 	date := o.show
+	archivedMode := "show"
 	if date == "" {
 		date = o.replay
+		archivedMode = "replay"
 	}
 	item, err := storage.Get[storage.SavedReview](tx, storage.K("review", id, date))
 	if errors.Is(err, storage.ErrNotFound) {
@@ -254,6 +361,9 @@ func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptio
 			return err
 		}
 		return encodeReview(out, public)
+	}
+	if o.format == "html" {
+		return hooks.RenderHTML(ctx, out, nil, r.snapshot(o, archivedMode))
 	}
 	return printReview(out, r, o, "")
 }
