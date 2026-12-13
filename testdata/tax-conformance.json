@@ -1153,6 +1153,18 @@
       1650
     ],
     [
+      "additional_aged_standard_deduction",
+      2026,
+      "mfs",
+      1650
+    ],
+    [
+      "additional_aged_standard_deduction",
+      2026,
+      "hoh",
+      2050
+    ],
+    [
       "enhanced_senior_deduction",
       2026,
       null,
@@ -1169,6 +1181,12 @@
       2026,
       "mfj",
       150000
+    ],
+    [
+      "senior_deduction_phaseout_start",
+      2026,
+      "hoh",
+      75000
     ],
     [
       "senior_deduction_phaseout_rate",
@@ -2036,6 +2054,66 @@
     ],
     [
       "supplemental_withholding_rate_high",
+      2026,
+      null,
+      37
+    ],
+    [
+      "charitable_non_itemizer_cash_limit",
+      2026,
+      "single",
+      1000
+    ],
+    [
+      "charitable_non_itemizer_cash_limit",
+      2026,
+      "mfj",
+      2000
+    ],
+    [
+      "charitable_non_itemizer_cash_limit",
+      2026,
+      "mfs",
+      1000
+    ],
+    [
+      "charitable_non_itemizer_cash_limit",
+      2026,
+      "hoh",
+      1000
+    ],
+    [
+      "charitable_agi_floor_rate",
+      2026,
+      null,
+      0.5
+    ],
+    [
+      "charitable_cash_agi_limit",
+      2026,
+      null,
+      60
+    ],
+    [
+      "charitable_ltcg_property_agi_limit",
+      2026,
+      null,
+      30
+    ],
+    [
+      "charitable_carryforward_years",
+      2026,
+      null,
+      5
+    ],
+    [
+      "itemized_deduction_cap_numerator",
+      2026,
+      null,
+      2
+    ],
+    [
+      "itemized_deduction_cap_denominator",
       2026,
       null,
       37

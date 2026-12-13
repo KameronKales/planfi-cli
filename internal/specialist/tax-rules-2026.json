@@ -55,7 +55,13 @@
     "IRC §163(h)(3)(F)(i)(II); Pub. L. 119-21 §70108": "IRC §163(h)(3)(F)(i)(II) and Pub. L. 119-21 §70108 (permanent $750,000/$375,000 qualified residence acquisition indebtedness limit) — https://www.law.cornell.edu/uscode/text/26/163",
     "IRC §121(b)(1)-(2)": "IRC §121(b)(1)-(2) (principal residence capital gain exclusion cap, unindexed) — https://www.law.cornell.edu/uscode/text/26/121",
     "IRC §1(h)(1)(E)": "IRC §1(h)(1)(E) (unrecaptured section 1250 gain maximum 25% tax rate) — https://www.law.cornell.edu/uscode/text/26/1",
-    "Treas. Reg. §31.3402(g)-1(a)(7); IRS Pub. 15": "Treas. Reg. §31.3402(g)-1(a)(7) and IRS Pub. 15 (Circular E) (supplemental wage withholding threshold and flat rates) — https://www.irs.gov/pub/irs-pdf/p15.pdf"
+    "Treas. Reg. §31.3402(g)-1(a)(7); IRS Pub. 15": "Treas. Reg. §31.3402(g)-1(a)(7) and IRS Pub. 15 (Circular E) (supplemental wage withholding threshold and flat rates) — https://www.irs.gov/pub/irs-pdf/p15.pdf",
+    "Pub. L. 119-21 §70424; IRC §170(p)": "Pub. L. 119-21 §70424 (OBBBA non-itemizer cash charitable deduction for public charities) and IRC §170(p) — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
+    "Pub. L. 119-21 §70425; IRC §170(b)(1)(I)": "Pub. L. 119-21 §70425 (OBBBA 0.5% AGI charitable deduction floor and IRC §170(d)(1)(C) floor rescue) and IRC §170(b)(1)(I) — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
+    "Pub. L. 119-21 §70425; IRC §170(b)(1)(G)": "Pub. L. 119-21 §70425 (permanent 60% AGI limit for cash contributions to public charities) and IRC §170(b)(1)(G) — https://www.law.cornell.edu/uscode/text/26/170",
+    "IRC §170(b)(1)(C)": "IRC Sec. 170(b)(1)(C) (30% AGI limit for appreciated long-term capital gain property contributed to public charities) — https://www.law.cornell.edu/uscode/text/26/170",
+    "IRC §170(d)(1)": "IRC Sec. 170(d)(1) (5-year carryforward period for excess charitable contributions) — https://www.law.cornell.edu/uscode/text/26/170",
+    "Pub. L. 119-21 §70111; IRC §68(a)": "Pub. L. 119-21 §70111 (OBBBA 2/37 itemized deduction reduction capping top-bracket tax benefit at 35%) and IRC §68(a) — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf"
   },
   "figures": {
     "standard_deduction": {
@@ -1802,6 +1808,16 @@
           "value": 1650,
           "status": "enacted",
           "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfs": {
+          "value": 1650,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "hoh": {
+          "value": 2050,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
         }
       }
     },
@@ -1821,6 +1837,11 @@
         },
         "mfj": {
           "value": 150000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70103"
+        },
+        "hoh": {
+          "value": 75000,
           "status": "enacted",
           "citation": "Pub. L. 119-21 §70103"
         }
@@ -2805,6 +2826,82 @@
         "status": "enacted",
         "citation": "Treas. Reg. §31.3402(g)-1(a)(7); IRS Pub. 15",
         "note": "mandatory percent withholding on supplemental wages exceeding $1,000,000"
+      }
+    },
+    "charitable_non_itemizer_cash_limit": {
+      "2026": {
+        "single": {
+          "value": 1000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70424; IRC §170(p)",
+          "note": "direct cash gifts to public charities only (excludes DAFs); not inflation-indexed"
+        },
+        "mfj": {
+          "value": 2000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70424; IRC §170(p)",
+          "note": "direct cash gifts to public charities only (excludes DAFs); not inflation-indexed"
+        },
+        "mfs": {
+          "value": 1000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70424; IRC §170(p)",
+          "note": "direct cash gifts to public charities only (excludes DAFs); not inflation-indexed"
+        },
+        "hoh": {
+          "value": 1000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70424; IRC §170(p)",
+          "note": "direct cash gifts to public charities only (excludes DAFs); not inflation-indexed"
+        }
+      }
+    },
+    "charitable_agi_floor_rate": {
+      "2026": {
+        "value": 0.5,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70425; IRC §170(b)(1)(I)",
+        "note": "percent of AGI floor on itemized charitable contributions; not inflation-indexed"
+      }
+    },
+    "charitable_cash_agi_limit": {
+      "2026": {
+        "value": 60,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70425; IRC §170(b)(1)(G)",
+        "note": "percent of AGI ceiling for cash contributions to public charities (permanent under OBBBA)"
+      }
+    },
+    "charitable_ltcg_property_agi_limit": {
+      "2026": {
+        "value": 30,
+        "status": "enacted",
+        "citation": "IRC §170(b)(1)(C)",
+        "note": "percent of AGI ceiling for appreciated long-term capital gain property contributed to public charities"
+      }
+    },
+    "charitable_carryforward_years": {
+      "2026": {
+        "value": 5,
+        "status": "enacted",
+        "citation": "IRC §170(d)(1)",
+        "note": "maximum succeeding tax years for excess itemized charitable contribution carryforwards"
+      }
+    },
+    "itemized_deduction_cap_numerator": {
+      "2026": {
+        "value": 2,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70111; IRC §68(a)",
+        "note": "numerator of the 2/37 top-bracket itemized deduction reduction fraction (35% effective cap)"
+      }
+    },
+    "itemized_deduction_cap_denominator": {
+      "2026": {
+        "value": 37,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70111; IRC §68(a)",
+        "note": "denominator of the 2/37 top-bracket itemized deduction reduction fraction (35% effective cap)"
       }
     }
   },

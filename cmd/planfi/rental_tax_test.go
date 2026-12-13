@@ -77,6 +77,14 @@ func TestTaxSourcesAvailableWithoutHousehold(t *testing.T) {
 		{[]string{"standard_deduction", "2026", "single"}, 16100},
 		{[]string{"rmd_uniform_lifetime", "2025", "75"}, 24.6},
 		{[]string{"savers_credit", "2026", "single", "30000"}, 10},
+		{[]string{"charitable_agi_floor_rate", "2026"}, 0.5},
+		{[]string{"charitable_agi_floor_rate", "--year", "2026"}, 0.5},
+		{[]string{"charitable_non_itemizer_cash_limit", "--year=2026", "mfj"}, 2000},
+		{[]string{"additional_aged_standard_deduction", "2026", "hoh"}, 2050},
+		{[]string{"additional_aged_standard_deduction", "2026", "mfs"}, 1650},
+		{[]string{"senior_deduction_phaseout_start", "2026", "hoh"}, 75000},
+		{[]string{"itemized_deduction_cap_numerator", "2026"}, 2},
+		{[]string{"itemized_deduction_cap_denominator", "2026"}, 37},
 	} {
 		var f figure
 		raw := c.must("", append([]string{"data", "tax"}, tc.args...)...)
@@ -84,7 +92,15 @@ func TestTaxSourcesAvailableWithoutHousehold(t *testing.T) {
 			t.Fatal(raw, err)
 		}
 	}
-	for _, args := range [][]string{{"standard_deduction", "2035", "single"}, {"standard_deduction", "2026", "typo"}, {"savers_credit", "2026", "single"}, {"savers_credit", "2026", "single", "nan"}} {
+	for _, args := range [][]string{
+		{"standard_deduction", "2035", "single"},
+		{"standard_deduction", "2026", "typo"},
+		{"savers_credit", "2026", "single"},
+		{"savers_credit", "2026", "single", "nan"},
+		{"charitable_agi_floor_rate", "--year"},
+		{"charitable_agi_floor_rate", "--year", "notayear"},
+		{"charitable_agi_floor_rate", "--year", "2026", "--year", "2026"},
+	} {
 		if _, err := c.call("", append([]string{"data", "tax"}, args...)...); err == nil {
 			t.Fatalf("accepted %s", args)
 		}
