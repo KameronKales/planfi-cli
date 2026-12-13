@@ -1,6 +1,6 @@
 {
   "archive-scenario": {
-    "revision": 2,
+    "revision": "2",
     "scenario": "alt"
   },
   "assess-spending-paths": {
@@ -749,7 +749,7 @@
   },
   "edit-scenario": {
     "path": "stocks.annualAppreciationRate",
-    "revision": 1,
+    "revision": "1",
     "scenario": "alt",
     "value": 0.02
   },
@@ -864,7 +864,7 @@
     "years": 30
   },
   "fork-scenario": {
-    "revision": 2,
+    "revision": "2",
     "source": "base",
     "target": "alt"
   },
@@ -1621,15 +1621,14 @@
       },
       "id": "meals",
       "payer": "Example Employer"
-    },
-    "revision": 0
+    }
   },
   "saved-forecast-receipt": {
     "accountIds": [
       "synthetic-joint"
     ],
     "expectedRevisions": {
-      "synthetic-joint": 1
+      "synthetic-joint": "1"
     },
     "months": 2,
     "scenario": "base"
@@ -1731,7 +1730,7 @@
   "use-budget-cash": {
     "action": "link",
     "month": "2024-02",
-    "revision": 1,
+    "revision": "1",
     "scenario": "base"
   },
   "validate-forecast": {

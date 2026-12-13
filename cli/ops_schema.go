@@ -516,12 +516,12 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 				},
 			}
 		case "use-budget-cash":
-			// The Go request treats empty selectors and a zero inspection revision
-			// as omitted. Actual writes always require a positive saved revision.
-			revision := schema{"type": "integer", "minimum": 1}
+			// The Go request treats empty selectors and an empty inspection revision
+			// as omitted. Actual writes always require the observed scenario revision.
+			revision := schema{"type": "string", "minLength": 1}
 			emptyMonth := schema{"const": ""}
 			root["oneOf"] = []schema{
-				{"properties": schema{"action": schema{"const": "status"}, "month": emptyMonth, "revision": schema{"const": 0}}},
+				{"properties": schema{"action": schema{"const": "status"}, "month": emptyMonth, "revision": schema{"const": ""}}},
 				{"properties": schema{"action": schema{"const": "unlink"}, "month": emptyMonth, "revision": revision}, "required": []string{"revision"}},
 				{"properties": schema{"action": schema{"enum": []string{"link", "copy"}}, "revision": revision,
 					"month": schema{"type": "string", "pattern": "^(|opening|current|latest|(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2]))$"}}, "required": []string{"revision"}},
@@ -833,8 +833,6 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "enum": []string{"constant", "scenario_net"}}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
-	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):
-		return schema{"type": "integer", "minimum": 0}
 	case key == "revision" && t.Kind() == reflect.Int64:
 		return schema{"type": "integer", "minimum": 1}
 	case (key == "month" || key == "throughMonth") && (owner == reflect.TypeFor[monthRequest]() || owner == reflect.TypeFor[reconcileMonthRequest]() || owner == reflect.TypeFor[planning.CashCalendarRequest]() || owner == reflect.TypeFor[planning.CashCalendarPeriod]() || owner == reflect.TypeFor[planning.AccountCashRequest]()):

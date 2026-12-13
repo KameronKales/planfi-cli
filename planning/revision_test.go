@@ -548,3 +548,45 @@ func TestRevisionStringDomainsJSONRoundTrip(t *testing.T) {
 		t.Fatalf("ArchiveLenderLoan = (%+v, %v)", archivedLoan, err)
 	}
 }
+
+func TestParseCanonicalCounterRevisionAndBridge(t *testing.T) {
+	for _, tc := range []struct {
+		in   Revision
+		want int64
+	}{
+		{"", 0},
+		{"0", 0},
+		{"01", 0},
+		{"+1", 0},
+		{"-1", 0},
+		{"bogus", 0},
+		{"9223372036854775808", 0},
+		{"1", 1},
+		{"42", 42},
+		{Revision(strconv.FormatInt(math.MaxInt64, 10)), math.MaxInt64},
+	} {
+		if got := parseCanonicalCounterRevision(tc.in); got != tc.want {
+			t.Errorf("parseCanonicalCounterRevision(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+
+	if got, err := expectedRevisionsToInt64(nil); err != nil || got != nil {
+		t.Fatalf("expectedRevisionsToInt64(nil) = (%v, %v), want (nil, nil)", got, err)
+	}
+	got, err := expectedRevisionsToInt64(map[string]Revision{
+		"canonical": "3",
+		"opaque":    "bogus",
+		"leading0":  "01",
+	})
+	if err != nil {
+		t.Fatalf("expectedRevisionsToInt64 valid+opaque: %v", err)
+	}
+	if got["canonical"] != 3 || got["opaque"] != math.MaxInt64 || got["leading0"] != math.MaxInt64 {
+		t.Fatalf("expectedRevisionsToInt64 = %+v, want canonical=3 and opaque/leading0=MaxInt64", got)
+	}
+	if _, err := expectedRevisionsToInt64(map[string]Revision{"z": "0", "a": ""}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expectedRevisionsToInt64 invalid = %v, want ErrInvalidInput", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/expectedRevisions/a" {
+		t.Fatalf("expectedRevisionsToInt64 invalid pointer = (%q, %v), want (/expectedRevisions/a, true)", ptr, ok)
+	}
+}

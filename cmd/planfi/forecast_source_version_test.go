@@ -73,7 +73,7 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			if independent.SourceVersion.BudgetCashRevision != "" {
 				t.Fatal("unlinked scenario has a Budget source")
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "river", Revision: independent.ScenarioRevision, Action: planning.LinkBudgetCash, Month: "2026-11"})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "river", Revision: planning.RevisionFromInt64(independent.ScenarioRevision), Action: planning.LinkBudgetCash, Month: "2026-11"})
 			ok(err)
 			stale()
 			original := preview()
@@ -98,7 +98,7 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			account("robin", 25125, 1)
 			stale()
 			refreshed := preview()
-			_, err = h.EditScenario(ctx, "river", refreshed.ScenarioRevision, "inflationRate", 0.031)
+			_, err = h.EditScenario(ctx, "river", planning.RevisionFromInt64(refreshed.ScenarioRevision), "inflationRate", 0.031)
 			ok(err)
 			stale()
 			preview()

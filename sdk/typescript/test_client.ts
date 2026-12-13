@@ -55,13 +55,13 @@ interface OperationMap extends Record<string, OperationSpec> {
   };
   "create-scenario": {
     request: { scenario: string; plan: Record<string, unknown> };
-    result: { scenario: string; revision: number };
+    result: { scenario: string; revision: string };
   };
   "use-budget-cash": {
     request: {
       scenario: string;
       action: "link" | "unlink" | "status";
-      revision?: number;
+      revision?: string;
       month?: string;
     };
     result: Record<string, unknown>;
@@ -86,7 +86,7 @@ interface OperationMap extends Record<string, OperationSpec> {
     request: Record<string, never>;
     result: {
       digest: string;
-      scenarioRevisions: Record<string, number>;
+      scenarioRevisions: Record<string, string>;
     };
   };
 }
@@ -246,7 +246,7 @@ async function main(): Promise<void> {
       plan,
     });
     assert.equal(created.scenario, "sample");
-    assert.equal(created.revision, 1);
+    assert.equal(created.revision, "1");
 
     await typed.call("use-budget-cash", {
       scenario: "sample",
@@ -269,7 +269,7 @@ async function main(): Promise<void> {
 
     const state1 = await typed.call("household-state");
     assert.notEqual(state1.digest, state0.digest);
-    assert.equal(state1.scenarioRevisions.sample, 2);
+    assert.equal(state1.scenarioRevisions.sample, "2");
 
     // 3. Multi-currency helpers: currencyAmount(), unitPrice(), CurrencyValue + isKnown().
     assert.deepEqual(currencyAmount("EUR", "20.00"), { currency: "EUR", amount: "20.00" });

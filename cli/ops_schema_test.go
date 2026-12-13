@@ -1429,7 +1429,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 	run("create-scenario", object{"scenario": "choices", "plan": decode(choicesFixture).(object)["plan"]})
 	run("compare-retirement-spending", object{"scenario": "choices", "months": 1, "cashFloor": usd, "annualSpending": []object{usd}, "observedBaseline": observedSpending})
-	run("save-reimbursement-claim", object{"revision": 0, "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
+	run("save-reimbursement-claim", object{"revision": "", "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
 	run("reimbursement-claims", examples["reimbursement-claims"])
 	run("list-reimbursement-claims", examples["list-reimbursement-claims"])
 	run("save-lender-loan", examples["save-lender-loan"])
@@ -1872,7 +1872,8 @@ func TestOperationContracts(t *testing.T) {
 
 	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2}
 	run("forecast-with-accounts", selected)
-	run("replay-forecast", run("saved-forecast-receipt", selected))
+	selectedReceipt := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": "1"}, "months": 2}
+	run("replay-forecast", run("saved-forecast-receipt", selectedReceipt))
 	run("get-scenario", id)
 	run("extract-scenario", id)
 	run("list-scenarios", empty)

@@ -21,39 +21,39 @@ func TestReimbursementPostingsCannotBeSpentTwice(t *testing.T) {
 	ref := func(id string) ClaimPosting { return ClaimPosting{"checking", id} }
 	amount := USDFromCents
 	first := ReimbursementClaim{ID: "one", Payer: "Employer", Expense: ref("T1"), ClaimedAmount: amount(24000), Repayments: []ReimbursementPayment{{ref("P1"), amount(14000)}}}
-	save := func(c ReimbursementClaim, rev int64) (SavedReimbursementClaim, error) {
+	save := func(c ReimbursementClaim, rev Revision) (SavedReimbursementClaim, error) {
 		return h.SaveReimbursementClaim(ctx, SaveReimbursementClaimRequest{Claim: c, Revision: rev})
 	}
-	original, err := save(first, 0)
+	original, err := save(first, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := save(first, 0); err != nil || retry.Revision != original.Revision {
+	if retry, err := save(first, ""); err != nil || retry.Revision != original.Revision {
 		t.Fatal(retry, err)
 	}
 	second := ReimbursementClaim{ID: "two", Payer: "Employer", Expense: ref("T2"), ClaimedAmount: amount(4000), Repayments: []ReimbursementPayment{{ref("P1"), amount(1001)}}}
-	if _, err = save(second, 0); !errors.Is(err, ErrInvalidInput) {
+	if _, err = save(second, ""); !errors.Is(err, ErrInvalidInput) {
 		t.Fatal("over-allocated shared credit", err)
 	}
 	second.Repayments[0].Amount = amount(1000)
-	if _, err = save(second, 0); err != nil {
+	if _, err = save(second, ""); err != nil {
 		t.Fatal(err)
 	}
 	dup := first
 	dup.ID = "duplicate"
-	if _, err = save(dup, 0); !errors.Is(err, ErrInvalidInput) {
+	if _, err = save(dup, ""); !errors.Is(err, ErrInvalidInput) {
 		t.Fatal("duplicate expense", err)
 	}
 	first.Repayments = append(first.Repayments, ReimbursementPayment{ref("PRE"), amount(1)})
-	if _, err = save(first, 1); !errors.Is(err, ErrInvalidInput) {
+	if _, err = save(first, "1"); !errors.Is(err, ErrInvalidInput) {
 		t.Fatal("credit before expense", err)
 	}
 	first.Repayments = first.Repayments[:1]
 	first.WriteOffs = []ReimbursementWriteOff{{"denied", "2026-03-01", amount(10000)}}
-	if _, err = save(first, 0); !errors.Is(err, ErrRevisionConflict) {
+	if _, err = save(first, ""); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatal("stale write", err)
 	}
-	if _, err = save(first, 1); err != nil {
+	if _, err = save(first, "1"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -65,9 +65,9 @@ func TestReimbursementPostingsCannotBeSpentTwice(t *testing.T) {
 			t.Fatal(tc, r, err)
 		}
 	}
-	void := SaveReimbursementClaimRequest{Claim: ReimbursementClaim{ID: "two"}, Revision: 1, Void: true}
+	void := SaveReimbursementClaimRequest{Claim: ReimbursementClaim{ID: "two"}, Revision: "1", Void: true}
 	cancelled, err := h.SaveReimbursementClaim(ctx, void)
-	if err != nil || !cancelled.Void || cancelled.Revision != 2 {
+	if err != nil || !cancelled.Void || cancelled.Revision != "2" {
 		t.Fatal(cancelled, err)
 	}
 

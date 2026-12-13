@@ -58,7 +58,7 @@ type SpendingChoicesResult struct {
 	RetirementSpendingMonths   int                               `json:"retirementSpendingMonths"`
 	OverriddenSpendingStrategy *SpendingStrategy                 `json:"overriddenSpendingStrategy,omitempty"`
 	Scenario                   string                            `json:"scenario"`
-	Revision                   int64                             `json:"revision"`
+	Revision                   Revision                          `json:"revision"`
 	Months                     int                               `json:"months"`
 	CashFloor                  USD                               `json:"cashFloor"`
 	OpeningCash                USD                               `json:"openingCash"`
@@ -132,7 +132,7 @@ func (h *Household) CompareRetirementSpending(ctx context.Context, q SpendingCho
 	if err != nil {
 		return empty, err
 	}
-	result := SpendingChoicesResult{Scenario: q.Scenario, Revision: snapshot.Scenario.Revision, Months: q.Months, CashFloor: q.CashFloor, PlannedAnnualSpending: plan.DesiredAnnualSpend, ObservedBaseline: snapshot.observed, Status: "none_feasible", OverriddenSpendingStrategy: plan.SpendingStrategy,
+	result := SpendingChoicesResult{Scenario: q.Scenario, Revision: RevisionFromInt64(snapshot.Scenario.Revision), Months: q.Months, CashFloor: q.CashFloor, PlannedAnnualSpending: plan.DesiredAnnualSpend, ObservedBaseline: snapshot.observed, Status: "none_feasible", OverriddenSpendingStrategy: plan.SpendingStrategy,
 		Timing:         "Month 0 is opening cash; months 1 through the selected horizon are month-end cash after modeled postings. The nominal cash floor includes equality.",
 		Interpretation: "Highest feasible among the tested annual spending amounts under these household assumptions and this horizon. Feasibility tests the cash floor, modeled retirement and working-care spending, loan arrears, and unpaid federal income tax, move tax and health premiums. Required distribution deadlines and success probabilities require separate review."}
 	if b := snapshot.observed; b != nil && b.DesiredAnnualSpend != nil {

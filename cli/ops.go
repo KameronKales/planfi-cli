@@ -63,7 +63,7 @@ var opsUsageFootnotes = map[string][]string{
 		`With --json, save the result object as the receipt.`,
 	},
 	"use-budget-cash": {
-		`Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}`,
+		`Example: {"scenario":"baseline","revision":"1","action":"link","month":"2024-01"}`,
 	},
 	"project-cash-calendar": {
 		`Set nextWeekday on a recurring entry to move weekends to Monday.`,
@@ -248,7 +248,7 @@ func operationHelp(name string, out io.Writer) error {
 	}
 	if name == "use-budget-cash" {
 		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash [REQUEST.json|-]
-Supply a JSON request, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
+Supply a JSON request, for example {"scenario":"baseline","revision":"1","action":"link","month":"2024-01"}.
 Use link to refresh Budget cash on forecast or copy to store the amount once.
 Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
 Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.

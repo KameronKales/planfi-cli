@@ -938,7 +938,7 @@ func TestScenarioCreationReturnsCommittedInfo(t *testing.T) {
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			info, err := tc.create(tc.id)
-			if err != nil || info != (planning.ScenarioInfo{Scenario: tc.id, Name: tc.id, Revision: 1}) {
+			if err != nil || info != (planning.ScenarioInfo{Scenario: tc.id, Name: tc.id, Revision: "1"}) {
 				t.Fatalf("unexpected creation result %+v, %v", info, err)
 			}
 			saved, err := h.GetScenario(ctx, tc.id)
@@ -948,7 +948,7 @@ func TestScenarioCreationReturnsCommittedInfo(t *testing.T) {
 			if duplicate, err := tc.create(tc.id); !errors.Is(err, planning.ErrScenarioExists) || duplicate != (planning.ScenarioInfo{}) {
 				t.Fatalf("duplicate returned %+v, %v", duplicate, err)
 			}
-			if edited, err := h.EditScenario(ctx, info.Scenario, info.Revision, "years", 2); err != nil || edited.Revision != info.Revision+1 {
+			if edited, err := h.EditScenario(ctx, info.Scenario, info.Revision, "years", 2); err != nil || edited.Revision != "2" {
 				t.Fatalf("first edit returned %+v, %v", edited, err)
 			}
 		})
@@ -2935,7 +2935,7 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	}
 	operationResult(t, c, string(createScenarioBody), "ops", "create-scenario")
 	sScenario, _ := readState()
-	if sScenario.Digest == sBudget.Digest || sScenario.Scenarios.Digest == sBudget.Scenarios.Digest || sScenario.ScenarioRevisions["base"] != 1 {
+	if sScenario.Digest == sBudget.Digest || sScenario.Scenarios.Digest == sBudget.Scenarios.Digest || sScenario.ScenarioRevisions["base"] != "1" {
 		t.Fatalf("expected scenarios domain and revision 1 to advance: %+v", sScenario)
 	}
 	if sScenario.Budget != sBudget.Budget || sScenario.Accounts != sBudget.Accounts || sScenario.Quotes != sBudget.Quotes || sScenario.Currency != sBudget.Currency || sScenario.Reference != sBudget.Reference {
@@ -3033,18 +3033,18 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	}
 
 	// 3c. Scenario revision_conflict and recovery via ops household-state revision map.
-	operationResult(t, c, `{"scenario":"base","revision":1,"path":"years","value":12}`, "ops", "edit-scenario")
+	operationResult(t, c, `{"scenario":"base","revision":"1","path":"years","value":12}`, "ops", "edit-scenario")
 	sScenario2, _ := readState()
-	if sScenario2.ScenarioRevisions["base"] != 2 {
+	if sScenario2.ScenarioRevisions["base"] != "2" {
 		t.Fatalf("expected base revision 2, got %+v", sScenario2.ScenarioRevisions)
 	}
-	expectError("edit-scenario", `{"scenario":"base","revision":1,"path":"years","value":15}`, "revision_conflict", "")
+	expectError("edit-scenario", `{"scenario":"base","revision":"1","path":"years","value":15}`, "revision_conflict", "")
 	if afterReject, _ := readState(); !reflect.DeepEqual(sScenario2, afterReject) {
 		t.Fatalf("rejected edit-scenario mutated household-state")
 	}
-	operationResult(t, c, `{"scenario":"base","revision":2,"path":"years","value":15}`, "ops", "edit-scenario")
+	operationResult(t, c, `{"scenario":"base","revision":"2","path":"years","value":15}`, "ops", "edit-scenario")
 	sScenario3, _ := readState()
-	if sScenario3.ScenarioRevisions["base"] != 3 {
+	if sScenario3.ScenarioRevisions["base"] != "3" {
 		t.Fatalf("expected base revision 3 after recovery, got %+v", sScenario3.ScenarioRevisions)
 	}
 

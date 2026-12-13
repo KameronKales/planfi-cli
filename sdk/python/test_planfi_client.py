@@ -92,7 +92,7 @@ def main() -> None:
         assert is_known(month["closing"]) and unwrap_observation(month["closing"])["amount"] == "1200.00"
 
         state1 = client.household_state()
-        assert state1["digest"] != state0["digest"] and state1["scenarioRevisions"]["sample"] == 2
+        assert state1["digest"] != state0["digest"] and state1["scenarioRevisions"]["sample"] == "2"
 
         # 3. Structured error + RFC 6901 pointer + JSON syntax source/line/column + leading-dash guard.
         try:

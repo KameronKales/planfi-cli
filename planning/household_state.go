@@ -26,22 +26,22 @@ type DomainState struct {
 // HouseholdState is a snapshot-consistent summary of revision and content markers across
 // all household domains, suitable for incremental UI cache invalidation.
 type HouseholdState struct {
-	Digest            string           `json:"digest"`
-	Budget            DomainState      `json:"budget"`
-	BudgetCursor      int64            `json:"budgetCursor"`
-	Bank              DomainState      `json:"bank"`
-	Envelopes         DomainState      `json:"envelopes"`
-	Loans             DomainState      `json:"loans"`
-	Scenarios         DomainState      `json:"scenarios"`
-	ScenarioRevisions map[string]int64 `json:"scenarioRevisions"`
-	Accounts          DomainState      `json:"accounts"`
-	AccountRevisions  map[string]int64 `json:"accountRevisions"`
-	Quotes            DomainState      `json:"quotes"`
-	LatestQuoteAsOf   *time.Time       `json:"latestQuoteAsOf,omitempty"`
-	Currency          DomainState      `json:"currency"`
-	ReportingCurrency string           `json:"reportingCurrency"`
-	Reference         DomainState      `json:"reference"`
-	Reviews           DomainState      `json:"reviews"`
+	Digest            string              `json:"digest"`
+	Budget            DomainState         `json:"budget"`
+	BudgetCursor      int64               `json:"budgetCursor"`
+	Bank              DomainState         `json:"bank"`
+	Envelopes         DomainState         `json:"envelopes"`
+	Loans             DomainState         `json:"loans"`
+	Scenarios         DomainState         `json:"scenarios"`
+	ScenarioRevisions map[string]Revision `json:"scenarioRevisions"`
+	Accounts          DomainState         `json:"accounts"`
+	AccountRevisions  map[string]int64    `json:"accountRevisions"`
+	Quotes            DomainState         `json:"quotes"`
+	LatestQuoteAsOf   *time.Time          `json:"latestQuoteAsOf,omitempty"`
+	Currency          DomainState         `json:"currency"`
+	ReportingCurrency string              `json:"reportingCurrency"`
+	Reference         DomainState         `json:"reference"`
+	Reviews           DomainState         `json:"reviews"`
 }
 
 type domainHasher struct {
@@ -169,7 +169,7 @@ func (h *Household) StateSummary(ctx context.Context) (HouseholdState, error) {
 func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	var err error
 	state := HouseholdState{
-		ScenarioRevisions: map[string]int64{},
+		ScenarioRevisions: map[string]Revision{},
 		AccountRevisions:  map[string]int64{},
 	}
 
@@ -214,7 +214,7 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		return HouseholdState{}, err
 	}
 	for _, header := range headers {
-		state.ScenarioRevisions[header.ID] = header.Revision
+		state.ScenarioRevisions[header.ID] = RevisionFromInt64(header.Revision)
 	}
 
 	accountsHash := newDomainHasher()

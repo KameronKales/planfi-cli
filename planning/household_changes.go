@@ -174,7 +174,7 @@ func totalBudgetCount(s HouseholdState) int {
 	return s.Budget.Count + s.Bank.Count + s.Envelopes.Count + s.Loans.Count
 }
 
-func diffRevisionMap(before, after map[string]int64) (changed []string, removed []string) {
+func diffRevisionMap[T comparable](before, after map[string]T) (changed []string, removed []string) {
 	changed = []string{}
 	removed = []string{}
 	for id, rev := range after {

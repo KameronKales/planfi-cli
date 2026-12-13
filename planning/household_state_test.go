@@ -367,7 +367,7 @@ func TestHouseholdStateSummaryIsolatesDomainChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertOnlyDomainChanged(t, "scenarios", state, next)
-			if next.ScenarioRevisions["base"] != 1 {
+			if next.ScenarioRevisions["base"] != "1" {
 				t.Fatalf("expected scenario revision 1: %+v", next.ScenarioRevisions)
 			}
 			state = next

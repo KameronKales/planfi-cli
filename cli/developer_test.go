@@ -328,7 +328,7 @@ func TestBudgetCashActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCommand(t, cfg, db, string(body), "ops", "create-scenario")
-	revision := int64(1)
+	revision := planning.Revision("1")
 	selectCash := func(action, month string) planning.BudgetCashSelection {
 		t.Helper()
 		req := planning.BudgetCashRequest{Scenario: "sample", Action: planning.BudgetCashAction(action), Month: month}
@@ -370,11 +370,11 @@ func TestBudgetCashActions(t *testing.T) {
 	if !errors.Is(err, planning.ErrRevisionConflict) {
 		t.Fatal("native conditional unlink", native, err)
 	}
-	if revision != 2 {
+	if revision != "2" {
 		t.Fatal("unexpected linked revision", revision)
 	}
 	for _, action := range []planning.BudgetCashAction{planning.UnlinkBudgetCash, planning.CopyBudgetCash, planning.LinkBudgetCash} {
-		req := planning.BudgetCashRequest{Scenario: "sample", Action: action, Revision: 1}
+		req := planning.BudgetCashRequest{Scenario: "sample", Action: action, Revision: "1"}
 		if action != planning.UnlinkBudgetCash {
 			req.Month = "opening"
 		}

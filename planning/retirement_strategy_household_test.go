@@ -308,7 +308,7 @@ func TestHouseholdCompareRetirementStrategy(t *testing.T) {
 				t.Fatalf("GetScenario(retire-case3): %v", err)
 			}
 			if afterCase3.Revision != case3Info.Revision {
-				t.Fatalf("retire-case3 revision mutated: got %d, want %d", afterCase3.Revision, case3Info.Revision)
+				t.Fatalf("retire-case3 revision mutated: got %s, want %s", afterCase3.Revision, case3Info.Revision)
 			}
 
 			// 2. AC6: Live linked Budget cash updates reflected on re-read with zero mutations.
@@ -389,7 +389,7 @@ func TestHouseholdCompareRetirementStrategy(t *testing.T) {
 				t.Fatalf("GetScenario(linked-cash): %v", err)
 			}
 			if recAfterLink.Revision != linkedInfo.Revision {
-				t.Fatalf("linked-cash revision mutated: got %d, want %d", recAfterLink.Revision, linkedInfo.Revision)
+				t.Fatalf("linked-cash revision mutated: got %s, want %s", recAfterLink.Revision, linkedInfo.Revision)
 			}
 
 			// 3. Missing and archived scenarios return ErrScenarioNotFound.

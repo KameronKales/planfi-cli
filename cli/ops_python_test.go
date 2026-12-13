@@ -266,8 +266,8 @@ func TestOperationPython(t *testing.T) {
 				`action: Literal["link", "copy"]`,
 				`action: Literal["unlink"]`,
 				`action: Literal["status"]`,
-				"revision: int",
-				"revision: NotRequired[Literal[0]]",
+				"revision: str",
+				`revision: NotRequired[Literal[""]]`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("use-budget-cash: missing %q", want)
@@ -276,7 +276,7 @@ func TestOperationPython(t *testing.T) {
 		case "household-state":
 			for _, want := range []string{
 				"accountRevisions: dict[str, int]",
-				"scenarioRevisions: dict[str, int]",
+				"scenarioRevisions: dict[str, str]",
 				"budgetCursor: int",
 				"reportingCurrency: str",
 				"latestQuoteAsOf: NotRequired[str]",
