@@ -89,26 +89,15 @@ func parseCanonicalCounterRevision(rev Revision) int64 {
 	return n
 }
 
-// expectedRevisionsToInt64 validates a map of expected counter revisions and bridges
-// them to legacy int64 callers until InventoryForecastRequest.ExpectedRevisions is migrated.
-// Non-canonical opaque tokens map to math.MaxInt64 so downstream equality checks fail with
-// ErrRevisionConflict rather than silently matching.
-func expectedRevisionsToInt64(expected map[string]Revision) (map[string]int64, error) {
-	if err := validateExpectedRevisions("expectedRevisions", expected); err != nil {
-		return nil, err
+// nextCounterRevision returns the incremented counter value for a canonical
+// counter revision without wrapping math.MaxInt64. Authoritative persistence
+// checks always verify against the stored int64 counter.
+func nextCounterRevision(rev Revision) int64 {
+	n := parseCanonicalCounterRevision(rev)
+	if n >= math.MaxInt64 {
+		return math.MaxInt64
 	}
-	if len(expected) == 0 {
-		return nil, nil
-	}
-	out := make(map[string]int64, len(expected))
-	for id, rev := range expected {
-		if n := parseCanonicalCounterRevision(rev); n > 0 {
-			out[id] = n
-		} else {
-			out[id] = math.MaxInt64
-		}
-	}
-	return out, nil
+	return n + 1
 }
 
 // validateCreateOrEditCounterRevision validates a revision token for counter-backed

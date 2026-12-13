@@ -54,7 +54,7 @@ func readValuations(tx household.Reader, id string) ([]InvestmentAccountDetail, 
 		last = rec.Revision
 		out = append(out, d)
 	}
-	if last < current.Revision {
+	if last < parseCanonicalCounterRevision(current.Revision) {
 		out = append(out, current)
 	}
 	return out, nil

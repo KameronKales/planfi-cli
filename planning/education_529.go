@@ -183,7 +183,7 @@ func (r *Education529RolloverInput) UnmarshalJSON(raw []byte) error {
 // each opening field was resolved. Omitted for standalone inline requests.
 type Education529AccountSource struct {
 	AccountID                    string   `json:"accountId"`
-	Revision                     int64    `json:"revision"`
+	Revision                     Revision `json:"revision"`
 	AsOf                         string   `json:"asOf"`
 	StatementAsOf                string   `json:"statementAsOf,omitempty"`
 	BalanceSource                string   `json:"balanceSource"`  // "account" | "override"
@@ -1093,7 +1093,7 @@ type resolved529Account struct {
 	effectiveBalance             USD
 	effectiveBasis               *USD
 	effectiveRollover            *Education529RolloverInput
-	revision                     int64
+	revision                     Revision
 	statementAsOf                string
 	balanceSource                string
 	basisSource                  string
@@ -1290,7 +1290,7 @@ func resolveHousehold529Account(tx household.Reader, req Education529ComparisonR
 			if v.Account.AsOf == "" || v.Account.AsOf > effectiveAsOf {
 				continue
 			}
-			if prev, ok := byDate[v.Account.AsOf]; !ok || v.Revision > prev.Revision {
+			if prev, ok := byDate[v.Account.AsOf]; !ok || parseCanonicalCounterRevision(v.Revision) > parseCanonicalCounterRevision(prev.Revision) {
 				byDate[v.Account.AsOf] = v
 			}
 		}

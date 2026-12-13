@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -20,8 +19,8 @@ type BrokerageLotTransferRequest struct {
 	Date         string        `json:"date"`
 	FromAccount  string        `json:"fromAccount"`
 	ToAccount    string        `json:"toAccount"`
-	FromRevision int64         `json:"fromRevision"`
-	ToRevision   int64         `json:"toRevision"`
+	FromRevision Revision      `json:"fromRevision"`
+	ToRevision   Revision      `json:"toRevision"`
 	LotID        string        `json:"lotId"`
 	Shares       ShareQuantity `json:"shares"`
 	Price        USD           `json:"price"`
@@ -58,8 +57,11 @@ func (q BrokerageLotTransferRequest) validate() error {
 	if _, err := performanceDate(q.Date); err != nil {
 		return contractjson.At("date", err)
 	}
-	if q.FromRevision < 1 || q.ToRevision < 1 || q.FromRevision == math.MaxInt64 || q.ToRevision == math.MaxInt64 {
-		return errors.New("supply both observed account revisions")
+	if err := validateRequiredCounterRevision("fromRevision", q.FromRevision); err != nil {
+		return err
+	}
+	if err := validateRequiredCounterRevision("toRevision", q.ToRevision); err != nil {
+		return err
 	}
 	if q.Shares.cmp(ShareQuantity{}) <= 0 {
 		return contractjson.At("shares", errors.New("supply a positive share quantity"))
@@ -100,13 +102,13 @@ func priorLotTransfer(history []InvestmentAccountDetail, q BrokerageLotTransferR
 	return nil, nil
 }
 
-func transferAccountState(tx household.Reader, id, date string, revision int64, history []InvestmentAccountDetail) (InvestmentAccountDetail, error) {
+func transferAccountState(tx household.Reader, id, date string, revision Revision, history []InvestmentAccountDetail) (InvestmentAccountDetail, error) {
 	current, err := readInvestmentAccount(tx, id)
 	if err != nil {
 		return current, err
 	}
 	if current.Revision != revision {
-		return current, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, id, current.Revision)
+		return current, fmt.Errorf("%w: account %q is at revision %s", ErrRevisionConflict, id, current.Revision)
 	}
 	if current.Account.Kind != "brokerage" {
 		return current, errors.New("select a taxable brokerage account")
@@ -193,10 +195,10 @@ func (h *Household) TransferBrokerageLot(ctx context.Context, q BrokerageLotTran
 		if err != nil {
 			return empty, err
 		}
-		if _, err = writeInvestmentSnapshot(tx, result.FromAccount, q.FromRevision); err != nil {
+		if result.FromAccount, err = writeInvestmentSnapshot(tx, result.FromAccount, q.FromRevision); err != nil {
 			return empty, err
 		}
-		if _, err = writeInvestmentSnapshot(tx, result.ToAccount, q.ToRevision); err != nil {
+		if result.ToAccount, err = writeInvestmentSnapshot(tx, result.ToAccount, q.ToRevision); err != nil {
 			return empty, err
 		}
 		key := storage.K("investflow", q.ID)
@@ -271,11 +273,11 @@ func moveBrokerageLot(q BrokerageLotTransferRequest, from, to InvestmentAccountD
 		h.CostBasis = new(USDFromCents(holding.CostBasis.cents - basis.cents))
 		h.Value = USDFromCents(fullValue.cents - value.cents)
 	}
-	from, err = transferredSnapshot(a, from.Revision+1, &movement)
+	from, err = transferredSnapshot(a, nextCounterRevision(from.Revision), &movement)
 	if err != nil {
 		return empty, err
 	}
-	to, err = transferredSnapshot(b, to.Revision+1, &movement)
+	to, err = transferredSnapshot(b, nextCounterRevision(to.Revision), &movement)
 	if err != nil {
 		return empty, err
 	}

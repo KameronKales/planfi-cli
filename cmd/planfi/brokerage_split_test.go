@@ -65,13 +65,13 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			buy.Trade.Shares = 3
 			firstBuy, err := h.PostBrokerageTrade(ctx, buy)
 			check(err)
-			buy.Revision = 2
+			buy.Revision = "2"
 			buy.Trade.ID = "buy-2"
 			buy.Trade.Date = "2026-01-06"
 			buy.Trade.SetQuantity(quantity("1.5"))
 			before, err := h.PostBrokerageTrade(ctx, buy)
 			check(err)
-			q := planning.PostBrokerageSplitRequest{Account: "juniper", Revision: 3, Split: planning.BrokerageSplit{ID: "issuer", Date: "2026-01-15", Symbol: "DEMO", NewShares: 2, OldShares: 1}}
+			q := planning.PostBrokerageSplitRequest{Account: "juniper", Revision: "3", Split: planning.BrokerageSplit{ID: "issuer", Date: "2026-01-15", Symbol: "DEMO", NewShares: 2, OldShares: 1}}
 			fail := func(bad planning.PostBrokerageSplitRequest) {
 				t.Helper()
 				if _, err := h.PostBrokerageSplit(ctx, bad); err == nil {
@@ -86,7 +86,7 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 				}
 			}
 			bad := q
-			bad.Revision = 2
+			bad.Revision = "2"
 			if _, err = h.PostBrokerageSplit(ctx, bad); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			check(x.err)
 			check(y.err)
 			d := x.d
-			if !reflect.DeepEqual(d, y.d) || d.Revision != 4 || d.Execution != nil || d.Dividend != nil || len(d.Split.Lots) != 2 {
+			if !reflect.DeepEqual(d, y.d) || d.Revision != "4" || d.Execution != nil || d.Dividend != nil || len(d.Split.Lots) != 2 {
 				t.Fatal(x, y)
 			}
 			cash, other, first, second := d.Account.Holdings[0], d.Account.Holdings[1], d.Account.Holdings[2], d.Account.Holdings[3]
@@ -144,7 +144,7 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			if f.Sources[0].Kind != "split-estimate" {
 				t.Fatal(f.Sources)
 			}
-			statement := planning.SaveInvestmentAccountRequest{Account: d.Account, Revision: 4, ReconcileTrades: true}
+			statement := planning.SaveInvestmentAccountRequest{Account: d.Account, Revision: "4", ReconcileTrades: true}
 			statement.Account.AsOf = "2026-01-31"
 			_, err = h.SaveInvestmentAccount(ctx, statement)
 			check(err)
@@ -178,24 +178,24 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			if !reflect.DeepEqual(old, firstBuy) || old.Execution.Acquired != "" || old.Execution.Term != "" {
 				t.Fatal(old)
 			}
-			trade := planning.PostBrokerageTradeRequest{Account: "juniper", Revision: 5, Trade: planning.BrokerageTrade{ID: "issuer", Date: "2026-02-02", Side: "sell", Symbol: "DEMO", LotID: "buy-2", Price: usd(2200)}}
+			trade := planning.PostBrokerageTradeRequest{Account: "juniper", Revision: "5", Trade: planning.BrokerageTrade{ID: "issuer", Date: "2026-02-02", Side: "sell", Symbol: "DEMO", LotID: "buy-2", Price: usd(2200)}}
 			trade.Trade.SetQuantity(quantity("1.5"))
 			if _, err = h.PostBrokerageTrade(ctx, trade); err == nil {
 				t.Fatal("sale reused split ID")
 			}
-			div := planning.PostBrokerageDividendRequest{Account: "juniper", Revision: 5, Dividend: planning.BrokerageDividend{ID: "issuer", Date: "2026-02-02", Symbol: "DEMO", Amount: usd(1)}}
+			div := planning.PostBrokerageDividendRequest{Account: "juniper", Revision: "5", Dividend: planning.BrokerageDividend{ID: "issuer", Date: "2026-02-02", Symbol: "DEMO", Amount: usd(1)}}
 			if _, err = h.PostBrokerageDividend(ctx, div); err == nil {
 				t.Fatal("dividend reused split ID")
 			}
 			trade.Trade.ID = "sell"
 			sold, err := h.PostBrokerageTrade(ctx, trade)
 			check(err)
-			if sold.Revision != 6 || sold.Execution.AllocatedBasis.Cents() != 3000 || sold.Execution.RealizedGain.Cents() != 300 ||
+			if sold.Revision != "6" || sold.Execution.AllocatedBasis.Cents() != 3000 || sold.Execution.RealizedGain.Cents() != 300 ||
 				sold.Execution.Acquired != "2026-01-06" || sold.Execution.Term != "short" {
 				t.Fatal(sold)
 			}
 			reverse := q
-			reverse.Revision = 6
+			reverse.Revision = "6"
 			reverse.Split = planning.BrokerageSplit{ID: "reverse", Date: "2026-02-02", Symbol: "DEMO", NewShares: 1, OldShares: 2}
 			r, err := h.PostBrokerageSplit(ctx, reverse)
 			check(err)

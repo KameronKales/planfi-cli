@@ -54,12 +54,12 @@ func (h *Household) DeleteCategorySpendingTarget(ctx context.Context, q DeleteCa
 
 // ArchiveInvestmentAccount marks an investment account archived at its observed revision
 // while retaining all historical valuations, statements, and forecast receipts.
-func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, revision int64) (InvestmentAccountDetail, error) {
+func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, revision Revision) (InvestmentAccountDetail, error) {
 	if !inventoryLabel(id) {
 		return InvestmentAccountDetail{}, contractjson.At("id", errors.New("supply a valid account ID"))
 	}
-	if revision < 1 {
-		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply the observed account revision"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return InvestmentAccountDetail{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
 		key := storage.K("inventory", id)
@@ -67,8 +67,9 @@ func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, rev
 		if err != nil {
 			return InvestmentAccountDetail{}, err
 		}
-		if old.Revision != revision {
-			return InvestmentAccountDetail{}, ErrRevisionConflict
+		nextRev, err := checkRequiredCounterRevision("revision", revision, old.Revision)
+		if err != nil {
+			return InvestmentAccountDetail{}, err
 		}
 		detail, err := old.detail(id)
 		if err != nil {
@@ -80,7 +81,7 @@ func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, rev
 		detail.Split = nil
 		detail.Interest = nil
 		detail.Transfer = nil
-		detail.Revision = old.Revision + 1
+		detail.Revision = RevisionFromInt64(nextRev)
 		return writeInvestmentSnapshot(tx, detail, revision)
 	})
 }

@@ -19,7 +19,7 @@ import (
 // Percentages are fractions. Only the selected accounts participate.
 type InventoryRebalanceRequest struct {
 	AccountIDs            []string             `json:"accountIds"`
-	ExpectedRevisions     map[string]int64     `json:"expectedRevisions,omitempty"`
+	ExpectedRevisions     map[string]Revision  `json:"expectedRevisions,omitempty"`
 	Targets               []RebalancingTargets `json:"targets"`
 	FilingStatus          FilingStatus         `json:"filingStatus"`
 	OrdinaryTaxableIncome USD                  `json:"ordinaryTaxableIncome"`
@@ -119,6 +119,9 @@ func (q InventoryRebalanceRequest) validate() error {
 	if math.Abs(total-1) > 1e-9 {
 		return contractjson.At("targets", errors.New("target fractions must sum to one"))
 	}
+	if err := validateExpectedRevisions("expectedRevisions", q.ExpectedRevisions); err != nil {
+		return err
+	}
 	for id := range q.ExpectedRevisions {
 		if !slices.Contains(q.AccountIDs, id) {
 			return contractjson.At("expectedRevisions", fmt.Errorf("%q is not selected", id))
@@ -148,7 +151,7 @@ func (h *Household) RebalanceWithAccounts(ctx context.Context, q InventoryRebala
 				return out, atItem("accountIds", i, err)
 			}
 			if rev, ok := q.ExpectedRevisions[id]; ok && rev != d.Revision {
-				return out, contractjson.At("expectedRevisions", fmt.Errorf("%w: %q is revision %d", ErrRevisionConflict, id, d.Revision))
+				return out, contractjson.At("expectedRevisions", fmt.Errorf("%w: %q is revision %s", ErrRevisionConflict, id, d.Revision))
 			}
 			if d.Account.AsOf != "" {
 				if asOf != "" && asOf != d.Account.AsOf {

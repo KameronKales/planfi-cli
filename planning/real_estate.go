@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -42,11 +41,11 @@ func (p *RealEstateProperty) UnmarshalJSON(raw []byte) error {
 }
 
 // SaveRealEstatePropertyRequest creates or updates a real estate property with
-// optimistic revision locking. Revision 0 creates a new property at revision 1;
-// a positive revision must match the stored revision.
+// optimistic revision locking. An empty revision creates a new property at
+// revision "1"; a non-empty revision must match the stored revision.
 type SaveRealEstatePropertyRequest struct {
 	Property RealEstateProperty `json:"property"`
-	Revision int64              `json:"revision,omitempty"`
+	Revision Revision           `json:"revision,omitempty"`
 }
 
 func (q *SaveRealEstatePropertyRequest) UnmarshalJSON(raw []byte) error {
@@ -57,7 +56,7 @@ func (q *SaveRealEstatePropertyRequest) UnmarshalJSON(raw []byte) error {
 // RealEstatePropertyRecord pairs a stored real estate property with its monotonic revision.
 type RealEstatePropertyRecord struct {
 	Property RealEstateProperty `json:"property"`
-	Revision int64              `json:"revision"`
+	Revision Revision           `json:"revision"`
 }
 
 func (r *RealEstatePropertyRecord) UnmarshalJSON(raw []byte) error {
@@ -234,7 +233,7 @@ func (r realEstateStoredRecord) decode(id string) (RealEstatePropertyRecord, err
 	if err != nil {
 		return RealEstatePropertyRecord{}, err
 	}
-	return RealEstatePropertyRecord{Property: normalized, Revision: r.Revision}, nil
+	return RealEstatePropertyRecord{Property: normalized, Revision: RevisionFromInt64(r.Revision)}, nil
 }
 
 func readRealEstateProperty(tx household.Reader, id string) (RealEstatePropertyRecord, error) {
@@ -266,8 +265,8 @@ func (f RealEstatePropertyFilter) matches(p RealEstateProperty) bool {
 // LenderLoan is validated inside the same write transaction and must exist and be active.
 // Archived properties cannot be edited via SaveRealEstateProperty.
 func (h *Household) SaveRealEstateProperty(ctx context.Context, req SaveRealEstatePropertyRequest) (RealEstatePropertyRecord, error) {
-	if req.Revision < 0 || req.Revision == math.MaxInt64 {
-		return RealEstatePropertyRecord{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
+	if err := validateCreateOrEditCounterRevision("revision", req.Revision); err != nil {
+		return RealEstatePropertyRecord{}, err
 	}
 	if req.Property.Archived {
 		return RealEstatePropertyRecord{}, contractjson.At("property", contractjson.At("archived", errors.New("archived is read-only on save; use archive-real-estate-property")))
@@ -286,8 +285,15 @@ func (h *Household) SaveRealEstateProperty(ctx context.Context, req SaveRealEsta
 		if err != nil && !errors.Is(err, household.ErrNotFound) {
 			return RealEstatePropertyRecord{}, err
 		}
-		if old.Revision != req.Revision {
-			return RealEstatePropertyRecord{}, fmt.Errorf("%w: real estate property %q is at revision %d", ErrRevisionConflict, prop.ID, old.Revision)
+		nextRev, err := checkCreateOrEditCounterRevision("revision", req.Revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				if old.Revision == 0 {
+					return RealEstatePropertyRecord{}, fmt.Errorf("%w: real estate property %q does not exist", ErrRevisionConflict, prop.ID)
+				}
+				return RealEstatePropertyRecord{}, fmt.Errorf("%w: real estate property %q is at revision %s", ErrRevisionConflict, prop.ID, RevisionFromInt64(old.Revision))
+			}
+			return RealEstatePropertyRecord{}, err
 		}
 		if old.Revision > 0 {
 			prior, err := old.decode(prop.ID)
@@ -311,12 +317,11 @@ func (h *Household) SaveRealEstateProperty(ctx context.Context, req SaveRealEsta
 				return RealEstatePropertyRecord{}, contractjson.At("property", contractjson.At("lenderLoanId", fmt.Errorf("lender loan %q is archived and cannot be linked", loan.ID)))
 			}
 		}
-		nextRev := old.Revision + 1
 		stored := realEstateStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return RealEstatePropertyRecord{}, err
 		}
-		return RealEstatePropertyRecord{Property: prop, Revision: nextRev}, nil
+		return RealEstatePropertyRecord{Property: prop, Revision: RevisionFromInt64(nextRev)}, nil
 	})
 }
 
@@ -363,12 +368,12 @@ func (h *Household) ListRealEstateProperties(ctx context.Context, filter RealEst
 }
 
 // ArchiveRealEstateProperty marks an active real estate property archived at its observed revision.
-func (h *Household) ArchiveRealEstateProperty(ctx context.Context, id string, revision int64) (RealEstatePropertyRecord, error) {
+func (h *Household) ArchiveRealEstateProperty(ctx context.Context, id string, revision Revision) (RealEstatePropertyRecord, error) {
 	if !equitySlugRe.MatchString(id) {
 		return RealEstatePropertyRecord{}, contractjson.At("id", errors.New("id must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
 	}
-	if revision < 1 || revision == math.MaxInt64 {
-		return RealEstatePropertyRecord{}, contractjson.At("revision", errors.New("supply the observed real estate property revision"))
+	if err := validateRequiredCounterRevision("revision", revision); err != nil {
+		return RealEstatePropertyRecord{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (RealEstatePropertyRecord, error) {
 		key := storage.K(realEstateCollection, id)
@@ -379,8 +384,12 @@ func (h *Household) ArchiveRealEstateProperty(ctx context.Context, id string, re
 			}
 			return RealEstatePropertyRecord{}, err
 		}
-		if old.Revision != revision {
-			return RealEstatePropertyRecord{}, fmt.Errorf("%w: real estate property %q is at revision %d", ErrRevisionConflict, id, old.Revision)
+		nextRev, err := checkRequiredCounterRevision("revision", revision, old.Revision)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return RealEstatePropertyRecord{}, fmt.Errorf("%w: real estate property %q is at revision %s", ErrRevisionConflict, id, RevisionFromInt64(old.Revision))
+			}
+			return RealEstatePropertyRecord{}, err
 		}
 		prior, err := old.decode(id)
 		if err != nil {
@@ -394,11 +403,10 @@ func (h *Household) ArchiveRealEstateProperty(ctx context.Context, id string, re
 		if err != nil {
 			return RealEstatePropertyRecord{}, err
 		}
-		nextRev := old.Revision + 1
 		stored := realEstateStoredRecord{Revision: nextRev, Document: string(raw)}
 		if err := storage.Put(tx, key, stored); err != nil {
 			return RealEstatePropertyRecord{}, err
 		}
-		return RealEstatePropertyRecord{Property: prior.Property, Revision: nextRev}, nil
+		return RealEstatePropertyRecord{Property: prior.Property, Revision: RevisionFromInt64(nextRev)}, nil
 	})
 }

@@ -24,7 +24,7 @@ func TestActualPortfolioPerformance(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer h.Close()
-			rev := map[string]int64{}
+			rev := map[string]planning.Revision{}
 			save := func(id, date string, cents int64) {
 				t.Helper()
 				a := planning.InvestmentAccount{ID: id, Name: id, Kind: "brokerage", Institution: "Synthetic", Owners: []string{"Birch"}, AsOf: date, Balance: planning.KnownBalance(planning.USDFromCents(cents))}
@@ -40,11 +40,11 @@ func TestActualPortfolioPerformance(t *testing.T) {
 			save("one", end, 176000)
 			save("one", mid, 110000)
 			current, e := h.InvestmentAccount(ctx, "one")
-			if e != nil || current.Account.AsOf != end || current.Revision != 4 {
+			if e != nil || current.Account.AsOf != end || current.Revision != "4" {
 				t.Fatal(current, e)
 			}
 			history, e := h.InvestmentValuations(ctx, "one")
-			if e != nil || len(history) != 4 || history[1].Account.AsOf != mid || history[3].Revision != 4 {
+			if e != nil || len(history) != 4 || history[1].Account.AsOf != mid || history[3].Revision != "4" {
 				t.Fatalf("history: %+v %v", history, e)
 			}
 			post := func(id, date, from, to string, cents int64) planning.InvestmentFlow {
@@ -130,7 +130,7 @@ func TestPersonalReturnReopened(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := planning.InvestmentAccount{ID: "bank", Name: "Brokerage", Kind: "brokerage", Institution: "Synthetic", Owners: []string{"Pine"}}
-	var revision int64
+	var revision planning.Revision
 	save := func(date string, cents int64) {
 		t.Helper()
 		account.AsOf = date
@@ -171,7 +171,7 @@ func TestPersonalReturnReopened(t *testing.T) {
 	save("2026-12-31", 1000000)
 	assertRate(0)
 	vals, err := h.InvestmentValuations(ctx, "bank")
-	if err != nil || len(vals) != 4 || vals[2].Revision != 3 || vals[3].Revision != 4 {
+	if err != nil || len(vals) != 4 || vals[2].Revision != "3" || vals[3].Revision != "4" {
 		t.Fatal(vals, err)
 	}
 	req.From = "2025-12-30"

@@ -173,7 +173,7 @@ func TestProjectRealEstateR1PrimaryResidence(t *testing.T) {
 			t.Fatalf("Household.ProjectRealEstate R1a-single failed: %v", err)
 		}
 		assertRealEstateEnvelope(t, savedRes, "complete", prop.ID, "primary_residence")
-		if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != 1 {
+		if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != "1" {
 			t.Fatalf("propertyRevision = %v, want 1", savedRes.PropertyRevision)
 		}
 		if !reflect.DeepEqual(savedRes.Projection, inlineRes.Projection) {
@@ -568,7 +568,7 @@ func TestProjectRealEstateR2RentalAndLiveLenderLoan(t *testing.T) {
 				t.Fatalf("Household.ProjectRealEstate R2 failed: %v", err)
 			}
 			assertRealEstateEnvelope(t, savedRes, "complete", prop.ID, "rental")
-			if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != 1 {
+			if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != "1" {
 				t.Fatalf("propertyRevision = %v, want 1", savedRes.PropertyRevision)
 			}
 			if savedRes.LenderLoanID != loan.ID {
@@ -839,7 +839,7 @@ func TestProjectRealEstateR3ConvertedResidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != 1 || !reflect.DeepEqual(savedRes.Projection, res.Projection) {
+	if savedRes.PropertyRevision == nil || *savedRes.PropertyRevision != "1" || !reflect.DeepEqual(savedRes.Projection, res.Projection) {
 		t.Fatalf("R3 saved/inline mismatch: %+v vs %+v", savedRes, res)
 	}
 

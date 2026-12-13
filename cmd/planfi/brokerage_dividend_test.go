@@ -87,7 +87,7 @@ func TestDividendAcrossStores(t *testing.T) {
 				a, b := <-ch, <-ch
 				check(a.err)
 				check(b.err)
-				if !reflect.DeepEqual(a.d, b.d) || a.d.Revision != 3 || a.d.Execution != nil || a.d.Dividend.Dividend.TaxCharacter != "unknown" {
+				if !reflect.DeepEqual(a.d, b.d) || a.d.Revision != "3" || a.d.Execution != nil || a.d.Dividend.Dividend.TaxCharacter != "unknown" {
 					t.Fatal(a, b)
 				}
 				interim := report([]string{id}, from, q.Dividend.Date).Household
@@ -149,7 +149,7 @@ func TestDividendAcrossStores(t *testing.T) {
 			// A second payment leaves $9 cash and buys a $41 lot (including a $1 fee).
 			q := fixture.Reinvest.Payment
 			q.Account = "cash"
-			q.Revision = 4
+			q.Revision = "4"
 			q.Dividend.ID = "second"
 			q.Dividend.Date = through
 			q.Dividend.TaxCharacter = "ordinary"
@@ -167,7 +167,7 @@ func TestDividendAcrossStores(t *testing.T) {
 				}
 			}
 			bad := q
-			bad.Revision--
+			bad.Revision = "3"
 			if _, err = h.PostBrokerageDividend(ctx, bad); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal(err)
 			}
@@ -202,7 +202,7 @@ func TestDividendAcrossStores(t *testing.T) {
 				t.Fatal(d)
 			}
 			// Sell the new lot immediately, then reconcile an independently supplied statement.
-			sale := planning.PostBrokerageTradeRequest{Account: "cash", Revision: 5, Trade: planning.BrokerageTrade{ID: "sold-reinvestment", Date: through, Side: "sell", Symbol: "DEMO", LotID: "second", Shares: 1, Price: usd(5000)}}
+			sale := planning.PostBrokerageTradeRequest{Account: "cash", Revision: "5", Trade: planning.BrokerageTrade{ID: "sold-reinvestment", Date: through, Side: "sell", Symbol: "DEMO", LotID: "second", Shares: 1, Price: usd(5000)}}
 			fill, err := h.PostBrokerageTrade(ctx, sale)
 			check(err)
 			if fill.Execution.RealizedGain.Cents() != 900 || fill.Execution.Acquired != through || fill.Execution.Term != "short" {
@@ -210,14 +210,14 @@ func TestDividendAcrossStores(t *testing.T) {
 			}
 			statement := fixture.Cash.Statement
 			statement.Account.ID = "cash"
-			statement.Revision = 6
+			statement.Revision = "6"
 			statement.Account.Balance = planning.KnownBalance(usd(110900))
 			statement.Account.Holdings = slices.Clone(statement.Account.Holdings)
 			statement.Account.Holdings[0].Value = usd(60900)
 			_, err = h.SaveInvestmentAccount(ctx, statement)
 			check(err)
 			// The broker can pay a qualified dividend after the shares were sold.
-			q.Revision = 7
+			q.Revision = "7"
 			q.Dividend = planning.BrokerageDividend{ID: "late-qualified", Date: "2026-02-01", Symbol: "FORMER", Amount: usd(743), TaxCharacter: "qualified"}
 			qualified, err := h.PostBrokerageDividend(ctx, q)
 			check(err)
@@ -231,11 +231,11 @@ func TestDividendAcrossStores(t *testing.T) {
 			_, err = h.SaveInvestmentAccount(ctx, open)
 			check(err)
 			q.Account = "summary"
-			q.Revision = 1
+			q.Revision = "1"
 			if _, err = h.PostBrokerageDividend(ctx, q); err == nil {
 				t.Fatal("accepted a balance-only dividend")
 			}
-			open.Revision = 1
+			open.Revision = "1"
 			open.Account.AsOf = through
 			_, err = h.SaveInvestmentAccount(ctx, open)
 			check(err)

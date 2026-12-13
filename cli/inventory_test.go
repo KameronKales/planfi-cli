@@ -307,7 +307,7 @@ func TestNativeStatementDirectionsAndExport(t *testing.T) {
 	if err = json.Unmarshal(mustCommand(t, cfg, db, "", "invest", "accounts", "export", "euro-reserve"), &editable); err != nil {
 		t.Fatal(err)
 	}
-	if editable.NativeStatement == nil || editable.NativeStatement.Quote.Rate != "1.10" || editable.Revision != 1 || editable.Account.Balance != (planning.Balance{}) {
+	if editable.NativeStatement == nil || editable.NativeStatement.Quote.Rate != "1.10" || editable.Revision != "1" || editable.Account.Balance != (planning.Balance{}) {
 		t.Fatal(editable)
 	}
 	editable.Account.AsOf = "2026-02-28"

@@ -64,7 +64,7 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows.ScenarioRevision != 2 || len(rows.Sources) != 2 || rows.Sources[0].Target != "/stocks/initialValue" || rows.Sources[0].Revision != 1 || rows.Sources[0].AsOf != "2025-12-31" || rows.Rows[0].Cash.Cents() != 10001 || rows.Rows[0].NetWorth.Cents() != 130020 {
+	if rows.ScenarioRevision != "2" || len(rows.Sources) != 2 || rows.Sources[0].Target != "/stocks/initialValue" || rows.Sources[0].Revision != "1" || rows.Sources[0].AsOf != "2025-12-31" || rows.Rows[0].Cash.Cents() != 10001 || rows.Rows[0].NetWorth.Cents() != 130020 {
 		t.Fatalf("source selection: %+v", rows)
 	}
 	if next, err := selectAccounts("base", "closed"); err != nil || next.Rows[0].NetWorth.Cents() != 10001 {
@@ -79,7 +79,7 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 	if _, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: first.Account, Revision: first.Revision}); err != nil {
 		t.Fatal(err)
 	}
-	if next, err := selectAccounts("base", "maple", "aspen"); err != nil || next.Sources[0].Revision != 2 || next.Rows[0].NetWorth.Cents() != 80020 {
+	if next, err := selectAccounts("base", "maple", "aspen"); err != nil || next.Sources[0].Revision != "2" || next.Rows[0].NetWorth.Cents() != 80020 {
 		t.Fatal(next, err)
 	}
 	if baseline, err := h.Forecast(ctx, "base", 1); err != nil || baseline[0].NetWorth.Cents() != 2510001 {
@@ -234,7 +234,7 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 	if err != nil || len(replay) != 13 || !slices.EqualFunc(replay, captured.Rows, planning.MonthBalance.Equal) {
 		t.Fatalf("replay: %v", err)
 	}
-	captured.AccountSources[0].Revision++
+	captured.AccountSources[0].Revision = "99"
 	if _, err = planning.ReplayForecast(ctx, captured); err == nil {
 		t.Fatal("accepted altered inventory evidence")
 	}
@@ -318,7 +318,7 @@ func TestBrokerageCashAllocationForecast(t *testing.T) {
 	}
 	q.ExpectedSourceVersion = nil
 	a.Balance = planning.KnownBalance(usd(1))
-	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Revision: d.Revision + 1, Account: a}); err != nil {
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Revision: "2", Account: a}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ForecastWithAccounts(ctx, q); err == nil || !strings.Contains(err.Error(), "exceed the statement balance") {

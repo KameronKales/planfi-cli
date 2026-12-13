@@ -24,7 +24,7 @@ func (p *BrokerageInterest) UnmarshalJSON(raw []byte) error {
 // PostBrokerageInterestRequest pins the account revision being updated.
 type PostBrokerageInterestRequest struct {
 	Account  string            `json:"account"`
-	Revision int64             `json:"revision"`
+	Revision Revision          `json:"revision"`
 	Interest BrokerageInterest `json:"interest"`
 }
 
@@ -75,7 +75,7 @@ func applyBrokerageInterest(current InvestmentAccountDetail, p BrokerageInterest
 	a.Holdings[pos.cash].setCashValue(cash)
 	a.Balance = KnownBalance(balance)
 	a.AsOf = p.Date
-	next, err := investmentDetail(a, current.Revision+1)
+	next, err := investmentDetail(a, nextCounterRevision(current.Revision))
 	next.Interest = &BrokerageInterestReceipt{Interest: p, CashChange: p.Amount}
 	return next, err
 }

@@ -54,8 +54,8 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if cur.Revision != wantRev {
-					t.Fatalf("want revision %d, got %d", wantRev, cur.Revision)
+				if cur.Revision != planning.RevisionFromInt64(wantRev) {
+					t.Fatalf("want revision %d, got %s", wantRev, cur.Revision)
 				}
 				var gotCash int64
 				for _, hold := range cur.Account.Holdings {
@@ -119,7 +119,7 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ImportBrokerageStatement: %v", err)
 			}
-			if !imp.Ready || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != 8 {
+			if !imp.Ready || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != "8" {
 				t.Fatalf("unexpected import result: %+v", imp)
 			}
 			assertUnchanged(8, 1184940, 8)
@@ -131,7 +131,7 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatalf("re-import: %v", err)
 			}
-			if !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 6 || reimp.Revision != 8 {
+			if !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 6 || reimp.Revision != "8" {
 				t.Fatalf("unexpected re-import result: %+v", reimp)
 			}
 			assertUnchanged(8, 1184940, 8)
@@ -149,7 +149,7 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 			idlessCSV := "Date,Action,Amount\n2026-03-20,interest,$3.11\n"
 			idlessReq := planning.BrokerageStatementRequest{
 				Account:    acct.Account.ID,
-				Revision:   8,
+				Revision:   "8",
 				Statement:  idlessCSV,
 				CSVMapping: idlessMapping,
 			}
@@ -162,7 +162,7 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 				rev.RowToken: {Action: "new", FITID: "int-mar-20", CandidateVersion: rev.CandidateVersion},
 			}
 			imp2, err := h.ImportBrokerageStatement(ctx, idlessReq)
-			if err != nil || !imp2.Ready || imp2.AppliedCount != 1 || imp2.Revision != 9 {
+			if err != nil || !imp2.Ready || imp2.AppliedCount != 1 || imp2.Revision != "9" {
 				t.Fatalf("id-less import failed: res=%+v err=%v", imp2, err)
 			}
 			assertUnchanged(9, 1185251, 9)
@@ -170,11 +170,11 @@ func TestBrokerageStatementAcrossStores(t *testing.T) {
 			// Re-import exact same ID-less CSV without rowReferences -> duplicate, 0 writes.
 			reimp2, err := h.ImportBrokerageStatement(ctx, planning.BrokerageStatementRequest{
 				Account:    acct.Account.ID,
-				Revision:   9,
+				Revision:   "9",
 				Statement:  idlessCSV,
 				CSVMapping: idlessMapping,
 			})
-			if err != nil || !reimp2.Ready || reimp2.AppliedCount != 0 || reimp2.DuplicateCount != 1 || reimp2.Revision != 9 {
+			if err != nil || !reimp2.Ready || reimp2.AppliedCount != 0 || reimp2.DuplicateCount != 1 || reimp2.Revision != "9" {
 				t.Fatalf("id-less re-import failed: res=%+v err=%v", reimp2, err)
 			}
 			assertUnchanged(9, 1185251, 9)
@@ -211,7 +211,7 @@ func TestBrokerageStatementCLIEndToEnd(t *testing.T) {
 	// Import via CLI JSON.
 	impRaw := operationResult(t, c, string(fixture.Statement), "--db", db, "ops", "import-brokerage-statement")
 	var impRes planning.BrokerageStatementResult
-	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.AppliedCount != 6 || impRes.Revision != 8 {
+	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.AppliedCount != 6 || impRes.Revision != "8" {
 		t.Fatalf("unexpected CLI import output: %s err=%v", string(impRaw), err)
 	}
 	if len(impRes.Rows[5].LotRelief) != 2 || impRes.Rows[5].LotRelief[1].AllocatedBasis.String() != "480.59" {
@@ -220,7 +220,7 @@ func TestBrokerageStatementCLIEndToEnd(t *testing.T) {
 
 	// Verify saved account balance & settled cash through get-investment-account.
 	acctRaw := operationResult(t, c, `{"account":"oak-taxable"}`, "--db", db, "ops", "get-investment-account")
-	if !strings.Contains(string(acctRaw), `"amount":"11849.40"`) || !strings.Contains(string(acctRaw), `"revision":8`) {
+	if !strings.Contains(string(acctRaw), `"amount":"11849.40"`) || !strings.Contains(string(acctRaw), `"revision":"8"`) {
 		t.Fatalf("expected settled cash 11849.40 and revision 8 in get-investment-account, got: %s", string(acctRaw))
 	}
 
@@ -351,8 +351,8 @@ func TestBrokerageStatementCSVPresetAcrossStores(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						if cur.Revision != wantRev {
-							t.Fatalf("want revision %d, got %d", wantRev, cur.Revision)
+						if cur.Revision != planning.RevisionFromInt64(wantRev) {
+							t.Fatalf("want revision %d, got %s", wantRev, cur.Revision)
 						}
 						var gotCash int64
 						for _, hold := range cur.Account.Holdings {
@@ -419,7 +419,7 @@ func TestBrokerageStatementCSVPresetAcrossStores(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s import: %v", tc.name, err)
 					}
-					if !imp.Ready || imp.CSVPreset != tc.name || imp.AppliedCount != tc.wantApplied || imp.DuplicateCount != 0 || imp.Revision != tc.wantRev {
+					if !imp.Ready || imp.CSVPreset != tc.name || imp.AppliedCount != tc.wantApplied || imp.DuplicateCount != 0 || imp.Revision != planning.RevisionFromInt64(tc.wantRev) {
 						t.Fatalf("%s unexpected import result: %+v", tc.name, imp)
 					}
 					assertState(tc.wantRev, tc.wantCash, int(tc.wantRev))
@@ -432,7 +432,7 @@ func TestBrokerageStatementCSVPresetAcrossStores(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s re-import: %v", tc.name, err)
 					}
-					if !reimp.Ready || reimp.CSVPreset != tc.name || reimp.AppliedCount != 0 || reimp.DuplicateCount != tc.wantApplied || reimp.Revision != tc.wantRev {
+					if !reimp.Ready || reimp.CSVPreset != tc.name || reimp.AppliedCount != 0 || reimp.DuplicateCount != tc.wantApplied || reimp.Revision != planning.RevisionFromInt64(tc.wantRev) {
 						t.Fatalf("%s unexpected re-import result: %+v", tc.name, reimp)
 					}
 					assertState(tc.wantRev, tc.wantCash, int(tc.wantRev))
@@ -461,7 +461,7 @@ func TestBrokerageStatementCSVPresetAcrossStores(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s overlap import: %v", tc.name, err)
 					}
-					if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 1 || ovImp.Revision != tc.wantRev+1 {
+					if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 1 || ovImp.Revision != planning.RevisionFromInt64(tc.wantRev+1) {
 						t.Fatalf("%s unexpected overlap import: %+v", tc.name, ovImp)
 					}
 					assertState(tc.wantRev+1, tc.overlapCash, int(tc.wantRev+1))
@@ -511,7 +511,7 @@ func TestBrokerageStatementCSVPresetCLIEndToEnd(t *testing.T) {
 	impJSON, _ := json.Marshal(impReq)
 	impRaw := operationResult(t, c, string(impJSON), "--db", db, "ops", "import-brokerage-statement")
 	var impRes planning.BrokerageStatementResult
-	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.CSVPreset != "vanguard" || impRes.AppliedCount != 6 || impRes.Revision != 8 {
+	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.CSVPreset != "vanguard" || impRes.AppliedCount != 6 || impRes.Revision != "8" {
 		t.Fatalf("unexpected CLI preset import: %s err=%v", string(impRaw), err)
 	}
 
@@ -570,8 +570,8 @@ func TestBrokerageStatementOFXAcrossStores(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if cur.Revision != wantRev {
-					t.Fatalf("want revision %d, got %d", wantRev, cur.Revision)
+				if cur.Revision != planning.RevisionFromInt64(wantRev) {
+					t.Fatalf("want revision %d, got %s", wantRev, cur.Revision)
 				}
 				var gotCash int64
 				for _, hold := range cur.Account.Holdings {
@@ -634,7 +634,7 @@ func TestBrokerageStatementOFXAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatalf("import OFX 1.02: %v", err)
 			}
-			if !imp.Ready || imp.AppliedCount != 7 || imp.DuplicateCount != 0 || imp.Revision != 9 || len(imp.PositionReconciliation) != 2 {
+			if !imp.Ready || imp.AppliedCount != 7 || imp.DuplicateCount != 0 || imp.Revision != "9" || len(imp.PositionReconciliation) != 2 {
 				t.Fatalf("unexpected OFX 1.02 import result: %+v", imp)
 			}
 			assertState(9, 1172940, 9)
@@ -646,7 +646,7 @@ func TestBrokerageStatementOFXAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatalf("re-import OFX 1.02: %v", err)
 			}
-			if !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 7 || reimp.Revision != 9 {
+			if !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 7 || reimp.Revision != "9" {
 				t.Fatalf("unexpected OFX 1.02 re-import result: %+v", reimp)
 			}
 			assertState(9, 1172940, 9)
@@ -656,7 +656,7 @@ func TestBrokerageStatementOFXAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatalf("import OFX 2.20 overlap: %v", err)
 			}
-			if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 2 || ovImp.Revision != 10 {
+			if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 2 || ovImp.Revision != "10" {
 				t.Fatalf("unexpected OFX 2.20 overlap result: %+v", ovImp)
 			}
 			assertState(10, 1174174, 10)
@@ -694,14 +694,14 @@ func TestBrokerageStatementOFXCLIEndToEnd(t *testing.T) {
 	// Import OFX 1.02 SGML via CLI JSON.
 	impRaw := operationResult(t, c, string(fixture.OFX102), "--db", db, "ops", "import-brokerage-statement")
 	var impRes planning.BrokerageStatementResult
-	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.AppliedCount != 7 || impRes.Revision != 9 {
+	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.AppliedCount != 7 || impRes.Revision != "9" {
 		t.Fatalf("unexpected CLI OFX import: %s err=%v", string(impRaw), err)
 	}
 
 	// Import overlapping OFX 2.20 XML via CLI JSON.
 	ovRaw := operationResult(t, c, string(fixture.OFX220Overlap), "--db", db, "ops", "import-brokerage-statement")
 	var ovRes planning.BrokerageStatementResult
-	if err := json.Unmarshal(ovRaw, &ovRes); err != nil || !ovRes.Ready || ovRes.AppliedCount != 1 || ovRes.DuplicateCount != 2 || ovRes.Revision != 10 {
+	if err := json.Unmarshal(ovRaw, &ovRes); err != nil || !ovRes.Ready || ovRes.AppliedCount != 1 || ovRes.DuplicateCount != 2 || ovRes.Revision != "10" {
 		t.Fatalf("unexpected CLI OFX 2.20 overlap import: %s err=%v", string(ovRaw), err)
 	}
 

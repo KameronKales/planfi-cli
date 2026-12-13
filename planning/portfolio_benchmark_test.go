@@ -18,13 +18,13 @@ func TestPortfolioBenchmark(t *testing.T) {
 	ctx := t.Context()
 	const start, end = "2021-01-14", "2021-01-15"
 	account := planning.InvestmentAccount{ID: "retirement", Name: "Retirement", Institution: "Example", Owners: []string{"Robin"}, Kind: "brokerage", AsOf: start, Balance: planning.KnownBalance(planning.USDFromCents(0))}
-	save := func(rev int64) {
+	save := func(rev planning.Revision) {
 		t.Helper()
 		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account, Revision: rev}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	save(0)
+	save("")
 	q := planning.PortfolioPerformanceRequest{From: start, Through: end, AccountIDs: []string{account.ID}}
 	b := planning.PortfolioBenchmark{Name: "Share 1", Source: "Published closes", Currency: "USD", Basis: "price", Observations: []planning.BenchmarkObservation{{Date: end, Level: 15.05}, {Date: start, Level: 15.21}}}
 	run := func() planning.PortfolioPerformanceResult {
@@ -48,12 +48,12 @@ func TestPortfolioBenchmark(t *testing.T) {
 		t.Fatal(r)
 	}
 	account.AsOf = end
-	save(1)
+	save("1")
 	if run().Benchmark.HouseholdUnavailable != "no invested capital in this reporting period" {
 		t.Fatal("zero capital accepted")
 	}
 	account.Balance = planning.KnownBalance(planning.USDFromCents(15050))
-	save(2)
+	save("2")
 	if _, err = h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{ID: "purchase", Date: end, ToAccount: account.ID, Amount: planning.USDFromCents(15300)}); err != nil {
 		t.Fatal(err)
 	}

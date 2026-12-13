@@ -275,7 +275,7 @@ func TestOperationPython(t *testing.T) {
 			}
 		case "household-state":
 			for _, want := range []string{
-				"accountRevisions: dict[str, int]",
+				"accountRevisions: dict[str, str]",
 				"scenarioRevisions: dict[str, str]",
 				"budgetCursor: int",
 				"reportingCurrency: str",

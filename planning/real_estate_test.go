@@ -124,21 +124,21 @@ func TestRealEstatePropertyCRUDAndRevisions(t *testing.T) {
 			rental.Name = "  Maple Duplex  "
 			rental.Owner = "  Sam  "
 			r1, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: rental})
-			if err != nil || r1.Revision != 1 || r1.Property.Name != "Maple Duplex" || r1.Property.Owner != "Sam" || r1.Property.LenderLoanID != loan.ID {
+			if err != nil || r1.Revision != "1" || r1.Property.Name != "Maple Duplex" || r1.Property.Owner != "Sam" || r1.Property.LenderLoanID != loan.ID {
 				t.Fatalf("save rental failed: %+v (%v)", r1, err)
 			}
 
 			p1, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: samplePrimaryProperty()})
-			if err != nil || p1.Revision != 1 {
+			if err != nil || p1.Revision != "1" {
 				t.Fatalf("save primary failed: %+v (%v)", p1, err)
 			}
 
 			c1, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: sampleConvertedProperty()})
-			if err != nil || c1.Revision != 1 {
+			if err != nil || c1.Revision != "1" {
 				t.Fatalf("save converted failed: %+v (%v)", c1, err)
 			}
 
-			// Duplicate create with revision 0 fails with ErrRevisionConflict and zero writes.
+			// Duplicate create with empty revision fails with ErrRevisionConflict and zero writes.
 			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: samplePrimaryProperty()}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on duplicate create, got %v", err)
 			}
@@ -148,21 +148,21 @@ func TestRealEstatePropertyCRUDAndRevisions(t *testing.T) {
 			updatedProp.CapitalImprovements = planning.USDFromCents(4512345)
 			p2, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 				Property: updatedProp,
-				Revision: 1,
+				Revision: "1",
 			})
-			if err != nil || p2.Revision != 2 || p2.Property.CapitalImprovements.Cents() != 4512345 {
+			if err != nil || p2.Revision != "2" || p2.Property.CapitalImprovements.Cents() != 4512345 {
 				t.Fatalf("update primary 1->2 failed: %+v (%v)", p2, err)
 			}
 
 			// Stale update at revision 1 fails with ErrRevisionConflict and leaves rev 2 intact.
 			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 				Property: updatedProp,
-				Revision: 1,
+				Revision: "1",
 			}); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale update, got %v", err)
 			}
 			got, err := h.GetRealEstateProperty(ctx, p2.Property.ID)
-			if err != nil || got.Revision != 2 || got.Property.CapitalImprovements.Cents() != 4512345 {
+			if err != nil || got.Revision != "2" || got.Property.CapitalImprovements.Cents() != 4512345 {
 				t.Fatalf("get after stale update mismatch: %+v (%v)", got, err)
 			}
 
@@ -186,13 +186,13 @@ func TestRealEstatePropertyCRUDAndRevisions(t *testing.T) {
 			}
 
 			// Stale archive fails with ErrRevisionConflict.
-			if _, err := h.ArchiveRealEstateProperty(ctx, p2.Property.ID, 1); !errors.Is(err, planning.ErrRevisionConflict) {
+			if _, err := h.ArchiveRealEstateProperty(ctx, p2.Property.ID, "1"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatalf("expected ErrRevisionConflict on stale archive, got %v", err)
 			}
 
 			// Archive rev 2 -> 3.
-			p3, err := h.ArchiveRealEstateProperty(ctx, p2.Property.ID, 2)
-			if err != nil || p3.Revision != 3 || !p3.Property.Archived {
+			p3, err := h.ArchiveRealEstateProperty(ctx, p2.Property.ID, "2")
+			if err != nil || p3.Revision != "3" || !p3.Property.Archived {
 				t.Fatalf("archive 2->3 failed: %+v (%v)", p3, err)
 			}
 
@@ -206,24 +206,24 @@ func TestRealEstatePropertyCRUDAndRevisions(t *testing.T) {
 				t.Fatalf("expected archived property included, got %+v (%v)", withArchived, err)
 			}
 			gotArch, err := h.GetRealEstateProperty(ctx, p3.Property.ID)
-			if err != nil || !gotArch.Property.Archived || gotArch.Revision != 3 {
+			if err != nil || !gotArch.Property.Archived || gotArch.Revision != "3" {
 				t.Fatalf("get archived failed: %+v (%v)", gotArch, err)
 			}
 
 			// Editing or double-archiving an archived property fails with invalid_input.
 			_, err = h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 				Property: updatedProp,
-				Revision: 3,
+				Revision: "3",
 			})
 			assertRealEstateInvalidPointer(t, err, "/property/id")
-			_, err = h.ArchiveRealEstateProperty(ctx, p3.Property.ID, 3)
+			_, err = h.ArchiveRealEstateProperty(ctx, p3.Property.ID, "3")
 			assertRealEstateInvalidPointer(t, err, "/id")
 
 			// Missing ID returns household.ErrNotFound.
 			if _, err := h.GetRealEstateProperty(ctx, "missing-prop"); !errors.Is(err, household.ErrNotFound) {
 				t.Fatalf("expected ErrNotFound on Get, got %v", err)
 			}
-			if _, err := h.ArchiveRealEstateProperty(ctx, "missing-prop", 1); !errors.Is(err, household.ErrNotFound) {
+			if _, err := h.ArchiveRealEstateProperty(ctx, "missing-prop", "1"); !errors.Is(err, household.ErrNotFound) {
 				t.Fatalf("expected ErrNotFound on Archive, got %v", err)
 			}
 		})
@@ -282,7 +282,7 @@ func TestRealEstatePropertyLenderLoanLinkage(t *testing.T) {
 	saved, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 		Property: sampleRentalProperty(activeLoan.ID),
 	})
-	if err != nil || saved.Revision != 1 {
+	if err != nil || saved.Revision != "1" {
 		t.Fatalf("expected linked rental save to succeed: %+v (%v)", saved, err)
 	}
 	if _, err := h.ArchiveLenderLoan(ctx, activeLoan.ID, activeLoan.Revision); err != nil {
@@ -293,16 +293,16 @@ func TestRealEstatePropertyLenderLoanLinkage(t *testing.T) {
 	}
 	_, err = h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 		Property: saved.Property,
-		Revision: 1,
+		Revision: "1",
 	})
 	assertRealEstateInvalidPointer(t, err, "/property/lenderLoanId")
 	unlinked := saved.Property
 	unlinked.LenderLoanID = ""
 	rev2, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
 		Property: unlinked,
-		Revision: 1,
+		Revision: "1",
 	})
-	if err != nil || rev2.Revision != 2 || rev2.Property.LenderLoanID != "" {
+	if err != nil || rev2.Revision != "2" || rev2.Property.LenderLoanID != "" {
 		t.Fatalf("expected unlinking archived loan to succeed: %+v (%v)", rev2, err)
 	}
 }
@@ -321,7 +321,7 @@ func TestRealEstatePropertyValidationAndPointers(t *testing.T) {
 	preRentalConverted.InServiceDate = "2020-02-01"
 	preRentalConverted.PrimaryResidenceStartDate = "2023-01-01"
 	preRentalConverted.PrimaryResidenceEndDate = "2026-06-01"
-	if rec, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: preRentalConverted}); err != nil || rec.Revision != 1 {
+	if rec, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{Property: preRentalConverted}); err != nil || rec.Revision != "1" {
 		t.Fatalf("expected rental-before-primary converted_residence save to succeed, got %+v (%v)", rec, err)
 	}
 
@@ -347,8 +347,7 @@ func TestRealEstatePropertyValidationAndPointers(t *testing.T) {
 		mutate  func(*planning.SaveRealEstatePropertyRequest)
 		pointer string
 	}{
-		{"negative revision", func(r *planning.SaveRealEstatePropertyRequest) { r.Revision = -1 }, "/revision"},
-		{"max int64 revision", func(r *planning.SaveRealEstatePropertyRequest) { r.Revision = math.MaxInt64 }, "/revision"},
+		{"literal zero revision", func(r *planning.SaveRealEstatePropertyRequest) { r.Revision = "0" }, "/revision"},
 		{"archived true on save", func(r *planning.SaveRealEstatePropertyRequest) { r.Property.Archived = true }, "/property/archived"},
 		{"invalid id uppercase", func(r *planning.SaveRealEstatePropertyRequest) { r.Property.ID = "BadID" }, "/property/id"},
 		{"empty name", func(r *planning.SaveRealEstatePropertyRequest) { r.Property.Name = "   " }, "/property/name"},
@@ -443,9 +442,11 @@ func TestRealEstatePropertyValidationAndPointers(t *testing.T) {
 	assertRealEstateInvalidPointer(t, err, "/kind")
 	_, err = h.GetRealEstateProperty(ctx, "BAD")
 	assertRealEstateInvalidPointer(t, err, "/id")
-	_, err = h.ArchiveRealEstateProperty(ctx, "BAD", 1)
+	_, err = h.ArchiveRealEstateProperty(ctx, "BAD", "1")
 	assertRealEstateInvalidPointer(t, err, "/id")
-	_, err = h.ArchiveRealEstateProperty(ctx, "home-oak-ave", 0)
+	_, err = h.ArchiveRealEstateProperty(ctx, "home-oak-ave", "")
+	assertRealEstateInvalidPointer(t, err, "/revision")
+	_, err = h.ArchiveRealEstateProperty(ctx, "home-oak-ave", "0")
 	assertRealEstateInvalidPointer(t, err, "/revision")
 
 	// Verify only the single valid converted property was ever persisted (zero writes from invalid cases).

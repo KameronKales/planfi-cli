@@ -609,7 +609,7 @@ func TestHouseholdCompareInheritedIRAParityAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
-		Revision: 1,
+		Revision: "1",
 		Account: planning.InvestmentAccount{
 			ID: "inh-trad", Name: "Inherited Traditional IRA", Institution: "Example Custodian",
 			Kind: "traditional-ira", Owners: []string{"Morgan"}, AsOf: "2026-06-30",

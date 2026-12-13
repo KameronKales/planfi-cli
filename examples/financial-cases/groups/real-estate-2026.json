@@ -263,7 +263,7 @@
         "/status": "complete",
         "/rulesVersion": "2026.7",
         "/propertyId": "rental-maple-duplex",
-        "/propertyRevision": 1,
+        "/propertyRevision": "1",
         "/propertyKind": "rental",
         "/lenderLoanId": "maple-mortgage",
         "/projection/totalBasis/amount": "515000.00",

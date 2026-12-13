@@ -88,7 +88,7 @@ func education529ContractSchema(root schema, request bool) {
 	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
 	account := fields["account"].(schema)["properties"].(schema)
 	account["accountId"] = schema{"type": "string", "minLength": 1}
-	account["revision"] = schema{"type": "integer", "minimum": 1}
+	account["revision"] = schema{"type": "string", "minLength": 1}
 	account["asOf"] = isoDate()
 	account["statementAsOf"] = isoDate()
 	account["balanceSource"] = schema{"type": "string", "enum": []string{"account", "override"}}

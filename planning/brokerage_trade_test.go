@@ -70,7 +70,7 @@ func TestFractionalTransfersConservePreviouslyRoundedCent(t *testing.T) {
 		}
 	}
 	for i, id := range []string{"first", "second"} {
-		q := BrokerageLotTransferRequest{ID: "moved-" + id, Date: "2026-01-01", FromAccount: "source", ToAccount: id, FromRevision: int64(i + 1), ToRevision: 1, LotID: "penny", Shares: half, Price: usd(10000)}
+		q := BrokerageLotTransferRequest{ID: "moved-" + id, Date: "2026-01-01", FromAccount: "source", ToAccount: id, FromRevision: RevisionFromInt64(int64(i + 1)), ToRevision: "1", LotID: "penny", Shares: half, Price: usd(10000)}
 		r, err := h.TransferBrokerageLot(ctx, q)
 		if err != nil || r.Movement.TransferValue.Cents() != int64(1-i) || r.Movement.AllocatedBasis.Cents() != int64(1-i) {
 			t.Fatal(r, err)

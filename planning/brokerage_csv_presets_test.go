@@ -250,7 +250,7 @@ func TestBrokerageCSVPresetsFidelityEndToEndAndOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportBrokerageStatement(fidelity): %v", err)
 	}
-	if !imp.Ready || imp.CSVPreset != "fidelity" || imp.AppliedCount != 5 || imp.DuplicateCount != 0 || imp.Revision != 6 {
+	if !imp.Ready || imp.CSVPreset != "fidelity" || imp.AppliedCount != 5 || imp.DuplicateCount != 0 || imp.Revision != "6" {
 		t.Fatalf("unexpected Fidelity import result: %+v", imp)
 	}
 	if len(imp.Rows[0].LotRelief) != 1 || imp.Rows[0].LotRelief[0].AllocatedBasis.Cents() != 48059 || imp.Rows[0].LotRelief[0].RealizedGain.Cents() != 3821 {
@@ -274,7 +274,7 @@ func TestBrokerageCSVPresetsFidelityEndToEndAndOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-import Fidelity: %v", err)
 	}
-	if !reimp.Ready || reimp.CSVPreset != "fidelity" || reimp.AppliedCount != 0 || reimp.DuplicateCount != 5 || reimp.Revision != 6 {
+	if !reimp.Ready || reimp.CSVPreset != "fidelity" || reimp.AppliedCount != 0 || reimp.DuplicateCount != 5 || reimp.Revision != "6" {
 		t.Fatalf("unexpected Fidelity re-import: %+v", reimp)
 	}
 
@@ -310,7 +310,7 @@ func TestBrokerageCSVPresetsFidelityEndToEndAndOverlap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overlap import: %v", err)
 	}
-	if !overlapImp.Ready || overlapImp.AppliedCount != 1 || overlapImp.DuplicateCount != 1 || overlapImp.Revision != 7 {
+	if !overlapImp.Ready || overlapImp.AppliedCount != 1 || overlapImp.DuplicateCount != 1 || overlapImp.Revision != "7" {
 		t.Fatalf("unexpected overlap import result: %+v", overlapImp)
 	}
 	gotAfterOverlap, _ := h.InvestmentAccount(ctx, acct.Account.ID)
@@ -406,7 +406,7 @@ func TestBrokerageCSVPresetsVanguardMultiSectionAndUndatedHoldings(t *testing.T)
 	if err != nil {
 		t.Fatalf("ImportBrokerageStatement(vanguard combined): %v", err)
 	}
-	if !imp.Ready || imp.CSVPreset != "vanguard" || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != 8 {
+	if !imp.Ready || imp.CSVPreset != "vanguard" || imp.AppliedCount != 6 || imp.DuplicateCount != 0 || imp.Revision != "8" {
 		t.Fatalf("unexpected Vanguard import result: %+v", imp)
 	}
 	got, _ := h.InvestmentAccount(ctx, acct.Account.ID)
@@ -422,7 +422,7 @@ func TestBrokerageCSVPresetsVanguardMultiSectionAndUndatedHoldings(t *testing.T)
 		LotReliefPolicy: "fifo",
 		Statement:       syntheticVanguardCombinedCSV,
 	})
-	if err != nil || !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 6 || reimp.Revision != 8 {
+	if err != nil || !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 6 || reimp.Revision != "8" {
 		t.Fatalf("unexpected Vanguard re-import: res=%+v err=%v", reimp, err)
 	}
 
@@ -521,7 +521,7 @@ func TestBrokerageCSVPresetsSchwabEndToEndAndTaxCharacter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportBrokerageStatement(schwab): %v", err)
 	}
-	if !imp.Ready || imp.CSVPreset != "schwab" || imp.AppliedCount != 5 || imp.Revision != 6 {
+	if !imp.Ready || imp.CSVPreset != "schwab" || imp.AppliedCount != 5 || imp.Revision != "6" {
 		t.Fatalf("unexpected Schwab import: %+v", imp)
 	}
 	got, _ := h.InvestmentAccount(ctx, acct.Account.ID)
@@ -551,7 +551,7 @@ func TestBrokerageCSVPresetsSchwabEndToEndAndTaxCharacter(t *testing.T) {
 		LotReliefPolicy: "fifo",
 		Statement:       syntheticSchwabCSV,
 	})
-	if err != nil || !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 5 || reimp.Revision != 6 {
+	if err != nil || !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 5 || reimp.Revision != "6" {
 		t.Fatalf("unexpected Schwab re-import: res=%+v err=%v", reimp, err)
 	}
 
@@ -683,7 +683,7 @@ func TestBrokerageCSVPresetsVanguardSingleSourceAccount(t *testing.T) {
 	}
 	got, err := h.InvestmentAccount(ctx, acct.Account.ID)
 	if err != nil || got.Revision != acct.Revision {
-		t.Fatalf("mixed-account import: revision = %d, err = %v", got.Revision, err)
+		t.Fatalf("mixed-account import: revision = %s, err = %v", got.Revision, err)
 	}
 }
 

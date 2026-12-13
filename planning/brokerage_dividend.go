@@ -44,7 +44,7 @@ func (d *BrokerageDividend) UnmarshalJSON(raw []byte) error {
 // PostBrokerageDividendRequest records one payment in a specific account.
 type PostBrokerageDividendRequest struct {
 	Account  string            `json:"account"`
-	Revision int64             `json:"revision"`
+	Revision Revision          `json:"revision"`
 	Dividend BrokerageDividend `json:"dividend"`
 }
 
@@ -141,7 +141,7 @@ func applyBrokerageDividend(current InvestmentAccountDetail, d BrokerageDividend
 		}
 		a.AsOf = d.Date
 		a.Balance = KnownBalance(balance)
-		current, err = investmentDetail(a, current.Revision+1)
+		current, err = investmentDetail(a, nextCounterRevision(current.Revision))
 		if err != nil {
 			return current, err
 		}

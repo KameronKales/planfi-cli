@@ -988,7 +988,7 @@ func TestCompareRMDScheduleHouseholdAC4ErrorsAndPointers(t *testing.T) {
 	h := openRMDScheduleTestHousehold(t, "sqlite")
 
 	// Seed accounts & scenarios for negative tests.
-	saveAcct := func(a planning.InvestmentAccount) int64 {
+	saveAcct := func(a planning.InvestmentAccount) planning.Revision {
 		t.Helper()
 		d, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a})
 		if err != nil {

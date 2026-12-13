@@ -80,10 +80,10 @@ func TestBrokerageTradeAcrossStores(t *testing.T) {
 			fail(q)
 			q = fixture.Buy
 			q.Trade.ID = "new-buy"
-			q.Revision = 2
+			q.Revision = "2"
 			fail(q)
 			q = fixture.Sale
-			q.Revision = 1
+			q.Revision = "1"
 			if _, err = h.PostBrokerageTrade(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestBrokerageTradeAcrossStores(t *testing.T) {
 			}
 			sale := first.d
 			e := sale.Execution
-			if sale.Revision != 3 || e.CashChange.Cents() != 23800 || e.AllocatedBasis.Cents() != 20200 || e.RealizedGain.Cents() != 3600 || sale.Account.Holdings[0].Value.Cents() != 73300 || sale.Account.Holdings[1].Lot.Shares != 6 || sale.Account.Holdings[1].CostBasis.Cents() != 30300 {
+			if sale.Revision != "3" || e.CashChange.Cents() != 23800 || e.AllocatedBasis.Cents() != 20200 || e.RealizedGain.Cents() != 3600 || sale.Account.Holdings[0].Value.Cents() != 73300 || sale.Account.Holdings[1].Lot.Shares != 6 || sale.Account.Holdings[1].CostBasis.Cents() != 30300 {
 				t.Fatal(sale)
 			}
 			if target != "" {
@@ -143,7 +143,7 @@ func TestBrokerageTradeAcrossStores(t *testing.T) {
 			}
 			statement, err := h.SaveInvestmentAccount(ctx, fixture.Statement)
 			check(err)
-			if statement.Execution != nil || statement.Revision != 4 {
+			if statement.Execution != nil || statement.Revision != "4" {
 				t.Fatal(statement)
 			}
 			observedProjection, err := h.ForecastWithAccounts(ctx, selection)
@@ -168,7 +168,7 @@ func TestBrokerageTradeAcrossStores(t *testing.T) {
 				t.Fatal(history)
 			}
 			final := fixture.Sale
-			final.Revision = 4
+			final.Revision = "4"
 			final.Trade.ID = "sell-last"
 			final.Trade.Shares = 6
 			d, err := h.PostBrokerageTrade(ctx, final)

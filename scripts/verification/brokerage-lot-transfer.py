@@ -49,7 +49,7 @@ def exercise(binary, db):
     for name, shares, value, basis in [("cedar", 6, 300, 180), ("alder", 4, 200, 120)]:
         snapshot = run("get-investment-account", {"account": name})
         account = snapshot["account"]
-        assert snapshot["revision"] == revisions[name] + 1
+        assert snapshot["revision"] == str(int(revisions[name]) + 1)
         assert account["balance"]["value"] == usd(value)
         positions = [h for h in account["holdings"] if h.get("symbol") == "EXAMPLE"]
         assert len(positions) == 1

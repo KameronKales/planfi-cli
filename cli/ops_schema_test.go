@@ -510,7 +510,7 @@ func TestOperationContracts(t *testing.T) {
 	eduWithAccount := run("compare-529-funding", examples["compare-529-funding"]).(object)
 	eduWithAccount["account"] = object{
 		"accountId":                    "edu-529",
-		"revision":                     1,
+		"revision":                     "1",
 		"asOf":                         "2025-07-01",
 		"statementAsOf":                "2025-07-01",
 		"balanceSource":                "account",
@@ -525,13 +525,14 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatalf("schema rejected valid compare-529-funding result with account provenance: %v", err)
 	}
 	for _, badAcct := range []object{
-		{"accountId": "edu-529", "revision": 0, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account"},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "invalid", "basisSource": "statement", "openedOnSource": "account"},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "inferred", "openedOnSource": "account"},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "guessed"},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "beneficiary": "   "},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "siblingBeneficiaryAccountIds": []any{}},
-		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "sharedBeneficiaryWarning": ""},
+		{"accountId": "edu-529", "revision": "", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "invalid", "basisSource": "statement", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "inferred", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "guessed"},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "beneficiary": "   "},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "siblingBeneficiaryAccountIds": []any{}},
+		{"accountId": "edu-529", "revision": "1", "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "sharedBeneficiaryWarning": ""},
 	} {
 		eduWithAccount["account"] = badAcct
 		if err := contracts["compare-529-funding"].result.Validate(eduWithAccount); err == nil {
@@ -859,7 +860,7 @@ func TestOperationContracts(t *testing.T) {
 	rothScenAcctReq := object{
 		"scenario":            "baseline",
 		"accountIds":          []any{"traditional", "roth"},
-		"expectedRevisions":   object{"traditional": 1, "roth": 2},
+		"expectedRevisions":   object{"traditional": "1", "roth": "2"},
 		"sourceId":            "traditional",
 		"destinationId":       "roth",
 		"month":               1,
@@ -909,7 +910,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 	rothBothReq["scenario"] = "baseline"
 	rothPlanAccts["accountIds"] = []any{"traditional"}
-	rothPlanRevs["expectedRevisions"] = object{"traditional": 1}
+	rothPlanRevs["expectedRevisions"] = object{"traditional": "1"}
 	rothNegPref["preferentialIncome"] = object{"currency": "USD", "amount": "-0.01"}
 	rothNegNIIT["netInvestmentIncome"] = object{"currency": "USD", "amount": "-0.01"}
 	for _, bad := range []struct {
@@ -920,7 +921,7 @@ func TestOperationContracts(t *testing.T) {
 		{"neither scenario nor plan", object{"sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"plan with accountIds", rothPlanAccts},
 		{"plan with expectedRevisions", rothPlanRevs},
-		{"scenario with expectedRevisions without accountIds", object{"scenario": "baseline", "expectedRevisions": object{"traditional": 1}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
+		{"scenario with expectedRevisions without accountIds", object{"scenario": "baseline", "expectedRevisions": object{"traditional": "1"}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"scenario with empty accountIds", object{"scenario": "baseline", "accountIds": []any{}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"scenario with duplicate accountIds", object{"scenario": "baseline", "accountIds": []any{"traditional", "traditional"}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"negative preferentialIncome", rothNegPref},
@@ -1723,14 +1724,14 @@ func TestOperationContracts(t *testing.T) {
 
 	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
 	run("save-investment-account", object{"account": tradeAccount})
-	run("post-brokerage-trade", object{"account": "trade-broker", "revision": 1, "trade": object{"id": "first-buy", "date": "2026-02-02", "side": "buy", "symbol": "DEMO", "shares": 1, "price": usd, "commission": object{"currency": "USD", "amount": "0.00"}}})
+	run("post-brokerage-trade", object{"account": "trade-broker", "revision": "1", "trade": object{"id": "first-buy", "date": "2026-02-02", "side": "buy", "symbol": "DEMO", "shares": 1, "price": usd, "commission": object{"currency": "USD", "amount": "0.00"}}})
 	payment := object{"id": "cash-payout", "date": "2026-02-03", "symbol": "DEMO", "amount": usd}
-	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
+	dividend := object{"account": "trade-broker", "revision": "2", "dividend": payment}
 	run("post-brokerage-dividend", dividend)
-	run("post-brokerage-split", object{"account": "trade-broker", "revision": 3, "split": object{"id": "split", "date": "2026-02-05", "symbol": "DEMO", "newShares": 1, "oldShares": 2}})
+	run("post-brokerage-split", object{"account": "trade-broker", "revision": "3", "split": object{"id": "split", "date": "2026-02-05", "symbol": "DEMO", "newShares": 1, "oldShares": 2}})
 	run("post-brokerage-interest", examples["post-brokerage-interest"])
 	for _, invalidAmount := range []string{"0.00", "-1.00"} {
-		q := object{"account": "trade-broker", "revision": 5, "interest": object{"id": "invalid", "date": "2026-02-06", "amount": object{"currency": "USD", "amount": invalidAmount}}}
+		q := object{"account": "trade-broker", "revision": "5", "interest": object{"id": "invalid", "date": "2026-02-06", "amount": object{"currency": "USD", "amount": invalidAmount}}}
 		if err := contracts["post-brokerage-interest"].request.Validate(q); err == nil {
 			t.Fatal("schema accepted nonpositive interest", invalidAmount)
 		}
@@ -1767,7 +1768,7 @@ func TestOperationContracts(t *testing.T) {
 	// OFX 1.02 SGML preview also validates Draft 2020-12 schemas.
 	ofx102PrevRes := run("preview-brokerage-statement", object{
 		"account":   "stmt-broker",
-		"revision":  1,
+		"revision":  "1",
 		"statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><CURDEF>USD<INVACCTFROM><BROKERID>b<ACCTID>a</INVACCTFROM><INVTRANLIST><INCOME><INVTRAN><FITID>ofx-sgml-div<DTTRADE>20260201</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV<TOTAL>42.15</INCOME></INVTRANLIST><INVPOSLIST><POSSTOCK><INVPOS><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><POSTYPE>LONG<UNITS>5<MKTVAL>1250.00<DTPRICEASOF>20260228</INVPOS></POSSTOCK></INVPOSLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1><SECLISTMSGSRSV1><SECLIST><STOCKINFO><SECINFO><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><TICKER>VTI</SECINFO></STOCKINFO></SECLIST></SECLISTMSGSRSV1></OFX>\n",
 	}).(object)
 	if ofx102PrevRes["ready"] != true {
@@ -1776,7 +1777,7 @@ func TestOperationContracts(t *testing.T) {
 	// Preset auto-detection previews (Fidelity, Vanguard multi-section, Schwab) validate Draft 2020-12 schemas.
 	presetPrevRes := run("preview-brokerage-statement", object{
 		"account":   "stmt-broker",
-		"revision":  1,
+		"revision":  "1",
 		"csvPreset": "auto",
 		"statement": "Brokerage Account History\n\nRun Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)\n02/28/2026,INTEREST EARNED,,CORE CASH SWEEP,Cash,,,,,$0.00,$10.07\n02/01/2026,DIVIDEND RECEIVED VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,,,,,,$42.15\n01/10/2026,YOU BOUGHT VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,5.5,$240.10,$1.00,$0.07,,\"-$1,321.62\"\n\n\"Date downloaded 03/15/2026\"\n",
 	}).(object)
@@ -1786,7 +1787,7 @@ func TestOperationContracts(t *testing.T) {
 	// Vanguard multi-section and Schwab auto-detection previews validate Draft 2020-12 schemas.
 	vanPrevRes := run("preview-brokerage-statement", object{
 		"account":   "stmt-broker",
-		"revision":  1,
+		"revision":  "1",
 		"csvPreset": "auto",
 		"statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value\n12345678,VANGUARD TOTAL STOCK MARKET ETF,VTI,10,$250.00,\"$2,500.00\"\n\nAccount Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Net Amount\n12345678,2026-01-15,Sweep in,VMFXX,100,$1.00,Sweep,$0.00,VANGUARD FEDERAL MONEY MARKET FUND,-$100.00\n",
 	}).(object)
@@ -1795,7 +1796,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 	schPrevRes := run("preview-brokerage-statement", object{
 		"account":   "stmt-broker",
-		"revision":  1,
+		"revision":  "1",
 		"csvPreset": "auto",
 		"statement": "\"Transactions for account ...123\"\n\"Date\",\"Action\",\"Symbol\",\"Description\",\"Quantity\",\"Price\",\"Fees & Comm\",\"Amount\"\n\"01/10/2026\",\"Buy\",\"VTI\",\"VTI\",\"5.5\",\"$240.10\",\"$1.07\",\"($1,321.62)\"\n\"Transactions Total\",\"\",\"\",\"\",\"\",\"\",\"\",\"-$1,321.62\"\n",
 	}).(object)
@@ -1806,7 +1807,7 @@ func TestOperationContracts(t *testing.T) {
 	// Default spec_id without lotSelections emits needs-lot-selection and ready=false.
 	stmtPreviewNoSel := object{
 		"account":    "stmt-broker",
-		"revision":   1,
+		"revision":   "1",
 		"csvMapping": stmtImportExample["csvMapping"],
 		"statement":  stmtImportExample["statement"],
 	}
@@ -1835,17 +1836,17 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatalf("unexpected brokerage statement re-import result: %+v", reimpRes)
 	}
 	if err := contracts["preview-brokerage-statement"].request.Validate(object{
-		"account": "stmt-broker", "revision": 1, "csvPreset": "robinhood", "statement": "Date,Action\n",
+		"account": "stmt-broker", "revision": "1", "csvPreset": "robinhood", "statement": "Date,Action\n",
 	}); err == nil {
 		t.Fatal("preview-brokerage-statement schema accepted unsupported csvPreset")
 	}
 	if err := contracts["preview-brokerage-statement"].request.Validate(object{
-		"account": "stmt-broker", "revision": 1, "lotReliefPolicy": "average_cost", "statement": "Date,Action\n",
+		"account": "stmt-broker", "revision": "1", "lotReliefPolicy": "average_cost", "statement": "Date,Action\n",
 	}); err == nil {
 		t.Fatal("preview-brokerage-statement schema accepted unsupported lotReliefPolicy")
 	}
 	if err := contracts["preview-brokerage-statement"].request.Validate(object{
-		"account": "stmt-broker", "revision": 1, "securityAliases": object{"921908109": ""}, "statement": "<OFX/>",
+		"account": "stmt-broker", "revision": "1", "securityAliases": object{"921908109": ""}, "statement": "<OFX/>",
 	}); err == nil {
 		t.Fatal("preview-brokerage-statement schema accepted empty securityAliases value")
 	}
@@ -1870,10 +1871,9 @@ func TestOperationContracts(t *testing.T) {
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28",
 		"benchmark": object{"name": "Index", "source": "Household data", "currency": "USD", "basis": "total_return", "observations": []any{object{"date": "2026-01-31", "level": 100.0}, object{"date": "2026-02-28", "level": 103.32}}}})
 
-	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2}
+	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": "1"}, "months": 2}
 	run("forecast-with-accounts", selected)
-	selectedReceipt := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": "1"}, "months": 2}
-	run("replay-forecast", run("saved-forecast-receipt", selectedReceipt))
+	run("replay-forecast", run("saved-forecast-receipt", selected))
 	run("get-scenario", id)
 	run("extract-scenario", id)
 	run("list-scenarios", empty)
@@ -2051,7 +2051,7 @@ func TestOperationContracts(t *testing.T) {
 	run("archive-scenario", object{"scenario": "alt", "revision": edit["revision"]})
 	receiver := object{"id": "receiving", "kind": "brokerage", "name": "New custodian", "institution": "Example", "owners": []string{"Finch"}, "asOf": "2026-02-06", "balance": object{"status": "known", "value": object{"currency": "USD", "amount": "0.00"}}}
 	run("save-investment-account", object{"account": receiver})
-	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": 5, "toRevision": 1, "lotId": "first-buy", "shares": 0.25, "price": usd})
+	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": "5", "toRevision": "1", "lotId": "first-buy", "shares": 0.25, "price": usd})
 	run("delete-entry", object{"id": "pay", "revision": pay.(object)["revision"]})
 	run("reconcile-month", object{"month": "2024-02", "actual": usd})
 	run("save-quotes", examples["save-quotes"])

@@ -42,7 +42,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				Holdings: []planning.InvestmentHolding{{Name: "Core fund", Symbol: "FIXTURE", Value: usd(70007)}},
 			}
 			first, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: former})
-			if err != nil || first.Revision != 1 || first.HoldingsStatus != "partial" || first.ItemizedValue.Cents() != 70007 {
+			if err != nil || first.Revision != "1" || first.HoldingsStatus != "partial" || first.ItemizedValue.Cents() != 70007 {
 				t.Fatal(first, err)
 			}
 			if residual, ok := first.UnitemizedBalance.Value(); !ok || residual.Cents() != 50000 {
@@ -78,7 +78,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 			}
 			bad := former
 			bad.AsOf = "2026-02-29"
-			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: bad, Revision: 1}); err == nil {
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: bad, Revision: "1"}); err == nil {
 				t.Fatal("invalid date accepted")
 			}
 			again, err := h.InvestmentAccount(ctx, former.ID)
@@ -86,7 +86,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				t.Fatal(again, err)
 			}
 			current.Name = former.Name
-			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: current, Revision: 1}); err != nil {
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: current, Revision: "1"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.InvestmentAccount(ctx, former.Name); err == nil || !strings.Contains(err.Error(), "multiple") {
@@ -96,19 +96,19 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				t.Fatal(err)
 			}
 			former.Holdings[0].Value = usd(125007)
-			last, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: former, Revision: 1})
-			if err != nil || last.Revision != 2 || last.HoldingsStatus != "over-itemized" {
+			last, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: former, Revision: "1"})
+			if err != nil || last.Revision != "2" || last.HoldingsStatus != "over-itemized" {
 				t.Fatal(last, err)
 			}
 			if v, ok := last.UnitemizedBalance.Value(); !ok || v.Cents() != -5000 {
 				t.Fatal(v, ok)
 			}
-			stale := planning.SaveInvestmentAccountRequest{Account: former, Revision: 1}
+			stale := planning.SaveInvestmentAccountRequest{Account: former, Revision: "1"}
 			if _, err := h.SaveInvestmentAccount(ctx, stale); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal(err)
 			}
 			// Both editors observed revision two. Exactly one edit can commit.
-			edit := planning.SaveInvestmentAccountRequest{Account: former, Revision: 2}
+			edit := planning.SaveInvestmentAccountRequest{Account: former, Revision: "2"}
 			start := make(chan struct{})
 			results := make(chan error, 2)
 			for range 2 {
@@ -120,7 +120,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				t.Fatal(one, two)
 			}
 			last, err = h.InvestmentAccount(ctx, former.ID)
-			if err != nil || last.Revision != 3 {
+			if err != nil || last.Revision != "3" {
 				t.Fatal(last, err)
 			}
 
@@ -262,7 +262,7 @@ func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
 			t.Fatal(err)
 		}
 	}
-	q := planning.BrokerageLotTransferRequest{ID: "moved", Date: "2026-03-02", FromAccount: "lot-from", ToAccount: "lot-to", FromRevision: 1, ToRevision: 1, LotID: "original", Shares: quantity("1.111111"), Price: usd(6000)}
+	q := planning.BrokerageLotTransferRequest{ID: "moved", Date: "2026-03-02", FromAccount: "lot-from", ToAccount: "lot-to", FromRevision: "1", ToRevision: "1", LotID: "original", Shares: quantity("1.111111"), Price: usd(6000)}
 	bad := q
 	bad.ToAccount = "unrelated"
 	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
@@ -279,7 +279,7 @@ func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
 		t.Fatal("moved more shares than held")
 	}
 	bad = q
-	bad.ToRevision = 2
+	bad.ToRevision = "2"
 	if _, err := h.TransferBrokerageLot(ctx, bad); !errors.Is(err, planning.ErrRevisionConflict) {
 		t.Fatal("accepted stale destination revision", err)
 	}
@@ -295,7 +295,7 @@ func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
 	}
 	for _, id := range []string{q.FromAccount, q.ToAccount} {
 		d, err := h.InvestmentAccount(ctx, id)
-		if err != nil || d.Revision != 1 {
+		if err != nil || d.Revision != "1" {
 			t.Fatal("partial revision", id, d.Revision, err)
 		}
 		history, err := h.InvestmentValuations(ctx, id)
@@ -323,8 +323,8 @@ func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
 	remaining := q
 	remaining.Shares = quantity("2.222222")
 	remaining.ID = "final-piece"
-	remaining.FromRevision = 2
-	remaining.ToRevision = 2
+	remaining.FromRevision = "2"
+	remaining.ToRevision = "2"
 	last, err := h.TransferBrokerageLot(ctx, remaining)
 	if err != nil || len(last.FromAccount.Account.Holdings) != 0 || last.Movement.AllocatedBasis != usd(6734) || last.Movement.TransferValue != usd(13333) {
 		t.Fatal(last, err)
@@ -338,7 +338,7 @@ func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
 	// lot, independent of scheduling or backend.
 	results := make(chan error, 2)
 	for _, id := range []string{"writer-one", "writer-two"} {
-		m := planning.BrokerageLotTransferRequest{ID: id, Date: q.Date, FromAccount: q.ToAccount, ToAccount: q.FromAccount, FromRevision: 3, ToRevision: 3, LotID: "original", Shares: quantity("2.222222"), Price: q.Price}
+		m := planning.BrokerageLotTransferRequest{ID: id, Date: q.Date, FromAccount: q.ToAccount, ToAccount: q.FromAccount, FromRevision: "3", ToRevision: "3", LotID: "original", Shares: quantity("2.222222"), Price: q.Price}
 		go func() { _, e := h.TransferBrokerageLot(ctx, m); results <- e }()
 	}
 	winners, stale := 0, 0

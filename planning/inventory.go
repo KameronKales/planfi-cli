@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -71,12 +70,12 @@ func (a *InvestmentAccount) UnmarshalJSON(raw []byte) error {
 // The zero value of Balance represents a missing observation.
 func KnownBalance(amount USD) Balance { return Balance{value: amount, known: true} }
 
-// SaveInvestmentAccountRequest replaces a complete account snapshot. Revision
-// zero creates an account. An edit must include the most recently read revision.
+// SaveInvestmentAccountRequest replaces a complete account snapshot. An empty
+// revision creates an account. An edit must include the most recently read revision.
 type SaveInvestmentAccountRequest struct {
 	NativeStatement *NativeStatementBalance `json:"nativeStatement,omitempty"`
 	Account         InvestmentAccount       `json:"account"`
-	Revision        int64                   `json:"revision,omitempty"`
+	Revision        Revision                `json:"revision,omitempty"`
 	ReconcileTrades bool                    `json:"reconcileTrades,omitempty"`
 }
 
@@ -90,7 +89,7 @@ type InvestmentAccountDetail struct {
 	Interest          *BrokerageInterestReceipt `json:"interest,omitempty"`
 	Split             *BrokerageSplitReceipt    `json:"split,omitempty"`
 	Account           InvestmentAccount         `json:"account"`
-	Revision          int64                     `json:"revision"`
+	Revision          Revision                  `json:"revision"`
 	ItemizedValue     USD                       `json:"itemizedValue"`
 	UnitemizedBalance Balance                   `json:"unitemizedBalance"`
 	HoldingsStatus    string                    `json:"holdingsStatus"`
@@ -139,7 +138,7 @@ func investmentKind(kind string) bool {
 }
 
 func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDetail, error) {
-	result := InvestmentAccountDetail{Account: a, Revision: revision, HoldingsStatus: "unitemized"}
+	result := InvestmentAccountDetail{Account: a, Revision: RevisionFromInt64(revision), HoldingsStatus: "unitemized"}
 	for _, field := range []struct{ key, value string }{{"id", a.ID}, {"name", a.Name}, {"institution", a.Institution}} {
 		if !inventoryLabel(field.value) {
 			return result, contractjson.At(field.key, errors.New("supply a nonempty label without surrounding whitespace or control characters"))
@@ -291,8 +290,8 @@ func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDeta
 
 // SaveInvestmentAccount creates or revises a household account in one transaction.
 func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentAccountRequest) (InvestmentAccountDetail, error) {
-	if q.Revision < 0 || q.Revision == math.MaxInt64 {
-		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
+	if err := validateCreateOrEditCounterRevision("revision", q.Revision); err != nil {
+		return InvestmentAccountDetail{}, err
 	}
 	if q.NativeStatement != nil {
 		if _, err := performanceDate(q.Account.AsOf); err != nil {
@@ -307,7 +306,7 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 		}
 		q.Account.Balance = translated
 	}
-	detail, err := investmentDetail(q.Account, q.Revision+1)
+	detail, err := investmentDetail(q.Account, 1)
 	if err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("account", err)
 	}
@@ -339,7 +338,7 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 	})
 }
 
-func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail, revision int64) (InvestmentAccountDetail, error) {
+func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail, revision Revision) (InvestmentAccountDetail, error) {
 	a := detail.Account
 	var document any = a
 	if detail.isBrokerageActivity() || detail.NativeStatement != nil {
@@ -355,10 +354,18 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 	if err != nil && !errors.Is(err, household.ErrNotFound) {
 		return InvestmentAccountDetail{}, err
 	}
-	if old.Revision != revision {
-		return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %d", ErrRevisionConflict, a.ID, old.Revision)
+	nextRev, err := checkCreateOrEditCounterRevision("revision", revision, old.Revision)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			if old.Revision == 0 {
+				return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q does not exist", ErrRevisionConflict, a.ID)
+			}
+			return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %s", ErrRevisionConflict, a.ID, RevisionFromInt64(old.Revision))
+		}
+		return InvestmentAccountDetail{}, err
 	}
-	rec := inventoryRecord{Revision: detail.Revision, Document: string(raw)}
+	detail.Revision = RevisionFromInt64(nextRev)
+	rec := inventoryRecord{Revision: nextRev, Document: string(raw)}
 	current := rec
 	if old.Revision > 0 {
 		prior, err := old.detail(a.ID)

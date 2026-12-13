@@ -286,7 +286,7 @@ func TestHouseholdStateSummaryIsolatesDomainChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertOnlyDomainChanged(t, "accounts", state, next)
-			if next.Accounts.Count != 2 || next.AccountRevisions["broker"] != 1 || next.BudgetCursor != 9 {
+			if next.Accounts.Count != 2 || next.AccountRevisions["broker"] != "1" || next.BudgetCursor != 9 {
 				t.Fatalf("unexpected accounts state after save-investment-account: %+v", next)
 			}
 			state = next

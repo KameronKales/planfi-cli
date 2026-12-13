@@ -377,11 +377,11 @@ func TestTypedOperationsWire(t *testing.T) {
 		t.Fatalf("expected empty equity grants list [], got %s", emptyGrants)
 	}
 	savedGrant := call("save-equity-grant", `{"grant":{"id":"rsu-wire","kind":"rsu","symbol":"acme","owner":"Alex","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]}}`)
-	if field[int64](t, savedGrant, "revision") != 1 {
+	if field[string](t, savedGrant, "revision") != "1" {
 		t.Fatalf("expected rev 1: %s", savedGrant)
 	}
-	updatedGrant := call("save-equity-grant", `{"revision":1,"grant":{"id":"rsu-wire","kind":"rsu","symbol":"ACME","owner":"Alex","employer":"Acme Corp","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]}}`)
-	if field[int64](t, updatedGrant, "revision") != 2 {
+	updatedGrant := call("save-equity-grant", `{"revision":"1","grant":{"id":"rsu-wire","kind":"rsu","symbol":"ACME","owner":"Alex","employer":"Acme Corp","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]}}`)
+	if field[string](t, updatedGrant, "revision") != "2" {
 		t.Fatalf("expected rev 2: %s", updatedGrant)
 	}
 	fetchedGrant := call("get-equity-grant", `{"id":"rsu-wire"}`)
@@ -390,11 +390,11 @@ func TestTypedOperationsWire(t *testing.T) {
 	}
 	projRaw := call("project-equity-comp", `{"grantId":"rsu-wire","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`)
 	var projRes planning.EquityCompProjectionResult
-	if err := json.Unmarshal(projRaw, &projRes); err != nil || projRes.Status != "complete" || projRes.GrantRevision == nil || *projRes.GrantRevision != 2 || projRes.RSUVest == nil || projRes.RSUVest.WithholdingGap.Cents() != 350875 {
+	if err := json.Unmarshal(projRaw, &projRes); err != nil || projRes.Status != "complete" || projRes.GrantRevision == nil || *projRes.GrantRevision != "2" || projRes.RSUVest == nil || projRes.RSUVest.WithholdingGap.Cents() != 350875 {
 		t.Fatalf("unexpected project-equity-comp wire result: %s (%v)", projRaw, err)
 	}
-	archivedGrant := call("archive-equity-grant", `{"id":"rsu-wire","revision":2}`)
-	if field[int64](t, archivedGrant, "revision") != 3 {
+	archivedGrant := call("archive-equity-grant", `{"id":"rsu-wire","revision":"2"}`)
+	if field[string](t, archivedGrant, "revision") != "3" {
 		t.Fatalf("expected rev 3 after archive: %s", archivedGrant)
 	}
 	if activeAfterArchive := string(call("list-equity-grants", `{}`)); activeAfterArchive != "[]" {
@@ -412,11 +412,11 @@ func TestTypedOperationsWire(t *testing.T) {
 	wireLoan := call("save-lender-loan", `{"id":"wire-mortgage","date":"2021-03-01","principal":{"currency":"USD","amount":"400000.00"}}`)
 	wireLoanRev := field[string](t, wireLoan, "revision")
 	savedProp := call("save-real-estate-property", `{"property":{"id":"rental-wire","name":"  Maple Duplex  ","kind":"rental","owner":"  Sam  ","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"closingCosts":{"currency":"USD","amount":"15000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`)
-	if field[int64](t, savedProp, "revision") != 1 {
+	if field[string](t, savedProp, "revision") != "1" {
 		t.Fatalf("expected rev 1: %s", savedProp)
 	}
-	updatedProp := call("save-real-estate-property", `{"revision":1,"property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"closingCosts":{"currency":"USD","amount":"15000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"capitalImprovements":{"currency":"USD","amount":"25000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`)
-	if field[int64](t, updatedProp, "revision") != 2 {
+	updatedProp := call("save-real-estate-property", `{"revision":"1","property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"closingCosts":{"currency":"USD","amount":"15000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"capitalImprovements":{"currency":"USD","amount":"25000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`)
+	if field[string](t, updatedProp, "revision") != "2" {
 		t.Fatalf("expected rev 2: %s", updatedProp)
 	}
 	fetchedProp := call("get-real-estate-property", `{"id":"rental-wire"}`)
@@ -425,12 +425,12 @@ func TestTypedOperationsWire(t *testing.T) {
 	}
 	reProjRaw := call("project-real-estate", `{"propertyId":"rental-wire","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"},"baselineMagi":{"currency":"USD","amount":"196100.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"},"sellingCosts":{"currency":"USD","amount":"37200.00"}}}`)
 	var reProjRes planning.RealEstateProjectionResult
-	if err := json.Unmarshal(reProjRaw, &reProjRes); err != nil || reProjRes.Status != "complete" || reProjRes.PropertyRevision == nil || *reProjRes.PropertyRevision != 2 || reProjRes.LenderLoanID != "wire-mortgage" || reProjRes.Projection == nil || reProjRes.Projection.LinkedLoanPayoff.Cents() != 40000000 {
+	if err := json.Unmarshal(reProjRaw, &reProjRes); err != nil || reProjRes.Status != "complete" || reProjRes.PropertyRevision == nil || *reProjRes.PropertyRevision != "2" || reProjRes.LenderLoanID != "wire-mortgage" || reProjRes.Projection == nil || reProjRes.Projection.LinkedLoanPayoff.Cents() != 40000000 {
 		t.Fatalf("unexpected project-real-estate wire result: %s (%v)", reProjRaw, err)
 	}
 	// Archiving the linked loan causes a save with that lenderLoanId to return invalid_input at /property/lenderLoanId.
 	call("archive-lender-loan", `{"id":"wire-mortgage","revision":"`+wireLoanRev+`"}`)
-	if out, err := c.call(`{"revision":2,"property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`, "--json", "--db", db, "ops", "save-real-estate-property"); err == nil {
+	if out, err := c.call(`{"revision":"2","property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`, "--json", "--db", db, "ops", "save-real-estate-property"); err == nil {
 		t.Fatalf("expected invalid_input linking archived loan, got %s", out)
 	} else {
 		var env envelope
@@ -438,8 +438,8 @@ func TestTypedOperationsWire(t *testing.T) {
 			t.Fatalf("expected invalid_input at /property/lenderLoanId, got %s", out)
 		}
 	}
-	archivedProp := call("archive-real-estate-property", `{"id":"rental-wire","revision":2}`)
-	if field[int64](t, archivedProp, "revision") != 3 {
+	archivedProp := call("archive-real-estate-property", `{"id":"rental-wire","revision":"2"}`)
+	if field[string](t, archivedProp, "revision") != "3" {
 		t.Fatalf("expected rev 3 after archive: %s", archivedProp)
 	}
 	if activeProps := string(call("list-real-estate-properties", `{}`)); activeProps != "[]" {
@@ -464,11 +464,11 @@ func TestTypedOperationsWire(t *testing.T) {
 		}
 	}
 	rx1 := call("save-hsa-receipt", `{"receipt":{"id":"rx-wire-1","hsaAccountId":"wire-hsa","serviceDate":"2020-06-01","provider":"  Dental Care  ","amount":{"currency":"USD","amount":"1500.00"},"reimbursedAmount":{"currency":"USD","amount":"250.00"},"reimbursedOn":"2020-07-01"}}`)
-	if field[int64](t, rx1, "revision") != 1 {
+	if field[string](t, rx1, "revision") != "1" {
 		t.Fatalf("expected rev 1: %s", rx1)
 	}
 	rx2 := call("save-hsa-receipt", `{"receipt":{"id":"rx-wire-2","hsaAccountId":"wire-hsa","serviceDate":"2022-01-15","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.55"}}}`)
-	if field[int64](t, rx2, "revision") != 1 {
+	if field[string](t, rx2, "revision") != "1" {
 		t.Fatalf("expected rev 1: %s", rx2)
 	}
 	// CompareHSAStrategy with hsaAccountId and omitted existingUnreimbursedReceipts auto-sums $1,250.00 + $500.55 = $1,750.55.
@@ -483,8 +483,8 @@ func TestTypedOperationsWire(t *testing.T) {
 	if err := json.Unmarshal(zeroRaw, &zeroRes); err != nil || zeroRes.Status != "complete" || zeroRes.InvestAndDefer == nil || zeroRes.InvestAndDefer.UnreimbursedReceipts.Cents() != 1000000 {
 		t.Fatalf("unexpected $0.00 override compare-hsa-strategy wire result: %s (%v)", zeroRaw, err)
 	}
-	archivedRx := call("archive-hsa-receipt", `{"id":"rx-wire-2","revision":1}`)
-	if field[int64](t, archivedRx, "revision") != 2 {
+	archivedRx := call("archive-hsa-receipt", `{"id":"rx-wire-2","revision":"1"}`)
+	if field[string](t, archivedRx, "revision") != "2" {
 		t.Fatalf("expected rev 2 after archive: %s", archivedRx)
 	}
 	var activeRx []planning.HSAReceiptRecord
@@ -2330,7 +2330,7 @@ func TestEquityCompProjectionCLI(t *testing.T) {
 			if err := json.Unmarshal(cliInline, &parsedInline); err != nil {
 				t.Fatal(err)
 			}
-			if parsedSaved.GrantRevision == nil || *parsedSaved.GrantRevision != 1 || parsedInline.GrantRevision != nil {
+			if parsedSaved.GrantRevision == nil || *parsedSaved.GrantRevision != "1" || parsedInline.GrantRevision != nil {
 				t.Fatalf("%s revision mismatch: saved=%v inline=%v", tc.name, parsedSaved.GrantRevision, parsedInline.GrantRevision)
 			}
 			parsedSaved.GrantRevision = nil
@@ -2755,7 +2755,7 @@ func TestRealEstateProjectionCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertJSONEqual(t, "saved R2 Go vs CLI", goJSON, cliRaw)
-		if goRes.PropertyRevision == nil || *goRes.PropertyRevision != 1 || goRes.LenderLoanID != "maple-mortgage" ||
+		if goRes.PropertyRevision == nil || *goRes.PropertyRevision != "1" || goRes.LenderLoanID != "maple-mortgage" ||
 			goRes.Projection == nil || goRes.Projection.LinkedLoanPayoff.Cents() != 35000000 ||
 			goRes.Projection.NetSaleProceeds.Cents() != 19776704 {
 			t.Fatalf("unexpected saved R2 result: %+v", goRes)
@@ -2966,7 +2966,7 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	}
 	operationResult(t, c, saveAccount("25000.09", 0), "ops", "save-investment-account")
 	sAccount, _ := readState()
-	if sAccount.Digest == sScenario.Digest || sAccount.Accounts.Digest == sScenario.Accounts.Digest || sAccount.AccountRevisions["broker"] != 1 {
+	if sAccount.Digest == sScenario.Digest || sAccount.Accounts.Digest == sScenario.Accounts.Digest || sAccount.AccountRevisions["broker"] != "1" {
 		t.Fatalf("expected accounts domain and revision 1 to advance: %+v", sAccount)
 	}
 	if sAccount.Budget != sScenario.Budget || sAccount.Scenarios != sScenario.Scenarios || sAccount.Quotes != sScenario.Quotes || sAccount.Currency != sScenario.Currency || sAccount.Reference != sScenario.Reference {
@@ -3051,7 +3051,7 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	// 3d. Account revision_conflict and recovery via ops household-state revision map.
 	operationResult(t, c, saveAccount("26000.09", 1), "ops", "save-investment-account")
 	sAccount2, _ := readState()
-	if sAccount2.AccountRevisions["broker"] != 2 {
+	if sAccount2.AccountRevisions["broker"] != "2" {
 		t.Fatalf("expected broker revision 2, got %+v", sAccount2.AccountRevisions)
 	}
 	expectError("save-investment-account", saveAccount("27000.09", 1), "revision_conflict", "")
@@ -3060,7 +3060,7 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	}
 	operationResult(t, c, saveAccount("27000.09", 2), "ops", "save-investment-account")
 	sAccount3, _ := readState()
-	if sAccount3.AccountRevisions["broker"] != 3 {
+	if sAccount3.AccountRevisions["broker"] != "3" {
 		t.Fatalf("expected broker revision 3 after recovery, got %+v", sAccount3.AccountRevisions)
 	}
 

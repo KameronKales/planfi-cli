@@ -29,7 +29,7 @@ func (s *BrokerageSplit) UnmarshalJSON(raw []byte) error {
 // PostBrokerageSplitRequest pins the current account revision.
 type PostBrokerageSplitRequest struct {
 	Account  string         `json:"account"`
-	Revision int64          `json:"revision"`
+	Revision Revision       `json:"revision"`
 	Split    BrokerageSplit `json:"split"`
 }
 
@@ -131,7 +131,7 @@ func applyBrokerageSplit(current InvestmentAccountDetail, s BrokerageSplit) (Inv
 		return current, contractjson.At("symbol", errors.New("no open lots of this security in the account"))
 	}
 	a.AsOf = s.Date
-	result, err := investmentDetail(a, current.Revision+1)
+	result, err := investmentDetail(a, nextCounterRevision(current.Revision))
 	result.Split = &receipt
 	return result, err
 }

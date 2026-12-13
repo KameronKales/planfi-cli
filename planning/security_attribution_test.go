@@ -85,7 +85,7 @@ func TestSecurityAttributionRequiresRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.AsOf = "2025-12-31"
-	_, err = h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: a, Revision: 1})
+	_, err = h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: a, Revision: "1"})
 	if err != nil {
 		t.Fatal(err)
 	}

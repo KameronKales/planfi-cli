@@ -305,6 +305,6 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 		}
 		fmt.Fprintln(out)
 	}
-	_, err := fmt.Fprintf(out, "Revision: %d\n", d.Revision)
+	_, err := fmt.Fprintf(out, "Revision: %s\n", d.Revision)
 	return err
 }

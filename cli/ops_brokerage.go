@@ -9,8 +9,8 @@ import (
 )
 
 type archiveAccountRequest struct {
-	ID       string `json:"id"`
-	Revision int64  `json:"revision"`
+	ID       string            `json:"id"`
+	Revision planning.Revision `json:"revision"`
 }
 
 type equityGrantIDRequest struct {

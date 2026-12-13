@@ -1388,7 +1388,7 @@ func checkSavedSpendingPathsBackendParity(t *testing.T, c cliTest, h *planning.H
 	goRes, err := h.SimulateSpendingPaths(ctx, planning.SavedSpendingPathsRequest{
 		Scenario:          "backend-ssp",
 		AccountIDs:        []string{"backend-ssp-acct"},
-		ExpectedRevisions: map[string]planning.Revision{"backend-ssp-acct": planning.RevisionFromInt64(acct.Revision)},
+		ExpectedRevisions: map[string]planning.Revision{"backend-ssp-acct": acct.Revision},
 		Months:            12,
 		WithdrawalMode:    "scenario_net",
 		Seed:              19,
@@ -1449,7 +1449,7 @@ func checkSavedBacktestBackendParity(t *testing.T, c cliTest, h *planning.Househ
 	goConst, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "backend-sbt",
 		AccountIDs:        []string{"backend-sbt-acct"},
-		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": planning.RevisionFromInt64(acct.Revision)},
+		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": acct.Revision},
 		Months:            12,
 	})
 	if err != nil {
@@ -1480,7 +1480,7 @@ func checkSavedBacktestBackendParity(t *testing.T, c cliTest, h *planning.Househ
 	goNet, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "backend-sbt",
 		AccountIDs:        []string{"backend-sbt-acct"},
-		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": planning.RevisionFromInt64(acct.Revision)},
+		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": acct.Revision},
 		Months:            12,
 		WithdrawalMode:    "scenario_net",
 	})
@@ -1515,7 +1515,7 @@ func checkSavedBacktestBackendParity(t *testing.T, c cliTest, h *planning.Househ
 	goCustom, err := h.Backtest(ctx, planning.SavedBacktestRequest{
 		Scenario:          "backend-sbt",
 		AccountIDs:        []string{"backend-sbt-acct"},
-		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": planning.RevisionFromInt64(acct.Revision)},
+		ExpectedRevisions: map[string]planning.Revision{"backend-sbt-acct": acct.Revision},
 		Months:            3,
 		WithdrawalMode:    "scenario_net",
 	})
@@ -1566,7 +1566,7 @@ func checkEquityGrantBackendParity(t *testing.T, c cliTest, h *planning.Househol
 			},
 		},
 	})
-	if err != nil || rsuRev1.Revision != 1 || rsuRev1.Grant.Symbol != "ACME" {
+	if err != nil || rsuRev1.Revision != "1" || rsuRev1.Grant.Symbol != "ACME" {
 		t.Fatalf("backend SaveEquityGrant RSU failed: %+v (%v)", rsuRev1, err)
 	}
 
@@ -1614,7 +1614,7 @@ func checkEquityGrantBackendParity(t *testing.T, c cliTest, h *planning.Househol
 		}
 	}`, "ops", "save-equity-grant")
 	var rsuRev2 planning.EquityGrantRecord
-	if err := json.Unmarshal(rsuRev2JSON, &rsuRev2); err != nil || rsuRev2.Revision != 2 || rsuRev2.Grant.Employer != "Acme Holdings" {
+	if err := json.Unmarshal(rsuRev2JSON, &rsuRev2); err != nil || rsuRev2.Revision != "2" || rsuRev2.Grant.Employer != "Acme Holdings" {
 		t.Fatalf("backend update RSU 1->2 failed: %+v (%v)", rsuRev2, err)
 	}
 
@@ -1643,7 +1643,7 @@ func checkEquityGrantBackendParity(t *testing.T, c cliTest, h *planning.Househol
 	// Archive RSU 2 -> 3 via CLI, verify hidden by default and immutable on save.
 	archivedJSON := operationResult(t, c, `{"id":"backend-z-rsu","revision":2}`, "ops", "archive-equity-grant")
 	var archived planning.EquityGrantRecord
-	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != 3 || !archived.Grant.Archived {
+	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != "3" || !archived.Grant.Archived {
 		t.Fatalf("backend archive RSU 2->3 failed: %+v (%v)", archived, err)
 	}
 	activeJSON := operationResult(t, c, `{}`, "ops", "list-equity-grants")
@@ -1730,7 +1730,7 @@ func checkRealEstatePropertyBackendParity(t *testing.T, c cliTest, h *planning.H
 			PrimaryResidenceEndDate:   "2026-07-15",
 		},
 	})
-	if err != nil || primaryRev1.Revision != 1 || primaryRev1.Property.Name != "Oak Residence" {
+	if err != nil || primaryRev1.Revision != "1" || primaryRev1.Property.Name != "Oak Residence" {
 		t.Fatalf("backend SaveRealEstateProperty primary failed: %+v (%v)", primaryRev1, err)
 	}
 
@@ -1775,7 +1775,7 @@ func checkRealEstatePropertyBackendParity(t *testing.T, c cliTest, h *planning.H
 		}
 	}`, "ops", "save-real-estate-property")
 	var primaryRev2 planning.RealEstatePropertyRecord
-	if err := json.Unmarshal(primaryRev2JSON, &primaryRev2); err != nil || primaryRev2.Revision != 2 || primaryRev2.Property.Name != "Oak Residence Updated" {
+	if err := json.Unmarshal(primaryRev2JSON, &primaryRev2); err != nil || primaryRev2.Revision != "2" || primaryRev2.Property.Name != "Oak Residence Updated" {
 		t.Fatalf("backend update primary 1->2 failed: %+v (%v)", primaryRev2, err)
 	}
 
@@ -1804,7 +1804,7 @@ func checkRealEstatePropertyBackendParity(t *testing.T, c cliTest, h *planning.H
 	// Archive primary 2 -> 3 via CLI, verify hidden by default, sorted ascending, and immutable on save.
 	archivedJSON := operationResult(t, c, `{"id":"backend-z-primary","revision":2}`, "ops", "archive-real-estate-property")
 	var archived planning.RealEstatePropertyRecord
-	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != 3 || !archived.Property.Archived {
+	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != "3" || !archived.Property.Archived {
 		t.Fatalf("backend archive primary 2->3 failed: %+v (%v)", archived, err)
 	}
 	activeJSON := operationResult(t, c, `{}`, "ops", "list-real-estate-properties")
@@ -1900,7 +1900,7 @@ func checkCompareRothConversionsBackendParity(t *testing.T, c cliTest, h *planni
 	goRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
 		Scenario:          "backend-roth-scen",
 		AccountIDs:        []string{tradID, rothID},
-		ExpectedRevisions: map[string]int64{tradID: tradAcct.Revision, rothID: rothAcct.Revision},
+		ExpectedRevisions: map[string]planning.Revision{tradID: tradAcct.Revision, rothID: rothAcct.Revision},
 		SourceID:          tradID,
 		DestinationID:     rothID,
 		Month:             1,
@@ -1943,7 +1943,7 @@ func checkCompareRothConversionsBackendParity(t *testing.T, c cliTest, h *planni
 	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
 		Scenario:          "backend-roth-scen",
 		AccountIDs:        []string{tradID, rothID},
-		ExpectedRevisions: map[string]int64{tradID: tradAcct.Revision + 1, rothID: rothAcct.Revision},
+		ExpectedRevisions: map[string]planning.Revision{tradID: "2", rothID: rothAcct.Revision},
 		SourceID:          tradID,
 		DestinationID:     rothID,
 		Month:             1,
@@ -2256,17 +2256,17 @@ func checkHSAReceiptBackendParity(t *testing.T, c cliTest, h *planning.Household
 			ReimbursedOn:     "2020-04-01",
 		},
 	})
-	if err != nil || rx1Go.Revision != 1 || rx1Go.UnreimbursedAmount.Cents() != 100000 || rx1Go.Receipt.Provider != "Opening Day Dental" {
+	if err != nil || rx1Go.Revision != "1" || rx1Go.UnreimbursedAmount.Cents() != 100000 || rx1Go.Receipt.Provider != "Opening Day Dental" {
 		t.Fatalf("backend SaveHSAReceipt rx1 failed: %+v (%v)", rx1Go, err)
 	}
 	rx2JSON := operationResult(t, c, `{"receipt":{"id":"backend-rx-b","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2022-08-10","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.00"}}}`, "ops", "save-hsa-receipt")
 	var rx2CLI planning.HSAReceiptRecord
-	if err := json.Unmarshal(rx2JSON, &rx2CLI); err != nil || rx2CLI.Revision != 1 || rx2CLI.UnreimbursedAmount.Cents() != 50000 {
+	if err := json.Unmarshal(rx2JSON, &rx2CLI); err != nil || rx2CLI.Revision != "1" || rx2CLI.UnreimbursedAmount.Cents() != 50000 {
 		t.Fatalf("backend CLI save-hsa-receipt rx2 failed: %+v (%v)", rx2CLI, err)
 	}
 	rx3JSON := operationResult(t, c, `{"receipt":{"id":"backend-rx-c","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2023-05-01","provider":"Archived Receipt","amount":{"currency":"USD","amount":"750.00"}}}`, "ops", "save-hsa-receipt")
 	var rx3CLI planning.HSAReceiptRecord
-	if err := json.Unmarshal(rx3JSON, &rx3CLI); err != nil || rx3CLI.Revision != 1 {
+	if err := json.Unmarshal(rx3JSON, &rx3CLI); err != nil || rx3CLI.Revision != "1" {
 		t.Fatalf("backend CLI save-hsa-receipt rx3 failed: %+v (%v)", rx3CLI, err)
 	}
 	// Duplicate create and stale update return revision_conflict.
@@ -2283,7 +2283,7 @@ func checkHSAReceiptBackendParity(t *testing.T, c cliTest, h *planning.Household
 	// Archive rx3 (rev 1 -> 2) and verify active vs includeArchived listing parity across Go and CLI.
 	archJSON := operationResult(t, c, `{"id":"backend-rx-c","revision":1}`, "ops", "archive-hsa-receipt")
 	var archCLI planning.HSAReceiptRecord
-	if err := json.Unmarshal(archJSON, &archCLI); err != nil || archCLI.Revision != 2 || !archCLI.Receipt.Archived {
+	if err := json.Unmarshal(archJSON, &archCLI); err != nil || archCLI.Revision != "2" || !archCLI.Receipt.Archived {
 		t.Fatalf("backend archive-hsa-receipt failed: %+v (%v)", archCLI, err)
 	}
 	activeCLIJSON := operationResult(t, c, `{"hsaAccountId":"backend-hsa-shoebox"}`, "ops", "list-hsa-receipts")
