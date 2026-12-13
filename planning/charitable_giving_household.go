@@ -488,10 +488,20 @@ func hydrateCharitableScenarioAndIRAs(
 		}
 	}
 
+	inlineIRAIDs := make(map[string]struct{}, len(req.TraditionalIRAs))
+	for _, inlineIRA := range req.TraditionalIRAs {
+		if trimmed := strings.TrimSpace(inlineIRA.ID); trimmed != "" {
+			inlineIRAIDs[trimmed] = struct{}{}
+		}
+	}
+
 	if wantsIRAs {
 		savedIRAs := make([]charitableSavedIRAAccount, 0, len(req.IRAAccountIDs))
 		distinctOwners := make(map[string]struct{}, len(req.IRAAccountIDs))
 		for i, id := range req.IRAAccountIDs {
+			if _, dup := inlineIRAIDs[id]; dup {
+				return resolved, 0, contractjson.At("iraAccountIds", contractjson.At(strconv.Itoa(i), fmt.Errorf("IRA account id %q duplicates an inline traditionalIras entry", id)))
+			}
 			current, readErr := readInvestmentAccount(tx, id)
 			if readErr != nil {
 				if errors.Is(readErr, household.ErrNotFound) {
@@ -633,9 +643,9 @@ func hydrateCharitableScenarioAndIRAs(
 	}
 
 	if len(hydratedIRAs) > 0 {
-		combined := make([]CharitableTraditionalIRA, 0, len(hydratedIRAs)+len(req.TraditionalIRAs))
-		combined = append(combined, hydratedIRAs...)
+		combined := make([]CharitableTraditionalIRA, 0, len(req.TraditionalIRAs)+len(hydratedIRAs))
 		combined = append(combined, req.TraditionalIRAs...)
+		combined = append(combined, hydratedIRAs...)
 		resolved.TraditionalIRAs = combined
 	}
 

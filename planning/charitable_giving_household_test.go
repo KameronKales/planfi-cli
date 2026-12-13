@@ -981,6 +981,19 @@ func TestHouseholdCompareCharitableGiving_ValidationErrors(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "ira-ok",
+			Name:        "Valid IRA",
+			Owners:      []string{"Alex"},
+			Institution: "Example",
+			Kind:        "traditional-ira",
+			AsOf:        "2025-12-31",
+			Balance:     planning.KnownBalance(planning.USDFromCents(100000_00)),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	includeLots := true
 	cases := []struct {
@@ -1110,6 +1123,38 @@ func TestHouseholdCompareCharitableGiving_ValidationErrors(t *testing.T) {
 			wantPointer: "/scenarioId",
 			wantErr:     household.ErrNotFound,
 		},
+		{
+			name: "duplicate_ira_id_between_iraAccountIds_and_inline",
+			req: planning.CharitableGivingComparisonRequest{
+				FirstCalendarYear:  2026,
+				Years:              1,
+				FilingStatus:       "single",
+				TaxpayerBirthDates: []string{"1953-01-01"},
+				AnnualGiving:       planning.USDFromCents(5000_00),
+				OrdinaryIncome:     planning.USDFromCents(100000_00),
+				IRAAccountIDs:      []string{"ira-ok"},
+				TraditionalIRAs: []planning.CharitableTraditionalIRA{
+					{ID: "ira-ok", OwnerBirthDate: "1953-01-01", PriorDecemberBalance: planning.USDFromCents(100000_00)},
+				},
+			},
+			wantPointer: "/iraAccountIds/0",
+		},
+		{
+			name: "inline_ira_validation_preserves_index_with_iraAccountIds",
+			req: planning.CharitableGivingComparisonRequest{
+				FirstCalendarYear:  2026,
+				Years:              1,
+				FilingStatus:       "single",
+				TaxpayerBirthDates: []string{"1953-01-01"},
+				AnnualGiving:       planning.USDFromCents(5000_00),
+				OrdinaryIncome:     planning.USDFromCents(100000_00),
+				IRAAccountIDs:      []string{"ira-ok"},
+				TraditionalIRAs: []planning.CharitableTraditionalIRA{
+					{ID: "inline-bad", OwnerBirthDate: "not-a-date", PriorDecemberBalance: planning.USDFromCents(100000_00)},
+				},
+			},
+			wantPointer: "/traditionalIras/0/ownerBirthDate",
+		},
 	}
 
 	for _, tc := range cases {
@@ -1126,5 +1171,81 @@ func TestHouseholdCompareCharitableGiving_ValidationErrors(t *testing.T) {
 				t.Fatalf("err = %v, want errors.Is(%v)", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestHouseholdCompareCharitableGiving_MixedValuedAndMissingQuoteIncomplete(t *testing.T) {
+	ctx := t.Context()
+	h := openCharitableTestHousehold(t, "memory")
+
+	basisVTI := planning.USDFromCents(10000_00)
+	basisQQQ := planning.USDFromCents(10000_00)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "brok-mixed",
+			Name:        "Mixed Quotes Brokerage",
+			Owners:      []string{"Alex"},
+			Institution: "Example",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(45000_00)),
+			Holdings: []planning.InvestmentHolding{
+				{
+					Name:       "VTI Valued",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(25000_00),
+					CostBasis:  &basisVTI,
+					Lot:        &planning.BrokerageLot{ID: "lot-vti", Acquired: "2020-01-01", Shares: 100},
+				},
+				{
+					Name:       "QQQ Unquoted",
+					Symbol:     "QQQ",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(20000_00),
+					CostBasis:  &basisQQQ,
+					Lot:        &planning.BrokerageLot{ID: "lot-qqq", Acquired: "2020-01-01", Shares: 40},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: charitableMustParsePrice(t, "250.00"), AsOf: charitableMustParseQuoteTime(t, "2026-06-15"), Source: "test"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	includeLots := true
+	zero := 0
+	res, err := h.CompareCharitableGiving(ctx, planning.CharitableGivingComparisonRequest{
+		FirstCalendarYear:             2026,
+		Years:                         1,
+		FilingStatus:                  "single",
+		TaxpayerBirthDates:            []string{"1980-01-01"},
+		AnnualGiving:                  planning.USDFromCents(10000_00),
+		OrdinaryIncome:                planning.USDFromCents(200000_00),
+		MedicareEnrollees:             &zero,
+		AsOf:                          "2026-06-15",
+		IncludeHouseholdBrokerageLots: &includeLots,
+	})
+	if err != nil {
+		t.Fatalf("CompareCharitableGiving(mixed): %v", err)
+	}
+	assertHouseholdCharitableIdentities(t, res)
+
+	if res.HouseholdValuation == nil || res.HouseholdValuation.ValuationStatus != "incomplete" {
+		t.Fatalf("HouseholdValuation = %+v, want incomplete", res.HouseholdValuation)
+	}
+	if _, known := res.HouseholdValuation.EligibleAppreciatedFMV.Value(); known {
+		t.Fatalf("EligibleAppreciatedFMV.Known = true, want false when any open lot lacks a same-day quote")
+	}
+	if _, ok := findCharitableDiagnostic(res.HouseholdValuation.Diagnostics, "quote", "missing_quote", "brok-mixed", "lot-qqq"); !ok {
+		t.Fatalf("expected missing_quote diagnostic for lot-qqq; got %+v", res.HouseholdValuation.Diagnostics)
+	}
+	lotsStrat := findCharitableStrategyResult(t, res, planning.CharitableStrategyAppreciatedLots)
+	if !lotsStrat.Eligible || len(lotsStrat.Years[0].SelectedLots) != 1 || lotsStrat.Years[0].SelectedLots[0].LotID != "lot-vti" {
+		t.Fatalf("expected only quoted lot-vti to be selected without fabricating quote for lot-qqq; got %+v", lotsStrat.Years)
 	}
 }
