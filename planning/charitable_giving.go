@@ -31,7 +31,6 @@ const (
 	CharitableIneligibleNoAppreciatedLots = "no_appreciated_ltcg_lots"
 	CharitableIneligibleNoTraditionalIRA  = "no_traditional_ira"
 	CharitableIneligibleOwnerUnder70Half  = "owner_under_70_5"
-	CharitableIneligibleQCDNotYetEnabled  = "qcd_not_yet_enabled"
 )
 
 const (
@@ -480,20 +479,23 @@ type charitableCarryforwardVintage struct {
 }
 
 type charitableYearContext struct {
-	index                 int
-	calendarYear          int
-	giftDate              time.Time
-	rules                 specialist.TaxRulesYear
-	eligibleSeniors       int
-	annualTargetCents     int64
-	ordinaryIncomeCents   int64
-	ltcgCents             int64
-	otherNIICents         int64
-	ssBenefitsCents       int64
-	saltPaidCents         int64
-	otherItemizedCents    int64
-	baselineFederalTax    int64
-	baselineIRMAASurcharg int64
+	index                  int
+	calendarYear           int
+	giftDate               time.Time
+	rules                  specialist.TaxRulesYear
+	eligibleSeniors        int
+	medicareEnrollees      int
+	annualTargetCents      int64
+	ordinaryIncomeCents    int64
+	baselineRMDCents       int64
+	baselineNonSSOrdCents  int64
+	ltcgCents              int64
+	otherNIICents          int64
+	ssBenefitsCents        int64
+	saltPaidCents          int64
+	otherItemizedCents     int64
+	baselineFederalTax     int64
+	baselineIRMAASurcharge int64
 }
 
 // CompareCharitableGiving evaluates equal-horizon (1-10 calendar year)
@@ -713,6 +715,9 @@ func validateCharitableCoreRequest(req CharitableGivingComparisonRequest) (effec
 			return 0, time.Time{}, false, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), errors.New("requiredTaxTreatments entry must be nonblank")))
 		}
 	}
+	if err := validateCharitableRequiredTaxTreatments(req.RequiredTaxTreatments); err != nil {
+		return 0, time.Time{}, false, err
+	}
 
 	return effectiveBunchYears, asOfDate, hasAsOf, nil
 }
@@ -743,6 +748,16 @@ func compareCharitableGivingCore(
 		return empty, err
 	}
 
+	parsedIRAs, err := parseCharitableTraditionalIRAs(req.TraditionalIRAs, req.FirstCalendarYear, req.Years)
+	if err != nil {
+		return empty, err
+	}
+	baselineRMDs, err := computeBaselineRMDSchedule(parsedIRAs, req.FirstCalendarYear, req.Years)
+	if err != nil {
+		return empty, err
+	}
+	includeRmd := req.IncludeRMDInOrdinaryIncome != nil && *req.IncludeRMDInOrdinaryIncome
+
 	yearCtxs := make([]charitableYearContext, req.Years)
 	var totalCharitableTarget int64
 	for t := 0; t < req.Years; t++ {
@@ -755,6 +770,10 @@ func compareCharitableGivingCore(
 			return empty, err
 		}
 		eligibleSeniors, err := specialist.EligibleSeniorCount(calYear, req.TaxpayerBirthDates)
+		if err != nil {
+			return empty, err
+		}
+		medicareEnrollees, err := resolveYearMedicareEnrollees(req, calYear+2)
 		if err != nil {
 			return empty, err
 		}
@@ -791,6 +810,13 @@ func compareCharitableGivingCore(
 		if !ok {
 			return empty, errors.New("total charitable target exceeds supported USD range")
 		}
+		baselineNonSSOrd := ordIncome
+		if !includeRmd && baselineRMDs[t] > 0 {
+			baselineNonSSOrd, ok = addCheckedInt64(ordIncome, baselineRMDs[t])
+			if !ok {
+				return empty, errors.New("baseline ordinary income exceeds supported USD range")
+			}
+		}
 
 		giftDate := time.Date(calYear, time.December, 31, 0, 0, 0, 0, time.UTC)
 		if hasAsOf {
@@ -798,18 +824,21 @@ func compareCharitableGivingCore(
 		}
 
 		yearCtxs[t] = charitableYearContext{
-			index:               t,
-			calendarYear:        calYear,
-			giftDate:            giftDate,
-			rules:               rules,
-			eligibleSeniors:     eligibleSeniors,
-			annualTargetCents:   annualTarget,
-			ordinaryIncomeCents: ordIncome,
-			ltcgCents:           ltcgIncome,
-			otherNIICents:       otherNII,
-			ssBenefitsCents:     ssBenefits,
-			saltPaidCents:       saltPaid,
-			otherItemizedCents:  otherItemized,
+			index:                 t,
+			calendarYear:          calYear,
+			giftDate:              giftDate,
+			rules:                 rules,
+			eligibleSeniors:       eligibleSeniors,
+			medicareEnrollees:     medicareEnrollees,
+			annualTargetCents:     annualTarget,
+			ordinaryIncomeCents:   ordIncome,
+			baselineRMDCents:      baselineRMDs[t],
+			baselineNonSSOrdCents: baselineNonSSOrd,
+			ltcgCents:             ltcgIncome,
+			otherNIICents:         otherNII,
+			ssBenefitsCents:       ssBenefits,
+			saltPaidCents:         saltPaid,
+			otherItemizedCents:    otherItemized,
 		}
 	}
 
@@ -825,10 +854,28 @@ func compareCharitableGivingCore(
 		NonItemizerBasis:     specialist.TaxRuleBasisStatutoryUnindexed,
 	}
 
-	baseline, err := computeCharitableBaseline(yearCtxs)
+	if unsupported := detectCharitableUnsupportedElections(req, yearCtxs); len(unsupported) > 0 {
+		return CharitableGivingComparisonResult{
+			Status:                "unsupported",
+			FirstCalendarYear:     req.FirstCalendarYear,
+			Years:                 req.Years,
+			BunchYears:            effectiveBunchYears,
+			FilingStatus:          req.FilingStatus,
+			TotalCharitableTarget: USDFromCents(totalCharitableTarget),
+			RulesBasis:            rulesBasis,
+			Baseline:              nil,
+			RecommendedStrategy:   "",
+			Strategies:            []CharitableStrategyResult{},
+			HouseholdValuation:    householdValuation,
+			UnsupportedElections:  unsupported,
+		}, nil
+	}
+
+	baseline, irmaaBasis, err := computeCharitableBaseline(req, yearCtxs)
 	if err != nil {
 		return empty, err
 	}
+	rulesBasis.IRMAABasis = irmaaBasis
 
 	annualSchedule := make([]int64, req.Years)
 	for t := range yearCtxs {
@@ -896,7 +943,10 @@ func compareCharitableGivingCore(
 		}
 	}
 
-	qcdRes := evaluateCharitableQCDStub(req)
+	qcdRes, err := evaluateCharitableQCDStrategy(req, yearCtxs, parsedIRAs)
+	if err != nil {
+		return empty, err
+	}
 
 	strategies := rankCharitableStrategies([]CharitableStrategyResult{
 		annualCash,
@@ -927,14 +977,6 @@ func compareCharitableGivingCore(
 	}, nil
 }
 
-func evaluateCharitableQCDStub(req CharitableGivingComparisonRequest) CharitableStrategyResult {
-	reason := CharitableIneligibleNoTraditionalIRA
-	if len(req.TraditionalIRAs) > 0 {
-		reason = CharitableIneligibleQCDNotYetEnabled
-	}
-	return ineligibleCharitableStrategy(CharitableStrategyQCD, reason)
-}
-
 func ineligibleCharitableStrategy(strategy, reason string) CharitableStrategyResult {
 	return CharitableStrategyResult{
 		Strategy:         strategy,
@@ -960,90 +1002,73 @@ func buildBunchedSchedule(annual []int64, bunchYears int) []int64 {
 	return out
 }
 
-func computeCharitableBaseline(yearCtxs []charitableYearContext) (CharitableBaselineSummary, error) {
+func computeCharitableBaseline(req CharitableGivingComparisonRequest, yearCtxs []charitableYearContext) (CharitableBaselineSummary, string, error) {
 	rows := make([]CharitableBaselineYear, len(yearCtxs))
 	var totalTax, totalIRMAA int64
+	irmaaBasis := specialist.IRMAABasisNotApplicable
 	for i := range yearCtxs {
 		yc := &yearCtxs[i]
-		agi, ok := addCheckedInt64(yc.ordinaryIncomeCents, yc.ltcgCents)
-		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline AGI exceeds supported USD range")
-		}
-		magi := agi
-		saltCap, err := yc.rules.EffectiveSALTCapCents(magi)
+		taxableSS, totalOrdGross, agi, magi, err := computeCharitableYearAGI(*yc, yc.baselineNonSSOrdCents)
 		if err != nil {
-			return CharitableBaselineSummary{}, err
+			return CharitableBaselineSummary{}, "", err
 		}
-		deductibleSALT := min(yc.saltPaidCents, saltCap)
-		grossItemized, ok := addCheckedInt64(deductibleSALT, yc.otherItemizedCents)
-		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline itemized deductions exceed supported USD range")
-		}
-		ded, err := yc.rules.DeductionWithSeniorAndItemizedCents(agi, magi, yc.eligibleSeniors, grossItemized, 0)
+		taxRes, err := computeCharitableYearTaxes(
+			*yc,
+			totalOrdGross,
+			agi,
+			magi,
+			0,
+			0,
+			req.HealthcareInflationBps,
+			req.IRMAAIndexing,
+		)
 		if err != nil {
-			return CharitableBaselineSummary{}, err
+			return CharitableBaselineSummary{}, "", err
 		}
-		ordTaxable, ltcgTaxable, err := yc.rules.DeductionSplitCents(yc.ordinaryIncomeCents, yc.ltcgCents, ded.TotalDeductionCents)
-		if err != nil {
-			return CharitableBaselineSummary{}, err
-		}
-		ordTax, err := yc.rules.OrdinaryTaxCents(ordTaxable)
-		if err != nil {
-			return CharitableBaselineSummary{}, err
-		}
-		ltcgTax, err := yc.rules.LTCGTaxCents(ordTaxable, ltcgTaxable)
-		if err != nil {
-			return CharitableBaselineSummary{}, err
-		}
-		nii, ok := addCheckedInt64(yc.ltcgCents, yc.otherNIICents)
-		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline net investment income exceeds supported USD range")
-		}
-		niitTax, err := yc.rules.NIITTaxCents(magi, nii)
-		if err != nil {
-			return CharitableBaselineSummary{}, err
-		}
-		yearFedTax, ok := addCheckedInt64(ordTax, ltcgTax)
-		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline federal tax exceeds supported USD range")
-		}
-		yearFedTax, ok = addCheckedInt64(yearFedTax, niitTax)
-		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline federal tax exceeds supported USD range")
+		if yc.medicareEnrollees > 0 {
+			irmaaBasis = taxRes.irmaaBasis
 		}
 
-		yc.baselineFederalTax = yearFedTax
-		yc.baselineIRMAASurcharg = 0
+		yc.baselineFederalTax = taxRes.totalFedTax
+		yc.baselineIRMAASurcharge = taxRes.irmaaSurcharge
 
-		totalTax, ok = addCheckedInt64(totalTax, yearFedTax)
+		var ok bool
+		totalTax, ok = addCheckedInt64(totalTax, taxRes.totalFedTax)
 		if !ok {
-			return CharitableBaselineSummary{}, errors.New("baseline total federal tax exceeds supported USD range")
+			return CharitableBaselineSummary{}, "", errors.New("baseline total federal tax exceeds supported USD range")
+		}
+		totalIRMAA, ok = addCheckedInt64(totalIRMAA, taxRes.irmaaSurcharge)
+		if !ok {
+			return CharitableBaselineSummary{}, "", errors.New("baseline total IRMAA surcharge exceeds supported USD range")
 		}
 		rows[i] = CharitableBaselineYear{
 			CalendarYear:              yc.calendarYear,
+			RMDRequired:               USDFromCents(yc.baselineRMDCents),
 			AGI:                       USDFromCents(agi),
-			DeductionMethod:           ded.Method,
-			StandardPlusAgedDeduction: USDFromCents(ded.StandardPlusAgedCents),
-			SeniorEnhancedDeduction:   USDFromCents(ded.SeniorEnhancedDeductionCents),
-			Section68Reduction:        USDFromCents(ded.Section68ReductionCents),
-			TotalDeductionApplied:     USDFromCents(ded.TotalDeductionCents),
-			FederalOrdinaryTax:        USDFromCents(ordTax),
-			FederalLTCGTax:            USDFromCents(ltcgTax),
-			NIITTax:                   USDFromCents(niitTax),
-			TotalFederalTax:           USDFromCents(yearFedTax),
+			TaxableSocialSecurity:     USDFromCents(taxableSS),
+			DeductionMethod:           taxRes.ded.Method,
+			StandardPlusAgedDeduction: USDFromCents(taxRes.ded.StandardPlusAgedCents),
+			SeniorEnhancedDeduction:   USDFromCents(taxRes.ded.SeniorEnhancedDeductionCents),
+			Section68Reduction:        USDFromCents(taxRes.ded.Section68ReductionCents),
+			TotalDeductionApplied:     USDFromCents(taxRes.ded.TotalDeductionCents),
+			FederalOrdinaryTax:        USDFromCents(taxRes.ordTax),
+			FederalLTCGTax:            USDFromCents(taxRes.ltcgTax),
+			NIITTax:                   USDFromCents(taxRes.niitTax),
+			TotalFederalTax:           USDFromCents(taxRes.totalFedTax),
 			IRMAAPremiumYear:          yc.calendarYear + 2,
+			IRMAASurcharge:            USDFromCents(taxRes.irmaaSurcharge),
 		}
 	}
 	combined, ok := addCheckedInt64(totalTax, totalIRMAA)
 	if !ok {
-		return CharitableBaselineSummary{}, errors.New("baseline combined cost exceeds supported USD range")
+		return CharitableBaselineSummary{}, "", errors.New("baseline combined cost exceeds supported USD range")
 	}
 	return CharitableBaselineSummary{
 		TotalFederalTax:     USDFromCents(totalTax),
 		TotalIRMAASurcharge: USDFromCents(totalIRMAA),
 		TotalCombinedCost:   USDFromCents(combined),
 		Years:               rows,
-	}, nil
+	}, irmaaBasis, nil
 }
 
 func evaluateAppreciatedLotsStrategy(
@@ -1137,11 +1162,10 @@ func evaluateCharitableGiftStrategy(
 			nonItemizerCash = cashGift
 		}
 
-		agi, ok := addCheckedInt64(yc.ordinaryIncomeCents, yc.ltcgCents)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("AGI exceeds supported USD range")
+		taxableSS, totalOrdGross, agi, magi, err := computeCharitableYearAGI(yc, yc.baselineNonSSOrdCents)
+		if err != nil {
+			return CharitableStrategyResult{}, err
 		}
-		magi := agi
 
 		priorCashTotal := sumCarryforwardPool(cashCF)
 		priorPropTotal := sumCarryforwardPool(propCF)
@@ -1157,71 +1181,31 @@ func evaluateCharitableGiftStrategy(
 			return CharitableStrategyResult{}, err
 		}
 
-		saltCap, err := yc.rules.EffectiveSALTCapCents(magi)
-		if err != nil {
-			return CharitableStrategyResult{}, err
-		}
-		deductibleSALT := min(yc.saltPaidCents, saltCap)
-		grossItemized, ok := addCheckedInt64(deductibleSALT, yc.otherItemizedCents)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("itemized deductions exceed supported USD range")
-		}
-		grossItemized, ok = addCheckedInt64(grossItemized, charAllow.TotalAllowedCents)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("itemized deductions exceed supported USD range")
-		}
-
-		ded, err := yc.rules.DeductionWithSeniorAndItemizedCents(
+		taxRes, err := computeCharitableYearTaxes(
+			yc,
+			totalOrdGross,
 			agi,
 			magi,
-			yc.eligibleSeniors,
-			grossItemized,
+			charAllow.TotalAllowedCents,
 			nonItemizerCash,
+			req.HealthcareInflationBps,
+			req.IRMAAIndexing,
 		)
 		if err != nil {
 			return CharitableStrategyResult{}, err
-		}
-
-		ordTaxable, ltcgTaxable, err := yc.rules.DeductionSplitCents(yc.ordinaryIncomeCents, yc.ltcgCents, ded.TotalDeductionCents)
-		if err != nil {
-			return CharitableStrategyResult{}, err
-		}
-		ordTax, err := yc.rules.OrdinaryTaxCents(ordTaxable)
-		if err != nil {
-			return CharitableStrategyResult{}, err
-		}
-		ltcgTax, err := yc.rules.LTCGTaxCents(ordTaxable, ltcgTaxable)
-		if err != nil {
-			return CharitableStrategyResult{}, err
-		}
-		nii, ok := addCheckedInt64(yc.ltcgCents, yc.otherNIICents)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("net investment income exceeds supported USD range")
-		}
-		niitTax, err := yc.rules.NIITTaxCents(magi, nii)
-		if err != nil {
-			return CharitableStrategyResult{}, err
-		}
-		yearFedTax, ok := addCheckedInt64(ordTax, ltcgTax)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("federal tax exceeds supported USD range")
-		}
-		yearFedTax, ok = addCheckedInt64(yearFedTax, niitTax)
-		if !ok {
-			return CharitableStrategyResult{}, errors.New("federal tax exceeds supported USD range")
 		}
 
 		var avoidedCapGains int64
 		if appreciatedGain > 0 {
 			avoidedCapGains, err = computeAvoidedCapitalGainsTaxCents(
 				yc.rules,
-				yc.ordinaryIncomeCents,
+				totalOrdGross,
 				yc.ltcgCents,
-				nii,
+				taxRes.nii,
 				magi,
-				ded.TotalDeductionCents,
-				ltcgTax,
-				niitTax,
+				taxRes.ded.TotalDeductionCents,
+				taxRes.ltcgTax,
+				taxRes.niitTax,
 				appreciatedGain,
 			)
 			if err != nil {
@@ -1242,7 +1226,7 @@ func evaluateCharitableGiftStrategy(
 			cfUsed                    int64
 			cfConsumedWithoutBenefit  int64
 		)
-		if ded.Method == "itemized" {
+		if taxRes.ded.Method == "itemized" {
 			itemizedCharitableAllowed = charAllow.TotalAllowedCents
 			cfUsed = priorConsumed
 			if cashGift > 0 || appreciatedFMV > 0 {
@@ -1250,7 +1234,7 @@ func evaluateCharitableGiftStrategy(
 			}
 			totalFloorDisallowed += charAllow.FloorDisallowedCents
 			totalFloorPermanentlyLost += charAllow.FloorPermanentlyLostCents
-			totalSection68Reduction += ded.Section68ReductionCents
+			totalSection68Reduction += taxRes.ded.Section68ReductionCents
 		} else {
 			cfConsumedWithoutBenefit = priorConsumed
 			totalCFConsumedWithoutBenefi += cfConsumedWithoutBenefit
@@ -1275,8 +1259,8 @@ func evaluateCharitableGiftStrategy(
 		propCF = pruneExpiredCarryforwards(propCF, yc.calendarYear, yc.rules.CharitableCarryforwardYears, true)
 		endingCF := sumCarryforwardPool(cashCF) + sumCarryforwardPool(propCF)
 
-		yearCurrentTaxSavings := yc.baselineFederalTax - yearFedTax
-		yearIRMAASavings := yc.baselineIRMAASurcharg
+		yearCurrentTaxSavings := yc.baselineFederalTax - taxRes.totalFedTax
+		yearIRMAASavings := yc.baselineIRMAASurcharge - taxRes.irmaaSurcharge
 
 		totalGiving += target
 		totalCashGiven += cashGift
@@ -1292,20 +1276,23 @@ func evaluateCharitableGiftStrategy(
 			AppreciatedFMVGift:                 USDFromCents(appreciatedFMV),
 			AppreciatedCostBasis:               USDFromCents(appreciatedBasis),
 			AppreciatedUnrealizedGain:          USDFromCents(appreciatedGain),
+			RMDRequired:                        USDFromCents(yc.baselineRMDCents),
 			AGI:                                USDFromCents(agi),
-			DeductionMethod:                    ded.Method,
-			StandardPlusAgedDeduction:          USDFromCents(ded.StandardPlusAgedCents),
-			NonItemizerCashDeduction:           USDFromCents(ded.NonItemizerCashDeductionCents),
-			SeniorEnhancedDeduction:            USDFromCents(ded.SeniorEnhancedDeductionCents),
+			TaxableSocialSecurity:              USDFromCents(taxableSS),
+			DeductionMethod:                    taxRes.ded.Method,
+			StandardPlusAgedDeduction:          USDFromCents(taxRes.ded.StandardPlusAgedCents),
+			NonItemizerCashDeduction:           USDFromCents(taxRes.ded.NonItemizerCashDeductionCents),
+			SeniorEnhancedDeduction:            USDFromCents(taxRes.ded.SeniorEnhancedDeductionCents),
 			AGIFloorAmount:                     USDFromCents(agiFloorDisplayed),
 			ItemizedCharitableAllowed:          USDFromCents(itemizedCharitableAllowed),
-			Section68Reduction:                 USDFromCents(ded.Section68ReductionCents),
-			TotalDeductionApplied:              USDFromCents(ded.TotalDeductionCents),
-			FederalOrdinaryTax:                 USDFromCents(ordTax),
-			FederalLTCGTax:                     USDFromCents(ltcgTax),
-			NIITTax:                            USDFromCents(niitTax),
-			TotalFederalTax:                    USDFromCents(yearFedTax),
+			Section68Reduction:                 USDFromCents(taxRes.ded.Section68ReductionCents),
+			TotalDeductionApplied:              USDFromCents(taxRes.ded.TotalDeductionCents),
+			FederalOrdinaryTax:                 USDFromCents(taxRes.ordTax),
+			FederalLTCGTax:                     USDFromCents(taxRes.ltcgTax),
+			NIITTax:                            USDFromCents(taxRes.niitTax),
+			TotalFederalTax:                    USDFromCents(taxRes.totalFedTax),
 			IRMAAPremiumYear:                   yc.calendarYear + 2,
+			IRMAASurcharge:                     USDFromCents(taxRes.irmaaSurcharge),
 			CurrentTaxSavings:                  USDFromCents(yearCurrentTaxSavings),
 			IRMAASavings:                       USDFromCents(yearIRMAASavings),
 			AvoidedCapitalGainsTax:             USDFromCents(avoidedCapGains),

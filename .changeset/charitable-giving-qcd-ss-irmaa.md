@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Complete the `qcd` strategy, IRC §86 Social Security taxability deltas, 2-year Medicare Part B+D IRMAA cliff modeling, and explicit `status: "unsupported"` handling in `planning.CompareCharitableGiving` (`planning/charitable_giving_qcd.go` and `planning/charitable_giving.go`). Enforces exact age 70½ eligibility via `retirement.Age70AndHalf`, computes Traditional IRA RMDs (IRS Table III Uniform Lifetime and Table II joint life for >10-year-younger sole spouse, respecting `includeRmdInOrdinaryIncome`), enforces per-owner annual QCD limits via `TaxRulesYear.QCDAnnualLimitCents` (2026 `$111,000` statutory and 2027+ nearest-`$1,000` `projected_indexed`), routes excess targets into direct public-charity cash overflow, separates `qcdAppliedToRmd` from `qcdBeyondRmd` with exact marginal federal ordinary `avoidedEmbeddedIraTax`, integrates OBBBA senior deduction and SALT cap phaseout restoration, models IRC §86 Social Security taxability and 2-year lookback Medicare IRMAA (`projected_indexed` and `frozen_2027`, deriving enrollees from `taxpayerBirthDates` attaining age 65 in `year+2` when omitted), and returns deterministic `status: "unsupported"` responses for out-of-scope `requiredTaxTreatments` and `married_separate`/`head_of_household` with positive Social Security or Medicare enrollees.
+
+Calculation impact: Strictly additive to `planning.CompareCharitableGiving`; zero existing forecast, specialist, tax-rule, or saved receipt outputs change under `rulesVersion: "2026.7"`.

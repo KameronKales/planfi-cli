@@ -1090,3 +1090,5 @@ planning/household_verify_test.go
 planning/tax_unification_test.go
 planning/charitable_giving.go
 planning/charitable_giving_test.go
+planning/charitable_giving_qcd.go
+planning/charitable_giving_qcd_test.go
