@@ -69,6 +69,7 @@ cli/ops_bank.go
 cli/ops_bill_variance_schema.go
 cli/ops_brokerage.go
 cli/ops_budget.go
+cli/ops_card_statements.go
 cli/ops_claiming_schema.go
 cli/ops_currency.go
 cli/ops_envelopes.go
@@ -691,7 +692,9 @@ examples/card-finance-charges.json
 examples/benchmarks/actual/card-csv.cjs
 examples/benchmarks/actual/card-csv-observed.json
 cmd/planfi/card_register_test.go
+cmd/planfi/card_statements_test.go
 planning/card_liability.go
+planning/card_statements.go
 examples/benchmarks/gnucash/card-observed.json
 examples/benchmarks/gnucash/card-register.py
 cmd/planfi/qualified_charity_test.go
@@ -836,6 +839,7 @@ docs/walkthroughs/spending-paths.md
 docs/walkthroughs/spousal-hsa.md
 docs/walkthroughs/staggered-retirement.md
 docs/walkthroughs/survivor-payoffs.md
+docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
 docs/walkthroughs/workplace-roth.md

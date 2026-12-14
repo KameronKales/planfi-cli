@@ -146,6 +146,11 @@ type cardMonth struct {
 	allowance  AllowanceUsage
 }
 
+// CardPayments resolves every saved card's cycle for the payment month.
+func (p Plan) CardPayments(month time.Time) []CardPayment {
+	return p.cardMonth(month).payments
+}
+
 func (pay CardPayment) inRange(lo, hi time.Time) bool {
 	return pay.Due >= lo.Format(time.DateOnly) && pay.Due <= hi.Format(time.DateOnly)
 }

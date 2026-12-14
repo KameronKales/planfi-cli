@@ -57,6 +57,12 @@ For future bank imports, [create a reusable merchant category rule](merchant-rul
 
 To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations-budget.md#plan-monthly-funding-before-an-envelope-deadline).
 
+### Check when card statements close
+
+Use `ops upcoming-card-statements` to find out when to check each issuer for a statement covering the selected payment month. Results are ordered by statement close date, then card ID. Every saved card appears, including cards without an estimate. A booked total of zero sets `statementEntered` to true. If a schedule changes, booked cycles keep their original dates.
+
+Run `planfi guide example upcoming-card-statements` for the [synthetic January 2031 walkthrough](walkthroughs/upcoming-card-statements.md). Use `budget-calendar` to see how the payment affects cash and reserves.
+
 ### Track an expense someone else owes you
 
 A $300 trip can cost the family $60 while an employer owes $240. Import the checking debit and a later $150 credit through the bank statement workflow. The claim register links those observed rows by their destination and original FITID. At the February close it shows $850 in checking, $90 owed, and $60 of household cost. A $90 denial raises that cost to $150 and leaves the cash balance at $850. An actual final $90 payment brings checking to $940.

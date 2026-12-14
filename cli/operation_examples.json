@@ -1780,6 +1780,9 @@
     "toAccount": "receiving",
     "toRevision": "1"
   },
+  "upcoming-card-statements": {
+    "paymentMonth": "2031-01"
+  },
   "use-budget-cash": {
     "action": "link",
     "month": "2024-02",
