@@ -42,6 +42,19 @@ type InvestableSurplusResult struct {
 	CashObservation    BudgetCashEvidence   `json:"cashObservation"`
 	CashCoverage       SurplusCashCoverage  `json:"cashCoverage"`
 	CardInputs         []SurplusCardInput   `json:"cardInputs"`
+
+	ReserveBasis         string                    `json:"reserveBasis"`
+	OperatingCashLimit   SurplusOperatingCashLimit `json:"operatingCashLimit"`
+	FundingAccountStatus string                    `json:"fundingAccountStatus"`
+	LimitingConstraint   string                    `json:"limitingConstraint"`
+}
+
+// SurplusOperatingCashLimit shows the lowest operating close in the covered
+// window and its headroom above the household floor before earmarks.
+type SurplusOperatingCashLimit struct {
+	Date        string `json:"date"`
+	ClosingCash USD    `json:"closingCash"`
+	Headroom    USD    `json:"headroom"`
 }
 
 // surplusDates also captures events invisible to the operating cash calendar.
@@ -129,6 +142,9 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 		result := InvestableSurplusResult{Status: "quoted", Date: q.Date, ThroughDate: q.ThroughDate, AccountID: q.AccountID, AccountName: account.Account.Name, ReserveFloor: *q.ReserveFloor, ShareBps: *q.ShareBps}
 		result.CashObservation = surplusCashObservation(p)
 		result.CashCoverage = SurplusCashCoverage{Status: "complete", From: q.Date}
+		result.ReserveBasis = "unassigned_cash"
+		result.FundingAccountStatus = "unavailable"
+		result.LimitingConstraint = "household"
 		dates, err := surplusDates(p, q.Date)
 		if err != nil {
 			return empty, err
@@ -154,6 +170,9 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 				continue
 			}
 			result.CashCoverage.Through = day.Date
+			if low := &result.OperatingCashLimit; low.Date == "" || closing.cents < low.ClosingCash.cents {
+				low.Date, low.ClosingCash = day.Date, closing
+			}
 			if dates[day.Date] || day.Reconciliation != nil || len(day.Postings) > 0 {
 				report, err := envelopeReportFromCalendar(p, day.Date, window)
 				if err != nil {
@@ -185,6 +204,7 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 		if result.LimitingDate == "" {
 			return empty, contractjson.At("date", errors.New("no covered cash date in the selected period"))
 		}
+		result.OperatingCashLimit.Headroom = aboveFloor(result.OperatingCashLimit.ClosingCash, result.ReserveFloor)
 		result.Surplus = aboveFloor(result.UnreservedCash, result.ReserveFloor)
 		result.ProposedTransfer = surplusShare(result.Surplus, result.ShareBps)
 		if q.FundingSource != nil {
@@ -193,6 +213,8 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 				return empty, err
 			}
 			result.FundingSource = &funding
+			result.FundingAccountStatus = "checked"
+			result.LimitingConstraint = funding.LimitingConstraint
 			result.ProposedTransfer = USDFromCents(min(result.ProposedTransfer.cents, funding.Available.cents))
 		}
 		result.CardInputs = surplusCardInputs(p, q.Date, q.ThroughDate)
