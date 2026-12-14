@@ -1,0 +1,26 @@
+{
+  "groups": [
+    {
+      "id": "sweep-quote-readiness",
+      "kind": "household_policy",
+      "edition": "PlanFi Budget cash coverage and card payment policy",
+      "scope": "Verify quote readiness at an inclusive card due-date boundary.",
+      "authority": ["PlanFi issue #715", "docs/operations-budget.md#quote-a-one-time-transfer-to-a-brokerage"],
+      "assumptions": "January opens with $60,000.00. Rent of $4,000.00 is due January 9, the household floor is $50,000.00, and an unbooked card payment is due January 20.",
+      "units": "Cash in nominal USD and exact whole cents. Dates are Gregorian and inclusive.",
+      "derivation": "$60,000.00 - $4,000.00 - $50,000.00 leaves $6,000.00 on January 9. Advancing the checked end date by one day includes the missing January 20 payment and makes the same amount provisional.",
+      "setup": [
+        {"operation": "set-opening-cash", "input": {"date": "2030-01-01", "amount": {"currency": "USD", "amount": "60000.00"}}},
+        {"operation": "save-entry", "input": {"entry": {"id": "rent", "name": "Rent", "kind": "expense", "frequency": "once", "startDate": "2030-01-09", "amount": {"currency": "USD", "amount": "4000.00"}}}},
+        {"operation": "save-investment-account", "input": {"account": {"id": "broker", "name": "Example Brokerage", "owners": ["alex"], "institution": "Example Custodian", "kind": "brokerage", "asOf": "2030-01-01", "balance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}}}},
+        {"command": ["budget", "save-card", "-"], "stdin": "{\"id\":\"everyday\",\"name\":\"Everyday Card\",\"closing_day\":26,\"payment_day\":20}"}
+      ],
+      "command": ["ops", "investable-surplus"],
+      "input": {"date": "2030-01-01", "throughDate": "2030-01-19", "accountId": "broker", "reserveFloor": {"currency": "USD", "amount": "50000.00"}, "shareBps": 10000},
+      "cases": [
+        {"id": "day-before-due", "changes": {}, "expected": {"/readiness": "ready", "/proposedTransfer/amount": "6000.00", "/limitingDate": "2030-01-09", "/cardInputs": []}},
+        {"id": "missing-on-due-date", "changes": {"/throughDate": "2030-01-20"}, "expected": {"/readiness": "provisional", "/proposedTransfer/amount": "6000.00", "/limitingDate": "2030-01-09", "/cardInputs/0/cardId": "everyday", "/cardInputs/0/paymentDate": "2030-01-20", "/cardInputs/0/status": "missing", "/cardInputs/0/amount/status": "unknown"}}
+      ]
+    }
+  ]
+}
