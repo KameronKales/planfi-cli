@@ -38,6 +38,10 @@ type InvestableSurplusResult struct {
 	Surplus            USD                  `json:"surplus"`
 	ProposedTransfer   USD                  `json:"proposedTransfer"`
 	FundingSource      *SurplusFundingQuote `json:"fundingSource,omitempty"`
+	Readiness          string               `json:"readiness"`
+	CashObservation    BudgetCashEvidence   `json:"cashObservation"`
+	CashCoverage       SurplusCashCoverage  `json:"cashCoverage"`
+	CardInputs         []SurplusCardInput   `json:"cardInputs"`
 }
 
 // surplusDates also captures events invisible to the operating cash calendar.
@@ -123,6 +127,8 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 			return empty, err
 		}
 		result := InvestableSurplusResult{Status: "quoted", Date: q.Date, ThroughDate: q.ThroughDate, AccountID: q.AccountID, AccountName: account.Account.Name, ReserveFloor: *q.ReserveFloor, ShareBps: *q.ShareBps}
+		result.CashObservation = surplusCashObservation(p)
+		result.CashCoverage = SurplusCashCoverage{Status: "complete", From: q.Date}
 		dates, err := surplusDates(p, q.Date)
 		if err != nil {
 			return empty, err
@@ -136,6 +142,18 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 			if err := ctx.Err(); err != nil {
 				return empty, err
 			}
+			closing, known := day.Closing.Value()
+			if !known {
+				if q.FundingSource != nil {
+					return empty, contractjson.At("throughDate", errors.New("the saved household needs covered operating cash on every requested date, including "+day.Date))
+				}
+				if result.CashCoverage.FirstUncoveredDate == "" {
+					result.CashCoverage.Status = "incomplete"
+					result.CashCoverage.FirstUncoveredDate = day.Date
+				}
+				continue
+			}
+			result.CashCoverage.Through = day.Date
 			if dates[day.Date] || day.Reconciliation != nil || len(day.Postings) > 0 {
 				report, err := envelopeReportFromCalendar(p, day.Date, window)
 				if err != nil {
@@ -161,10 +179,6 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 				}
 			}
 			if q.FundingSource != nil {
-				closing, ok := day.Closing.Value()
-				if !ok {
-					return empty, contractjson.At("throughDate", errors.New("the saved household needs covered operating cash on every requested date, including "+day.Date))
-				}
 				coverage = append(coverage, surplusCashDay{day.Date, closing, free})
 			}
 		}
@@ -181,6 +195,8 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 			result.FundingSource = &funding
 			result.ProposedTransfer = USDFromCents(min(result.ProposedTransfer.cents, funding.Available.cents))
 		}
+		result.CardInputs = surplusCardInputs(p, q.Date, q.ThroughDate)
+		result.Readiness = surplusReadiness(result.CashCoverage, result.CardInputs)
 		return result, nil
 	})
 }

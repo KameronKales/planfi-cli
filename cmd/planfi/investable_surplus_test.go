@@ -174,4 +174,7 @@ func TestInvestableSurplusClosedPeriod(t *testing.T) {
 	if err = json.Unmarshal([]byte(reply), &got); err != nil || got.Result.ProposedTransfer.Cents() != 75000 {
 		t.Fatal(reply, err)
 	}
+	if cash := got.Result.CashObservation; cash.Kind != "reconciled" || cash.AsOf != "2026-01-31" || cash.Amount.Cents() != 250000 {
+		t.Fatalf("confirmed closing evidence: %+v", cash)
+	}
 }

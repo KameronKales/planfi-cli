@@ -784,7 +784,10 @@ planning/brokerage_transfer.go
 examples/benchmarks/gnucash/lot-transfer.py
 examples/benchmarks/gnucash/lot-transfer-observed.json
 planning/investable_surplus.go
+planning/surplus_readiness.go
+cli/ops_surplus_readiness.go
 cmd/planfi/investable_surplus_test.go
+cmd/planfi/surplus_readiness_test.go
 examples/investable-surplus.json
 examples/benchmarks/actual/investable-surplus.cjs
 examples/benchmarks/actual/investable-surplus-observed.json
@@ -839,6 +842,7 @@ docs/walkthroughs/spending-paths.md
 docs/walkthroughs/spousal-hsa.md
 docs/walkthroughs/staggered-retirement.md
 docs/walkthroughs/survivor-payoffs.md
+docs/walkthroughs/sweep-quote-readiness.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1089,6 +1093,7 @@ cmd/planfi/revision_brokerage_domains_boundary_test.go
 cmd/planfi/revision_receipts_boundary_test.go
 cmd/planfi/revision_scenarios_boundary_test.go
 examples/financial-cases/groups/bill-variance.json
+examples/financial-cases/groups/sweep-quote-readiness.json
 planning/household_verify.go
 planning/household_verify_test.go
 planning/tax_unification_test.go
