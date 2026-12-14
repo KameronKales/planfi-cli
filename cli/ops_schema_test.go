@@ -2619,6 +2619,8 @@ func TestOperationContracts(t *testing.T) {
 	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
 	manual := run("save-manual-posting", object{"id": "manual-1", "destination": "checking", "date": "2026-01-08", "payee": "Corner Market", "amount": object{"currency": "USD", "amount": "-42.15"}, "category": "groceries"}).(object)
 	run("void-manual-posting", object{"id": "manual-1", "destination": "checking", "revision": manual["revision"]})
+	mustCommand(t, cfg, db, `{"id":"example-card","name":"Example Card","closing_day":26,"payment_day":20}`, "budget", "save-card", "-")
+	run("upcoming-card-statements", examples["upcoming-card-statements"])
 
 	for op := range contracts {
 		if !visited[op] {
