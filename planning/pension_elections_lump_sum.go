@@ -4,14 +4,19 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"time"
 
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 const (
-	pensionIRALabel  = "Lump-Sum Rollover to Traditional IRA"
-	pensionMinIRRBps = -9999
-	pensionMaxIRRBps = 100000
+	pensionIRALabel                = "Lump-Sum Rollover to Traditional IRA"
+	pensionCashOutLabel            = "Direct Taxable Lump-Sum Cash-Out"
+	pensionEarlyWithdrawalPenBps   = 1000
+	pensionMandatoryWithholdingBps = 2000
+	pensionMinIRRBps               = -9999
+	pensionMaxIRRBps               = 100000
 )
 
 type pensionAnnuitySeries struct {
@@ -350,11 +355,150 @@ func pensionRequiredRMDCents(resolved pensionResolvedRequest, tc pensionYearTaxC
 	return roundHalfAwayFromZero(num, big.NewInt(divisorTenths))
 }
 
-// pensionIRAEarlyPenaltyCents returns the IRC §72(t) early-withdrawal penalty
-// on a Traditional IRA withdrawal. Pre-59.5 penalty asymmetry is wired in
-// follow-up slice #700 (early-penalty-cashout-and-export).
-func pensionIRAEarlyPenaltyCents(_ pensionResolvedRequest, _ pensionYearTaxContext, _ int64) (int64, error) {
-	return 0, nil
+// pensionIsPre59Half reports whether a participant born on birth has NOT yet
+// attained age 59.5 by December 31 of calendarYear.
+func pensionIsPre59Half(birth time.Time, calendarYear int) bool {
+	return retirement.Age59AndHalf(birth).After(time.Date(calendarYear, time.December, 31, 0, 0, 0, 0, time.UTC))
+}
+
+// pensionIRAEarlyPenaltyCents returns the 10% IRC §72(t) early-withdrawal
+// penalty on Traditional IRA withdrawals while the primary participant is
+// alive and has not reached age 59.5 by December 31 of the calendar year.
+// IRC §72(t)(2)(A)(v) Rule of 55 never exempts Traditional IRA distributions,
+// and post-death survivor withdrawals incur 0% penalty under IRC §72(t)(2)(A)(ii).
+func pensionIRAEarlyPenaltyCents(resolved pensionResolvedRequest, tc pensionYearTaxContext, grossCents int64) (int64, error) {
+	if grossCents <= 0 || !tc.primaryAlive {
+		return 0, nil
+	}
+	if !pensionIsPre59Half(resolved.primaryBirth, tc.calendarYear) {
+		return 0, nil
+	}
+	return specialist.MulBpsHalfUp(grossCents, pensionEarlyWithdrawalPenBps)
+}
+
+// evaluatePensionTaxableCashOut models an opt-in direct taxable lump-sum
+// distribution from the employer pension plan at t=0 (commencementYear),
+// applying year-0 incremental ordinary federal tax, the 10% IRC §72(t) penalty
+// unless age >= 59.5 by Dec 31 or separatedAtOrAfterAge55 (IRC §72(t)(2)(A)(v)
+// Rule of 55), and separate informational 20% IRC §3405(c) mandatory withholding.
+func evaluatePensionTaxableCashOut(
+	resolved pensionResolvedRequest,
+	primaryDeathYear int,
+	spouseDeathYear *int,
+	yearCtxs []pensionYearTaxContext,
+	includeYearlyRows bool,
+) (PensionOptionOutcome, error) {
+	lumpSumCents := *resolved.lumpSumCents
+	tc0 := yearCtxs[0]
+
+	incTax, err := pensionIncrementalFederalTax(tc0, lumpSumCents)
+	if err != nil {
+		return PensionOptionOutcome{}, err
+	}
+
+	var earlyPenalty int64
+	ruleOf55Applied := false
+	if pensionIsPre59Half(resolved.primaryBirth, resolved.commencementYear) {
+		if resolved.separatedAtOrAfterAge55 {
+			ruleOf55Applied = true
+		} else {
+			earlyPenalty, err = specialist.MulBpsHalfUp(lumpSumCents, pensionEarlyWithdrawalPenBps)
+			if err != nil {
+				return PensionOptionOutcome{}, err
+			}
+		}
+	}
+
+	mandatoryWithholding, err := specialist.MulBpsHalfUp(lumpSumCents, pensionMandatoryWithholdingBps)
+	if err != nil {
+		return PensionOptionOutcome{}, err
+	}
+	totalTaxAndPenalty, err := pensionCheckedAddInt64(incTax, earlyPenalty)
+	if err != nil {
+		return PensionOptionOutcome{}, err
+	}
+	taxSettlement, err := pensionCheckedSubInt64(totalTaxAndPenalty, mandatoryWithholding)
+	if err != nil {
+		return PensionOptionOutcome{}, err
+	}
+	netProceeds, err := pensionCheckedSubInt64(lumpSumCents, totalTaxAndPenalty)
+	if err != nil {
+		return PensionOptionOutcome{}, err
+	}
+
+	var firstYearSurvMo *USD
+	var firstYearSurvNet *USD
+	if resolved.hasSpouse && spouseDeathYear != nil && *spouseDeathYear > primaryDeathYear {
+		zeroMo := USDFromCents(0)
+		zeroNet := USDFromCents(0)
+		firstYearSurvMo = &zeroMo
+		firstYearSurvNet = &zeroNet
+	}
+
+	var rows []PensionYearlyRow
+	if includeYearlyRows {
+		rows = make([]PensionYearlyRow, 0, len(yearCtxs))
+		for i, tc := range yearCtxs {
+			var sAgePtr *int
+			var sAlivePtr *bool
+			if resolved.hasSpouse {
+				sAge := tc.spouseAge
+				sAlive := tc.spouseAlive
+				sAgePtr = &sAge
+				sAlivePtr = &sAlive
+			}
+			var gross, tax, pen, net int64
+			if i == 0 {
+				gross = lumpSumCents
+				tax = incTax
+				pen = earlyPenalty
+				net = netProceeds
+			}
+			rows = append(rows, PensionYearlyRow{
+				CalendarYear:               tc.calendarYear,
+				PrimaryAge:                 tc.primaryAge,
+				SpouseAge:                  sAgePtr,
+				PrimaryAlive:               tc.primaryAlive,
+				SpouseAlive:                sAlivePtr,
+				FilingStatus:               tc.filingStatus,
+				EligibleSeniors:            tc.eligibleSeniors,
+				OtherOrdinaryIncome:        USDFromCents(tc.otherOrdinaryCents),
+				GrossCashFlow:              USDFromCents(gross),
+				IncrementalFederalTax:      USDFromCents(tax),
+				EarlyWithdrawalPenalty:     USDFromCents(pen),
+				AfterTaxCashFlow:           USDFromCents(net),
+				CumulativeAfterTaxCashFlow: USDFromCents(netProceeds),
+				EndingPretaxBalance:        USDFromCents(0),
+			})
+		}
+	}
+
+	return PensionOptionOutcome{
+		OptionID:                        PensionOptionIDLumpSumTaxableCashOut,
+		Kind:                            PensionOptionKindLumpSumTaxableCashOut,
+		Label:                           pensionCashOutLabel,
+		CumulativePreTaxCashFlow:        USDFromCents(lumpSumCents),
+		CumulativeFederalTax:            USDFromCents(incTax),
+		CumulativeEarlyPenalty:          USDFromCents(earlyPenalty),
+		CumulativeAfterTaxCashFlow:      USDFromCents(netProceeds),
+		TerminalPretaxBalance:           USDFromCents(0),
+		TerminalAfterTaxBequest:         USDFromCents(0),
+		TotalAfterTaxValue:              USDFromCents(netProceeds),
+		AfterTaxPresentValue:            USDFromCents(netProceeds),
+		FirstYearPrimaryMonthlyGross:    USDFromCents(0),
+		FirstYearSurvivorMonthlyGross:   firstYearSurvMo,
+		FirstYearSurvivorAnnualAfterTax: firstYearSurvNet,
+		CashOutDetails: &PensionCashOutDetails{
+			GrossLumpSum:           USDFromCents(lumpSumCents),
+			IncrementalFederalTax:  USDFromCents(incTax),
+			EarlyWithdrawalPenalty: USDFromCents(earlyPenalty),
+			RuleOf55Applied:        ruleOf55Applied,
+			MandatoryWithholding:   USDFromCents(mandatoryWithholding),
+			TaxSettlementAtFiling:  USDFromCents(taxSettlement),
+			NetAfterTaxProceeds:    USDFromCents(netProceeds),
+		},
+		YearlyRows: rows,
+	}, nil
 }
 
 func pensionIRANetFromGross(resolved pensionResolvedRequest, tc pensionYearTaxContext, grossCents int64) (int64, error) {
@@ -408,7 +552,7 @@ func pensionSolveIRAGrossBounded(
 			lo = mid + 1
 		}
 	}
-	return lo, nil
+	return pensionMinimizeIRAGross(resolved, tc, targetNet, lo)
 }
 
 // pensionSolveIRAGrossUnbounded returns the smallest integer-cent W >= 0 such
@@ -453,7 +597,36 @@ func pensionSolveIRAGrossUnbounded(
 			lo = mid + 1
 		}
 	}
-	return lo, nil
+	return pensionMinimizeIRAGross(resolved, tc, targetNet, lo)
+}
+
+// pensionMinimizeIRAGross checks 1-2 cents below lo so that a simultaneous
+// 1-cent rounding step in both incremental federal tax and the 10% early
+// withdrawal penalty cannot cause binary search to skip a smaller valid W.
+func pensionMinimizeIRAGross(resolved pensionResolvedRequest, tc pensionYearTaxContext, targetNet, lo int64) (int64, error) {
+	for {
+		if lo >= 1 {
+			n1, err := pensionIRANetFromGross(resolved, tc, lo-1)
+			if err != nil {
+				return 0, err
+			}
+			if n1 >= targetNet {
+				lo--
+				continue
+			}
+		}
+		if lo >= 2 {
+			n2, err := pensionIRANetFromGross(resolved, tc, lo-2)
+			if err != nil {
+				return 0, err
+			}
+			if n2 >= targetNet {
+				lo -= 2
+				continue
+			}
+		}
+		return lo, nil
+	}
 }
 
 // pensionSolveIRRBps solves sum_{t=0}^{N-1} C_t / (1+r)^(t+1) = L using a

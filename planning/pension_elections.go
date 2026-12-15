@@ -529,9 +529,16 @@ func ComparePensionElections(ctx context.Context, req PensionElectionRequest) (P
 	}
 	if resolved.lumpSumCents != nil {
 		assumptions = append(assumptions,
-			fmt.Sprintf("Traditional IRA rollover (lump_sum_ira_rollover) assumes a tax-free direct IRC §402(c) rollover growing at %d bps/yr, SECURE 2.0 RMDs via Table II (>10 yr younger sole spouse) or Table III with IRC §408(d)(3)(C) spousal treat-as-own after primary death, after-tax withdrawals matching benchmark option %q, and terminal bequest valuation at %d bps tax.", resolved.annualReturnBps, resolved.benchmarkOptionID, resolved.terminalPretaxTaxRateBps),
+			fmt.Sprintf("Traditional IRA rollover (lump_sum_ira_rollover) assumes a tax-free direct IRC §402(c) rollover growing at %d bps/yr, SECURE 2.0 RMDs via Table II (>10 yr younger sole spouse) or Table III with IRC §408(d)(3)(C) spousal treat-as-own after primary death, 10%% IRC §72(t) early-withdrawal penalty on pre-59.5 primary IRA withdrawals (never exempted by Rule of 55; 0%% on post-death survivor draws under IRC §72(t)(2)(A)(ii)), after-tax withdrawals matching benchmark option %q, and terminal bequest valuation at %d bps tax.", resolved.annualReturnBps, resolved.benchmarkOptionID, resolved.terminalPretaxTaxRateBps),
 		)
 	}
+	if resolved.includeTaxableCashOut {
+		assumptions = append(assumptions,
+			"Direct taxable lump-sum cash-out (lump_sum_taxable_cashout) models year-0 ordinary federal income tax at commencement, applies the 10% IRC §72(t) early-withdrawal penalty unless primary reaches age 59.5 by December 31 of commencementYear or separatedAtOrAfterAge55 is true (IRC §72(t)(2)(A)(v) Rule of 55), and reports 20% IRC §3405(c) mandatory withholding separately as a prepayment reconciled at filing.",
+		)
+	}
+
+	forecastInputs := exportPensionForecastInputs(resolved, baselineCell)
 
 	return PensionElectionResult{
 		Status:               "complete",
@@ -539,6 +546,7 @@ func ComparePensionElections(ctx context.Context, req PensionElectionRequest) (P
 		ActuarialSummary:     actuarialSummary,
 		Baseline:             &baselineCell,
 		LongevityMatrix:      matrix,
+		ForecastInputs:       forecastInputs,
 		Assumptions:          assumptions,
 		Exclusions:           slices.Clone(pensionCompleteExclusions),
 		UnsupportedElections: []PensionElectionReason{},
@@ -972,7 +980,10 @@ func evaluatePensionLongevityCell(
 
 	extraCap := 0
 	if resolved.lumpSumCents != nil {
-		extraCap = 1
+		extraCap++
+		if resolved.includeTaxableCashOut {
+			extraCap++
+		}
 	}
 	outcomes := make([]PensionOptionOutcome, 0, len(resolved.options)+extraCap)
 	seriesByOption := make(map[string]pensionAnnuitySeries, len(resolved.options))
@@ -1052,6 +1063,19 @@ func evaluatePensionLongevityCell(
 		}
 		if hasStandaloneIRA {
 			outcomes = append(outcomes, standaloneIRAOutcome)
+		}
+		if resolved.includeTaxableCashOut {
+			cashOutOutcome, err := evaluatePensionTaxableCashOut(
+				resolved,
+				primaryDeathYear,
+				spouseDeathYearPtr,
+				yearCtxs,
+				includeYearlyRows,
+			)
+			if err != nil {
+				return PensionLongevityCell{}, err
+			}
+			outcomes = append(outcomes, cashOutOutcome)
 		}
 	}
 

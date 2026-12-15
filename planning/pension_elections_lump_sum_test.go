@@ -475,3 +475,373 @@ func TestComparePensionElections_LumpSumEdgeCasesAndBenchmarkSelection(t *testin
 		}
 	})
 }
+
+func TestComparePensionElections_CaseC_EarlyRetiree72tAndRuleOf55(t *testing.T) {
+	makeReq := func(separatedAtOrAfter55 bool) PensionElectionRequest {
+		return PensionElectionRequest{
+			CommencementYear:        2026,
+			Primary:                 PensionParticipant{BirthDate: "1970-08-15", DeathAge: 85},
+			Options:                 []PensionAnnuityOption{{ID: "single_life", Label: "Single Life", MonthlyBenefit: USDFromCents(1500_00)}},
+			LumpSum:                 pensionUSDPtr(300000_00),
+			IncludeTaxableCashOut:   true,
+			SeparatedAtOrAfterAge55: separatedAtOrAfter55,
+			AnnualReturnBps:         pensionIntPtr(500),
+			DiscountRateBps:         pensionIntPtr(400),
+			InflationBps:            pensionIntPtr(0),
+			OtherOrdinaryIncome:     pensionUSDPtr(20000_00),
+			IncludeYearlySchedule:   true,
+		}
+	}
+
+	variants := []struct {
+		name             string
+		separated55      bool
+		wantRuleOf55     bool
+		wantPenaltyCents int64
+		wantSettlement   int64
+		wantNetProceeds  int64
+	}{
+		{
+			name:             "C1_separatedAtOrAfterAge55_true",
+			separated55:      true,
+			wantRuleOf55:     true,
+			wantPenaltyCents: 0,
+			wantSettlement:   14744_25,
+			wantNetProceeds:  225255_75,
+		},
+		{
+			name:             "C2_separatedAtOrAfterAge55_false",
+			separated55:      false,
+			wantRuleOf55:     false,
+			wantPenaltyCents: 30000_00,
+			wantSettlement:   44744_25,
+			wantNetProceeds:  195255_75,
+		},
+	}
+
+	for _, tc := range variants {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := ComparePensionElections(context.Background(), makeReq(tc.separated55))
+			if err != nil {
+				t.Fatalf("ComparePensionElections(%s) failed: %v", tc.name, err)
+			}
+			if res.Status != "complete" || res.Baseline == nil {
+				t.Fatalf("unexpected status/baseline: %+v", res)
+			}
+
+			base := *res.Baseline
+			if len(base.Options) != 3 {
+				t.Fatalf("baseline options len = %d, want 3 (single_life, lump_sum_ira_rollover, lump_sum_taxable_cashout)", len(base.Options))
+			}
+			if base.BestOptionID != PensionOptionIDLumpSumIRARollover ||
+				base.BestAfterTaxPresentValue != USDFromCents(292957_63) {
+				t.Fatalf("baseline best = (%q, %s), want (lump_sum_ira_rollover, 292957.63)", base.BestOptionID, base.BestAfterTaxPresentValue)
+			}
+
+			// 1. single_life (invariant across C1 and C2)
+			sl := findPensionOption(t, base, "single_life")
+			if sl.CumulativeAfterTaxCashFlow != USDFromCents(481161_00) ||
+				sl.AfterTaxPresentValue != USDFromCents(277249_58) ||
+				sl.CumulativeEarlyPenalty != USDFromCents(0) {
+				t.Fatalf("single_life = (cumNet=%s pv=%s cumPen=%s), want (481161.00, 277249.58, 0.00)",
+					sl.CumulativeAfterTaxCashFlow, sl.AfterTaxPresentValue, sl.CumulativeEarlyPenalty)
+			}
+			if sl.LumpSumComparison == nil {
+				t.Fatal("single_life lumpSumComparison is nil")
+			}
+			assertIntPtrEqual(t, "single_life preTaxImpliedIrrBps", sl.LumpSumComparison.PreTaxImpliedIRRBps, 431)
+			assertIntPtrEqual(t, "single_life iraReplicationReturnBps", sl.LumpSumComparison.IRAReplicationReturnBps, 454)
+
+			// 2. lump_sum_ira_rollover (invariant across C1 and C2 — Rule of 55 NEVER exempts IRA)
+			ira := findPensionOption(t, base, PensionOptionIDLumpSumIRARollover)
+			if ira.CumulativeEarlyPenalty != USDFromCents(8123_08) ||
+				ira.TerminalPretaxBalance != USDFromCents(65317_24) ||
+				ira.AfterTaxPresentValue != USDFromCents(292957_63) ||
+				ira.AfterTaxPVAdvantageVsBest != USDFromCents(0) {
+				t.Fatalf("lump_sum_ira_rollover = (cumPen=%s termBal=%s pv=%s adv=%s), want (8123.08, 65317.24, 292957.63, 0.00)",
+					ira.CumulativeEarlyPenalty, ira.TerminalPretaxBalance, ira.AfterTaxPresentValue, ira.AfterTaxPVAdvantageVsBest)
+			}
+			if len(ira.YearlyRows) != 30 { // 2026..2055 inclusive
+				t.Fatalf("IRA yearlyRows len = %d, want 30", len(ira.YearlyRows))
+			}
+			// 2026..2029: pre-59.5 -> gross $20,307.69, tax $2,266.92, penalty $2,030.77, net $16,010.00.
+			for i := 0; i < 4; i++ {
+				row := ira.YearlyRows[i]
+				if row.CalendarYear != 2026+i ||
+					row.GrossCashFlow != USDFromCents(20307_69) ||
+					row.IncrementalFederalTax != USDFromCents(2266_92) ||
+					row.EarlyWithdrawalPenalty != USDFromCents(2030_77) ||
+					row.AfterTaxCashFlow != USDFromCents(16010_00) {
+					t.Fatalf("IRA row[%d] (%d) = (gross=%s tax=%s pen=%s net=%s), want (20307.69, 2266.92, 2030.77, 16010.00)",
+						i, row.CalendarYear, row.GrossCashFlow, row.IncrementalFederalTax, row.EarlyWithdrawalPenalty, row.AfterTaxCashFlow)
+				}
+			}
+			// 2030+: turns 59.5 on 2030-02-15 -> 0% penalty, gross drops to $18,000.00 (until RMDs).
+			row2030 := ira.YearlyRows[4]
+			if row2030.CalendarYear != 2030 ||
+				row2030.EarlyWithdrawalPenalty != USDFromCents(0) ||
+				row2030.GrossCashFlow != USDFromCents(18000_00) {
+				t.Fatalf("IRA 2030 row = (gross=%s pen=%s), want (18000.00, 0.00)",
+					row2030.GrossCashFlow, row2030.EarlyWithdrawalPenalty)
+			}
+			for i := 4; i < len(ira.YearlyRows); i++ {
+				if ira.YearlyRows[i].EarlyWithdrawalPenalty != USDFromCents(0) {
+					t.Fatalf("IRA year %d unexpected early penalty %s", ira.YearlyRows[i].CalendarYear, ira.YearlyRows[i].EarlyWithdrawalPenalty)
+				}
+			}
+
+			// 3. lump_sum_taxable_cashout
+			co := findPensionOption(t, base, PensionOptionIDLumpSumTaxableCashOut)
+			if co.Kind != PensionOptionKindLumpSumTaxableCashOut ||
+				co.SurvivorPctBps != nil || co.ColaBps != nil ||
+				co.LumpSumComparison != nil || co.BreakEvenVsSingleLife != nil {
+				t.Fatalf("unexpected cash-out metadata: %+v", co)
+			}
+			if co.CumulativePreTaxCashFlow != USDFromCents(300000_00) ||
+				co.CumulativeFederalTax != USDFromCents(74744_25) ||
+				co.CumulativeEarlyPenalty != USDFromCents(tc.wantPenaltyCents) ||
+				co.CumulativeAfterTaxCashFlow != USDFromCents(tc.wantNetProceeds) ||
+				co.TerminalPretaxBalance != USDFromCents(0) ||
+				co.TerminalAfterTaxBequest != USDFromCents(0) ||
+				co.TotalAfterTaxValue != USDFromCents(tc.wantNetProceeds) ||
+				co.AfterTaxPresentValue != USDFromCents(tc.wantNetProceeds) ||
+				co.AfterTaxPVAdvantageVsBest != USDFromCents(tc.wantNetProceeds-292957_63) ||
+				co.FirstYearPrimaryMonthlyGross != USDFromCents(0) {
+				t.Fatalf("cash-out outcome = %+v", co)
+			}
+			if co.CashOutDetails == nil {
+				t.Fatal("cashOutDetails is nil")
+			}
+			d := *co.CashOutDetails
+			if d.GrossLumpSum != USDFromCents(300000_00) ||
+				d.IncrementalFederalTax != USDFromCents(74744_25) ||
+				d.EarlyWithdrawalPenalty != USDFromCents(tc.wantPenaltyCents) ||
+				d.RuleOf55Applied != tc.wantRuleOf55 ||
+				d.MandatoryWithholding != USDFromCents(60000_00) ||
+				d.TaxSettlementAtFiling != USDFromCents(tc.wantSettlement) ||
+				d.NetAfterTaxProceeds != USDFromCents(tc.wantNetProceeds) {
+				t.Fatalf("cashOutDetails = %+v, want (gross=300000.00 incTax=74744.25 pen=%d rule55=%v wh=60000.00 settle=%d net=%d)",
+					d, tc.wantPenaltyCents, tc.wantRuleOf55, tc.wantSettlement, tc.wantNetProceeds)
+			}
+
+			// Baseline yearlyRows for cash-out: year 0 carries lump sum, subsequent years carry $0.00.
+			if len(co.YearlyRows) != 30 {
+				t.Fatalf("cash-out yearlyRows len = %d, want 30", len(co.YearlyRows))
+			}
+			if co.YearlyRows[0].GrossCashFlow != USDFromCents(300000_00) ||
+				co.YearlyRows[0].IncrementalFederalTax != USDFromCents(74744_25) ||
+				co.YearlyRows[0].EarlyWithdrawalPenalty != USDFromCents(tc.wantPenaltyCents) ||
+				co.YearlyRows[0].AfterTaxCashFlow != USDFromCents(tc.wantNetProceeds) {
+				t.Fatalf("cash-out year 0 row = %+v", co.YearlyRows[0])
+			}
+			for i := 1; i < len(co.YearlyRows); i++ {
+				r := co.YearlyRows[i]
+				if r.GrossCashFlow != USDFromCents(0) ||
+					r.IncrementalFederalTax != USDFromCents(0) ||
+					r.EarlyWithdrawalPenalty != USDFromCents(0) ||
+					r.AfterTaxCashFlow != USDFromCents(0) ||
+					r.CumulativeAfterTaxCashFlow != USDFromCents(tc.wantNetProceeds) {
+					t.Fatalf("cash-out row[%d] = %+v", i, r)
+				}
+			}
+
+			// Matrix cells omit yearlyRows on cash-out.
+			if len(res.LongevityMatrix) != 1 {
+				t.Fatalf("longevityMatrix len = %d, want 1", len(res.LongevityMatrix))
+			}
+			coMat := findPensionOption(t, res.LongevityMatrix[0], PensionOptionIDLumpSumTaxableCashOut)
+			if len(coMat.YearlyRows) != 0 {
+				t.Fatalf("matrix cash-out unexpectedly populated yearlyRows")
+			}
+
+			// Baseline winner (lump_sum_ira_rollover) exports Plan-ready forecastInputs.
+			if res.ForecastInputs == nil ||
+				res.ForecastInputs.Status != "available" ||
+				res.ForecastInputs.SelectedOptionID != PensionOptionIDLumpSumIRARollover ||
+				res.ForecastInputs.LumpSumRolloverIRABalance == nil ||
+				*res.ForecastInputs.LumpSumRolloverIRABalance != USDFromCents(300000_00) ||
+				res.ForecastInputs.GuaranteedIncome != nil ||
+				len(res.ForecastInputs.Earners) != 1 ||
+				len(res.ForecastInputs.LifeEvents) != 1 {
+				t.Fatalf("Case C forecastInputs = %+v", res.ForecastInputs)
+			}
+		})
+	}
+}
+
+func TestComparePensionElections_PostDeathSurvivorIRAZeroPenalty(t *testing.T) {
+	// Pre-59.5 married couple where BOTH spouses remain under 59.5 throughout:
+	// Primary born 1970-08-15 (age 56 in 2026) dies in 2027 (age 57).
+	// Spouse born 1973-05-01 (age 53 in 2026) lives through 2031 (age 58, still < 59.5).
+	// IRC §72(t): 2026-2027 (primary alive, < 59.5) -> 10% IRA penalty applies;
+	// 2028-2031 (post-death survivor draws) -> 0% penalty under IRC §72(t)(2)(A)(ii).
+	req := PensionElectionRequest{
+		CommencementYear: 2026,
+		Primary:          PensionParticipant{BirthDate: "1970-08-15", DeathAge: 57},
+		Spouse:           &PensionParticipant{BirthDate: "1973-05-01", DeathAge: 58},
+		Options: []PensionAnnuityOption{
+			{ID: "js_100", MonthlyBenefit: USDFromCents(1500_00), SurvivorPctBps: 10000},
+		},
+		LumpSum:                     pensionUSDPtr(300000_00),
+		IncludeTaxableCashOut:       true,
+		SeparatedAtOrAfterAge55:     true,
+		AnnualReturnBps:             pensionIntPtr(500),
+		DiscountRateBps:             pensionIntPtr(400),
+		OtherOrdinaryIncome:         pensionUSDPtr(20000_00),
+		SurvivorOtherOrdinaryIncome: pensionUSDPtr(20000_00),
+		IncludeYearlySchedule:       true,
+	}
+
+	res, err := ComparePensionElections(context.Background(), req)
+	if err != nil {
+		t.Fatalf("post-death survivor penalty test failed: %v", err)
+	}
+	base := *res.Baseline
+	ira := findPensionOption(t, base, PensionOptionIDLumpSumIRARollover)
+	if len(ira.YearlyRows) != 6 { // 2026..2031
+		t.Fatalf("IRA yearlyRows len = %d, want 6", len(ira.YearlyRows))
+	}
+
+	for i, row := range ira.YearlyRows {
+		if i < 2 {
+			// 2026, 2027: primary alive & < 59.5 -> 10% penalty must be positive.
+			if !row.PrimaryAlive {
+				t.Fatalf("year %d expected primaryAlive=true", row.CalendarYear)
+			}
+			if row.EarlyWithdrawalPenalty.Cents() <= 0 {
+				t.Fatalf("year %d expected positive 10%% IRA penalty while primary alive < 59.5, got %s",
+					row.CalendarYear, row.EarlyWithdrawalPenalty)
+			}
+		} else {
+			// 2028..2031: primary dead, surviving spouse ages 55..58 (< 59.5) -> 0% IRC §72(t)(2)(A)(ii) penalty!
+			if row.PrimaryAlive || row.SpouseAlive == nil || !*row.SpouseAlive {
+				t.Fatalf("year %d expected primary dead and spouse alive, got %+v", row.CalendarYear, row)
+			}
+			if row.GrossCashFlow.Cents() <= 0 {
+				t.Fatalf("year %d expected positive survivor IRA draw, got %s", row.CalendarYear, row.GrossCashFlow)
+			}
+			if row.EarlyWithdrawalPenalty != USDFromCents(0) {
+				t.Fatalf("year %d post-death survivor IRA draw incurred penalty %s, want $0.00 (IRC §72(t)(2)(A)(ii))",
+					row.CalendarYear, row.EarlyWithdrawalPenalty)
+			}
+		}
+	}
+
+	// Taxable cash-out in married post-primary-death cell reports $0.00 survivor floor.
+	co := findPensionOption(t, base, PensionOptionIDLumpSumTaxableCashOut)
+	if co.FirstYearSurvivorMonthlyGross == nil || *co.FirstYearSurvivorMonthlyGross != USDFromCents(0) ||
+		co.FirstYearSurvivorAnnualAfterTax == nil || *co.FirstYearSurvivorAnnualAfterTax != USDFromCents(0) {
+		t.Fatalf("cash-out survivor floor = (%v, %v), want ($0.00, $0.00)",
+			co.FirstYearSurvivorMonthlyGross, co.FirstYearSurvivorAnnualAfterTax)
+	}
+	if !co.CashOutDetails.RuleOf55Applied || co.CashOutDetails.EarlyWithdrawalPenalty != USDFromCents(0) {
+		t.Fatalf("cash-out Rule of 55 mismatch: %+v", co.CashOutDetails)
+	}
+}
+
+func TestComparePensionElections_TaxableCashOutEdgeCasesAndAge59HalfBoundary(t *testing.T) {
+	t.Run("age 59.5 exact Dec 31 calendar-year boundary", func(t *testing.T) {
+		// Born 1967-06-30 -> Age59AndHalf = 2026-12-30 (NOT after 2026-12-31) -> 0% penalty in 2026.
+		// Born 1967-07-01 -> Age59AndHalf = 2027-01-01 (AFTER 2026-12-31) -> 10% penalty in 2026, 0% in 2027.
+		makeReq := func(birth string) PensionElectionRequest {
+			return PensionElectionRequest{
+				CommencementYear:        2026,
+				Primary:                 PensionParticipant{BirthDate: birth, DeathAge: 62},
+				Options:                 []PensionAnnuityOption{{ID: "single_life", MonthlyBenefit: USDFromCents(1500_00)}},
+				LumpSum:                 pensionUSDPtr(100000_00),
+				IncludeTaxableCashOut:   true,
+				SeparatedAtOrAfterAge55: false,
+				IncludeYearlySchedule:   true,
+			}
+		}
+
+		resExempt, err := ComparePensionElections(context.Background(), makeReq("1967-06-30"))
+		if err != nil {
+			t.Fatalf("1967-06-30 failed: %v", err)
+		}
+		iraExempt := findPensionOption(t, *resExempt.Baseline, PensionOptionIDLumpSumIRARollover)
+		coExempt := findPensionOption(t, *resExempt.Baseline, PensionOptionIDLumpSumTaxableCashOut)
+		if iraExempt.CumulativeEarlyPenalty != USDFromCents(0) || coExempt.CumulativeEarlyPenalty != USDFromCents(0) {
+			t.Fatalf("1967-06-30 (59.5 on 2026-12-30) should incur $0 penalty, got ira=%s co=%s",
+				iraExempt.CumulativeEarlyPenalty, coExempt.CumulativeEarlyPenalty)
+		}
+
+		resPenalized, err := ComparePensionElections(context.Background(), makeReq("1967-07-01"))
+		if err != nil {
+			t.Fatalf("1967-07-01 failed: %v", err)
+		}
+		iraPen := findPensionOption(t, *resPenalized.Baseline, PensionOptionIDLumpSumIRARollover)
+		coPen := findPensionOption(t, *resPenalized.Baseline, PensionOptionIDLumpSumTaxableCashOut)
+		if iraPen.YearlyRows[0].EarlyWithdrawalPenalty.Cents() <= 0 || iraPen.YearlyRows[1].EarlyWithdrawalPenalty != USDFromCents(0) {
+			t.Fatalf("1967-07-01 IRA penalty should apply in 2026 only, got 2026=%s 2027=%s",
+				iraPen.YearlyRows[0].EarlyWithdrawalPenalty, iraPen.YearlyRows[1].EarlyWithdrawalPenalty)
+		}
+		if coPen.CashOutDetails.EarlyWithdrawalPenalty != USDFromCents(10000_00) {
+			t.Fatalf("1967-07-01 cash-out penalty = %s, want 10000.00", coPen.CashOutDetails.EarlyWithdrawalPenalty)
+		}
+	})
+
+	t.Run("age >= 59.5 does not mark ruleOf55Applied and allows negative taxSettlementAtFiling refund", func(t *testing.T) {
+		// Age 65 single filer with $50,000 lump sum and $0 other income:
+		// 20% mandatory withholding ($10,000.00) exceeds incremental federal tax -> negative settlement (refund).
+		req := PensionElectionRequest{
+			CommencementYear:        2026,
+			Primary:                 PensionParticipant{BirthDate: "1961-01-15", DeathAge: 70},
+			Options:                 []PensionAnnuityOption{{ID: "single_life", MonthlyBenefit: USDFromCents(500_00)}},
+			LumpSum:                 pensionUSDPtr(50000_00),
+			IncludeTaxableCashOut:   true,
+			SeparatedAtOrAfterAge55: true,
+		}
+		res, err := ComparePensionElections(context.Background(), req)
+		if err != nil {
+			t.Fatalf("age 65 cash-out failed: %v", err)
+		}
+		co := findPensionOption(t, *res.Baseline, PensionOptionIDLumpSumTaxableCashOut)
+		if co.CashOutDetails.RuleOf55Applied {
+			t.Fatal("age >= 59.5 cash-out should have ruleOf55Applied=false")
+		}
+		if co.CashOutDetails.EarlyWithdrawalPenalty != USDFromCents(0) {
+			t.Fatalf("age 65 cash-out penalty = %s, want 0.00", co.CashOutDetails.EarlyWithdrawalPenalty)
+		}
+		if co.CashOutDetails.MandatoryWithholding != USDFromCents(10000_00) {
+			t.Fatalf("mandatoryWithholding = %s, want 10000.00", co.CashOutDetails.MandatoryWithholding)
+		}
+		if co.CashOutDetails.TaxSettlementAtFiling.Cents() >= 0 {
+			t.Fatalf("expected negative taxSettlementAtFiling (refund), got %s", co.CashOutDetails.TaxSettlementAtFiling)
+		}
+		wantSettle := co.CashOutDetails.IncrementalFederalTax.Cents() - co.CashOutDetails.MandatoryWithholding.Cents()
+		if co.CashOutDetails.TaxSettlementAtFiling.Cents() != wantSettle {
+			t.Fatalf("taxSettlementAtFiling = %d, want %d", co.CashOutDetails.TaxSettlementAtFiling.Cents(), wantSettle)
+		}
+	})
+
+	t.Run("exact PV tie prefers lump_sum_ira_rollover over lump_sum_taxable_cashout", func(t *testing.T) {
+		// 1-year horizon, 0% return, 0% discount, 0% terminal tax, and $0 other income
+		// (below standard deduction -> $0 federal tax on $10,000).
+		// IRA draws $6,000 + $4,000 terminal balance = $10,000 PV; cash-out nets $10,000 PV;
+		// annuity nets $6,000 PV. Exact PV tie between IRA and cash-out -> IRA must win.
+		req := PensionElectionRequest{
+			CommencementYear:         2026,
+			Primary:                  PensionParticipant{BirthDate: "1961-01-15", DeathAge: 65},
+			Options:                  []PensionAnnuityOption{{ID: "single_life", MonthlyBenefit: USDFromCents(500_00)}},
+			LumpSum:                  pensionUSDPtr(10000_00),
+			IncludeTaxableCashOut:    true,
+			AnnualReturnBps:          pensionIntPtr(0),
+			DiscountRateBps:          pensionIntPtr(0),
+			TerminalPretaxTaxRateBps: pensionIntPtr(0),
+			OtherOrdinaryIncome:      pensionUSDPtr(0),
+		}
+		res, err := ComparePensionElections(context.Background(), req)
+		if err != nil {
+			t.Fatalf("IRA vs cashout tie-break failed: %v", err)
+		}
+		ira := findPensionOption(t, *res.Baseline, PensionOptionIDLumpSumIRARollover)
+		co := findPensionOption(t, *res.Baseline, PensionOptionIDLumpSumTaxableCashOut)
+		if ira.AfterTaxPresentValue != USDFromCents(10000_00) || co.AfterTaxPresentValue != USDFromCents(10000_00) {
+			t.Fatalf("expected exact $10,000.00 PV tie, got ira=%s co=%s", ira.AfterTaxPresentValue, co.AfterTaxPresentValue)
+		}
+		if res.Baseline.BestOptionID != PensionOptionIDLumpSumIRARollover {
+			t.Fatalf("bestOptionId = %q, want lump_sum_ira_rollover on exact tie with lump_sum_taxable_cashout", res.Baseline.BestOptionID)
+		}
+	})
+}
