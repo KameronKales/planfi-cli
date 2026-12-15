@@ -1111,3 +1111,5 @@ cli/ops_charitable_schema.go
 cli/ops_charitable_test.go
 cmd/planfi/charitable_test.go
 examples/financial-cases/groups/compare-charitable-giving.json
+planning/pension_elections.go
+planning/pension_elections_test.go
