@@ -156,7 +156,7 @@ printf '%s\n' '{"month":"2024-01"}' | planfi --db family.sqlite ops category-spe
 
 In a statement request, `allocations` maps a bank FITID to an array of positive USD amounts and distinct lowercase category IDs. The amounts must sum to the absolute bank amount. Allocating a credit designates a refund. Ordinary unallocated credits continue to represent income. Owned-account transfers cannot carry spending splits. A debit matched to a scheduled bill inherits its category until you explicitly split it.
 
-[Reusable merchant rules](merchant-rules.md) can allocate new purchases during statement preview and import. Use `save-merchant-rule` to create, edit or disable and `merchant-rules` to inspect the rule revisions.
+[Reusable merchant rules](merchant-rules.md) can allocate new purchases during statement preview and import, and retroactively categorize existing eligible purchases with `preview-merchant-rules` and `apply-merchant-rules`. Use `save-merchant-rule` to create, edit or disable and `list-merchant-rules` to inspect the rule revisions.
 
 `category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
 

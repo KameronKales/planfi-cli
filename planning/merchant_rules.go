@@ -86,13 +86,18 @@ func postingMerchantRule(p budget.BankPosting) *MerchantRuleMatch {
 	return &MerchantRuleMatch{ID: p.MerchantRuleID, Revision: Revision(p.MerchantRuleRevision)}
 }
 
-func applyMerchantRules(rules []budget.MerchantRule, p *budget.BankPosting, row *BankStatementRow) {
+func matchingMerchantRules(rules []budget.MerchantRule, destination, payee string) []budget.MerchantRule {
 	var matches []budget.MerchantRule
 	for _, r := range rules {
-		if r.Matches(p.Destination, p.Name) {
+		if r.Matches(destination, payee) {
 			matches = append(matches, r)
 		}
 	}
+	return matches
+}
+
+func applyMerchantRules(rules []budget.MerchantRule, p *budget.BankPosting, row *BankStatementRow) {
+	matches := matchingMerchantRules(rules, p.Destination, p.Name)
 	switch len(matches) {
 	case 0:
 		return

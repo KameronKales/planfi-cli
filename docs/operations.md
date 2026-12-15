@@ -279,6 +279,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
+| `apply-merchant-rules` | optional `destination`, `fromDate`, `throughDate`, `ruleIds`, `scope`, `ruleSetRevision`, `snapshotRevision` | `h.ApplyMerchantRules(ctx, planning.MerchantRuleApplyRequest{…})` | `MerchantRuleApplyResult` with `scope`, `ruleSetRevision`, `snapshotRevision`, counts, `applied`, `rows` |
 | `attribute-bank-posting` | `destination`, `fitId`, `revision`, `allocations` | `h.AttributeBankPosting(ctx, planning.AttributeBankPostingRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
 | `bank-correction-history` | `destination`, `fitId` | `h.BankCorrectionHistory(ctx, planning.BankCorrectionHistoryRequest{…})` | Array of `BankCorrectionEvidence` values including `id`, `originalFitId`, `targetFitId` |
 | `bank-reconciliations` | `destination` | `h.BankReconciliations(ctx, destination)` | Array of `BankReconciliation` values including `destination`, `date`, `bankClose` (deprecated alias for `list-bank-reconciliations`) |
@@ -293,6 +294,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `merchant-rules` | `{}` | `h.MerchantRules(ctx)` | Array of `MerchantRule` values with `id`, `payeeContains`, `category` (deprecated alias for `list-merchant-rules`) |
 | `preview-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.PreviewBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
 | `preview-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.PreviewBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
+| `preview-merchant-rules` | optional `destination`, `fromDate`, `throughDate`, `ruleIds`, `scope`, `ruleSetRevision`, `snapshotRevision` | `h.PreviewMerchantRules(ctx, planning.MerchantRuleApplyRequest{…})` | `MerchantRuleApplyResult` with `scope`, `ruleSetRevision`, `snapshotRevision`, counts, `ready`, `rows` |
 | `delete-merchant-rule` | `id`, `revision` | `h.DeleteMerchantRule(ctx, id, revision)` | `DeletedRecord` with the removed rule `id` |
 | `save-manual-posting` | `id`, `destination`, `date`, `payee`, `amount` (optional `category`, `allocations`, `revision`) | `h.SaveManualPosting(ctx, planning.ManualPostingRequest{…})` | `AttributedBankPosting` with `revision` and `allocations` |
 | `void-manual-posting` | `id`, `destination`, `revision` | `h.VoidManualPosting(ctx, planning.VoidManualPostingRequest{…})` | `DeletedRecord` with the voided posting `id` |
