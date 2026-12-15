@@ -1,0 +1,627 @@
+{
+  "id": "compare-pension-elections-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), IRC §§6013(a)(3), 402(c), 408(d)(3)(C), 72(t), 3405(c), 151(d)(5)(C) (Pub. L. 119-21 §70103 OBBBA senior deduction 2026–2028 & 2029+ sunset), SECURE 2.0 RMD start ages (73/75), IRS Pub. 590-B Tables II & III, 26 CFR §1.401(a)(9)-9(e) Table 4 unisex mortality (2026), and IRS Rev. Proc. 2025-32.",
+  "scope": "Side-by-side read-only defined-benefit pension election comparison across Single-Life Annuity, Joint-and-Survivor tiers, Traditional IRA direct lump-sum rollover, and opt-in direct taxable lump-sum cash-out covering longevity matrices, invariant IRS Table 4 actuarial EPV, IRC §6013(a)(3) year-of-death MFJ preservation and widow's tax transition with 2026–2028 OBBBA senior deduction phase-out/2029 sunset, IRC §72(t) pre-59½ Traditional IRA 10% early-withdrawal penalty asymmetry vs. Rule-of-55 direct cash-out and IRC §3405(c) 20% withholding separation, COLA + non-round cents + Table II (>10 yr younger sole spouse) -> IRC §408(d)(3)(C) spousal treat-as-own gap -> Table III RMD resumption, Table 4 single-life EPV cent parity, and fail-closed specialCircumstances.",
+  "authority": [
+    "26 CFR §1.401(a)(9)-9(e) Table 4 (2026 unisex mortality probabilities for single-life and independent joint-life actuarial EPV), https://www.ecfr.gov/current/title-26/chapter-I/subchapter-A/part-1/section-1.401(a)(9)-9",
+    "IRC §6013(a)(3) (Joint return permitted for the taxable year in which a spouse dies; survivor transitions to Single in the following calendar year), https://www.law.cornell.edu/uscode/text/26/6013",
+    "Pub. L. 119-21 §70103 / IRC §151(d)(5)(C) (2025–2028 $6,000 enhanced senior deduction per eligible age-65+ filer with 6% MAGI phase-out above $75,000 single / $150,000 MFJ and 2029+ statutory sunset), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "IRS Rev. Proc. 2025-32 §4.01 (2026 federal ordinary income tax brackets, standard deduction, and age-65+ additional standard deduction), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "IRC §72(t)(1), §72(t)(2)(A)(ii), & §72(t)(2)(A)(v) (10% pre-59½ early distribution penalty; Rule-of-55 separation exception applies to qualified employer plans and never to IRAs; 0% penalty on post-death survivor distributions), https://www.law.cornell.edu/uscode/text/26/72",
+    "IRC §402(c) & §3405(c) (Tax-free direct rollover of eligible lump sum to Traditional IRA vs. 20% mandatory federal withholding prepayment on direct taxable cash-out), https://www.law.cornell.edu/uscode/text/26/3405",
+    "IRC §408(d)(3)(C) & IRS Pub. 590-B Appendix B Tables II & III (Joint and Last Survivor Table II for >10 yr younger sole spouse, spousal rollover treat-as-own gap before survivor RMD start age, and Uniform Lifetime Table III resumption), https://www.irs.gov/publications/p590b"
+  ],
+  "assumptions": "Synthetic 2026+ U.S. households with inflationBps=0, annual calendar-year end-of-year cash flows and discounting (lump sum valued at start of commencementYear t=0), exact integer-cent arithmetic with single final math/big half-away-from-zero cent rounding on PV and Table 4 EPV, and deterministic 200-iteration bisection for implied IRR and IRA replication return.",
+  "units": "Nominal USD formatted to cents; rates, survivor percentages, COLAs, IRRs, and money's-worth ratios in integer basis points.",
+  "derivation": "Independently derived via exact integer-cent Python model against tax-rules-2026.json (rulesVersion 2026.7). Case A (Married 1961-01-15 age 65 & 1963-06-10 age 63, 2026, lumpSum $400,000.00, otherOrd $50k, survOtherOrd $35k, 5% return, 4% discount, 22% terminal rate; single_life $2,400/mo, js_50 $2,100/mo, js_100 $1,900/mo): Invariant IRS Table 4 EPVs are $400,945.61 (10024 bps), $383,450.97 (9586 bps), and $376,448.39 (9411 bps). Cell (85,93) transitions to Single in 2047: single_life cumNet $536,964.00 / PV $358,822.49 / IRR 411 bps / ptBE 78 / surv2047 $0.00; js_50 cumNet $581,316.00 / PV $353,844.00 / IRR 396 bps / ptBE 80 / beVsSL (2052, age 89) / surv2047 $1,050/mo ($11,088.00/yr net); js_100 cumNet $626,724.00 / PV $356,162.99 / IRR 402 bps / ptBE 82 / beVsSL (2052, age 89) / surv2047 $1,900/mo ($20,064.00/yr net); lump_sum_ira_rollover wins at PV $392,460.18 (cumNet $589,638.86, termBal $65,216.97, termBeq $50,869.24). Cell (72,72) early death yields negative IRRs (-1086, -992, -910 bps), null ptBE and null J&S break-even, and IRA wins at PV $355,961.05 (termBal $348,354.55, termBeq $271,716.55). Cell (95,95) extreme longevity depletes matched IRA at age 89 (2050), single_life IRR 603 bps wins at PV $449,763.46 vs matched IRA PV $392,908.80 (+$56,854.66). Case B (Married 1961-01-15 & 1961-06-15, js_100 $2,500/mo = $30k/yr, otherOrd=survOtherOrd=$60k, 4% discount, spouse dies 2030 age 69): Primary dies 2028 (age 67) -> 2026-2028 MFJ (IRC §6013(a)(3), 2 seniors + OBBBA $47,500 ded) tax $3,354.00/yr, net $26,646.00/yr; 2029-2030 Single + OBBBA sunset ($18,150 ded) tax $5,745.00/yr, net $24,255.00/yr; totals cumTax $21,552.00, cumNet $128,448.00, PV $114,614.19. Adjacent 2027-death control (primary dies age 66) -> 2028 Single with OBBBA active ($90k MAGI 6% phaseout above $75k -> $23,250 ded) raises 2028 tax to $5,343.00 (+$1,989.00 widow's tax jump, net $24,657.00); totals cumTax $23,541.00, cumNet $126,459.00, PV $112,845.98. Case C (Single 1970-08-15 age 56, turns 59½ on 2030-02-15, death 85, lumpSum $300k, single_life $1,500/mo, otherOrd $20k, 5% return, 4% discount, includeTaxableCashOut=true): single_life invariant across C1/C2 (cumNet $481,161.00, PV $277,249.58, preTaxImpliedIrrBps 431, iraReplicationReturnBps 454 from +23 bps pre-59½ IRA penalty drag); lump_sum_ira_rollover invariant across C1/C2 because Rule of 55 never exempts IRAs (2026-2029 gross $20,307.69 = $2,266.92 tax + $2,030.77 10% penalty + $16,010.00 net; 2030+ $0.00 penalty and $18,000.00 gross; cumPen $8,123.08, termBal $65,317.24, PV $292,957.63); taxable cash-out incTax $74,744.25 & mandatoryWithholding $60,000.00 -> C1 (Rule of 55 true) pen $0.00, settlement $14,744.25, net $225,255.75; C2 (Rule of 55 false) pen $30,000.00, settlement $44,744.25, net $195,255.75. Case D (Married 1953-04-01 age 73 RMD 73 & 1968-04-01 age 58 RMD 75, death (85,85), lumpSum $250,000.03, otherOrd $40k, survOtherOrd $25k; level_js50 $1,875.07/mo vs cola_js50 $1,550.07/mo @ 250 bps): level_js50 cumGross $461,267.22, cumNet $412,858.23, PV $268,643.14, EPV $312,326.27, 2039 survivor $937.54/mo ($10,011.37/yr net); cola_js50 wins at cumGross $511,525.36, cumNet $456,879.50, PV $280,878.33 (+$12,235.19), EPV $339,288.41, 2039 survivor $1,068.39/mo ($11,393.24/yr net); matching IRA uses Table II in 2026 (divisor 30.1 -> $8,305.65 RMD) through 2038 ($4,657.20), drops to $0.00 in 2039-2042 under IRC §408(d)(3)(C) spousal treat-as-own (spouse ages 71-74 < 75), and resumes Table III in 2043 (age 75 -> $1,628.68). Case E (Single 1961-01-15 age 65, $2,400/mo, 4% discount): Table 4 EPV $400,945.61 matches round($28,800 * singleLifeAnnuityFactor(65, 2026, 0.04)) to the exact cent. Case F1: specialCircumstances=['pop_up_provision'] fails closed with status='unsupported' and empty longevityMatrix.",
+  "command": [
+    "ops",
+    "compare-pension-elections"
+  ],
+  "input": {
+    "commencementYear": 2026,
+    "primary": {
+      "birthDate": "1961-01-15",
+      "deathAge": 85
+    },
+    "spouse": {
+      "birthDate": "1963-06-10",
+      "deathAge": 93
+    },
+    "options": [
+      {
+        "id": "single_life",
+        "label": "Single Life",
+        "monthlyBenefit": {
+          "currency": "USD",
+          "amount": "2400.00"
+        },
+        "survivorPctBps": 0,
+        "colaBps": 0
+      },
+      {
+        "id": "js_50",
+        "label": "50% Joint & Survivor",
+        "monthlyBenefit": {
+          "currency": "USD",
+          "amount": "2100.00"
+        },
+        "survivorPctBps": 5000,
+        "colaBps": 0
+      },
+      {
+        "id": "js_100",
+        "label": "100% Joint & Survivor",
+        "monthlyBenefit": {
+          "currency": "USD",
+          "amount": "1900.00"
+        },
+        "survivorPctBps": 10000,
+        "colaBps": 0
+      }
+    ],
+    "lumpSum": {
+      "currency": "USD",
+      "amount": "400000.00"
+    },
+    "includeTaxableCashOut": false,
+    "separatedAtOrAfterAge55": false,
+    "longevityPairs": [
+      {
+        "primaryDeathAge": 85,
+        "spouseDeathAge": 93
+      },
+      {
+        "primaryDeathAge": 72,
+        "spouseDeathAge": 72
+      },
+      {
+        "primaryDeathAge": 95,
+        "spouseDeathAge": 95
+      }
+    ],
+    "annualReturnBps": 500,
+    "discountRateBps": 400,
+    "inflationBps": 0,
+    "terminalPretaxTaxRateBps": 2200,
+    "otherOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "50000.00"
+    },
+    "survivorOtherOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "35000.00"
+    },
+    "includeYearlySchedule": false,
+    "specialCircumstances": []
+  },
+  "cases": [
+    {
+      "id": "case-a-married-longevity-matrix-and-epv",
+      "omit": [
+        "/specialCircumstances"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/commencementYear": 2026,
+        "/ruleSummary/primaryCommencementAge": 65,
+        "/ruleSummary/spouseCommencementAge": 63,
+        "/ruleSummary/initialFilingStatus": "married_joint",
+        "/ruleSummary/primaryRmdStartAge": 75,
+        "/ruleSummary/spouseRmdStartAge": 75,
+        "/ruleSummary/benchmarkOptionId": "single_life",
+        "/ruleSummary/rulesVersion": "2026.7",
+        "/actuarialSummary/0/optionId": "single_life",
+        "/actuarialSummary/0/preTaxActuarialEpv/amount": "400945.61",
+        "/actuarialSummary/0/actuarialMoneysWorthBps": 10024,
+        "/actuarialSummary/1/optionId": "js_50",
+        "/actuarialSummary/1/preTaxActuarialEpv/amount": "383450.97",
+        "/actuarialSummary/1/actuarialMoneysWorthBps": 9586,
+        "/actuarialSummary/2/optionId": "js_100",
+        "/actuarialSummary/2/preTaxActuarialEpv/amount": "376448.39",
+        "/actuarialSummary/2/actuarialMoneysWorthBps": 9411,
+        "/baseline/primaryDeathYear": 2046,
+        "/baseline/spouseDeathYear": 2056,
+        "/baseline/finalCalendarYear": 2056,
+        "/baseline/widowTaxTransitionYear": 2047,
+        "/baseline/bestOptionId": "lump_sum_ira_rollover",
+        "/baseline/bestAfterTaxPresentValue/amount": "392460.18",
+        "/baseline/options/0/optionId": "single_life",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "536964.00",
+        "/baseline/options/0/afterTaxPresentValue/amount": "358822.49",
+        "/baseline/options/0/firstYearSurvivorMonthlyGross/amount": "0.00",
+        "/baseline/options/0/firstYearSurvivorAnnualAfterTax/amount": "0.00",
+        "/baseline/options/0/lumpSumComparison/preTaxImpliedIrrBps": 411,
+        "/baseline/options/0/lumpSumComparison/iraReplicationReturnBps": 411,
+        "/baseline/options/0/lumpSumComparison/cumulativePreTaxBreakEvenAge": 78,
+        "/baseline/options/0/lumpSumComparison/lumpSumDepletionAge": null,
+        "/baseline/options/0/lumpSumComparison/lumpSumDepletionYear": null,
+        "/baseline/options/0/lumpSumComparison/terminalIraBalanceIfMatched/amount": "65216.97",
+        "/baseline/options/0/lumpSumComparison/terminalIraAfterTaxBequestIfMatched/amount": "50869.24",
+        "/baseline/options/0/lumpSumComparison/afterTaxPvDeltaVsMatchedIra/amount": "-33637.69",
+        "/baseline/options/1/optionId": "js_50",
+        "/baseline/options/1/cumulativeAfterTaxCashFlow/amount": "581316.00",
+        "/baseline/options/1/afterTaxPresentValue/amount": "353844.00",
+        "/baseline/options/1/firstYearSurvivorMonthlyGross/amount": "1050.00",
+        "/baseline/options/1/firstYearSurvivorAnnualAfterTax/amount": "11088.00",
+        "/baseline/options/1/lumpSumComparison/preTaxImpliedIrrBps": 396,
+        "/baseline/options/1/lumpSumComparison/iraReplicationReturnBps": 396,
+        "/baseline/options/1/lumpSumComparison/cumulativePreTaxBreakEvenAge": 80,
+        "/baseline/options/1/breakEvenVsSingleLife/referenceOptionId": "single_life",
+        "/baseline/options/1/breakEvenVsSingleLife/calendarYear": 2052,
+        "/baseline/options/1/breakEvenVsSingleLife/survivorAge": 89,
+        "/baseline/options/2/optionId": "js_100",
+        "/baseline/options/2/cumulativeAfterTaxCashFlow/amount": "626724.00",
+        "/baseline/options/2/afterTaxPresentValue/amount": "356162.99",
+        "/baseline/options/2/firstYearSurvivorMonthlyGross/amount": "1900.00",
+        "/baseline/options/2/firstYearSurvivorAnnualAfterTax/amount": "20064.00",
+        "/baseline/options/2/lumpSumComparison/preTaxImpliedIrrBps": 402,
+        "/baseline/options/2/lumpSumComparison/iraReplicationReturnBps": 402,
+        "/baseline/options/2/lumpSumComparison/cumulativePreTaxBreakEvenAge": 82,
+        "/baseline/options/2/breakEvenVsSingleLife/referenceOptionId": "single_life",
+        "/baseline/options/2/breakEvenVsSingleLife/calendarYear": 2052,
+        "/baseline/options/2/breakEvenVsSingleLife/survivorAge": 89,
+        "/baseline/options/3/optionId": "lump_sum_ira_rollover",
+        "/baseline/options/3/cumulativeAfterTaxCashFlow/amount": "589638.86",
+        "/baseline/options/3/terminalPretaxBalance/amount": "65216.97",
+        "/baseline/options/3/terminalAfterTaxBequest/amount": "50869.24",
+        "/baseline/options/3/afterTaxPresentValue/amount": "392460.18",
+        "/baseline/options/3/afterTaxPvAdvantageVsBest/amount": "0.00",
+        "/longevityMatrix/1/bestOptionId": "lump_sum_ira_rollover",
+        "/longevityMatrix/1/bestAfterTaxPresentValue/amount": "355961.05",
+        "/longevityMatrix/1/options/0/lumpSumComparison/preTaxImpliedIrrBps": -1086,
+        "/longevityMatrix/1/options/0/lumpSumComparison/iraReplicationReturnBps": -1086,
+        "/longevityMatrix/1/options/0/lumpSumComparison/cumulativePreTaxBreakEvenAge": null,
+        "/longevityMatrix/1/options/0/lumpSumComparison/lumpSumDepletionAge": null,
+        "/longevityMatrix/1/options/1/lumpSumComparison/preTaxImpliedIrrBps": -992,
+        "/longevityMatrix/1/options/1/lumpSumComparison/cumulativePreTaxBreakEvenAge": null,
+        "/longevityMatrix/1/options/1/breakEvenVsSingleLife/calendarYear": null,
+        "/longevityMatrix/1/options/1/breakEvenVsSingleLife/survivorAge": null,
+        "/longevityMatrix/1/options/2/lumpSumComparison/preTaxImpliedIrrBps": -910,
+        "/longevityMatrix/1/options/2/lumpSumComparison/cumulativePreTaxBreakEvenAge": null,
+        "/longevityMatrix/1/options/3/terminalPretaxBalance/amount": "348354.55",
+        "/longevityMatrix/1/options/3/terminalAfterTaxBequest/amount": "271716.55",
+        "/longevityMatrix/1/options/3/afterTaxPresentValue/amount": "355961.05",
+        "/longevityMatrix/2/bestOptionId": "single_life",
+        "/longevityMatrix/2/bestAfterTaxPresentValue/amount": "449763.46",
+        "/longevityMatrix/2/options/0/afterTaxPresentValue/amount": "449763.46",
+        "/longevityMatrix/2/options/0/lumpSumComparison/preTaxImpliedIrrBps": 603,
+        "/longevityMatrix/2/options/0/lumpSumComparison/iraReplicationReturnBps": 603,
+        "/longevityMatrix/2/options/0/lumpSumComparison/lumpSumDepletionAge": 89,
+        "/longevityMatrix/2/options/0/lumpSumComparison/lumpSumDepletionYear": 2050,
+        "/longevityMatrix/2/options/0/lumpSumComparison/terminalIraBalanceIfMatched/amount": "0.00",
+        "/longevityMatrix/2/options/0/lumpSumComparison/terminalIraAfterTaxBequestIfMatched/amount": "0.00",
+        "/longevityMatrix/2/options/0/lumpSumComparison/afterTaxPvDeltaVsMatchedIra/amount": "56854.66",
+        "/longevityMatrix/2/options/3/afterTaxPresentValue/amount": "392908.80",
+        "/longevityMatrix/2/options/3/afterTaxPvAdvantageVsBest/amount": "-56854.66",
+        "/forecastInputs/status": "available",
+        "/forecastInputs/selectedOptionId": "lump_sum_ira_rollover",
+        "/forecastInputs/lumpSumRolloverIraBalance/amount": "400000.00",
+        "/exclusions/0/code": "state_tax",
+        "/exclusions/1/code": "itemized_deductions",
+        "/exclusions/2/code": "social_security_and_irmaa_interaction",
+        "/exclusions/3/code": "unisex_independent_mortality",
+        "/exclusions/4/code": "credit_and_pbgc_risk",
+        "/unsupportedElections": []
+      }
+    },
+    {
+      "id": "case-a-actuarial-epv-longevity-invariance",
+      "omit": [
+        "/longevityPairs",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/deathAge": 72,
+        "/spouse/deathAge": 72
+      },
+      "expected": {
+        "/status": "complete",
+        "/actuarialSummary/0/optionId": "single_life",
+        "/actuarialSummary/0/preTaxActuarialEpv/amount": "400945.61",
+        "/actuarialSummary/0/actuarialMoneysWorthBps": 10024,
+        "/actuarialSummary/1/optionId": "js_50",
+        "/actuarialSummary/1/preTaxActuarialEpv/amount": "383450.97",
+        "/actuarialSummary/1/actuarialMoneysWorthBps": 9586,
+        "/actuarialSummary/2/optionId": "js_100",
+        "/actuarialSummary/2/preTaxActuarialEpv/amount": "376448.39",
+        "/actuarialSummary/2/actuarialMoneysWorthBps": 9411,
+        "/baseline/bestOptionId": "lump_sum_ira_rollover",
+        "/baseline/bestAfterTaxPresentValue/amount": "355961.05"
+      }
+    },
+    {
+      "id": "case-b-widow-tax-irc6013-2028-death",
+      "omit": [
+        "/lumpSum",
+        "/includeTaxableCashOut",
+        "/separatedAtOrAfterAge55",
+        "/longevityPairs",
+        "/annualReturnBps",
+        "/terminalPretaxTaxRateBps",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/birthDate": "1961-01-15",
+        "/primary/deathAge": 67,
+        "/spouse/birthDate": "1961-06-15",
+        "/spouse/deathAge": 69,
+        "/options": [
+          {
+            "id": "js_100",
+            "label": "100% Joint & Survivor",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "survivorPctBps": 10000,
+            "colaBps": 0
+          }
+        ],
+        "/otherOrdinaryIncome/amount": "60000.00",
+        "/survivorOtherOrdinaryIncome/amount": "60000.00",
+        "/includeYearlySchedule": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/primaryDeathYear": 2028,
+        "/baseline/spouseDeathYear": 2030,
+        "/baseline/widowTaxTransitionYear": 2029,
+        "/baseline/options/0/optionId": "js_100",
+        "/baseline/options/0/cumulativeFederalTax/amount": "21552.00",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "128448.00",
+        "/baseline/options/0/afterTaxPresentValue/amount": "114614.19",
+        "/baseline/options/0/yearlyRows/0/calendarYear": 2026,
+        "/baseline/options/0/yearlyRows/0/filingStatus": "married_joint",
+        "/baseline/options/0/yearlyRows/0/eligibleSeniors": 2,
+        "/baseline/options/0/yearlyRows/0/incrementalFederalTax/amount": "3354.00",
+        "/baseline/options/0/yearlyRows/0/afterTaxCashFlow/amount": "26646.00",
+        "/baseline/options/0/yearlyRows/2/calendarYear": 2028,
+        "/baseline/options/0/yearlyRows/2/filingStatus": "married_joint",
+        "/baseline/options/0/yearlyRows/2/eligibleSeniors": 2,
+        "/baseline/options/0/yearlyRows/2/incrementalFederalTax/amount": "3354.00",
+        "/baseline/options/0/yearlyRows/2/afterTaxCashFlow/amount": "26646.00",
+        "/baseline/options/0/yearlyRows/3/calendarYear": 2029,
+        "/baseline/options/0/yearlyRows/3/filingStatus": "single",
+        "/baseline/options/0/yearlyRows/3/eligibleSeniors": 1,
+        "/baseline/options/0/yearlyRows/3/incrementalFederalTax/amount": "5745.00",
+        "/baseline/options/0/yearlyRows/3/afterTaxCashFlow/amount": "24255.00",
+        "/baseline/options/0/yearlyRows/4/calendarYear": 2030,
+        "/baseline/options/0/yearlyRows/4/filingStatus": "single",
+        "/baseline/options/0/yearlyRows/4/incrementalFederalTax/amount": "5745.00",
+        "/baseline/options/0/yearlyRows/4/afterTaxCashFlow/amount": "24255.00"
+      }
+    },
+    {
+      "id": "case-b-widow-tax-obbba-2027-death-control",
+      "omit": [
+        "/lumpSum",
+        "/includeTaxableCashOut",
+        "/separatedAtOrAfterAge55",
+        "/longevityPairs",
+        "/annualReturnBps",
+        "/terminalPretaxTaxRateBps",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/birthDate": "1961-01-15",
+        "/primary/deathAge": 66,
+        "/spouse/birthDate": "1961-06-15",
+        "/spouse/deathAge": 69,
+        "/options": [
+          {
+            "id": "js_100",
+            "label": "100% Joint & Survivor",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "survivorPctBps": 10000,
+            "colaBps": 0
+          }
+        ],
+        "/otherOrdinaryIncome/amount": "60000.00",
+        "/survivorOtherOrdinaryIncome/amount": "60000.00",
+        "/includeYearlySchedule": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/primaryDeathYear": 2027,
+        "/baseline/spouseDeathYear": 2030,
+        "/baseline/widowTaxTransitionYear": 2028,
+        "/baseline/options/0/optionId": "js_100",
+        "/baseline/options/0/cumulativeFederalTax/amount": "23541.00",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "126459.00",
+        "/baseline/options/0/afterTaxPresentValue/amount": "112845.98",
+        "/baseline/options/0/yearlyRows/1/calendarYear": 2027,
+        "/baseline/options/0/yearlyRows/1/filingStatus": "married_joint",
+        "/baseline/options/0/yearlyRows/1/eligibleSeniors": 2,
+        "/baseline/options/0/yearlyRows/1/incrementalFederalTax/amount": "3354.00",
+        "/baseline/options/0/yearlyRows/2/calendarYear": 2028,
+        "/baseline/options/0/yearlyRows/2/filingStatus": "single",
+        "/baseline/options/0/yearlyRows/2/eligibleSeniors": 1,
+        "/baseline/options/0/yearlyRows/2/incrementalFederalTax/amount": "5343.00",
+        "/baseline/options/0/yearlyRows/2/afterTaxCashFlow/amount": "24657.00",
+        "/baseline/options/0/yearlyRows/3/calendarYear": 2029,
+        "/baseline/options/0/yearlyRows/3/filingStatus": "single",
+        "/baseline/options/0/yearlyRows/3/incrementalFederalTax/amount": "5745.00",
+        "/baseline/options/0/yearlyRows/3/afterTaxCashFlow/amount": "24255.00"
+      }
+    },
+    {
+      "id": "case-c1-early-retiree-age56-rule-of-55-true",
+      "omit": [
+        "/spouse",
+        "/longevityPairs",
+        "/survivorOtherOrdinaryIncome",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/birthDate": "1970-08-15",
+        "/primary/deathAge": 85,
+        "/options": [
+          {
+            "id": "single_life",
+            "label": "Single Life",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "1500.00"
+            },
+            "survivorPctBps": 0,
+            "colaBps": 0
+          }
+        ],
+        "/lumpSum/amount": "300000.00",
+        "/includeTaxableCashOut": true,
+        "/separatedAtOrAfterAge55": true,
+        "/otherOrdinaryIncome/amount": "20000.00",
+        "/includeYearlySchedule": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/bestOptionId": "lump_sum_ira_rollover",
+        "/baseline/bestAfterTaxPresentValue/amount": "292957.63",
+        "/baseline/options/0/optionId": "single_life",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "481161.00",
+        "/baseline/options/0/afterTaxPresentValue/amount": "277249.58",
+        "/baseline/options/0/cumulativeEarlyPenalty/amount": "0.00",
+        "/baseline/options/0/lumpSumComparison/preTaxImpliedIrrBps": 431,
+        "/baseline/options/0/lumpSumComparison/iraReplicationReturnBps": 454,
+        "/baseline/options/1/optionId": "lump_sum_ira_rollover",
+        "/baseline/options/1/cumulativeEarlyPenalty/amount": "8123.08",
+        "/baseline/options/1/terminalPretaxBalance/amount": "65317.24",
+        "/baseline/options/1/afterTaxPresentValue/amount": "292957.63",
+        "/baseline/options/1/yearlyRows/0/calendarYear": 2026,
+        "/baseline/options/1/yearlyRows/0/grossCashFlow/amount": "20307.69",
+        "/baseline/options/1/yearlyRows/0/incrementalFederalTax/amount": "2266.92",
+        "/baseline/options/1/yearlyRows/0/earlyWithdrawalPenalty/amount": "2030.77",
+        "/baseline/options/1/yearlyRows/0/afterTaxCashFlow/amount": "16010.00",
+        "/baseline/options/1/yearlyRows/3/calendarYear": 2029,
+        "/baseline/options/1/yearlyRows/3/earlyWithdrawalPenalty/amount": "2030.77",
+        "/baseline/options/1/yearlyRows/4/calendarYear": 2030,
+        "/baseline/options/1/yearlyRows/4/grossCashFlow/amount": "18000.00",
+        "/baseline/options/1/yearlyRows/4/earlyWithdrawalPenalty/amount": "0.00",
+        "/baseline/options/2/optionId": "lump_sum_taxable_cashout",
+        "/baseline/options/2/cashOutDetails/grossLumpSum/amount": "300000.00",
+        "/baseline/options/2/cashOutDetails/incrementalFederalTax/amount": "74744.25",
+        "/baseline/options/2/cashOutDetails/earlyWithdrawalPenalty/amount": "0.00",
+        "/baseline/options/2/cashOutDetails/ruleOf55Applied": true,
+        "/baseline/options/2/cashOutDetails/mandatoryWithholding/amount": "60000.00",
+        "/baseline/options/2/cashOutDetails/taxSettlementAtFiling/amount": "14744.25",
+        "/baseline/options/2/cashOutDetails/netAfterTaxProceeds/amount": "225255.75",
+        "/baseline/options/2/afterTaxPresentValue/amount": "225255.75",
+        "/forecastInputs/status": "available",
+        "/forecastInputs/selectedOptionId": "lump_sum_ira_rollover",
+        "/forecastInputs/lumpSumRolloverIraBalance/amount": "300000.00"
+      }
+    },
+    {
+      "id": "case-c2-early-retiree-age56-rule-of-55-false",
+      "omit": [
+        "/spouse",
+        "/longevityPairs",
+        "/survivorOtherOrdinaryIncome",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/birthDate": "1970-08-15",
+        "/primary/deathAge": 85,
+        "/options": [
+          {
+            "id": "single_life",
+            "label": "Single Life",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "1500.00"
+            },
+            "survivorPctBps": 0,
+            "colaBps": 0
+          }
+        ],
+        "/lumpSum/amount": "300000.00",
+        "/includeTaxableCashOut": true,
+        "/separatedAtOrAfterAge55": false,
+        "/otherOrdinaryIncome/amount": "20000.00",
+        "/includeYearlySchedule": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/bestOptionId": "lump_sum_ira_rollover",
+        "/baseline/bestAfterTaxPresentValue/amount": "292957.63",
+        "/baseline/options/0/optionId": "single_life",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "481161.00",
+        "/baseline/options/0/afterTaxPresentValue/amount": "277249.58",
+        "/baseline/options/0/lumpSumComparison/preTaxImpliedIrrBps": 431,
+        "/baseline/options/0/lumpSumComparison/iraReplicationReturnBps": 454,
+        "/baseline/options/1/optionId": "lump_sum_ira_rollover",
+        "/baseline/options/1/cumulativeEarlyPenalty/amount": "8123.08",
+        "/baseline/options/1/terminalPretaxBalance/amount": "65317.24",
+        "/baseline/options/1/afterTaxPresentValue/amount": "292957.63",
+        "/baseline/options/2/optionId": "lump_sum_taxable_cashout",
+        "/baseline/options/2/cashOutDetails/grossLumpSum/amount": "300000.00",
+        "/baseline/options/2/cashOutDetails/incrementalFederalTax/amount": "74744.25",
+        "/baseline/options/2/cashOutDetails/earlyWithdrawalPenalty/amount": "30000.00",
+        "/baseline/options/2/cashOutDetails/ruleOf55Applied": false,
+        "/baseline/options/2/cashOutDetails/mandatoryWithholding/amount": "60000.00",
+        "/baseline/options/2/cashOutDetails/taxSettlementAtFiling/amount": "44744.25",
+        "/baseline/options/2/cashOutDetails/netAfterTaxProceeds/amount": "195255.75",
+        "/baseline/options/2/afterTaxPresentValue/amount": "195255.75"
+      }
+    },
+    {
+      "id": "case-d-cola-non-round-cents-table2-spousal-rollover",
+      "omit": [
+        "/longevityPairs",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/primary/birthDate": "1953-04-01",
+        "/primary/deathAge": 85,
+        "/spouse/birthDate": "1968-04-01",
+        "/spouse/deathAge": 85,
+        "/options": [
+          {
+            "id": "level_js50",
+            "label": "Level 50% J&S",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "1875.07"
+            },
+            "survivorPctBps": 5000,
+            "colaBps": 0
+          },
+          {
+            "id": "cola_js50",
+            "label": "2.5% COLA 50% J&S",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "1550.07"
+            },
+            "survivorPctBps": 5000,
+            "colaBps": 250
+          }
+        ],
+        "/lumpSum/amount": "250000.03",
+        "/otherOrdinaryIncome/amount": "40000.00",
+        "/survivorOtherOrdinaryIncome/amount": "25000.00",
+        "/includeYearlySchedule": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/primaryRmdStartAge": 73,
+        "/ruleSummary/spouseRmdStartAge": 75,
+        "/actuarialSummary/0/optionId": "level_js50",
+        "/actuarialSummary/0/preTaxActuarialEpv/amount": "312326.27",
+        "/actuarialSummary/1/optionId": "cola_js50",
+        "/actuarialSummary/1/preTaxActuarialEpv/amount": "339288.41",
+        "/baseline/bestOptionId": "cola_js50",
+        "/baseline/bestAfterTaxPresentValue/amount": "280878.33",
+        "/baseline/options/0/optionId": "level_js50",
+        "/baseline/options/0/cumulativePreTaxCashFlow/amount": "461267.22",
+        "/baseline/options/0/cumulativeAfterTaxCashFlow/amount": "412858.23",
+        "/baseline/options/0/afterTaxPresentValue/amount": "268643.14",
+        "/baseline/options/0/afterTaxPvAdvantageVsBest/amount": "-12235.19",
+        "/baseline/options/0/firstYearSurvivorMonthlyGross/amount": "937.54",
+        "/baseline/options/0/firstYearSurvivorAnnualAfterTax/amount": "10011.37",
+        "/baseline/options/1/optionId": "cola_js50",
+        "/baseline/options/1/cumulativePreTaxCashFlow/amount": "511525.36",
+        "/baseline/options/1/cumulativeAfterTaxCashFlow/amount": "456879.50",
+        "/baseline/options/1/afterTaxPresentValue/amount": "280878.33",
+        "/baseline/options/1/afterTaxPvAdvantageVsBest/amount": "0.00",
+        "/baseline/options/1/firstYearSurvivorMonthlyGross/amount": "1068.39",
+        "/baseline/options/1/firstYearSurvivorAnnualAfterTax/amount": "11393.24",
+        "/baseline/options/2/optionId": "lump_sum_ira_rollover",
+        "/baseline/options/2/yearlyRows/0/calendarYear": 2026,
+        "/baseline/options/2/yearlyRows/0/requiredRmd/amount": "8305.65",
+        "/baseline/options/2/yearlyRows/12/calendarYear": 2038,
+        "/baseline/options/2/yearlyRows/12/requiredRmd/amount": "4657.20",
+        "/baseline/options/2/yearlyRows/13/calendarYear": 2039,
+        "/baseline/options/2/yearlyRows/13/requiredRmd/amount": "0.00",
+        "/baseline/options/2/yearlyRows/16/calendarYear": 2042,
+        "/baseline/options/2/yearlyRows/16/requiredRmd/amount": "0.00",
+        "/baseline/options/2/yearlyRows/17/calendarYear": 2043,
+        "/baseline/options/2/yearlyRows/17/requiredRmd/amount": "1628.68",
+        "/forecastInputs/status": "available",
+        "/forecastInputs/selectedOptionId": "cola_js50",
+        "/forecastInputs/guaranteedIncome/mode": "pension",
+        "/forecastInputs/guaranteedIncome/pensionMonthly/amount": "1550.07"
+      }
+    },
+    {
+      "id": "case-e-table4-single-life-epv-parity",
+      "omit": [
+        "/spouse",
+        "/lumpSum",
+        "/includeTaxableCashOut",
+        "/separatedAtOrAfterAge55",
+        "/longevityPairs",
+        "/annualReturnBps",
+        "/terminalPretaxTaxRateBps",
+        "/otherOrdinaryIncome",
+        "/survivorOtherOrdinaryIncome",
+        "/specialCircumstances"
+      ],
+      "changes": {
+        "/options": [
+          {
+            "id": "single_life",
+            "label": "Single Life",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "2400.00"
+            },
+            "survivorPctBps": 0,
+            "colaBps": 0
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/initialFilingStatus": "single",
+        "/ruleSummary/primaryCommencementAge": 65,
+        "/actuarialSummary/0/optionId": "single_life",
+        "/actuarialSummary/0/preTaxActuarialEpv/amount": "400945.61",
+        "/baseline/bestOptionId": "single_life"
+      }
+    },
+    {
+      "id": "case-f1-unsupported-pop-up-provision",
+      "omit": [
+        "/spouse",
+        "/lumpSum",
+        "/includeTaxableCashOut",
+        "/separatedAtOrAfterAge55",
+        "/longevityPairs",
+        "/annualReturnBps",
+        "/discountRateBps",
+        "/inflationBps",
+        "/terminalPretaxTaxRateBps",
+        "/otherOrdinaryIncome",
+        "/survivorOtherOrdinaryIncome",
+        "/includeYearlySchedule"
+      ],
+      "changes": {
+        "/options": [
+          {
+            "id": "single_life",
+            "monthlyBenefit": {
+              "currency": "USD",
+              "amount": "2400.00"
+            }
+          }
+        ],
+        "/specialCircumstances": [
+          "pop_up_provision"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/longevityMatrix": [],
+        "/unsupportedElections/0/code": "pop_up_provision",
+        "/unsupportedElections/0/pointer": "/specialCircumstances/0"
+      }
+    }
+  ]
+}

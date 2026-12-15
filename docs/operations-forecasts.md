@@ -500,6 +500,47 @@ EOF
 
 Over the equal 3-year `$30,000.00` horizon, baseline federal tax is `$72,882.00` (`$24,294.00/yr`). `qcd` ranks #1 with `$7,392.00` tax savings (`$2,464.00/yr` as the `$10,000.00/yr` AGI drop also restores `+$1,200.00/yr` of OBBBA senior deduction), beating `cash_daf_bunching` (`$2,530.00`, after the `$1,000.00` 0.5% AGI floor in Year 1) and `annual_cash` (`$1,320.00`, `$440.00/yr` from the `$2,000.00` IRC §170(p) non-itemizer cash deduction). [2026 OBBBA charitable and IRC §68 statutory rules](invest-retirement-tax.md#compare-charitable-giving-strategies-under-2026-obbba-rules)
 
+## Compare defined-benefit pension elections
+
+Run `planfi ops sample compare-pension-elections | planfi --json ops compare-pension-elections` or call `planning.ComparePensionElections(ctx, req)` to evaluate defined-benefit pension election tiers side by side completely offline without opening or creating `--db` (`domain: "forecast"`, `householdAccess: "read"`). The operation compares `1`–`8` caller-supplied monthly annuity options (Single-Life, Joint-and-Survivor `50%` / `75%` / `100%`, or custom `survivorPctBps` in `0..10000` with optional `colaBps` in `0..1000`), an automatic Traditional IRA direct lump-sum rollover (`lump_sum_ira_rollover` when `lumpSum` is supplied), and an opt-in direct taxable lump-sum cash-out (`lump_sum_taxable_cashout` when `includeTaxableCashOut: true`) across a `1`–`25` cell `(primaryDeathAge, spouseDeathAge)` longevity matrix.
+
+Supply `commencementYear` (`2026`–`2100`), `primary` (`birthDate` in `YYYY-MM-DD`, `deathAge` in `40..120`), and `options[]` (unique non-reserved `id`, optional non-blank `label`, positive `monthlyBenefit` in `USD`, optional `survivorPctBps`, optional `colaBps`). Optional inputs include `spouse` (`birthDate`, `deathAge` in `18..120`), positive `lumpSum`, `includeTaxableCashOut`, `separatedAtOrAfterAge55` (Rule of 55 for direct taxable cash-out only — never exempts IRA draws), `benchmarkOptionId` (defaults to the first annuity option), `longevityPairs[]` (`1`–`25` unique pairs; omits `spouseDeathAge` for single filers and requires it for married couples), integer basis-point rates (`annualReturnBps` default `500`, `discountRateBps` default `400`, `inflationBps` default `0`, `terminalPretaxTaxRateBps` default `2200`), `otherOrdinaryIncome`, `survivorOtherOrdinaryIncome`, `otherOrdinaryIncomeIndexed`, `includeYearlySchedule`, and `specialCircumstances[]`.
+
+Each `complete` response returns `ruleSummary` (`rulesVersion: "2026.7"`, commencement ages, SECURE 2.0 RMD start ages, and IRS Table 4 mortality table metadata), `actuarialSummary[]` (pre-tax IRS Table 4 expected present value `preTaxActuarialEpv` and `actuarialMoneysWorthBps` for every annuity option, strictly invariant across deterministic longevity pairs), `baseline` (evaluated at `(primary.deathAge, spouse.deathAge)`, with per-option `yearlyRows[]` when `includeYearlySchedule: true`), `longevityMatrix[]` (each cell reporting `widowTaxTransitionYear`, `bestOptionId`, `bestAfterTaxPresentValue`, and per-option after-tax cash flows, survivor income floor `firstYearSurvivorMonthlyGross` / `firstYearSurvivorAnnualAfterTax`, per-annuity `lumpSumComparison` with `preTaxImpliedIrrBps`, `iraReplicationReturnBps`, `cumulativePreTaxBreakEvenAge`, `lumpSumDepletionAge`/`Year`, matched-IRA terminal balance/bequest, and `afterTaxPvDeltaVsMatchedIra`, pairwise `breakEvenVsSingleLife`, and `cashOutDetails`), `forecastInputs` (`Plan`-ready `earners`, `lifeEvents`, and either `guaranteedIncome` or `lumpSumRolloverIraBalance` for the baseline winner, or `status: "unavailable"` when taxable cash-out wins), `assumptions[]`, and all five always-disclosed `exclusions[]` (`state_tax`, `itemized_deductions`, `social_security_and_irmaa_interaction`, `unisex_independent_mortality`, `credit_and_pbgc_risk`).
+
+Declared `specialCircumstances[]` (`period_certain_guarantee`, `pop_up_provision`, `non_spousal_beneficiary`, `after_tax_pension_basis`, `sepp_72t_schedule`, `pbgc_guarantee_cap`, `qdro_benefit_split`, `qualifying_surviving_spouse`, `segment_rate_417e_recalculation`) fail closed with `ok: true`, `status: "unsupported"`, `longevityMatrix: []`, omitted `ruleSummary`/`actuarialSummary`/`baseline`/`forecastInputs`/`assumptions`/`exclusions`, and structured `unsupportedElections[]` carrying RFC 6901 pointers. Structural or domain violations (such as unknown keys, reserved option IDs, nonzero `survivorPctBps` without `spouse`, or `includeTaxableCashOut: true` without `lumpSum`) exit `1` with `invalid_input` and an exact `error.pointer`.
+
+```sh
+planfi --json ops schema -compact compare-pension-elections
+planfi ops sample compare-pension-elections | planfi --json ops compare-pension-elections
+```
+
+On the bundled married-couple sample (ages 65 and 63 in 2026, `$400,000.00` lump sum, `$50,000.00` joint / `$35,000.00` survivor other income, `5%` IRA return, `4%` discount, `22%` terminal IRA tax; `single_life` `$2,400.00/mo`, `js_50` `$2,100.00/mo`, `js_100` `$1,900.00/mo`), invariant Table 4 actuarial EPVs are `$400,945.61` (`10024` bps), `$383,450.97` (`9586` bps), and `$376,448.39` (`9411` bps). In baseline cell `(85, 93)` (widow's tax transition in `2047`), `lump_sum_ira_rollover` wins at `$392,460.18` PV (`$50,869.24` terminal after-tax bequest) ahead of `single_life` (`$358,822.49`, `411` bps IRR), `js_100` (`$356,162.99`, `$1,900.00/mo` survivor floor, breaks even vs. single life in `2052` at survivor age `89`), and `js_50` (`$353,844.00`, `$1,050.00/mo` survivor floor). In early-death cell `(72, 72)`, annuity IRRs turn negative (`-1086`, `-992`, `-910` bps) and `lump_sum_ira_rollover` wins at `$355,961.05` PV (`$271,716.55` after-tax bequest); in extreme-longevity cell `(95, 95)`, the matched IRA depletes at age `89` (`2050`) and `single_life` (`603` bps IRR) wins at `$449,763.46` PV (`+$56,854.66` over the matched IRA).
+
+Compare an age-56 early retiree (`1970-08-15`, turning 59½ on `2030-02-15`) weighing a `$1,500.00/mo` single-life annuity, a `$300,000.00` Traditional IRA rollover, and a Rule-of-55 direct taxable cash-out directly via stdin:
+
+```sh
+planfi --json ops compare-pension-elections <<'EOF'
+{
+  "commencementYear": 2026,
+  "primary": {"birthDate": "1970-08-15", "deathAge": 85},
+  "options": [
+    {"id": "single_life", "label": "Single Life", "monthlyBenefit": {"currency": "USD", "amount": "1500.00"}}
+  ],
+  "lumpSum": {"currency": "USD", "amount": "300000.00"},
+  "includeTaxableCashOut": true,
+  "separatedAtOrAfterAge55": true,
+  "annualReturnBps": 500,
+  "discountRateBps": 400,
+  "inflationBps": 0,
+  "otherOrdinaryIncome": {"currency": "USD", "amount": "20000.00"},
+  "includeYearlySchedule": true
+}
+EOF
+```
+
+Even with `separatedAtOrAfterAge55: true`, `lump_sum_ira_rollover` still pays the 10% IRC §72(t) penalty during `2026`–`2029` (`$20,307.69/yr` gross = `$2,266.92` tax + `$2,030.77` penalty + `$16,010.00` net; `$8,123.08` total penalties, raising `iraReplicationReturnBps` from `431` to `454` bps) and wins at `$292,957.63` PV vs. `single_life` (`$277,249.58` PV). Meanwhile `lump_sum_taxable_cashout` receives Rule-of-55 relief (`$0.00` penalty, `$74,744.25` tax, `$60,000.00` 20% withholding, `$14,744.25` filing settlement, `$225,255.75` net proceeds); flipping `separatedAtOrAfterAge55` to `false` adds a `$30,000.00` penalty (`$195,255.75` net proceeds) while leaving `lump_sum_ira_rollover` unchanged to the exact cent. [Widow's tax, Table II/III RMD, IRC §72(t), and Table 4 EPV rules](invest-retirement-tax.md#compare-pension-elections-under-federal-tax-rmd-and-irs-table-4-rules)
+
 ## Read a unified household opportunity brief
 
 Run `planfi --db FILE --json ops household-opportunity-brief` (or call `(*planning.Household).OpportunityBrief(ctx, req)`) to evaluate saved household state inside a single read-only snapshot transaction (`householdAccess: "read"`). Supply Gregorian `asOf` (`YYYY-MM-DD`, 1900–2199) plus optional domain inputs (`cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, and `healthcareBridge`). Live text runs of `planfi review` also render a concise `Household opportunities (as of YYYY-MM-DD)` summary unless `-no-brief` is passed.
