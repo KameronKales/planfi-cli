@@ -1,0 +1,480 @@
+{
+  "id": "compare-charitable-giving-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), Pub. L. 119-21 (OBBBA §§70103, 70111, 70424, 70425), IRC §§68(a), 170(b)/(d)/(p), 408(d)(8), 1(h), 1411, Treas. Reg. §1.170A-10(a)(2), IRS Rev. Proc. 2025-32, IRS Notice 2025-67, and CMS 2027 IRMAA 2-year lookback.",
+  "scope": "Equal-horizon multi-year charitable giving strategy comparison (annual_cash, appreciated_lots, cash_daf_bunching, appreciated_lots_daf_bunching, qcd) covering 2026 OBBBA charitable rules (0.5% AGI floor, IRC §170(d)(1)(C) floor rescue, IRC §170(p) non-itemizer cash cap vs. DAF exclusion, IRC §68(a) 2/37 top-bracket cap), IRC §170 30% appreciated-property ceiling and Treas. Reg. §1.170A-10(a)(2) off-year carryforward consumption, OBBBA enhanced senior deduction restoration, 2-year Medicare IRMAA cliff avoidance via QCD, and fail-closed unsupported tax treatments.",
+  "authority": [
+    "Pub. L. 119-21 §70424 / IRC §170(p) (2026+ unindexed non-itemizer cash charitable deduction: $1,000 single / $2,000 MFJ; public charities only, $0 for DAFs and non-cash property), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "Pub. L. 119-21 §70425 / IRC §170(b)(1)(I) & §170(d)(1)(C) (2026+ 0.5% AGI itemized charitable floor and ceiling-triggered carryforward rescue), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "IRC §170(b)(1)(G), §170(b)(1)(C), §170(d)(1) & Treas. Reg. §1.170A-10(a)(2) (60% cash / 30% LTCG property AGI ceilings, 5-year carryforward, and off-year standard-deduction carryforward consumption), https://www.law.cornell.edu/uscode/text/26/170",
+    "Pub. L. 119-21 §70111 / IRC §68(a) (2026+ 2/37 itemized deduction reduction capping 37%-bracket tax benefit at 35%), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "Pub. L. 119-21 §70103 / IRC §151(d)(5)(C) (2025–2028 $6,000 enhanced senior deduction per eligible age-65+ filer with 6% MAGI phaseout above $75,000 single / $150,000 MFJ), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "IRC §408(d)(8) & IRS Notice 2025-67 (2026 $111,000 per-owner QCD exclusion and RMD offset at age 70½+), https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRS Rev. Proc. 2025-32 §4.01 (2026 federal ordinary/LTCG brackets and standard/aged deductions), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "CMS 2027 Medicare Part B/D IRMAA schedule frozen for 2028 two-year lookback ($112,000.00 single tier 1 ceiling; $1,189.20 annual tier 1 surcharge), https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles"
+  ],
+  "assumptions": "Synthetic 2026+ U.S. households with inflationBps=0, exact integer-cent arithmetic, and equal total charitable gift value across all eligible strategies over the modeled horizon.",
+  "units": "Nominal USD formatted to cents; rates in integer basis points; single final half-away-from-zero cent rounding.",
+  "derivation": "Case A (3-yr MFJ retiree, both age 73, $200k ordinary incl. $18,867.92 RMD from $500k IRA, $18k other itemized, $10k/yr giving, 0 Medicare enrollees): baseline std+aged $35,500 + senior $6,000 = $41,500 -> $158,500 taxable -> $24,294.00/yr ($72,882.00 3-yr). annual_cash takes std + $2,000 §170(p) -> $440/yr ($1,320.00). cash_daf_bunching gives $30k in Yr1 (0.5% floor $1,000, $29k allowed + $18k other = $47k itemized -> +$11,500 vs std -> $2,530.00 savings; off-years $0). qcd excludes $10k/yr from MAGI ($190k), restoring +$1,200/yr senior deduction ($7,200) -> $11,200 * 22% = $2,464.00/yr ($7,392.00 3-yr, 2464 bps), beating cash_daf_bunching by 2.92x. Case B (Single age 40, $100k ordinary, $0 other itemized, $1,500/yr): base tax $13,170.00/yr (std $16,100); 1-yr annual_cash caps §170(p) at $1,000 -> $220.00 savings (cash_daf_bunching ineligible: horizon_too_short_for_bunching); 2-yr control gives annual_cash $440.00 while 2-yr bunched $3,000 DAF gets $0.00 §170(p) and $0.00 savings. Case C (1-yr MFJ age 50, $900k ordinary, $40k other itemized, $50k gift, VOO lot $50k FMV/$10k basis): baseline §68 reduction round(2*40000/37) = $2,162.16 -> $37,837.84 allowed -> tax $241,164.50; annual_cash 0.5% floor $4,500 -> $45,500 allowed char -> $85,500 gross itemized, §68 reduction round(2*85500/37) = $4,621.62 -> tax $225,239.50 -> $15,925.00 savings (= $45,500 * 35.00% exact); appreciated_lots adds $8,000.00 LTCG (20%) + $1,520.00 NIIT (3.8%) = $9,520.00 avoided -> $25,445.00 total benefit (5089 bps, $24,555.00 net cost). Case D (2-yr Single age 45, $200k ordinary, $15k other itemized, $35k/yr = $70k bunched LTCG lot $20k basis): base tax $36,734.00/yr; Yr1 0.5% floor $1,000, 30% cap $60,000, excess $9,000 rescues $1,000 floor under §170(d)(1)(C) -> $10,000 carryforward, Yr1 currentTaxSavings $14,136.00 + $9,400.00 avoided LTCG/NIIT ($7,500 + $1,900); Yr2 $10k CF + $15k other = $25k itemized -> $2,136.00 savings, $0 ending CF ($25,672.00 total). Adjacent standard-deduction control (otherItemized=$0): Yr1 currentTaxSavings $10,536.00, Yr2 takes $16,100 std and Treas. Reg. §1.170A-10(a)(2) consumes $10,000 CF without benefit ($0 Yr2 savings, $0 ending CF). Adjacent no-rescue control (annualGiving=$30k -> $60k bunched lot): post-floor $59k <= $60k 30% cap -> $0 carryforward, $1,000 floor permanently lost. Case E1 (1-yr Single age 73, $115k ordinary incl. $10k RMD from $265k IRA, $5k gift, 1 Medicare enrollee, frozen_2027): base tax $15,227.00 + $1,189.20 2028 IRMAA (MAGI $115k > $112k); $5k QCD drops MAGI to $110k (Tier 0, $0 IRMAA) and restores +$300 senior ded ($3,900) -> $1,166.00 tax savings + $1,189.20 IRMAA savings = $2,355.20 total (4710 bps). Unsupported treatment check: requiredTaxTreatments=['state_tax'] returns status='unsupported' with empty strategies.",
+  "command": [
+    "ops",
+    "compare-charitable-giving"
+  ],
+  "input": {
+    "firstCalendarYear": 2026,
+    "years": 3,
+    "bunchYears": 3,
+    "filingStatus": "married_joint",
+    "taxpayerBirthDates": [
+      "1953-06-15",
+      "1953-06-15"
+    ],
+    "annualGiving": {
+      "currency": "USD",
+      "amount": "10000.00"
+    },
+    "ordinaryIncome": {
+      "currency": "USD",
+      "amount": "200000.00"
+    },
+    "otherItemizedDeductions": {
+      "currency": "USD",
+      "amount": "18000.00"
+    },
+    "irmaaIndexing": "frozen_2027",
+    "medicareEnrollees": 0,
+    "includeRmdInOrdinaryIncome": true,
+    "appreciatedLots": [],
+    "traditionalIras": [
+      {
+        "id": "ira-a",
+        "ownerBirthDate": "1953-06-15",
+        "priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "500000.00"
+        }
+      }
+    ],
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "case-a-equal-horizon-qcd-vs-daf-bunching",
+      "omit": [
+        "/irmaaIndexing",
+        "/appreciatedLots",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/years": 3,
+        "/bunchYears": 3,
+        "/totalCharitableTarget/amount": "30000.00",
+        "/rulesBasis/rulesVersion": "2026.7",
+        "/rulesBasis/irmaaBasis": "not_applicable",
+        "/baseline/totalFederalTax/amount": "72882.00",
+        "/baseline/totalIrmaaSurcharge/amount": "0.00",
+        "/baseline/years/0/rmdRequired/amount": "18867.92",
+        "/baseline/years/0/totalFederalTax/amount": "24294.00",
+        "/recommendedStrategy": "qcd",
+        "/strategies/0/strategy": "qcd",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/totalCharitableGiving/amount": "30000.00",
+        "/strategies/0/totalQcdGiven/amount": "30000.00",
+        "/strategies/0/currentTaxSavings/amount": "7392.00",
+        "/strategies/0/totalTaxBenefit/amount": "7392.00",
+        "/strategies/0/netAfterTaxCost/amount": "22608.00",
+        "/strategies/0/effectiveTaxSavingsRateBps": 2464,
+        "/strategies/0/years/0/agi/amount": "190000.00",
+        "/strategies/0/years/0/seniorEnhancedDeduction/amount": "7200.00",
+        "/strategies/0/years/0/qcdAppliedToRmd/amount": "10000.00",
+        "/strategies/0/years/0/currentTaxSavings/amount": "2464.00",
+        "/strategies/1/strategy": "cash_daf_bunching",
+        "/strategies/1/eligible": true,
+        "/strategies/1/rank": 2,
+        "/strategies/1/currentTaxSavings/amount": "2530.00",
+        "/strategies/1/totalTaxBenefit/amount": "2530.00",
+        "/strategies/1/totalFloorDisallowed/amount": "1000.00",
+        "/strategies/1/totalFloorPermanentlyLost/amount": "1000.00",
+        "/strategies/1/years/0/itemizedCharitableAllowed/amount": "29000.00",
+        "/strategies/1/years/0/currentTaxSavings/amount": "2530.00",
+        "/strategies/1/years/1/currentTaxSavings/amount": "0.00",
+        "/strategies/2/strategy": "annual_cash",
+        "/strategies/2/eligible": true,
+        "/strategies/2/rank": 3,
+        "/strategies/2/currentTaxSavings/amount": "1320.00",
+        "/strategies/2/years/0/nonItemizerCashDeduction/amount": "2000.00",
+        "/strategies/2/years/0/currentTaxSavings/amount": "440.00"
+      }
+    },
+    {
+      "id": "case-b-non-itemizer-cash-cap-1yr",
+      "omit": [
+        "/bunchYears",
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/appreciatedLots",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 1,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1986-06-15"
+        ],
+        "/annualGiving/amount": "1500.00",
+        "/ordinaryIncome/amount": "100000.00",
+        "/otherItemizedDeductions/amount": "0.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/totalFederalTax/amount": "13170.00",
+        "/recommendedStrategy": "annual_cash",
+        "/strategies/0/strategy": "annual_cash",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/currentTaxSavings/amount": "220.00",
+        "/strategies/0/netAfterTaxCost/amount": "1280.00",
+        "/strategies/0/years/0/deductionMethod": "standard",
+        "/strategies/0/years/0/nonItemizerCashDeduction/amount": "1000.00",
+        "/strategies/4/strategy": "cash_daf_bunching",
+        "/strategies/4/eligible": false,
+        "/strategies/4/ineligibleReason": "horizon_too_short_for_bunching"
+      }
+    },
+    {
+      "id": "case-b-non-itemizer-daf-exclusion-2yr",
+      "omit": [
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/appreciatedLots",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 2,
+        "/bunchYears": 2,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1986-06-15"
+        ],
+        "/annualGiving/amount": "1500.00",
+        "/ordinaryIncome/amount": "100000.00",
+        "/otherItemizedDeductions/amount": "0.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/totalFederalTax/amount": "26340.00",
+        "/recommendedStrategy": "annual_cash",
+        "/strategies/0/strategy": "annual_cash",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/currentTaxSavings/amount": "440.00",
+        "/strategies/0/years/0/nonItemizerCashDeduction/amount": "1000.00",
+        "/strategies/1/strategy": "cash_daf_bunching",
+        "/strategies/1/eligible": true,
+        "/strategies/1/rank": 2,
+        "/strategies/1/currentTaxSavings/amount": "0.00",
+        "/strategies/1/totalTaxBenefit/amount": "0.00",
+        "/strategies/1/years/0/deductionMethod": "standard",
+        "/strategies/1/years/0/nonItemizerCashDeduction/amount": "0.00"
+      }
+    },
+    {
+      "id": "case-c-top-bracket-section68-and-appreciated-lots",
+      "omit": [
+        "/bunchYears",
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 1,
+        "/taxpayerBirthDates": [
+          "1976-05-01",
+          "1976-08-01"
+        ],
+        "/annualGiving/amount": "50000.00",
+        "/ordinaryIncome/amount": "900000.00",
+        "/otherItemizedDeductions/amount": "40000.00",
+        "/appreciatedLots": [
+          {
+            "id": "lot-c",
+            "symbol": "VOO",
+            "acquired": "2021-03-01",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "50000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/years/0/deductionMethod": "itemized",
+        "/baseline/years/0/section68Reduction/amount": "2162.16",
+        "/baseline/years/0/totalDeductionApplied/amount": "37837.84",
+        "/baseline/years/0/totalFederalTax/amount": "241164.50",
+        "/recommendedStrategy": "appreciated_lots",
+        "/strategies/0/strategy": "appreciated_lots",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/currentTaxSavings/amount": "15925.00",
+        "/strategies/0/avoidedCapitalGainsTax/amount": "9520.00",
+        "/strategies/0/totalTaxBenefit/amount": "25445.00",
+        "/strategies/0/netAfterTaxCost/amount": "24555.00",
+        "/strategies/0/effectiveTaxSavingsRateBps": 5089,
+        "/strategies/0/years/0/agiFloorAmount/amount": "4500.00",
+        "/strategies/0/years/0/itemizedCharitableAllowed/amount": "45500.00",
+        "/strategies/0/years/0/section68Reduction/amount": "4621.62",
+        "/strategies/0/years/0/totalFederalTax/amount": "225239.50",
+        "/strategies/1/strategy": "annual_cash",
+        "/strategies/1/eligible": true,
+        "/strategies/1/rank": 2,
+        "/strategies/1/currentTaxSavings/amount": "15925.00",
+        "/strategies/1/avoidedCapitalGainsTax/amount": "0.00",
+        "/strategies/1/totalTaxBenefit/amount": "15925.00",
+        "/strategies/1/totalFloorDisallowed/amount": "4500.00",
+        "/strategies/1/totalFloorPermanentlyLost/amount": "4500.00",
+        "/strategies/1/years/0/section68Reduction/amount": "4621.62",
+        "/strategies/1/years/0/totalFederalTax/amount": "225239.50"
+      }
+    },
+    {
+      "id": "case-d-30pct-cap-floor-rescue-carryforward",
+      "omit": [
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 2,
+        "/bunchYears": 2,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1981-04-10"
+        ],
+        "/annualGiving/amount": "35000.00",
+        "/ordinaryIncome/amount": "200000.00",
+        "/otherItemizedDeductions/amount": "15000.00",
+        "/appreciatedLots": [
+          {
+            "id": "lot-d",
+            "symbol": "VTI",
+            "acquired": "2020-01-02",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "70000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/baseline/years/0/totalFederalTax/amount": "36734.00",
+        "/baseline/years/1/totalFederalTax/amount": "36734.00",
+        "/recommendedStrategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/strategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/totalFloorDisallowed/amount": "1000.00",
+        "/strategies/0/totalFloorPermanentlyLost/amount": "0.00",
+        "/strategies/0/carryforwardConsumedWithoutBenefit/amount": "0.00",
+        "/strategies/0/endingLtcgLotCarryforward/amount": "0.00",
+        "/strategies/0/currentTaxSavings/amount": "16272.00",
+        "/strategies/0/avoidedCapitalGainsTax/amount": "9400.00",
+        "/strategies/0/totalTaxBenefit/amount": "25672.00",
+        "/strategies/0/years/0/agiFloorAmount/amount": "1000.00",
+        "/strategies/0/years/0/itemizedCharitableAllowed/amount": "60000.00",
+        "/strategies/0/years/0/carryforwardGenerated/amount": "10000.00",
+        "/strategies/0/years/0/currentTaxSavings/amount": "14136.00",
+        "/strategies/0/years/1/deductionMethod": "itemized",
+        "/strategies/0/years/1/carryforwardUsed/amount": "10000.00",
+        "/strategies/0/years/1/carryforwardConsumedWithoutBenefit/amount": "0.00",
+        "/strategies/0/years/1/currentTaxSavings/amount": "2136.00"
+      }
+    },
+    {
+      "id": "case-d-off-year-standard-deduction-carryforward-control",
+      "omit": [
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 2,
+        "/bunchYears": 2,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1981-04-10"
+        ],
+        "/annualGiving/amount": "35000.00",
+        "/ordinaryIncome/amount": "200000.00",
+        "/otherItemizedDeductions/amount": "0.00",
+        "/appreciatedLots": [
+          {
+            "id": "lot-d",
+            "symbol": "VTI",
+            "acquired": "2020-01-02",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "70000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/recommendedStrategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/strategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/totalFloorDisallowed/amount": "1000.00",
+        "/strategies/0/totalFloorPermanentlyLost/amount": "0.00",
+        "/strategies/0/carryforwardConsumedWithoutBenefit/amount": "10000.00",
+        "/strategies/0/endingLtcgLotCarryforward/amount": "0.00",
+        "/strategies/0/currentTaxSavings/amount": "10536.00",
+        "/strategies/0/years/0/carryforwardGenerated/amount": "10000.00",
+        "/strategies/0/years/0/currentTaxSavings/amount": "10536.00",
+        "/strategies/0/years/1/deductionMethod": "standard",
+        "/strategies/0/years/1/carryforwardUsed/amount": "0.00",
+        "/strategies/0/years/1/carryforwardConsumedWithoutBenefit/amount": "10000.00",
+        "/strategies/0/years/1/currentTaxSavings/amount": "0.00"
+      }
+    },
+    {
+      "id": "case-d-no-floor-rescue-below-30pct-cap-control",
+      "omit": [
+        "/irmaaIndexing",
+        "/medicareEnrollees",
+        "/includeRmdInOrdinaryIncome",
+        "/traditionalIras",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 2,
+        "/bunchYears": 2,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1981-04-10"
+        ],
+        "/annualGiving/amount": "30000.00",
+        "/ordinaryIncome/amount": "200000.00",
+        "/otherItemizedDeductions/amount": "15000.00",
+        "/appreciatedLots": [
+          {
+            "id": "lot-d",
+            "symbol": "VTI",
+            "acquired": "2020-01-02",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "70000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/recommendedStrategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/strategy": "appreciated_lots_daf_bunching",
+        "/strategies/0/totalFloorDisallowed/amount": "1000.00",
+        "/strategies/0/totalFloorPermanentlyLost/amount": "1000.00",
+        "/strategies/0/endingLtcgLotCarryforward/amount": "0.00",
+        "/strategies/0/years/0/itemizedCharitableAllowed/amount": "59000.00",
+        "/strategies/0/years/0/carryforwardGenerated/amount": "0.00"
+      }
+    },
+    {
+      "id": "case-e1-qcd-2yr-medicare-irmaa-cliff-avoidance",
+      "omit": [
+        "/bunchYears",
+        "/appreciatedLots",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 1,
+        "/filingStatus": "single",
+        "/taxpayerBirthDates": [
+          "1953-01-15"
+        ],
+        "/annualGiving/amount": "5000.00",
+        "/ordinaryIncome/amount": "115000.00",
+        "/otherItemizedDeductions/amount": "0.00",
+        "/medicareEnrollees": 1,
+        "/traditionalIras": [
+          {
+            "id": "ira-e1",
+            "ownerBirthDate": "1953-01-15",
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "265000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesBasis/irmaaBasis": "frozen_CMS_2027",
+        "/baseline/totalFederalTax/amount": "15227.00",
+        "/baseline/totalIrmaaSurcharge/amount": "1189.20",
+        "/baseline/totalCombinedCost/amount": "16416.20",
+        "/baseline/years/0/irmaaPremiumYear": 2028,
+        "/recommendedStrategy": "qcd",
+        "/strategies/0/strategy": "qcd",
+        "/strategies/0/eligible": true,
+        "/strategies/0/rank": 1,
+        "/strategies/0/currentTaxSavings/amount": "1166.00",
+        "/strategies/0/irmaaSavings/amount": "1189.20",
+        "/strategies/0/totalTaxBenefit/amount": "2355.20",
+        "/strategies/0/netAfterTaxCost/amount": "2644.80",
+        "/strategies/0/effectiveTaxSavingsRateBps": 4710,
+        "/strategies/0/years/0/agi/amount": "110000.00",
+        "/strategies/0/years/0/seniorEnhancedDeduction/amount": "3900.00",
+        "/strategies/0/years/0/irmaaSurcharge/amount": "0.00"
+      }
+    },
+    {
+      "id": "unsupported-state-tax-treatment",
+      "omit": [
+        "/irmaaIndexing",
+        "/appreciatedLots"
+      ],
+      "changes": {
+        "/requiredTaxTreatments": [
+          "state_tax"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/strategies": [],
+        "/unsupportedElections/0/code": "state_tax",
+        "/unsupportedElections/0/pointer": "/requiredTaxTreatments/0"
+      }
+    }
+  ]
+}
