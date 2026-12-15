@@ -182,6 +182,7 @@ docs/invest-calculators.md
 docs/invest-retirement-tax.md
 docs/invest-roth-workplace.md
 docs/market-data.md
+docs/mission.md
 docs/operations.md
 docs/operations-brokerage.md
 docs/operations-budget.md

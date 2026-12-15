@@ -79,6 +79,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | A subprocess example and the JSON contract | [App integration](integration.md) · [Multi-domain household sync](household-sync.md) |
 | Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |
+| Product direction, ranked pillars and prioritization | [Product North Star](mission.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 
