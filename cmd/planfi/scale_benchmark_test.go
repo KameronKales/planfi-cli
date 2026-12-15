@@ -716,6 +716,9 @@ func scaleOpportunityBriefRequest(tb testing.TB) planning.OpportunityBriefReques
 }
 
 func TestScaleHouseholdSmoke(t *testing.T) {
+	if testing.Short() {
+		t.Skip("10-year SQLite household scale test")
+	}
 	ctx := context.Background()
 	seedStart := time.Now()
 	dbPath, h := seedScaleHousehold(t)

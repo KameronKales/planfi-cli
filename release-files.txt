@@ -358,6 +358,7 @@ internal/budget/envelope.go
 internal/budget/posting_allocations.go
 internal/budget/statement.go
 internal/budget/store.go
+internal/budget/store_batch_test.go
 internal/budget/transfer.go
 internal/cli/mode.go
 internal/cli/suggest.go

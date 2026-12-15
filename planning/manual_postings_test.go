@@ -3,7 +3,9 @@ package planning_test
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/household"
@@ -357,5 +359,46 @@ func TestManualPostingAndBillOverrideFlows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestImportBankStatementRollsBackAfterFirstPosting(t *testing.T) {
+	ctx := t.Context()
+	base := memory.New()
+	// The first posting writes the inception, record and audit event.
+	wrapped := &failNthPutStore{Store: base, failAt: 4}
+	h, err := planning.WithStore(wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	data, err := os.ReadFile(filepath.Join("..", "examples", "bank-statement.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req planning.BankStatementRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ImportBankStatement(ctx, req); err == nil || !strings.Contains(err.Error(), "injected mid-transaction write failure") {
+		t.Fatalf("expected injected failure on second posting, got %v", err)
+	}
+	err = base.View(ctx, func(tx household.Reader) error {
+		for _, name := range []string{"v1/start", "v1/budget", "v1/history"} {
+			rows, err := tx.Scan(name, household.ScanOptions{})
+			if err != nil || len(rows) != 0 {
+				t.Fatalf("rollback left %d rows in %s, error %v", len(rows), name, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped.failAt = 0
+	result, err := h.ImportBankStatement(ctx, req)
+	if err != nil || !result.Ready || len(result.Rows) != 2 {
+		t.Fatalf("retry: result=%+v, err=%v", result, err)
 	}
 }

@@ -2,11 +2,8 @@
 "planfi-cli": patch
 ---
 
-Add deterministic 10-year synthetic SQLite household scale benchmarks (`BenchmarkScale*`) and a regression smoke test (`TestScaleHouseholdSmoke`) covering `verify-household`, `household-state`, `budget-month`, `bill-variance`, `household-opportunity-brief`, and `planfi review --html`, and remove quadratic bottlenecks uncovered at 10-year scale:
+Bank postings, statement references, corrections, bank balances, and reconciliation closes no longer count toward the 1,000-record Budget limit. Households with years of imported statements can now add Budget records up to the ordinary limit and continue importing bank rows after reaching it.
 
-- Exclude multi-year bank ledger records (`@bank/*`, `@bank-*`) from the 1,000-record Budget schedule cap and its per-insert full-table scan in `internal/budget/store.go`, and amortize audit-sequence lookups across multi-row `ImportBankStatement` writes via `budget.NewBankBatch`.
-- Pre-bucket bank postings and transfers by `YYYY-MM` in `internal/budget/plan.go` so 120-month `forecast()` runs in `O(M + B)` instead of `O(M * B)`, and short-circuit `availability()` when no credit cards exist.
-- Pre-index scheduled postings and pre-parse dates/lowercase names in `planning/bill_variance.go` (`billVarianceRangeWithPlan`).
-- Cache prepared SQLite statements per transaction in `internal/storage/sql_records.go`.
+Speed up statement imports, multi-month cash forecasts and bill variance lookups. Add six benchmarks and a scale regression test against a temporary SQLite household with 10 years of history.
 
-Calculation impact: None. All optimizations are strictly behavior-preserving, verified by `go test ./...`, `go test -race ./internal/budget ./planning`, and the financial conformance suite (`examples/financial-cases/check_conformance.py`).
+Calculation impact: For previously accepted households, forecast amounts and card commitments are unchanged. The expanded limit allows calculations over larger bank histories.

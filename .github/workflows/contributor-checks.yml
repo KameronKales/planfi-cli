@@ -118,7 +118,7 @@ jobs:
           overwrite: true
           if-no-files-found: warn
       - name: Run race detector on storage, household, planning, CLI, cmd and MCP
-        run: go test -race -count=1 ./internal/storage ./household/... ./planning/... ./cli/... ./cmd/planfi/... ./internal/mcp/...
+        run: go test -short -race -count=1 ./internal/storage ./household/... ./planning/... ./cli/... ./cmd/planfi/... ./internal/mcp/...
       - name: Verify golden SQLite upgrade and receipt replay corpus
         run: go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'
       - name: Run the two-household developer example

@@ -163,6 +163,8 @@ Schema version 8 retains investment statement revisions and actual account cash 
 
 PlanFi includes a deterministic 10-year synthetic SQLite household suite in `cmd/planfi/scale_benchmark_test.go` (isolated inside `t.TempDir()`, never touching a real household database) to catch `O(N^2)` loops, full-table scans, and heap-allocation spikes across multi-year household history on laptops and single-board computers.
 
+The 1,000-record Budget limit excludes bank postings, statement references, corrections, bank balances, and reconciliation closes. Households can continue importing statements after reaching the limit on ordinary Budget records.
+
 ### Synthetic 10-year household shape
 
 The generator (`seedScaleHousehold`) populates a temporary SQLite store through public `planning.Household` APIs using fixed evaluation date `2026-06-15` (opening cash anchored at `2016-08-01` so the 120-month cash horizon covers `2026-06` and the 30-day lookahead through `2026-07-31`):
@@ -174,7 +176,7 @@ The generator (`seedScaleHousehold`) populates a temporary SQLite store through 
 
 ### Running the scale smoke test and benchmarks
 
-Run the CI regression smoke test (which verifies non-degenerate outputs across all six core read paths and enforces latency and heap-allocation ceilings):
+Short-mode runs (`go test -short`) skip the scale smoke test before creating its database. CI runs it in the coverage pass and skips it in the repeated race pass. To run all six read paths with latency and allocation checks, use the following command.
 
 ```sh
 go test -count=1 -v ./cmd/planfi -run '^TestScaleHousehold'
