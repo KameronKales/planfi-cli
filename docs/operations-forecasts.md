@@ -455,6 +455,51 @@ planfi --json ops compare-healthcare-bridge examples/compare-healthcare-bridge.j
 
 On [compare-healthcare-bridge.json](../examples/compare-healthcare-bridge.json) (single California household, 24-month bridge `2026-01`..`2028-01` under `freeze_2026`, `$45,000.00` ordinary income, `$1,221.30/mo` SLCSP and enrollment, `$800.00/mo` 18-month COBRA, `$25,000.00` opening cash), `aca_immediate` totals `$8,604.00` net premium (`$9,956.00` ending cash, `$4,043.70` lowest cash in `2027-11`) versus `$16,551.00` for `cobra_first` (`$2,009.00` ending cash, `$1,273.50` lowest cash in `2027-11`), saving `$7,947.00` with `aca_immediate`. An extra `+$1,000.00` of ordinary income at `$45,000.00` incurs `3030` bps combined (`1200` bps federal tax + `1830` bps ACA phase-out surtax, `+$303.00`), while raising baseline income to `$70,000.00` (`>400%` FPL) flips the lower-cost strategy to `cobra_first` by `$7,583.40`. [Marketplace coverage rules](invest-retirement-tax.md#model-federal-marketplace-premium-credits-in-2026)
 
+## Compare multi-year charitable giving strategies
+
+Run `planfi ops sample compare-charitable-giving | planfi --json ops compare-charitable-giving` or call `planning.CompareCharitableGiving(ctx, req)` (inline, offline with no database) or `(*planning.Household).CompareCharitableGiving(ctx, req)` (with `--db FILE`, `householdAccess: "read"`) to compare up to five charitable giving strategies side by side over an identical multi-year horizon (`1`–`10` calendar years, starting in `2026` or later): `annual_cash`, `appreciated_lots`, `cash_daf_bunching`, `appreciated_lots_daf_bunching`, and `qcd`. Every eligible strategy delivers the same `totalCharitableTarget` over the horizon so multi-year Donor-Advised Fund (DAF) bunching, appreciated-lot gifting, and annual Qualified Charitable Distributions (QCDs) are ranked on an equal footing.
+
+Supply `firstCalendarYear` (`>= 2026`), `years` (`1`–`10`), positive `annualGiving`, nonnegative `ordinaryIncome`, and `filingStatus` (`single`, `married_joint`, `married_separate`, or `head_of_household`, unless hydrated from `scenarioId`). Optional fields cover `bunchYears` (`2`..`years`; defaults to `years`, or `2` when `years == 1` which marks bunching strategies `horizon_too_short_for_bunching`), `taxpayerBirthDates` (`YYYY-MM-DD`, needed for age-65+ standard/senior deductions, age-70½ QCDs, and automatic Medicare enrollee derivation), `longTermCapitalGains`, `otherNetInvestmentIncome`, `socialSecurityBenefits`, `stateAndLocalTaxesPaid`, `otherItemizedDeductions`, `priorCashCarryforward`, `priorLtcgLotCarryforward`, inflation and IRMAA settings (`inflationBps`, `givingInflationBps`, `incomeInflationBps`, `healthcareInflationBps`, `irmaaIndexing`: `"projected_indexed"` default or `"frozen_2027"`, `medicareEnrollees`), inline `appreciatedLots`, inline `traditionalIras` with `includeRmdInOrdinaryIncome` (`false` default adds computed RMDs to baseline `ordinaryIncome`; `true` treats `ordinaryIncome` as already including year-1 RMD), and `requiredTaxTreatments`.
+
+To hydrate open long-term (`> 1 year` held) appreciated taxable brokerage lots, saved Traditional IRAs, or scenario birth/filing context from a saved household in one read-only snapshot (`--db FILE`), pass `asOf` (`YYYY-MM-DD`) with `includeHouseholdBrokerageLots: true` (or `brokerageAccountIds`), `iraAccountIds`, and/or `scenarioId`. Inline `appreciatedLots` and household brokerage hydration are mutually exclusive to prevent double-counting lots. When household brokerage hydration runs, `householdValuation` reports `valuationStatus` (`"complete"` or `"incomplete"`), `eligibleAppreciatedFmv` (with `status: "unknown"` whenever an open taxable lot lacks a same-day `asOf` saved quote or cost basis), `hydratedIraCount`, and structured `diagnostics[]`.
+
+Each `complete` response returns `rulesBasis` (including `rulesVersion: "2026.7"`), `baseline` (no-giving federal tax and 2-year Medicare IRMAA schedule), `recommendedStrategy`, and deterministically ranked `strategies[]` (eligible strategies ranked by `totalTaxBenefit` descending, then `currentTaxSavings + irmaaSavings`, then canonical tie-breaker; ineligible strategies follow with `ineligibleReason` and omitted `rank`). Every eligible strategy satisfies `totalTaxBenefit == currentTaxSavings + irmaaSavings + avoidedCapitalGainsTax + avoidedEmbeddedIraTax`, `netAfterTaxCost == totalCharitableGiving - totalTaxBenefit`, and `totalCharitableGiving == totalCharitableTarget`, with per-year `agiFloorAmount`, `itemizedCharitableAllowed`, `section68Reduction`, `nonItemizerCashDeduction`, `seniorEnhancedDeduction`, `carryforwardUsed`, `carryforwardConsumedWithoutBenefit`, `carryforwardGenerated`, and `selectedLots`. Unsupported statutory elections in `requiredTaxTreatments` (`state_tax`, `private_foundation`, `short_term_appreciated_property`, `post_70_5_deduction_offset`, `split_interest_qcd`) or positive Social Security / Medicare IRMAA on `married_separate` or `head_of_household` return `ok: true` with `status: "unsupported"`, empty `strategies: []`, omitted `baseline` and `recommendedStrategy`, and structured `unsupportedElections[]`.
+
+```sh
+planfi --json ops schema -compact compare-charitable-giving
+planfi ops sample compare-charitable-giving | planfi --json ops compare-charitable-giving
+```
+
+On the bundled 3-year married-filing-jointly sample (`$15,000.00/yr` target = `$45,000.00`, `$180,000.00` pre-RMD ordinary income, `$20,000.00` SALT, `$10,000.00` other itemized, `$60,000.00` `VTI` lot with `$20,000.00` basis, `$500,000.00` Traditional IRA), baseline 3-year federal tax is `$73,264.24` (`$0.00` IRMAA). `appreciated_lots_daf_bunching` ranks #1 with `$12,970.43` total tax benefit (`$8,470.43` current tax savings + `$4,500.00` avoided LTCG, `$32,029.57` net after-tax cost, `2882` bps), ahead of `qcd` (`$11,088.00`, `2464` bps), `appreciated_lots` (`$10,108.29`), `cash_daf_bunching` (`$8,470.43`), and `annual_cash` (`$5,608.29`).
+
+Compare a 3-year married retiree household (both age 73, `$200,000.00` ordinary income including RMD, `$18,000.00` other itemized, `$10,000.00/yr` giving) directly via stdin:
+
+```sh
+planfi --json ops compare-charitable-giving <<'EOF'
+{
+  "firstCalendarYear": 2026,
+  "years": 3,
+  "bunchYears": 3,
+  "filingStatus": "married_joint",
+  "taxpayerBirthDates": ["1953-06-15", "1953-06-15"],
+  "annualGiving": {"currency": "USD", "amount": "10000.00"},
+  "ordinaryIncome": {"currency": "USD", "amount": "200000.00"},
+  "otherItemizedDeductions": {"currency": "USD", "amount": "18000.00"},
+  "medicareEnrollees": 0,
+  "includeRmdInOrdinaryIncome": true,
+  "traditionalIras": [
+    {
+      "id": "ira-a",
+      "ownerBirthDate": "1953-06-15",
+      "priorDecemberBalance": {"currency": "USD", "amount": "500000.00"}
+    }
+  ]
+}
+EOF
+```
+
+Over the equal 3-year `$30,000.00` horizon, baseline federal tax is `$72,882.00` (`$24,294.00/yr`). `qcd` ranks #1 with `$7,392.00` tax savings (`$2,464.00/yr` as the `$10,000.00/yr` AGI drop also restores `+$1,200.00/yr` of OBBBA senior deduction), beating `cash_daf_bunching` (`$2,530.00`, after the `$1,000.00` 0.5% AGI floor in Year 1) and `annual_cash` (`$1,320.00`, `$440.00/yr` from the `$2,000.00` IRC §170(p) non-itemizer cash deduction). [2026 OBBBA charitable and IRC §68 statutory rules](invest-retirement-tax.md#compare-charitable-giving-strategies-under-2026-obbba-rules)
+
 ## Read a unified household opportunity brief
 
 Run `planfi --db FILE --json ops household-opportunity-brief` (or call `(*planning.Household).OpportunityBrief(ctx, req)`) to evaluate saved household state inside a single read-only snapshot transaction (`householdAccess: "read"`). Supply Gregorian `asOf` (`YYYY-MM-DD`, 1900–2199) plus optional domain inputs (`cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, and `healthcareBridge`). Live text runs of `planfi review` also render a concise `Household opportunities (as of YYYY-MM-DD)` summary unless `-no-brief` is passed.
