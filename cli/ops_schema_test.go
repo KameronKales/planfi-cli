@@ -2652,7 +2652,23 @@ func TestOperationContracts(t *testing.T) {
 	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
 	manual := run("save-manual-posting", object{"id": "manual-1", "destination": "checking", "date": "2026-01-08", "payee": "Corner Market", "amount": object{"currency": "USD", "amount": "-42.15"}, "category": "groceries"}).(object)
 	run("void-manual-posting", object{"id": "manual-1", "destination": "checking", "revision": manual["revision"]})
-	mustCommand(t, cfg, db, `{"id":"example-card","name":"Example Card","closing_day":26,"payment_day":20}`, "budget", "save-card", "-")
+	savedCard := run("save-card", examples["save-card"]).(object)
+	run("save-card", object{"id": "everyday", "name": "Everyday Rewards", "closingDay": 26, "paymentDay": 20, "revision": savedCard["revision"]})
+	savedStmt := run("save-card-statement", examples["save-card-statement"]).(object)
+	run("save-card-statement", object{
+		"cardId":       "everyday",
+		"paymentMonth": "2031-01",
+		"amount":       object{"currency": "USD", "amount": "0.00"},
+		"revision":     savedStmt["revision"],
+	})
+	run("save-card-statement", object{
+		"cardId":              "everyday",
+		"paymentMonth":        "2031-02",
+		"amount":              object{"currency": "USD", "amount": "125.50"},
+		"purchaseDate":        "2031-01-10",
+		"purchaseAmount":      object{"currency": "USD", "amount": "50.25"},
+		"extraordinaryAmount": object{"currency": "USD", "amount": "50.25"},
+	})
 	run("upcoming-card-statements", examples["upcoming-card-statements"])
 
 	for op := range contracts {
@@ -2673,6 +2689,14 @@ func TestOperationContracts(t *testing.T) {
 		{"use-budget-cash", object{"scenario": "base", "action": "unlink"}},
 		{"screen-tax-loss-harvesting", object{}},
 		{"screen-tax-loss-harvesting", object{"asOf": "2026-12-01", "extra": true}},
+		{"save-card", object{"id": "BAD", "name": "Bad", "closingDay": 26, "paymentDay": 20}},
+		{"save-card", object{"id": "everyday", "name": "   ", "closingDay": 26, "paymentDay": 20}},
+		{"save-card", object{"id": "everyday", "name": "Everyday", "closingDay": 0, "paymentDay": 20}},
+		{"save-card", object{"id": "everyday", "name": "Everyday", "closingDay": 26, "paymentDay": 32}},
+		{"save-card", object{"id": "everyday", "name": "Everyday", "closingDay": 26, "paymentDay": 20, "extra": true}},
+		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-13", "amount": object{"currency": "USD", "amount": "10.07"}}},
+		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-01", "amount": object{"currency": "USD", "amount": "-1.00"}}},
+		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-01", "amount": object{"currency": "USD", "amount": "10.07"}, "extra": true}},
 	} {
 		if err := contracts[tc.name].request.Validate(tc.body); err == nil {
 			t.Fatalf("%s schema accepted malformed request %+v", tc.name, tc.body)

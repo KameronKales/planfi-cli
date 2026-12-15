@@ -44,6 +44,24 @@ func saveEdit(ctx context.Context, h *planning.Household, edited planning.EntryR
 
 On success, retain the new revision for the next edit. On conflict, the caller receives both the error and the current records. Other storage failures reach the caller directly.
 
+## Manage card schedules and statements
+
+Use `ops save-card` (`Household.SaveCard`) and `ops save-card-statement` (`Household.SaveCardStatement`) to create or revise native Budget card schedules and booked statement totals with typed USD amounts and optimistic revision checks. Both operations are write-gated under `planfi mcp`: read-only MCP rejects them with `write_not_permitted`, and `planfi mcp --allow-writes` dispatches them. Legacy `planfi budget save-card` and `planfi budget save-card-statement` remain compatible and share the same underlying card records and revisions.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+echo '{"date":"2030-12-01","amount":{"currency":"USD","amount":"1000.00"}}' |
+  planfi --db "$db" --json ops set-opening-cash
+echo '{"id":"everyday","name":"Everyday Card","closingDay":26,"paymentDay":20}' |
+  planfi --db "$db" --json ops save-card
+echo '{"cardId":"everyday","paymentMonth":"2031-01","amount":{"currency":"USD","amount":"10.07"}}' |
+  planfi --db "$db" --json ops save-card-statement
+echo '{"paymentMonth":"2031-01"}' |
+  planfi --db "$db" --json ops upcoming-card-statements
+```
+
+Booking the January 2031 statement records `statementCloseDate: "2030-12-26"`, `paymentDate: "2031-01-20"`, and a write `revision`. Cash stays `$1,000.00` on December 26 (statement close creates no cash debit) and drops once by `$10.07` to `$989.93` on January 20, replacing any payment-month estimate. Booking `{"currency":"USD","amount":"0.00"}` marks the statement entered (`statementEntered: true`) with a zero debit. Supply the returned `revision` to update a saved card or booked statement; stale revisions fail with `revision_conflict` and commit no write, and statement edits preserve the originally booked close, payment, and optional purchase dates even if the card schedule changes later.
+
 ## Refresh a bank register
 
 Use `bank-register-changes` on the development CLI to read a snapshot or refresh a cached destination from its previous cursor. The [register changes guide](bank-register-changes.md) explains how to apply upserts and removals.

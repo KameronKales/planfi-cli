@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 type Card struct {
@@ -27,7 +29,8 @@ type Statement struct {
 	Purchase       string `json:"purchase_date,omitempty"`
 }
 
-type statementInput struct {
+// CardStatementInput books or revises a full card statement total in its payment month.
+type CardStatementInput struct {
 	PurchaseAmount *int64 `json:"purchase_cents,omitempty" jsonschema:"Amount committed on the optional purchase date, up to the statement total. The rest is committed at statement close. Omit on edits to retain the original purchase amount."`
 	Extra          *int64 `json:"extraordinary_cents,omitempty" jsonschema:"Portion of the full total in addition to the ordinary allowance. For a new purchase-dated entry defaults to its full amount, otherwise zero. On edits omission preserves the existing exceptional amount up to the new total."`
 	CardID         string `json:"card_id" jsonschema:"Card slug from list_plan.cards"`
@@ -37,14 +40,22 @@ type statementInput struct {
 	Revision       string `json:"revision,omitempty" jsonschema:"To replace a booked total supply its entry revision from list_plan"`
 }
 
+type statementInput = CardStatementInput
+
 var statementID = regexp.MustCompile(`^@statement/[a-z0-9][a-z0-9-]{0,63}/[0-9]{4}-[0-9]{2}$`)
 
 func (c Card) validate() error {
-	if !slug.MatchString(c.ID) || strings.TrimSpace(c.Name) == "" || len(c.Name) > 160 {
-		return errors.New("provide a lowercase card slug and a name of 1–160 bytes")
+	if !slug.MatchString(c.ID) {
+		return contractjson.At("id", errors.New("provide a lowercase card slug and a name of 1–160 bytes"))
 	}
-	if c.CloseDay < 1 || c.CloseDay > 31 || c.DueDay < 1 || c.DueDay > 31 {
-		return errors.New("closing_day and payment_day must be 1–31")
+	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 160 {
+		return contractjson.At("name", errors.New("provide a lowercase card slug and a name of 1–160 bytes"))
+	}
+	if c.CloseDay < 1 || c.CloseDay > 31 {
+		return contractjson.At("closingDay", errors.New("closing_day and payment_day must be 1–31"))
+	}
+	if c.DueDay < 1 || c.DueDay > 31 {
+		return contractjson.At("paymentDay", errors.New("closing_day and payment_day must be 1–31"))
 	}
 	return nil
 }
@@ -79,15 +90,21 @@ func (c Card) payment(month time.Time) CardPayment {
 }
 
 func (i statementInput) booked(p Plan) (SavedEntry, error) {
+	if !slug.MatchString(i.CardID) {
+		return SavedEntry{}, contractjson.At("cardId", errors.New("provide a card ID, payment_month YYYY-MM, and a nonnegative total in cents within the supported range"))
+	}
 	month, err := date(i.Month + "-01")
-	if err != nil || !slug.MatchString(i.CardID) || i.Amount < 0 || i.Amount > maxAmount {
-		return SavedEntry{}, errors.New("provide a card ID, payment_month YYYY-MM, and a nonnegative total in cents within the supported range")
+	if err != nil || len(i.Month) != 7 {
+		return SavedEntry{}, contractjson.At("paymentMonth", errors.New("provide a card ID, payment_month YYYY-MM, and a nonnegative total in cents within the supported range"))
+	}
+	if i.Amount < 0 || i.Amount > maxAmount {
+		return SavedEntry{}, contractjson.At("amount", errors.New("provide a card ID, payment_month YYYY-MM, and a nonnegative total in cents within the supported range"))
 	}
 	if i.Extra != nil && (*i.Extra < 0 || *i.Extra > i.Amount) {
-		return SavedEntry{}, errors.New("extraordinary_cents must be between zero and the statement total")
+		return SavedEntry{}, contractjson.At("extraordinaryAmount", errors.New("extraordinary_cents must be between zero and the statement total"))
 	}
 	if i.PurchaseAmount != nil && (*i.PurchaseAmount < 0 || *i.PurchaseAmount > i.Amount) {
-		return SavedEntry{}, errors.New("purchase_cents must be between zero and the statement total")
+		return SavedEntry{}, contractjson.At("purchaseAmount", errors.New("purchase_cents must be between zero and the statement total"))
 	}
 	id := "@statement/" + i.CardID + "/" + i.Month
 	for _, e := range p.Entries {
@@ -96,7 +113,7 @@ func (i statementInput) booked(p Plan) (SavedEntry, error) {
 				return SavedEntry{}, ErrRevisionConflict
 			}
 			if i.Purchase != "" && (e.Statement == nil || i.Purchase != e.Statement.Purchase) {
-				return SavedEntry{}, errors.New("a total update preserves the original purchase and billing dates")
+				return SavedEntry{}, contractjson.At("purchaseDate", errors.New("a total update preserves the original purchase and billing dates"))
 			}
 			s := *e.Statement
 			extra := min(e.extraordinary(), i.Amount)
@@ -106,7 +123,7 @@ func (i statementInput) booked(p Plan) (SavedEntry, error) {
 			knownPurchase := min(e.purchaseAmount(), i.Amount)
 			if i.PurchaseAmount != nil {
 				if s.Purchase == "" {
-					return SavedEntry{}, errors.New("purchase_cents requires a purchase date")
+					return SavedEntry{}, contractjson.At("purchaseAmount", errors.New("purchase_cents requires a purchase date"))
 				}
 				knownPurchase = *i.PurchaseAmount
 			}
@@ -125,18 +142,18 @@ func (i statementInput) booked(p Plan) (SavedEntry, error) {
 		}
 		payment := c.payment(month)
 		if i.PurchaseAmount != nil && i.Purchase == "" {
-			return SavedEntry{}, errors.New("purchase_cents requires a purchase date")
+			return SavedEntry{}, contractjson.At("purchaseAmount", errors.New("purchase_cents requires a purchase date"))
 		}
 		if i.Purchase != "" {
 			d, err := date(i.Purchase)
 			if err != nil || i.Purchase > payment.Close || !d.After(cardDate(month.AddDate(0, -2, 0), c.CloseDay)) {
-				return SavedEntry{}, errors.New("purchase_date falls outside this statement cycle")
+				return SavedEntry{}, contractjson.At("purchaseDate", errors.New("purchase_date falls outside this statement cycle"))
 			}
 		}
 		entry := Entry{ID: id, Name: c.Name, Kind: "expense", Category: "credit-card", Frequency: "once", Amount: i.Amount, Start: payment.Due}
 		return SavedEntry{Entry: entry, Statement: &Statement{CardID: c.ID, Close: payment.Close, Purchase: i.Purchase, Extra: i.Extra, PurchaseAmount: i.PurchaseAmount}}, nil
 	}
-	return SavedEntry{}, errors.New("unknown card; list the cards or save its schedule first")
+	return SavedEntry{}, contractjson.At("cardId", errors.New("unknown card; list the cards or save its schedule first"))
 }
 
 type cardMonth struct {

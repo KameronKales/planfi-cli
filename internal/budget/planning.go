@@ -97,6 +97,9 @@ func allowanceFor(p Plan, month string, payments []CardPayment) AllowanceUsage {
 // Existing purchase-dated statements represent individual planned purchases.
 // An explicit split allows ordinary and exceptional spending on the same bill.
 func (e SavedEntry) extraordinary() int64 {
+	if e.Statement == nil {
+		return 0
+	}
 	if e.Statement.Extra != nil {
 		return *e.Statement.Extra
 	}
@@ -107,7 +110,7 @@ func (e SavedEntry) extraordinary() int64 {
 }
 
 func (e SavedEntry) purchaseAmount() int64 {
-	if e.Statement.Purchase == "" {
+	if e.Statement == nil || e.Statement.Purchase == "" {
 		return 0
 	}
 	if e.Statement.PurchaseAmount != nil {
@@ -118,6 +121,12 @@ func (e SavedEntry) purchaseAmount() int64 {
 	}
 	return e.Amount
 }
+
+// ExtraordinaryCents returns the resolved extraordinary statement portion in cents.
+func (e SavedEntry) ExtraordinaryCents() int64 { return e.extraordinary() }
+
+// PurchaseAmountCents returns the resolved purchase-dated statement portion in cents.
+func (e SavedEntry) PurchaseAmountCents() int64 { return e.purchaseAmount() }
 
 type CardCommitment struct {
 	CardID string `json:"card_id"`

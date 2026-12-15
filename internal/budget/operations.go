@@ -40,6 +40,19 @@ func SetBillOverride(ctx context.Context, tx storage.Writer, id, month string, a
 	return r.Revision, err
 }
 
+func SaveCard(ctx context.Context, tx storage.Writer, card SavedCard) (SavedCard, error) {
+	r, err := (budgetService{store{tx}}).saveCard(ctx, card)
+	if err != nil {
+		return SavedCard{}, err
+	}
+	card.Revision = r.Revision
+	return card, nil
+}
+
+func SaveCardStatement(ctx context.Context, tx storage.Writer, input CardStatementInput) (SavedEntry, error) {
+	return (budgetService{store{tx}}).saveCardStatement(ctx, input)
+}
+
 func SaveBankPostingRevision(ctx context.Context, tx storage.Writer, p BankPosting, previous string) (string, error) {
 	p.Revision = ""
 	return (store{tx}).save(ctx, "@bank/"+p.Key, previous, p)
