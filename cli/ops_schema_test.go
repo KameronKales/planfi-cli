@@ -2670,6 +2670,19 @@ func TestOperationContracts(t *testing.T) {
 		"extraordinaryAmount": object{"currency": "USD", "amount": "50.25"},
 	})
 	run("upcoming-card-statements", examples["upcoming-card-statements"])
+	retroRule := run("save-merchant-rule", object{"id": "retro-corner", "payeeContains": "Corner Market", "category": "groceries"}).(object)
+	_ = retroRule
+	retroManual := run("save-manual-posting", object{"id": "manual-retro-1", "destination": "checking", "date": "2026-01-09", "payee": "Corner Market #2", "amount": object{"currency": "USD", "amount": "-18.45"}}).(object)
+	_ = retroManual
+	retroPreview := run("preview-merchant-rules", object{"destination": "checking", "fromDate": "2026-01-01", "throughDate": "2026-01-31", "scope": "uncategorized"}).(object)
+	run("apply-merchant-rules", object{
+		"destination":      "checking",
+		"fromDate":         "2026-01-01",
+		"throughDate":      "2026-01-31",
+		"scope":            "uncategorized",
+		"ruleSetRevision":  retroPreview["ruleSetRevision"],
+		"snapshotRevision": retroPreview["snapshotRevision"],
+	})
 
 	for op := range contracts {
 		if !visited[op] {
@@ -2697,6 +2710,13 @@ func TestOperationContracts(t *testing.T) {
 		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-13", "amount": object{"currency": "USD", "amount": "10.07"}}},
 		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-01", "amount": object{"currency": "USD", "amount": "-1.00"}}},
 		{"save-card-statement", object{"cardId": "everyday", "paymentMonth": "2031-01", "amount": object{"currency": "USD", "amount": "10.07"}, "extra": true}},
+		{"preview-merchant-rules", object{"scope": "invalid"}},
+		{"preview-merchant-rules", object{"fromDate": "2026-13-01"}},
+		{"preview-merchant-rules", object{"ruleIds": []any{""}}},
+		{"preview-merchant-rules", object{"extra": true}},
+		{"apply-merchant-rules", object{"scope": "invalid"}},
+		{"apply-merchant-rules", object{"throughDate": "not-a-date"}},
+		{"apply-merchant-rules", object{"extra": true}},
 	} {
 		if err := contracts[tc.name].request.Validate(tc.body); err == nil {
 			t.Fatalf("%s schema accepted malformed request %+v", tc.name, tc.body)

@@ -22,4 +22,20 @@ Use `ops merchant-rules` with `{}` to list the household's rules. Send a returne
 
 Rules apply to new purchases after transfer and schedule matching. Credits, refunds, matched schedules, transfers, and corrections keep their existing classifications. An explicit allocation or split overrides all rules. If multiple rules match one debit, preview lists their IDs and import requires an explicit allocation or rule edit. Use `attribute-bank-posting` to revise an existing purchase. Subsequent unannotated imports preserve that choice.
 
-Go callers use `Household.SaveMerchantRule`, `Household.MerchantRules`, `Household.PreviewBankStatement`, and `Household.ImportBankStatement` with the same fields.
+## Preview and apply rules retroactively
+
+To categorize already-imported purchases after adding or refining a rule, run `preview-merchant-rules` (read-only) and then `apply-merchant-rules` (atomic bulk write) against the household.
+
+```sh
+retro=$(mktemp -d)/household.sqlite
+printf '%s' '{"date":"2024-01-01","amount":{"currency":"USD","amount":"500.00"}}' | ./planfi --db "$retro" ops set-opening-cash
+./planfi --db "$retro" ops import-bank-statement examples/merchant-next.json
+./planfi --db "$retro" ops save-merchant-rule examples/merchant-rule.json
+printf '%s' '{"destination":"checking","fromDate":"2024-01-01","throughDate":"2024-01-31"}' | ./planfi --db "$retro" --json ops preview-merchant-rules
+printf '%s' '{"destination":"checking","fromDate":"2024-01-01","throughDate":"2024-01-31"}' | ./planfi --db "$retro" --json ops apply-merchant-rules
+printf '%s' '{"month":"2024-01"}' | ./planfi --db "$retro" --json ops category-spending
+```
+
+By default (`scope: "uncategorized"`), retroactive evaluation inspects only uncategorized eligible purchase debits and leaves credits, refunds, transfers, loan splits, matched schedules, voided postings, and manually attributed purchases untouched. Use `scope: "rule_attributed"` to re-run updated rules over uncategorized and previously rule-attributed purchases while still protecting manual attributions, or `scope: "all"` to opt in to overwriting manual attributions. Pin `ruleSetRevision` and `snapshotRevision` from `preview-merchant-rules` in `apply-merchant-rules` to require a fresh preview on concurrent rule or posting edits. If any in-scope posting matches multiple rules, preview reports `ready: false` with `status: "conflict"` and `apply-merchant-rules` fails atomically with zero writes.
+
+Go callers use `Household.SaveMerchantRule`, `Household.MerchantRules`, `Household.PreviewBankStatement`, `Household.ImportBankStatement`, `Household.PreviewMerchantRules`, and `Household.ApplyMerchantRules` with the same fields.

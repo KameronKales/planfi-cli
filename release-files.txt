@@ -80,6 +80,7 @@ cli/ops_forecast.go
 cli/ops_horizontal_invariants_test.go
 cli/ops_inherited_ira_schema.go
 cli/ops_loans.go
+cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
 cli/ops_python_test.go
@@ -586,6 +587,7 @@ planning/posting_allocations.go
 planning/posting_allocations_test.go
 planning/register_changes.go
 planning/merchant_rules.go
+planning/merchant_rules_apply.go
 internal/budget/merchant_rules.go
 internal/budget/spending_target.go
 cmd/planfi/merchant_rules_test.go
