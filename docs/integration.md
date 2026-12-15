@@ -13,7 +13,7 @@ planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
 
 ## Check the installed CLI
 
-Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
+Filter by domain with `planfi --json ops catalog -domain quotes`, by household access mode with `planfi --json ops catalog -access read` (`none`, `read`, `write`, `action-dependent`), or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Add `-exclude-deprecated` to omit legacy aliases whose `deprecatedFor` field is set (for example `planfi --json ops catalog -access read -exclude-deprecated`). Combine any of these flags to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
 
 
 Start with the executable your application will invoke. Use `./planfi` (or `.\planfi.exe` in PowerShell) if it is in the current directory. Run `planfi guide integration` for the guide bundled with that build. Older binaries include an earlier edition of the guide.

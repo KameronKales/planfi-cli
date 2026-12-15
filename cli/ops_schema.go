@@ -224,13 +224,32 @@ var operationDefinitions = []operationDefinition{
 
 var operationDomains = []string{"bank", "brokerage", "budget", "currency", "envelopes", "forecast", "loans", "quotes", "scenarios"}
 
-func listOperations(domain, search string) []operationInfo {
+var operationAccessModes = []string{"none", "read", "write", "action-dependent"}
+
+type catalogFilter struct {
+	Domain            string
+	Access            string
+	Search            string
+	ExcludeDeprecated bool
+}
+
+func listOperations(filter catalogFilter) []operationInfo {
 	items := make([]operationInfo, 0, len(operationDefinitions))
-	search = strings.ToLower(search)
+	search := strings.ToLower(filter.Search)
 	for _, op := range operationDefinitions {
-		if (domain == "" || op.Domain == domain) && (strings.Contains(op.Name, search) || strings.Contains(op.Domain, search) || strings.Contains(strings.ToLower(op.Description), search)) {
-			items = append(items, op.operationInfo)
+		if filter.Domain != "" && op.Domain != filter.Domain {
+			continue
 		}
+		if filter.Access != "" && op.HouseholdAccess != filter.Access {
+			continue
+		}
+		if filter.ExcludeDeprecated && op.DeprecatedFor != "" {
+			continue
+		}
+		if search != "" && !strings.Contains(op.Name, search) && !strings.Contains(op.Domain, search) && !strings.Contains(strings.ToLower(op.Description), search) {
+			continue
+		}
+		items = append(items, op.operationInfo)
 	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Domain != items[j].Domain {

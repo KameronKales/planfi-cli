@@ -25,7 +25,7 @@ const maxReceiptBytes = 64 << 20
 
 const opsUsageHeader = `Usage: planfi [--json] [--db TARGET] ops COMMAND
 Discovery
-  catalog, list [-domain DOMAIN] [-search TEXT]  Discover operations by domain or keyword.
+  catalog, list [-domain DOMAIN] [-access ACCESS] [-search TEXT] [-exclude-deprecated]  Discover operations by domain, access mode, or keyword.
   schema [-compact] [-example] NAME  Print request and result schemas. Use -compact for an overview with references.
   sample NAME       Print the synthetic request JSON for one operation.
   schema -result NAME  Print a standalone result schema with its canonical URI.
@@ -234,7 +234,7 @@ func formatOpsUsage() string {
 
 func operationHelp(name string, out io.Writer) error {
 	if name == "catalog" || name == "list" {
-		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-search TEXT]\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
+		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-access ACCESS] [-search TEXT] [-exclude-deprecated]\nList operation names, descriptions and household access (%s). Use -exclude-deprecated to omit legacy aliases.\nBoth planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name, strings.Join(operationAccessModes, ", "))
 		return err
 	}
 	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME | -all | -domain DOMAIN", "python": "python NAME | -all | -domain DOMAIN"}
@@ -302,17 +302,27 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		flags := flag.NewFlagSet("ops catalog", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		domain := flags.String("domain", "", "operation domain")
+		access := flags.String("access", "", "household access mode")
 		search := flags.String("search", "", "case-insensitive search")
+		excludeDeprecated := flags.Bool("exclude-deprecated", false, "omit deprecated operation aliases")
 		if err := flags.Parse(args[1:]); err != nil {
 			return contractjson.Invalid(err)
 		}
 		if flags.NArg() != 0 {
-			return contractjson.Invalid(errors.New("usage: planfi ops catalog [-domain DOMAIN] [-search TEXT]"))
+			return contractjson.Invalid(errors.New("usage: planfi ops catalog [-domain DOMAIN] [-access ACCESS] [-search TEXT] [-exclude-deprecated]"))
 		}
 		if *domain != "" && !slices.Contains(operationDomains, *domain) {
 			return contractjson.Invalid(fmt.Errorf("unknown domain %q; choose from %s", *domain, strings.Join(operationDomains, ", ")))
 		}
-		return json.NewEncoder(out).Encode(listOperations(*domain, *search))
+		if *access != "" && !slices.Contains(operationAccessModes, *access) {
+			return contractjson.Invalid(fmt.Errorf("unknown access %q; choose from %s", *access, strings.Join(operationAccessModes, ", ")))
+		}
+		return json.NewEncoder(out).Encode(listOperations(catalogFilter{
+			Domain:            *domain,
+			Access:            *access,
+			Search:            *search,
+			ExcludeDeprecated: *excludeDeprecated,
+		}))
 	}
 	if args[0] == "typescript" {
 		flags := flag.NewFlagSet("ops typescript", flag.ContinueOnError)
