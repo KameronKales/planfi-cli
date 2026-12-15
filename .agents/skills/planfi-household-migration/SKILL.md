@@ -32,6 +32,27 @@ A useful failure rehearsal interrupts a multi-page copy after some destination w
 go test -count=1 ./cmd/planfi -run '^(TestImportAtomicRoundTrip|TestCopyRollbackAcrossPages)$'
 go test -count=1 ./internal/storage
 go test -count=1 -v ./cmd/planfi -run '^TestHouseholdBackends$'
+go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'
 ```
 
 The PostgreSQL subtest skips unless `PLANFI_TEST_POSTGRES` points to a disposable server whose test role can create databases. Read the per-backend results. Report the source and destination types, the value or revision replayed, and what survived the failed write. Keep household contents and connection credentials out of the report.
+
+## Golden SQLite upgrade & receipt replay corpus
+
+Checked-in immutable synthetic snapshots live under `testdata/upgrade-corpus/`:
+
+- `legacy-pre-v1/budget.sqlite` + `manifest.json`: unversioned pre-v1 Budget database (`user_version = 0`, `application_id = 0`) with legacy tables, triggers, non-round cent records, revision token, `history_start`, and `plan_history` seed cursor.
+- `v6-pre-inventory/household.sqlite` + `manifest.json`: intermediate schema v6 database exercising mid-chain upgrades (`007.sql`–`012.sql`) with active/archived scenarios, Budget cash, and dated quote.
+- `v0.1.0-schema12/household.sqlite` + `manifest.json`: multi-domain current-schema snapshot populated via public `planning` operations across budget, bank postings/rules/reconciliation, brokerage lots/flows, scenarios/quotes, lender loans/escrow, equity grants, HSA receipts, real estate, reimbursements, and currency records.
+- `receipts/`: pinned v6 scenario and v7 inventory+budget-cash receipts plus retired (`v4`, `v5`) and mismatched (`engineVersion`, `taxRulesVersion`) negative-control receipts.
+
+`internal/storage/upgrade_corpus_test.go` (`TestUpgradeCorpusStorage`) and `cmd/planfi/upgrade_corpus_test.go` (`TestUpgradeCorpus`) copy every `.sqlite` snapshot into `t.TempDir()` without mutating checked-in files, verify read-only `storage.Inspect` and `storage.Verify` before upgrade, assert post-upgrade `ops verify-household` and exact-cent Go/CLI parity against each manifest, and verify live/static receipt replay and `incompatible_version` / `invalid_input` boundaries.
+
+### Release freeze checklist
+
+When cutting a minor/major release or adding a new SQLite migration:
+
+1. Preserve existing historical snapshots unchanged and add or refresh the current release snapshot with `go test -count=1 ./cmd/planfi -run '^TestUpgradeCorpus$' -update-upgrade-corpus`.
+2. Confirm every `.sqlite` snapshot is compacted with `PRAGMA journal_mode=DELETE; VACUUM;` and has zero `-wal`/`-shm` sidecars, and every JSON manifest/receipt is UTF-8 LF with exact-cent USD strings (no raw JSON floats).
+3. Add any new fixture paths to `release-files.txt` and run `python3 scripts/package-release.py --check-sources`.
+4. Run `go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'` and confirm zero real or personal household data in `testdata/upgrade-corpus/`.

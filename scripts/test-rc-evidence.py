@@ -97,6 +97,16 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SDK end-to-end"):
             self.verify()
 
+    def test_upgrade_corpus_gate_required(self):
+        check = next(job for job in self.jobs if job["name"] == "check")
+        corpus_step = next(s for s in check["steps"] if s["name"] == "Verify golden SQLite upgrade and receipt replay corpus")
+        corpus_step.update(status="completed", conclusion="failure")
+        with self.assertRaisesRegex(ValueError, "golden SQLite upgrade"):
+            self.verify()
+        check["steps"].remove(corpus_step)
+        with self.assertRaisesRegex(ValueError, "golden SQLite upgrade"):
+            self.verify()
+
     def test_latest_attempt_must_stand_alone(self):
         self.run.update(run_attempt=2, conclusion="failure")
         self.attempts[2] = []
