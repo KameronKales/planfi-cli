@@ -1750,6 +1750,17 @@ func TestOperationContracts(t *testing.T) {
 	if sourceQuote["accountId"] != "operating" || sourceQuote["target"].(object)["amount"].(object)["amount"] != "100.01" {
 		t.Fatalf("missing funding source contract: %+v", sourceQuote)
 	}
+	sweepReview := run("month-end-sweep-review", object{
+		"month": "2024-02", "throughDate": "2024-03-15", "accountId": "synthetic-joint",
+		"reserveFloor": usd, "shareBps": 5000,
+	}).(object)
+	if sweepReview["quoteDate"] != "2024-02-29" || sweepReview["quoteDateReason"] != "month_end" || sweepReview["readiness"] != "ready" {
+		t.Fatalf("unexpected month-end-sweep-review contract: %+v", sweepReview)
+	}
+	run("month-end-sweep-review", object{
+		"month": "2024-02", "throughDate": "2024-03-15",
+		"reserveFloor": usd, "shareBps": 5000,
+	})
 	run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd})
 
 	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
@@ -2084,6 +2095,13 @@ func TestOperationContracts(t *testing.T) {
 	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": "5", "toRevision": "1", "lotId": "first-buy", "shares": 0.25, "price": usd})
 	run("delete-entry", object{"id": "pay", "revision": pay.(object)["revision"]})
 	run("reconcile-month", object{"month": "2024-02", "actual": usd})
+	reconciledSweep := run("month-end-sweep-review", object{
+		"month": "2024-02", "throughDate": "2024-03-15", "accountId": "synthetic-joint",
+		"reserveFloor": usd, "shareBps": 5000,
+	}).(object)
+	if reconciledSweep["quoteDate"] != "2024-03-01" || reconciledSweep["quoteDateReason"] != "next_open_month" || reconciledSweep["readiness"] != "ready" {
+		t.Fatalf("unexpected reconciled month-end-sweep-review contract: %+v", reconciledSweep)
+	}
 	run("save-quotes", examples["save-quotes"])
 	run("list-quotes", examples["list-quotes"])
 	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"currency": "USD", "amount": "40.00"}, "asOf": "2026-02-06T21:00:00Z", "source": "synthetic"}}})

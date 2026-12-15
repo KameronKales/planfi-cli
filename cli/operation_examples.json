@@ -1099,6 +1099,16 @@
     "id": "reserve-car",
     "to": "repairs"
   },
+  "month-end-sweep-review": {
+    "accountId": "synthetic-joint",
+    "month": "2024-02",
+    "reserveFloor": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "shareBps": 5000,
+    "throughDate": "2024-03-15"
+  },
   "plan-529-superfunding": {
     "beneficiaryCount": 1,
     "contributionPerBeneficiary": {

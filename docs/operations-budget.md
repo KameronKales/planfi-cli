@@ -198,6 +198,16 @@ The top-level `proposedTransfer` is the amount available for the requested day. 
 
 `fundingAccountStatus` is `unavailable` for a household-only quote and `checked` when the source account timeline is supplied. `fundingSource.householdShare` is the elected share of household surplus. `fundingSource.available` and `fundingSource.limitingDate` give the paying account's capacity above its own floor and the date it is lowest. The top-level `limitingConstraint` identifies `household`, `source`, or `both`. If a target was requested, inspect `fundingSource.target.status` and `earliestDate`. A feasible target also reports that day’s `capacity`, `sourceLimitingDate`, `householdLimitingDate` and `limitingConstraint` for the remaining period. A `not_feasible` result has no date in the selected period. [Worked sweep limits example](walkthroughs/sweep-quote-limits.md)
 
+### Review a month-end brokerage sweep
+
+Use `ops month-end-sweep-review` or Go's `Household.MonthEndSweepReview` to combine month-end closing cash, automatic quote-date advancement after confirmation, outstanding card statements, reserve breakdown (`reserveBasis: "unassigned_cash"`), and missing-input diagnostics in one read-only snapshot.
+
+Before `month` is confirmed via `reconcile-month`, `close.closingSource` is `"projected"` and `quoteDate` defaults to the last calendar day of `month` (`quoteDateReason: "month_end"`). Once `month` (or a later month) is confirmed, `close.closingSource` becomes `"reconciled"` and `quoteDate` automatically advances to the first day of the next open month (`quoteDateReason: "next_open_month"`), avoiding the closed-month rejection on `investable-surplus`. Supply an optional `quoteDate` override to inspect a specific later day in an open month (`quoteDateReason: "explicit"`).
+
+Omitting `accountId` or `fundingSource` does not error: `missingInputs` flags `"destination_account"` and/or `"funding_source"` (and `"opening_cash"` or `"cash_coverage"` when cash coverage is absent), while `breakdown` still reports `limitingDate`, `operatingCashLimit`, earmark reserves, `surplus`, and `proposedTransfer` whenever covered cash exists. When both covered cash and a taxable brokerage `accountId` are present, `quote` matches `InvestableSurplus` bit-for-bit. `outstandingStatements` lists `missing` and `estimated` card cycles sorted by `(statementCloseDate, paymentDate, cardId)` and drops settled current-month cycles once `month` is reconciled.
+
+The review writes nothing. Once you decide to execute a sweep, record the actual paired Budget debit and brokerage credit with `planfi invest transfer -from budget -to brokerage` using a stable `-id` so retries are idempotent (`already_posted: true`). Run `./planfi guide example month-end-sweep-review` for the complete offline walkthrough. [Month-end sweep review walkthrough](walkthroughs/month-end-sweep-review.md)
+
 ## Compare monthly spending with a category target
 
 Use a development build and a synthetic `--db FILE`. Run the [monthly grocery example](../examples/monthly-category-plan.json) in order. Each item names an `ops` operation and its input. From Go, call `Household.SaveCategorySpendingTarget` and `Household.CategorySpendingPlan`.

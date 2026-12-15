@@ -803,9 +803,12 @@ examples/benchmarks/gnucash/lot-transfer.py
 examples/benchmarks/gnucash/lot-transfer-observed.json
 planning/investable_surplus.go
 planning/surplus_readiness.go
+planning/sweep_review.go
 cli/ops_surplus_readiness.go
+cli/ops_sweep_review.go
 cmd/planfi/investable_surplus_test.go
 cmd/planfi/surplus_readiness_test.go
+cmd/planfi/sweep_review_test.go
 cmd/planfi/surplus_limits_test.go
 examples/investable-surplus.json
 examples/benchmarks/actual/investable-surplus.cjs
@@ -863,6 +866,7 @@ docs/walkthroughs/staggered-retirement.md
 docs/walkthroughs/survivor-payoffs.md
 docs/walkthroughs/sweep-quote-readiness.md
 docs/walkthroughs/sweep-quote-limits.md
+docs/walkthroughs/month-end-sweep-review.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md

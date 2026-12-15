@@ -63,7 +63,7 @@ Use `ops upcoming-card-statements` to find out when to check each issuer for a s
 
 Run `planfi guide example upcoming-card-statements` for the [synthetic January 2031 walkthrough](walkthroughs/upcoming-card-statements.md). Use `budget-calendar` to see how the payment affects cash and reserves.
 
-For a brokerage sweep, run `planfi guide example sweep-quote-limits` to compare cash above the operating reserve, cash left after earmarks, and the limit on the account that pays for the sweep.
+For a brokerage sweep, run `planfi guide example sweep-quote-limits` to compare cash above the operating reserve, cash left after earmarks, and the limit on the account that pays for the sweep. To run a complete month-end sweep review that automatically advances the quote date to the next open month after `reconcile-month`, surfaces missing destination/funding inputs and outstanding statements, and pairs with `planfi invest transfer -from budget -to brokerage`, run `planfi guide example month-end-sweep-review` ([month-end sweep review reference](operations-budget.md#review-a-month-end-brokerage-sweep)).
 
 ### Track an expense someone else owes you
 
