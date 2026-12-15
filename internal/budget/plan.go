@@ -291,15 +291,65 @@ func calendar(p Plan, month string) (Calendar, error) {
 // periodFlow accounts for each posting exactly once. Calendar readers also collect its detail.
 const estimateID = "@ordinary-card-estimate"
 
-// Callers pass a single (possibly partial) calendar month.
-func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) CashFlow {
-	var flow CashFlow
-	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
-	matched := make(map[[2]string]int)
+type forecastIndex struct {
+	matched          map[[2]string]int
+	postingsByMonth  map[string][]BankPosting
+	transfersByMonth map[string][]Transfer
+}
+
+func buildForecastIndex(p Plan) *forecastIndex {
+	idx := &forecastIndex{
+		matched:          make(map[[2]string]int),
+		postingsByMonth:  make(map[string][]BankPosting),
+		transfersByMonth: make(map[string][]Transfer),
+	}
 	for _, b := range p.BankPostings {
 		if b.Schedule != "" {
-			matched[[2]string{b.Schedule, b.MatchedDate()}]++
+			idx.matched[[2]string{b.Schedule, b.MatchedDate()}]++
 		}
+		if b.Deleted || len(b.Date) < 7 {
+			continue
+		}
+		ym := b.Date[:7]
+		idx.postingsByMonth[ym] = append(idx.postingsByMonth[ym], b)
+	}
+	for _, t := range p.Transfers {
+		if len(t.Date) < 7 {
+			continue
+		}
+		ym := t.Date[:7]
+		idx.transfersByMonth[ym] = append(idx.transfersByMonth[ym], t)
+	}
+	return idx
+}
+
+// Callers pass a single (possibly partial) calendar month.
+func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) CashFlow {
+	return periodFlowIndexed(p, lo, hi, cards, visit, nil)
+}
+
+func periodFlowIndexed(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event), idx *forecastIndex) CashFlow {
+	var flow CashFlow
+	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
+	var matched map[[2]string]int
+	var postings []BankPosting
+	var transfers []Transfer
+	if idx != nil {
+		matched = idx.matched
+		ym := from[:7]
+		postings = idx.postingsByMonth[ym]
+		transfers = idx.transfersByMonth[ym]
+	} else {
+		matched = make(map[[2]string]int)
+		for _, b := range p.BankPostings {
+			if b.Schedule != "" {
+				matched[[2]string{b.Schedule, b.MatchedDate()}]++
+			}
+		}
+		postings = p.BankPostings
+		transfers = p.Transfers
+	}
+	for _, b := range postings {
 		if b.Deleted {
 			continue
 		}
@@ -384,7 +434,7 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 			visit(Event{Date: last.Format(time.DateOnly), ID: estimateID, Name: "Remaining ordinary card estimate", Category: "card-estimate", Kind: "expense", Amount: amount})
 		}
 	}
-	for _, t := range p.Transfers {
+	for _, t := range transfers {
 		if t.Date < from || t.Date > through {
 			continue
 		}
@@ -429,13 +479,14 @@ func forecast(p Plan, through time.Time) (Forecast, error) {
 	if through.Before(start) || through.After(cashHorizon(start)) {
 		return Forecast{}, fmt.Errorf("forecast through date must lie within ten years of opening cash on %s", p.Balance.Date)
 	}
+	idx := buildForecastIndex(p)
 	f := Forecast{From: p.Balance.Date, Through: through.Format(time.DateOnly), Ending: p.Balance.Cents}
 	for lo := start; !lo.After(through); lo = monthStart(lo).AddDate(0, 1, 0) {
 		hi := monthStart(lo).AddDate(0, 1, -1)
 		if hi.After(through) {
 			hi = through
 		}
-		flow := periodFlow(p, lo, hi, p.cardMonth(monthStart(lo)), nil)
+		flow := periodFlowIndexed(p, lo, hi, p.cardMonth(monthStart(lo)), nil, idx)
 		m := Month{CashFlow: flow, Month: lo.Format("2006-01"), Opening: f.Ending, Closing: f.Ending + flow.Net}
 		if hi.Equal(monthStart(lo).AddDate(0, 1, -1)) {
 			m.Check = p.closeFor(m.Month)

@@ -15,7 +15,52 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
+type historyCursor struct {
+	ready bool
+	since int64
+	seq   int64
+	last  int64
+}
+
 type store struct{ tx storage.Reader }
+
+// BankBatch amortizes audit-sequence lookups across multi-row bank statement imports
+// inside a single write transaction while preserving identical conflict and audit semantics.
+type BankBatch struct {
+	tx     storage.Writer
+	cursor historyCursor
+}
+
+// NewBankBatch returns a transactional batch writer for bank statement imports.
+func NewBankBatch(tx storage.Writer) *BankBatch {
+	return &BankBatch{tx: tx}
+}
+
+func (b *BankBatch) SavePosting(ctx context.Context, p BankPosting) error {
+	_, err := (store{b.tx}).saveWithCursor(ctx, "@bank/"+p.Key, p.Revision, p, &b.cursor)
+	return err
+}
+
+func (b *BankBatch) SaveCorrection(ctx context.Context, c BankCorrection) error {
+	_, err := (store{b.tx}).saveWithCursor(ctx, bankRecordID("bank-correction", c.Bank, c.Account, c.ID), "", c, &b.cursor)
+	return err
+}
+
+func (b *BankBatch) SaveCSVReference(ctx context.Context, token, fitID string) error {
+	_, err := (store{b.tx}).saveWithCursor(ctx, "@bank-csv-reference/"+token, "", fitID, &b.cursor)
+	return err
+}
+
+func (b *BankBatch) SaveLedgerBalance(ctx context.Context, bal BankLedgerBalance) error {
+	key := bankRecordID("bank-balance", bal.Destination, bal.Date, fmt.Sprint(bal.Cents))
+	exists, err := storage.Exists(b.tx, storage.K("budget", key))
+	if err != nil || exists {
+		return err
+	}
+	_, err = (store{b.tx}).saveWithCursor(ctx, key, "", bal, &b.cursor)
+	return err
+}
+
 type record struct {
 	Revision string `json:"revision"`
 	Payload  string `json:"payload"`
@@ -28,7 +73,7 @@ type ReimbursementRecord struct {
 }
 
 func SaveReimbursementRecord(ctx context.Context, tx storage.Writer, id, previous string, document json.RawMessage) error {
-	_, err := (store{tx}).save(ctx, "@reimbursement/"+id, previous, document)
+	_, err := (store{tx: tx}).save(ctx, "@reimbursement/"+id, previous, document)
 	return err
 }
 
@@ -213,6 +258,10 @@ func decodePlan(rows []planRow) (Plan, error) {
 var ErrRevisionConflict = storage.ErrRevisionConflict
 
 func (s store) save(ctx context.Context, id, previous string, value any) (string, error) {
+	return s.saveWithCursor(ctx, id, previous, value, nil)
+}
+
+func (s store) saveWithCursor(ctx context.Context, id, previous string, value any, cursor *historyCursor) (string, error) {
 	payload, err := json.Marshal(value)
 	if err != nil {
 		return "", err
@@ -221,14 +270,32 @@ func (s store) save(ctx context.Context, id, previous string, value any) (string
 	rand.Read(b[:])
 	rev := hex.EncodeToString(b[:])
 	item := record{rev, string(payload)}
-	if err := s.change(id, previous, &item); err != nil {
+	if err := s.changeWithCursor(id, previous, &item, cursor); err != nil {
 		return "", err
 	}
 	return rev, nil
 }
 
+func countsTowardBudgetLimit(id string) bool {
+	if id == "@cash" || strings.HasPrefix(id, "@transfer/") {
+		return false
+	}
+	// Bank ledger history (postings, CSV deduplication references, corrections,
+	// balances, and reconciliation closes) grows linearly over multi-year
+	// household history and must not be capped at the 1000-record budget
+	// schedule limit or trigger a full-table scan on every imported row.
+	if strings.HasPrefix(id, "@bank/") || strings.HasPrefix(id, "@bank-") {
+		return false
+	}
+	return true
+}
+
 // Update serializes the complete validation and edit, including the audit row.
 func (s store) change(id, previous string, next *record) error {
+	return s.changeWithCursor(id, previous, next, nil)
+}
+
+func (s store) changeWithCursor(id, previous string, next *record, cursor *historyCursor) error {
 	w, ok := s.tx.(storage.Writer)
 	if !ok {
 		return errors.New("read-only household")
@@ -249,14 +316,14 @@ func (s store) change(id, previous string, next *record) error {
 		}
 		before = &old.Payload
 	}
-	if before == nil && id != "@cash" && !strings.HasPrefix(id, "@transfer/") {
+	if before == nil && countsTowardBudgetLimit(id) {
 		rows, err := storage.Scan(w, "budget")
 		if err != nil {
 			return err
 		}
 		count := 0
 		for _, row := range rows {
-			if row.Parts[0] != "@cash" && !strings.HasPrefix(row.Parts[0], "@transfer/") {
+			if countsTowardBudgetLimit(row.Parts[0]) {
 				count++
 			}
 		}
@@ -264,17 +331,29 @@ func (s store) change(id, previous string, next *record) error {
 			return contractjson.Invalid(errors.New("household supports at most 1000 Budget records"))
 		}
 	}
-	since, err := storage.Get[inception](w, storage.K("start", "1"))
-	if errors.Is(err, storage.ErrNotFound) {
-		since.Since = time.Now().UnixMilli()
-		err = storage.Put(w, storage.K("start", "1"), since)
-	}
-	if err != nil {
-		return err
-	}
-	seq, last, err := s.latest()
-	if err != nil {
-		return err
+	var sinceVal, seq, last int64
+	if cursor != nil && cursor.ready {
+		sinceVal, seq, last = cursor.since, cursor.seq, cursor.last
+	} else {
+		since, err := storage.Get[inception](w, storage.K("start", "1"))
+		if errors.Is(err, storage.ErrNotFound) {
+			since.Since = time.Now().UnixMilli()
+			err = storage.Put(w, storage.K("start", "1"), since)
+		}
+		if err != nil {
+			return err
+		}
+		seq, last, err = s.latest()
+		if err != nil {
+			return err
+		}
+		sinceVal = since.Since
+		if cursor != nil {
+			cursor.ready = true
+			cursor.since = sinceVal
+			cursor.seq = seq
+			cursor.last = last
+		}
 	}
 	if next == nil {
 		err = w.Delete(key)
@@ -285,5 +364,14 @@ func (s store) change(id, previous string, next *record) error {
 	if err != nil {
 		return err
 	}
-	return storage.Put(w, storage.K("history", fmt.Sprintf("%020d", seq+1)), audit{max(time.Now().UnixMilli(), since.Since, last), "local", id, before, after})
+	nextSeq := seq + 1
+	at := max(time.Now().UnixMilli(), sinceVal, last)
+	if err := storage.Put(w, storage.K("history", fmt.Sprintf("%020d", nextSeq)), audit{at, "local", id, before, after}); err != nil {
+		return err
+	}
+	if cursor != nil {
+		cursor.seq = nextSeq
+		cursor.last = at
+	}
+	return nil
 }

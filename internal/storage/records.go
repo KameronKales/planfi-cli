@@ -148,5 +148,5 @@ func InspectRecords(ctx context.Context, target string, fn func(Reader, int) err
 		defer db.Close()
 		return db.View(ctx, func(tx Reader) error { return fn(tx, CurrentModel) })
 	}
-	return Inspect(ctx, target, func(tx *sql.Tx, v int) error { return fn(sqliteRecords{tx, ctx, v}, v) })
+	return Inspect(ctx, target, func(tx *sql.Tx, v int) error { return fn(sqliteRecords{tx: tx, ctx: ctx, version: v}, v) })
 }

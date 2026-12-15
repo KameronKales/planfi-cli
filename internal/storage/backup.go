@@ -102,7 +102,7 @@ func Verify(ctx context.Context, path string) (Verification, error) {
 		if violations != 0 {
 			return fmt.Errorf("database has %d foreign key violations", violations)
 		}
-		records, issues, err := VerifyReader(sqliteRecords{tx, ctx, version}, version)
+		records, issues, err := VerifyReader(sqliteRecords{tx: tx, ctx: ctx, version: version}, version)
 		if err != nil {
 			return err
 		}

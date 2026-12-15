@@ -87,25 +87,26 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 		if !report.Ready {
 			return report, errors.New("statement has unresolved conflicts; preview before importing")
 		}
+		batch := budget.NewBankBatch(tx)
 		for _, p := range postings {
 			if p.Correction != nil {
-				if err := budget.SaveBankCorrection(ctx, tx, *p.Correction); err != nil {
+				if err := batch.SaveCorrection(ctx, *p.Correction); err != nil {
 					return report, err
 				}
 			}
-			if err := budget.SaveBankPosting(ctx, tx, p); err != nil {
+			if err := batch.SavePosting(ctx, p); err != nil {
 				return report, err
 			}
 		}
 		for _, row := range report.Rows {
 			if v := row.ReferenceReview; v != nil && v.SavedFITID == "" {
-				if err := budget.SaveCSVReference(ctx, tx, v.RowToken, v.resolution); err != nil {
+				if err := batch.SaveCSVReference(ctx, v.RowToken, v.resolution); err != nil {
 					return report, err
 				}
 			}
 		}
 		if b := report.StatementClose; b != nil {
-			err := budget.SaveBankLedgerBalance(ctx, tx, budget.BankLedgerBalance{Destination: q.Destination, Date: b.Date, Cents: b.Amount.Cents()})
+			err := batch.SaveLedgerBalance(ctx, budget.BankLedgerBalance{Destination: q.Destination, Date: b.Date, Cents: b.Amount.Cents()})
 			if err != nil {
 				return report, err
 			}
