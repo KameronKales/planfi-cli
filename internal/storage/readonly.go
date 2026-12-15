@@ -56,7 +56,7 @@ func (s *sqliteReadOnlyStore) View(ctx context.Context, fn func(Reader) error) e
 		return err
 	}
 	defer tx.Rollback()
-	return fn(struct{ Reader }{sqliteRecords{tx: tx, ctx: ctx, version: s.version}})
+	return fn(struct{ Reader }{sqliteRecords{tx, ctx, s.version}})
 }
 
 func (s *sqliteReadOnlyStore) Update(context.Context, func(Writer) error) error {

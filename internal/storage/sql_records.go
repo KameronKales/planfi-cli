@@ -67,21 +67,12 @@ func (s *sqliteStore) run(ctx context.Context, readOnly bool, fn func(sqliteReco
 		return err
 	}
 	defer tx.Rollback()
-	stmts := make(map[string]*sql.Stmt)
-	closeStmts := func() {
-		for k, st := range stmts {
-			_ = st.Close()
-			delete(stmts, k)
-		}
-	}
-	defer closeStmts()
-	if err = fn(sqliteRecords{tx, ctx, Version, stmts}); err != nil {
+	if err = fn(sqliteRecords{tx, ctx, Version}); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	closeStmts()
 	return tx.Commit()
 }
 
@@ -89,22 +80,6 @@ type sqliteRecords struct {
 	tx      *sql.Tx
 	ctx     context.Context
 	version int
-	stmts   map[string]*sql.Stmt
-}
-
-func (t sqliteRecords) stmt(q string) (*sql.Stmt, error) {
-	if t.stmts == nil {
-		return nil, nil
-	}
-	if st, ok := t.stmts[q]; ok {
-		return st, nil
-	}
-	st, err := t.tx.PrepareContext(t.ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	t.stmts[q] = st
-	return st, nil
 }
 
 func conditions(keys []string, n int) string {
@@ -180,16 +155,7 @@ func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, err
 	if limit > 0 {
 		q += " LIMIT " + strconv.Itoa(limit)
 	}
-	st, err := t.stmt(q)
-	if err != nil {
-		return nil, err
-	}
-	var rows *sql.Rows
-	if st != nil {
-		rows, err = st.QueryContext(t.ctx, args...)
-	} else {
-		rows, err = t.tx.QueryContext(t.ctx, q, args...)
-	}
+	rows, err := t.tx.QueryContext(t.ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -286,44 +252,15 @@ func (t sqliteRecords) Delete(k Key) error {
 func (t sqliteRecords) execRecord(k Key, q string, args ...any) error {
 	var before int64
 	if k.Collection == "v1/budget" {
-		const maxSeqQ = "SELECT coalesce(max(seq),0) FROM plan_history"
-		st, err := t.stmt(maxSeqQ)
-		if err != nil {
-			return err
-		}
-		var row *sql.Row
-		if st != nil {
-			row = st.QueryRowContext(t.ctx)
-		} else {
-			row = t.tx.QueryRowContext(t.ctx, maxSeqQ)
-		}
-		if err := row.Scan(&before); err != nil {
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT coalesce(max(seq),0) FROM plan_history").Scan(&before); err != nil {
 			return err
 		}
 	}
-	st, err := t.stmt(q)
-	if err != nil {
-		return err
-	}
-	if st != nil {
-		_, err = st.ExecContext(t.ctx, args...)
-	} else {
-		_, err = t.tx.ExecContext(t.ctx, q, args...)
-	}
-	if err != nil {
+	if _, err := t.tx.ExecContext(t.ctx, q, args...); err != nil {
 		return err
 	}
 	if k.Collection == "v1/budget" {
-		const delQ = "DELETE FROM plan_history WHERE seq>?"
-		delSt, err := t.stmt(delQ)
-		if err != nil {
-			return err
-		}
-		if delSt != nil {
-			_, err = delSt.ExecContext(t.ctx, before)
-		} else {
-			_, err = t.tx.ExecContext(t.ctx, delQ, before)
-		}
+		_, err := t.tx.ExecContext(t.ctx, "DELETE FROM plan_history WHERE seq>?", before)
 		return err
 	}
 	return nil
