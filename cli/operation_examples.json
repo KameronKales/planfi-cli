@@ -369,6 +369,79 @@
     "startYear": 2026,
     "terminalWithdrawalKind": "qualified_medical"
   },
+  "compare-pension-elections": {
+    "annualReturnBps": 500,
+    "commencementYear": 2026,
+    "discountRateBps": 400,
+    "inflationBps": 0,
+    "longevityPairs": [
+      {
+        "primaryDeathAge": 85,
+        "spouseDeathAge": 93
+      },
+      {
+        "primaryDeathAge": 72,
+        "spouseDeathAge": 72
+      },
+      {
+        "primaryDeathAge": 95,
+        "spouseDeathAge": 95
+      }
+    ],
+    "lumpSum": {
+      "amount": "400000.00",
+      "currency": "USD"
+    },
+    "options": [
+      {
+        "colaBps": 0,
+        "id": "single_life",
+        "label": "Single Life",
+        "monthlyBenefit": {
+          "amount": "2400.00",
+          "currency": "USD"
+        },
+        "survivorPctBps": 0
+      },
+      {
+        "colaBps": 0,
+        "id": "js_50",
+        "label": "50% Joint & Survivor",
+        "monthlyBenefit": {
+          "amount": "2100.00",
+          "currency": "USD"
+        },
+        "survivorPctBps": 5000
+      },
+      {
+        "colaBps": 0,
+        "id": "js_100",
+        "label": "100% Joint & Survivor",
+        "monthlyBenefit": {
+          "amount": "1900.00",
+          "currency": "USD"
+        },
+        "survivorPctBps": 10000
+      }
+    ],
+    "otherOrdinaryIncome": {
+      "amount": "50000.00",
+      "currency": "USD"
+    },
+    "primary": {
+      "birthDate": "1961-01-15",
+      "deathAge": 85
+    },
+    "spouse": {
+      "birthDate": "1963-06-10",
+      "deathAge": 93
+    },
+    "survivorOtherOrdinaryIncome": {
+      "amount": "35000.00",
+      "currency": "USD"
+    },
+    "terminalPretaxTaxRateBps": 2200
+  },
   "compare-plans": {
     "alternative": {
       "age": 40,

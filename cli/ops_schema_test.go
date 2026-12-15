@@ -1562,6 +1562,21 @@ func TestOperationContracts(t *testing.T) {
 	if charitableUnsupported["status"] != "unsupported" {
 		t.Fatalf("expected unsupported compare-charitable-giving result, got %v", charitableUnsupported["status"])
 	}
+	pensionComplete := run("compare-pension-elections", examples["compare-pension-elections"]).(object)
+	if pensionComplete["status"] != "complete" {
+		t.Fatalf("expected complete compare-pension-elections sample, got %v", pensionComplete["status"])
+	}
+	pensionUnsupported := run("compare-pension-elections", object{
+		"commencementYear": 2026,
+		"primary":          object{"birthDate": "1961-01-15", "deathAge": 85},
+		"options": []object{
+			{"id": "single_life", "monthlyBenefit": object{"currency": "USD", "amount": "2400.00"}},
+		},
+		"specialCircumstances": []string{"pop_up_provision"},
+	}).(object)
+	if pensionUnsupported["status"] != "unsupported" {
+		t.Fatalf("expected unsupported compare-pension-elections result, got %v", pensionUnsupported["status"])
+	}
 	run("compare-inherited-ira", object{"accountId": "traditional", "ownerBirthDate": "1950-06-15", "ownerDeathDate": "2025-07-01", "beneficiaryBirthDate": "1971-06-15", "beneficiaryClass": "surviving_spouse"})
 	debtIncomplete := run("compare-debt-payoff", object{
 		"asOf":                "2026-01-31",
