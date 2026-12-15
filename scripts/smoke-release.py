@@ -11,6 +11,10 @@ import re
 import subprocess
 import sys
 import tempfile
+try:
+    import tomllib
+except ImportError:  # pragma: no cover - Python < 3.11 fallback
+    tomllib = None
 from zipfile import ZipFile
 
 
@@ -129,16 +133,53 @@ def check_forecast_examples(run, home):
         raise ValueError("Decision comparison differs from the integration guide")
 
 
-def check_packaged_sdk(members, guide_pages, readme, work, exe, env):
+def semver_to_pep440(version):
+    match = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)(?:-(alpha|beta|rc)\.([0-9]+))?", version.strip())
+    if not match:
+        raise ValueError(f"Unsupported SemVer for PEP 440 conversion: {version!r}")
+    base, pre_tag, pre_num = match.groups()
+    if not pre_tag:
+        return base
+    tag_map = {"alpha": "a", "beta": "b", "rc": "rc"}
+    return f"{base}{tag_map[pre_tag]}{pre_num}"
+
+
+def check_packaged_sdk(members, guide_pages, readme, work, exe, env, version):
     required = (
         "sdk/typescript/client.ts",
+        "sdk/typescript/package.json",
+        "sdk/typescript/tsconfig.json",
         "sdk/typescript/README.md",
         "sdk/python/planfi_client.py",
+        "sdk/python/pyproject.toml",
         "sdk/python/README.md",
     )
     missing = [item for item in required if item not in members]
     if missing:
         raise ValueError(f"Packaged binary archive is missing SDK files: {missing}")
+
+    ts_pkg = json.loads((work / "sdk/typescript/package.json").read_text(encoding="utf-8"))
+    if (ts_pkg.get("name") != "planfi-client"
+            or ts_pkg.get("version") != version
+            or ts_pkg.get("dependencies") != {}):
+        raise ValueError(f"Unexpected packaged TypeScript SDK manifest: {ts_pkg}")
+    ts_cfg = json.loads((work / "sdk/typescript/tsconfig.json").read_text(encoding="utf-8"))
+    if not isinstance(ts_cfg.get("compilerOptions"), dict):
+        raise ValueError(f"Invalid packaged TypeScript tsconfig.json: {ts_cfg}")
+
+    expected_pep440 = semver_to_pep440(version)
+    py_toml_text = (work / "sdk/python/pyproject.toml").read_text(encoding="utf-8")
+    if tomllib is not None:
+        py_project = tomllib.loads(py_toml_text).get("project", {})
+        if (py_project.get("name") != "planfi-client"
+                or py_project.get("version") != expected_pep440
+                or py_project.get("dependencies") != []):
+            raise ValueError(f"Unexpected packaged Python SDK manifest: {py_project}")
+    else:
+        if (f'name = "planfi-client"' not in py_toml_text
+                or f'version = "{expected_pep440}"' not in py_toml_text
+                or "dependencies = []" not in py_toml_text):
+            raise ValueError("Unexpected packaged Python SDK pyproject.toml")
 
     docs_sdk_links = 0
     pages = {**guide_pages, Path("README.md"): readme}
@@ -165,6 +206,131 @@ def check_packaged_sdk(members, guide_pages, readme, work, exe, env):
     )
     subprocess.run([sys.executable, "-c", probe, str(work / "sdk/python"), str(exe)],
                    env=env, cwd=work, check=True, timeout=60)
+
+
+def check_pre_v1_api_contracts(run, work, home, exe, env):
+    db = str(home / "api-consistency.sqlite")
+
+    def call_raw(operation, request):
+        return run("--json", "--db", db, "ops", operation, body=json.dumps(request))
+
+    def call(operation, request):
+        envelope = json.loads(call_raw(operation, request))
+        if envelope["apiVersion"] != 1 or not envelope["ok"]:
+            raise ValueError(f"Unexpected response for {operation}: {envelope}")
+        return envelope["result"]
+
+    expected_aliases = {
+        "budget-records": "list-budget-records",
+        "merchant-rules": "list-merchant-rules",
+        "bank-reconciliations": "list-bank-reconciliations",
+        "bank-transfers": "list-bank-transfers",
+        "investment-valuations": "list-investment-valuations",
+        "loan-register": "get-loan-register",
+        "reimbursement-claims": "list-reimbursement-claims",
+    }
+    catalog = json.loads(run("--json", "ops", "catalog"))["result"]
+    seen_aliases = {}
+    for entry in catalog:
+        name = entry["name"]
+        if "deprecatedFor" in entry:
+            seen_aliases[name] = entry["deprecatedFor"]
+    if seen_aliases != expected_aliases:
+        raise ValueError(f"Catalog deprecatedFor mismatch: got {seen_aliases}, want {expected_aliases}")
+
+    # Unified string revisions across domains + pre-v1.0.0 integer request decoding.
+    cash_receipt = call("set-opening-cash", {"date": "2024-02-01", "amount": {"currency": "USD", "amount": "1000.00"}})
+    if not isinstance(cash_receipt.get("revision"), str) or not cash_receipt["revision"]:
+        raise ValueError(f"Expected string revision from set-opening-cash, got {cash_receipt}")
+    records = call("list-budget-records", {})
+    if not isinstance(records["openingCash"]["value"]["revision"], str):
+        raise ValueError("Expected string openingCash revision from list-budget-records")
+
+    sample_plan = json.loads((work / "examples/plan.json").read_text(encoding="utf-8"))
+    created = call("create-scenario", {"scenario": "base", "plan": sample_plan})
+    if created.get("revision") != "1" or not isinstance(created.get("revision"), str):
+        raise ValueError(f"Expected string revision '1' from create-scenario, got {created}")
+    linked = call("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02", "revision": "1"})
+    if linked.get("revision") != "2" or not isinstance(linked.get("revision"), str):
+        raise ValueError(f"Expected string revision '2' from use-budget-cash, got {linked}")
+    edited = call("edit-scenario", {"scenario": "base", "revision": 2, "path": "years", "value": 10})
+    if edited.get("revision") != "3" or not isinstance(edited.get("revision"), str):
+        raise ValueError(f"Expected string revision '3' after legacy integer edit-scenario, got {edited}")
+
+    account_req = json.loads((work / "examples/investment-account.json").read_text(encoding="utf-8"))
+    saved_account = call("save-investment-account", account_req)
+    account_id = saved_account["account"]["id"]
+    if not isinstance(saved_account.get("revision"), str) or not saved_account["revision"]:
+        raise ValueError(f"Expected string revision from save-investment-account, got {saved_account}")
+
+    saved_loan = call("save-lender-loan", {
+        "id": "smoke-loan",
+        "date": "2024-02-01",
+        "principal": {"currency": "USD", "amount": "5000.00"},
+    })
+    if not isinstance(saved_loan.get("revision"), str) or not saved_loan["revision"]:
+        raise ValueError(f"Expected string revision from save-lender-loan, got {saved_loan}")
+
+    # Byte-identical canonical vs deprecated read-op parity across all 7 pairs.
+    parity_checks = [
+        ("list-budget-records", "budget-records", {}),
+        ("list-merchant-rules", "merchant-rules", {}),
+        ("list-bank-reconciliations", "bank-reconciliations", {"destination": "checking"}),
+        ("list-bank-transfers", "bank-transfers", {}),
+        ("list-investment-valuations", "investment-valuations", {"account": account_id}),
+        ("get-loan-register", "loan-register", {"loanId": "smoke-loan", "date": "2024-02-29"}),
+        ("list-reimbursement-claims", "reimbursement-claims", {"date": "2024-02-29"}),
+    ]
+    for canonical, alias, req in parity_checks:
+        canonical_bytes = call_raw(canonical, req)
+        alias_bytes = call_raw(alias, req)
+        if canonical_bytes != alias_bytes:
+            raise ValueError(f"Canonical/alias byte parity failed for {canonical} vs {alias}")
+
+    # ForecastReceipt v6 (scenario) and v7 (inventory-linked) replay + v4 rejection.
+    v6 = call("saved-forecast-receipt", {"scenario": "base", "months": 12})
+    if v6.get("receiptVersion") != 6 or v6.get("scenarioRevision") != "3":
+        raise ValueError(f"Expected ForecastReceipt v6 with scenarioRevision '3', got {v6.get('receiptVersion')}/{v6.get('scenarioRevision')!r}")
+    v6_replay = json.loads(run("--json", "ops", "replay-forecast", body=json.dumps(v6)))["result"]
+    if v6_replay != v6["rows"]:
+        raise ValueError("ForecastReceipt v6 replay differed from captured rows")
+
+    taxable_account = call("save-investment-account", {
+        "account": {
+            "id": "smoke-brokerage",
+            "name": "Smoke Brokerage",
+            "owners": ["Smoke"],
+            "institution": "Example",
+            "kind": "brokerage",
+            "asOf": "2024-02-29",
+            "balance": {
+                "status": "known",
+                "value": {"currency": "USD", "amount": "25000.00"},
+            },
+        }
+    })
+    if taxable_account.get("revision") != "1" or not isinstance(taxable_account.get("revision"), str):
+        raise ValueError(f"Expected string revision '1' from save-investment-account, got {taxable_account}")
+
+    v7 = call("saved-forecast-receipt", {"scenario": "base", "months": 12, "accountIds": ["smoke-brokerage"]})
+    sources = v7.get("accountSources") or []
+    if (v7.get("receiptVersion") != 7
+            or v7.get("scenarioRevision") != "3"
+            or not sources
+            or not isinstance(sources[0].get("revision"), str)
+            or not sources[0]["revision"]):
+        raise ValueError(f"Expected ForecastReceipt v7 with string revisions, got version={v7.get('receiptVersion')} sources={sources}")
+    v7_replay = json.loads(run("--json", "ops", "replay-forecast", body=json.dumps(v7)))["result"]
+    if v7_replay != v7["rows"]:
+        raise ValueError("ForecastReceipt v7 replay differed from captured rows")
+
+    legacy_v4 = dict(v6, receiptVersion=4)
+    rejected = subprocess.run([str(exe), "--json", "ops", "replay-forecast"],
+                              input=json.dumps(legacy_v4), capture_output=True, encoding="utf-8",
+                              env=env, cwd=home, timeout=30)
+    fault = json.loads(rejected.stdout)
+    if rejected.returncode != 1 or fault.get("error", {}).get("code") != "incompatible_version":
+        raise ValueError(f"Expected incompatible_version for legacy v4 receipt, got {fault}")
 
 
 def main():
@@ -235,7 +401,8 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
-        check_packaged_sdk(members, guide_pages, readme, work, exe, env)
+        check_packaged_sdk(members, guide_pages, readme, work, exe, env, version)
+        check_pre_v1_api_contracts(run, work, home, exe, env)
         check_security_report_examples(run, work)
         account = (work / "examples/investment-account.json").read_text()
         if json.loads(run("invest", "accounts", "example")) != json.loads(account):

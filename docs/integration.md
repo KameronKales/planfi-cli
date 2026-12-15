@@ -23,13 +23,25 @@ planfi version
 planfi --json ops catalog
 ```
 
-Look up the operation by its exact `name` inside `result`. Its `householdAccess` tells your host whether it needs a store and can write. For example, `forecast` uses no store, `household-currency-report` reads one, and `set-reporting-currency` writes one. The rc.25 archive and a later source build can print the same version while offering different operations. If a required name is absent, return an unsupported-feature result from your app or select a build whose catalog includes it. Pin the executable or source revision used by your integration.
+Look up the operation by its exact `name` inside `result`. Its `householdAccess` tells your host whether it needs a store and can write. For example, `forecast` uses no store, `household-currency-report` reads one, and `set-reporting-currency` writes one. Legacy read-operation aliases also carry a machine-readable `deprecatedFor` field naming their canonical `list-*` or `get-*` replacement, while canonical operations omit `deprecatedFor`. `planfi help ops` is generated dynamically by domain from the same registry. The rc.25 archive and a later source build can print the same version while offering different operations. If a required name is absent, return an unsupported-feature result from your app or select a build whose catalog includes it. Pin the executable or source revision used by your integration.
 
-For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) at the chosen module revision. On builds with [TypeScript declaration generation](operation-typescript.md), run `planfi ops typescript -all` (or `-domain DOMAIN` / `NAME`) or `planfi ops python -all` (or `planfi ops python -domain DOMAIN` / `NAME`) to derive request and response types from that same binary, or start from the bundled thin clients in [sdk/typescript/client.ts](../sdk/typescript/client.ts) and [sdk/python/planfi_client.py](../sdk/python/planfi_client.py).
+For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) at the chosen module revision. On builds with [TypeScript declaration generation](operation-typescript.md), run `planfi ops typescript -all` (or `-domain DOMAIN` / `NAME`) or `planfi ops python -all` (or `planfi ops python -domain DOMAIN` / `NAME`) to derive request and response types from that same binary, or use the packaged `planfi-client` SDKs below.
 
 On development builds, use `planfi --json ops schema -compact forecast` to inspect the operation and `planfi --json ops schema plan` to fetch the canonical Plan once. Search individual fields with `planfi invest fields -search stocks`. [Resolve compact schema references offline](operations.md#discover-the-application-operations)
 
 Send and read CLI JSON as UTF-8 on every platform. A forecast receipt includes an integrity digest. Decoding its text with a local code page can change the receipt and cause replay to fail.
+
+## Install the packaged TypeScript and Python SDKs offline
+
+Both [sdk/typescript](../sdk/typescript/README.md) (`package.json`, `tsconfig.json`, `client.ts`) and [sdk/python](../sdk/python/README.md) (`pyproject.toml`, `planfi_client.py`) ship as zero-dependency `planfi-client` packages whose versions stay synchronized with `cmd/planfi/VERSION`. Install them directly from a local checkout or extracted release archive without registry access:
+
+```sh
+# TypeScript (Node.js >= 22, ESM, zero dependencies)
+npm install --offline ./path/to/planfi-cli/sdk/typescript
+
+# Python (3.11+, PEP 621 pyproject.toml, zero runtime dependencies)
+pip install --no-build-isolation --no-deps ./path/to/planfi-cli/sdk/python
+```
 
 ## Handle incomplete household results
 
@@ -100,7 +112,7 @@ Follow the [two-household CLI walkthrough](walkthroughs/saved-household.md) to c
 
 Your application verifies the session and checks membership before selecting the configured household file or PostgreSQL connection. Maple and Cedar start with $1,000 and $800. When Maple’s user asks to read or write Cedar, the host rejects the request before opening Cedar’s store.
 
-Read the opening record with `ops budget-records` and pass its revision with the amount and date to `ops set-opening-cash`. If two editors read $1,000 and the first saves $1,100, the second gets `revision_conflict` on a stale $1,050 edit. Reload the current record and let the editor confirm a new amount before writing with its revision. The example verifies both saved records after each rejected request. The final confirmed balances are $1,150 and $800.
+Read the opening record with `ops list-budget-records` (legacy alias `budget-records`) and pass its opaque string `revision` with the amount and date to `ops set-opening-cash`. All optimistic-concurrency `revision` tokens across every PlanFi domain serialize as canonical JSON strings (`planning.Revision`), with pre-`v1.0.0` request decoding for legacy non-negative JSON integers. If two editors read $1,000 and the first saves $1,100, the second gets `revision_conflict` on a stale $1,050 edit. Reload the current record and let the editor confirm a new amount before writing with its revision. The example verifies both saved records after each rejected request. The final confirmed balances are $1,150 and $800.
 
 ## Discover, validate and run from another language
 
