@@ -154,3 +154,7 @@ __pycache__/
 !/examples/compare-healthcare-bridge.json
 !/sdk/typescript/package.json
 !/sdk/typescript/tsconfig.json
+!/testdata/upgrade-corpus/
+!/testdata/upgrade-corpus/*/
+!/testdata/upgrade-corpus/*/*.sqlite
+!/testdata/upgrade-corpus/*/*.json

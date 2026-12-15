@@ -15,6 +15,7 @@ GATES = {
         "Verify candidate checkout", "Check calculation release notes", "Validate agent instructions",
         "Check release source coverage for all CLI targets", "Verify the generated public plan matches the schema",
         "Type-check an independent TypeScript consumer", "Test the CLI and library",
+        "Verify golden SQLite upgrade and receipt replay corpus",
         "Run the two-household developer example",
         "Verify Draft 2020-12 schemas and TypeScript/Python codegen parity",
         "Run the documented CLI walkthroughs",

@@ -1,0 +1,47 @@
+{
+  "snapshotId": "v6-pre-inventory",
+  "capturedAtVersion": "0.1.0-rc.28",
+  "initialSchemaVersion": 6,
+  "expectedUpgradedSchemaVersion": 12,
+  "expectedVerify": {
+    "valid": true,
+    "schemaVersion": 12,
+    "records": {
+      "account_transfer": 0,
+      "brokerage_statement": 0,
+      "browser_backup": 0,
+      "equity_grant": 0,
+      "history_start": 1,
+      "household_currency_record": 0,
+      "household_review": 0,
+      "hsa_receipt": 0,
+      "import_receipt": 0,
+      "investment_account": 0,
+      "investment_flow": 0,
+      "investment_valuation": 0,
+      "plan": 1,
+      "plan_history": 1,
+      "quote": 1,
+      "real_estate_property": 0,
+      "reference_data": 0,
+      "review_dataset": 0,
+      "scenario": 2,
+      "scenario_account": 4,
+      "scenario_assumption": 9
+    },
+    "issueCount": 0
+  },
+  "expectedTotals": {
+    "cashBalance": "88.99",
+    "cashRevision": "v6-cash-rev",
+    "minPlanHistorySeq": 1,
+    "historyStartSinceMs": 1767139200000,
+    "planHistoryActor": "local",
+    "activeScenarioCount": 1,
+    "archivedScenarioCount": 1,
+    "archivedScenarioId": "archived-plan",
+    "baseScenarioRevision": "4",
+    "quoteSymbol": "SYNTH-US",
+    "quotePrice": "284.35"
+  }
+}

@@ -157,6 +157,7 @@ cmd/planfi/register_changes_test.go
 cmd/planfi/bank_csv_test.go
 cmd/planfi/csv_reference_test.go
 cmd/planfi/bank_transfer_test.go
+cmd/planfi/upgrade_corpus_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
 debt.go
@@ -484,6 +485,7 @@ internal/storage/snapshot_test.go
 internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
+internal/storage/upgrade_corpus_test.go
 internal/validation/AGENTS.md
 internal/validation/marketplace.go
 internal/validation/earnings_test_election.go
@@ -634,6 +636,18 @@ scripts/verify-rc-evidence.py
 scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
+testdata/upgrade-corpus/legacy-pre-v1/budget.sqlite
+testdata/upgrade-corpus/legacy-pre-v1/manifest.json
+testdata/upgrade-corpus/receipts/mismatched-engine-v6.receipt.json
+testdata/upgrade-corpus/receipts/mismatched-tax-rules-v6.receipt.json
+testdata/upgrade-corpus/receipts/retired-v4-legacy-revision.receipt.json
+testdata/upgrade-corpus/receipts/retired-v5-legacy-format.receipt.json
+testdata/upgrade-corpus/receipts/v6-scenario.receipt.json
+testdata/upgrade-corpus/receipts/v7-inventory.receipt.json
+testdata/upgrade-corpus/v0.1.0-schema12/household.sqlite
+testdata/upgrade-corpus/v0.1.0-schema12/manifest.json
+testdata/upgrade-corpus/v6-pre-inventory/household.sqlite
+testdata/upgrade-corpus/v6-pre-inventory/manifest.json
 version.go
 examples/social-security-tax.json
 examples/social-security-earnings.json

@@ -1,0 +1,45 @@
+{
+  "snapshotId": "legacy-pre-v1",
+  "capturedAtVersion": "0.1.0-rc.28",
+  "initialSchemaVersion": 0,
+  "expectedUpgradedSchemaVersion": 12,
+  "expectedVerify": {
+    "valid": true,
+    "schemaVersion": 12,
+    "records": {
+      "account_transfer": 0,
+      "brokerage_statement": 0,
+      "browser_backup": 0,
+      "equity_grant": 0,
+      "history_start": 1,
+      "household_currency_record": 0,
+      "household_review": 0,
+      "hsa_receipt": 0,
+      "import_receipt": 0,
+      "investment_account": 0,
+      "investment_flow": 0,
+      "investment_valuation": 0,
+      "plan": 3,
+      "plan_history": 1,
+      "quote": 0,
+      "real_estate_property": 0,
+      "reference_data": 0,
+      "review_dataset": 0,
+      "scenario": 0,
+      "scenario_account": 0,
+      "scenario_assumption": 0
+    },
+    "issueCount": 0
+  },
+  "expectedTotals": {
+    "cashBalance": "1427.83",
+    "cashRevision": "rev-legacy-cash-1",
+    "minPlanHistorySeq": 17,
+    "historyStartSinceMs": 1705276800000,
+    "planHistoryActor": "local",
+    "budgetMonth": "2024-01",
+    "budgetMonthIncome": "4215.67",
+    "budgetMonthExpenses": "1875.49",
+    "budgetMonthEndingCash": "3768.01"
+  }
+}
