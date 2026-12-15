@@ -165,6 +165,29 @@ func TaxFigure(parameter string, year int, qualifier string, income *float64) (m
 	return out, nil
 }
 
+// Table4MortalityProbability returns the 2026 IRS unisex mortality probability
+// q_x from 26 CFR §1.401(a)(9)-9(e) Table 4 (embedded as
+// sepp_mortality_probability) for attained ages 0..120, and (0, false) outside
+// [0, 120].
+func Table4MortalityProbability(age int) (float64, bool) {
+	if age < 0 || age > 120 {
+		return 0, false
+	}
+	table := get(get(tax_figures_TAX_FIGURES, "sepp_mortality_probability"), "2026")
+	if nullish(table) {
+		return 0, false
+	}
+	entry := get(table, strconv.Itoa(age))
+	if nullish(entry) {
+		return 0, false
+	}
+	val := get(entry, "value")
+	if nullish(val) {
+		return 0, false
+	}
+	return number(val), true
+}
+
 // singleLifeAnnuityFactor discounts each surviving end-of-year payment under
 // IRS Notice 2022-6 using Table 4 of 26 CFR 1.401(a)(9)-9.
 func singleLifeAnnuityFactor(age, year int, rate float64) float64 {

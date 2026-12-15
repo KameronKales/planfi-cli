@@ -160,3 +160,65 @@ func TestEducation529StatutoryCapsAndGiftExclusion(t *testing.T) {
 		t.Fatalf("2027 annual gift exclusion should be unsupported, got (%d, %v)", excl, ok)
 	}
 }
+
+func TestTable4MortalityProbability(t *testing.T) {
+	for _, outOfBounds := range []int{-100, -1, 121, 150} {
+		if q, ok := Table4MortalityProbability(outOfBounds); ok || q != 0 {
+			t.Fatalf("Table4MortalityProbability(%d) = (%v, %v), want (0, false)", outOfBounds, q, ok)
+		}
+	}
+	// Verify every age 0..120 resolves from the embedded 2026 Table 4 registry.
+	for age := 0; age <= 120; age++ {
+		q, ok := Table4MortalityProbability(age)
+		if !ok {
+			t.Fatalf("Table4MortalityProbability(%d) returned ok=false, want true", age)
+		}
+		if q <= 0 || q > 1 {
+			t.Fatalf("Table4MortalityProbability(%d) = %v, want in (0, 1]", age, q)
+		}
+	}
+	// Independently pin representative 26 CFR §1.401(a)(9)-9(e) Table 4 values.
+	pins := []struct {
+		age  int
+		want float64
+	}{
+		{0, 0.001762},
+		{58, 0.004181},
+		{63, 0.006624},
+		{65, 0.007884},
+		{73, 0.013598},
+		{119, 0.4},
+		{120, 0.4},
+	}
+	for _, p := range pins {
+		q, ok := Table4MortalityProbability(p.age)
+		if !ok || q != p.want {
+			t.Fatalf("Table4MortalityProbability(%d) = (%v, %v), want (%v, true)", p.age, q, ok, p.want)
+		}
+	}
+}
+
+func TestSingleLifeAnnuityFactorTable4Parity(t *testing.T) {
+	// Case E: age 65, $2,400/mo ($28,800/yr), 4% discount rate, 2026 Table 4.
+	factor := singleLifeAnnuityFactor(65, 2026, 0.04)
+	gotCents := int64(math.Round(28800.0 * factor * 100))
+	const wantCents int64 = 40094561 // $400,945.61
+	if gotCents != wantCents {
+		t.Fatalf("singleLifeAnnuityFactor(65, 2026, 0.04) * $28,800 = %d cents, want %d cents", gotCents, wantCents)
+	}
+
+	// Recomputing via exported Table4MortalityProbability must match exactly.
+	discountedSurvival, viaExport := 1.0, 0.0
+	for attained := 65; attained <= 120; attained++ {
+		q, ok := Table4MortalityProbability(attained)
+		if !ok {
+			t.Fatalf("Table4MortalityProbability(%d) unexpectedly missing", attained)
+		}
+		discountedSurvival *= (1 - q) / 1.04
+		viaExport += discountedSurvival
+	}
+	viaExportCents := int64(math.Round(28800.0 * viaExport * 100))
+	if viaExportCents != wantCents {
+		t.Fatalf("Table4MortalityProbability factor * $28,800 = %d cents, want %d cents", viaExportCents, wantCents)
+	}
+}
