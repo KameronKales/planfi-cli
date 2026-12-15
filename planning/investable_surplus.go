@@ -90,6 +90,8 @@ func surplusDates(p budget.Plan, start string) (map[string]bool, error) {
 	return dates, nil
 }
 
+var errNoCoveredCashDate = errors.New("no covered cash date in the selected period")
+
 // InvestableSurplus computes an estimate from a single Budget and account snapshot.
 // It creates no transfer, trade, receipt or change to the account statement.
 func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRequest) (InvestableSurplusResult, error) {
@@ -121,104 +123,109 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 		if err != nil {
 			return empty, err
 		}
-		if p.Balance == nil || p.Balance.Date > q.Date {
-			return empty, contractjson.At("date", errors.New("record opening cash on or before the proposed transfer date"))
+		return investableSurplusFromPlan(ctx, p, q, q.AccountID, account.Account.Name)
+	})
+}
+
+func investableSurplusFromPlan(ctx context.Context, p budget.Plan, q InvestableSurplusRequest, accountID, accountName string) (InvestableSurplusResult, error) {
+	var empty InvestableSurplusResult
+	if p.Balance == nil || p.Balance.Date > q.Date {
+		return empty, contractjson.At("date", errors.New("record opening cash on or before the proposed transfer date"))
+	}
+	for _, close := range p.Closes {
+		if close.Month >= q.Date[:7] {
+			return empty, contractjson.At("date", errors.New("choose a transfer date after all closed Budget months"))
 		}
-		for _, close := range p.Closes {
-			if close.Month >= q.Date[:7] {
-				return empty, contractjson.At("date", errors.New("choose a transfer date after all closed Budget months"))
-			}
+	}
+	// The original household-only operation projects complete calendar months.
+	// With a source election, neither calendar needs days past the exact horizon.
+	cutoff := ""
+	if q.FundingSource != nil {
+		cutoff = q.ThroughDate
+	}
+	window, err := calendarThrough(ctx, p, p.Balance.Date[:7], q.ThroughDate[:7], USD{}, cutoff)
+	if err != nil {
+		return empty, err
+	}
+	result := InvestableSurplusResult{Status: "quoted", Date: q.Date, ThroughDate: q.ThroughDate, AccountID: accountID, AccountName: accountName, ReserveFloor: *q.ReserveFloor, ShareBps: *q.ShareBps}
+	result.CashObservation = surplusCashObservation(p)
+	result.CashCoverage = SurplusCashCoverage{Status: "complete", From: q.Date}
+	result.ReserveBasis = "unassigned_cash"
+	result.FundingAccountStatus = "unavailable"
+	result.LimitingConstraint = "household"
+	dates, err := surplusDates(p, q.Date)
+	if err != nil {
+		return empty, err
+	}
+	var coverage []surplusCashDay
+	var free USD
+	for _, day := range window.Days {
+		if day.Date < q.Date || day.Date > q.ThroughDate {
+			continue
 		}
-		// The original household-only operation projects complete calendar months.
-		// With a source election, neither calendar needs days past the exact horizon.
-		cutoff := ""
-		if q.FundingSource != nil {
-			cutoff = q.ThroughDate
-		}
-		window, err := calendarThrough(ctx, p, p.Balance.Date[:7], q.ThroughDate[:7], USD{}, cutoff)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		result := InvestableSurplusResult{Status: "quoted", Date: q.Date, ThroughDate: q.ThroughDate, AccountID: q.AccountID, AccountName: account.Account.Name, ReserveFloor: *q.ReserveFloor, ShareBps: *q.ShareBps}
-		result.CashObservation = surplusCashObservation(p)
-		result.CashCoverage = SurplusCashCoverage{Status: "complete", From: q.Date}
-		result.ReserveBasis = "unassigned_cash"
-		result.FundingAccountStatus = "unavailable"
-		result.LimitingConstraint = "household"
-		dates, err := surplusDates(p, q.Date)
-		if err != nil {
-			return empty, err
-		}
-		var coverage []surplusCashDay
-		var free USD
-		for _, day := range window.Days {
-			if day.Date < q.Date || day.Date > q.ThroughDate {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return empty, err
-			}
-			closing, known := day.Closing.Value()
-			if !known {
-				if q.FundingSource != nil {
-					return empty, contractjson.At("throughDate", errors.New("the saved household needs covered operating cash on every requested date, including "+day.Date))
-				}
-				if result.CashCoverage.FirstUncoveredDate == "" {
-					result.CashCoverage.Status = "incomplete"
-					result.CashCoverage.FirstUncoveredDate = day.Date
-				}
-				continue
-			}
-			result.CashCoverage.Through = day.Date
-			if low := &result.OperatingCashLimit; low.Date == "" || closing.cents < low.ClosingCash.cents {
-				low.Date, low.ClosingCash = day.Date, closing
-			}
-			if dates[day.Date] || day.Reconciliation != nil || len(day.Postings) > 0 {
-				report, err := envelopeReportFromCalendar(p, day.Date, window)
-				if err != nil {
-					return empty, err
-				}
-				free, err = unreservedEnvelopeCash(report)
-				if err != nil {
-					return empty, err
-				}
-				if result.LimitingDate == "" || free.cents < result.UnreservedCash.cents {
-					result.LimitingDate = day.Date
-					result.HouseholdCash = report.Cash
-					afterCard, err := moneyDifference(report.Cash, report.CardPaymentReserve)
-					if err != nil {
-						return empty, err
-					}
-					result.CategoryReserve, err = moneyDifference(afterCard, free)
-					if err != nil {
-						return empty, err
-					}
-					result.CardPaymentReserve = report.CardPaymentReserve
-					result.UnreservedCash = free
-				}
-			}
+		closing, known := day.Closing.Value()
+		if !known {
 			if q.FundingSource != nil {
-				coverage = append(coverage, surplusCashDay{day.Date, closing, free})
+				return empty, contractjson.At("throughDate", errors.New("the saved household needs covered operating cash on every requested date, including "+day.Date))
 			}
+			if result.CashCoverage.FirstUncoveredDate == "" {
+				result.CashCoverage.Status = "incomplete"
+				result.CashCoverage.FirstUncoveredDate = day.Date
+			}
+			continue
 		}
-		if result.LimitingDate == "" {
-			return empty, contractjson.At("date", errors.New("no covered cash date in the selected period"))
+		result.CashCoverage.Through = day.Date
+		if low := &result.OperatingCashLimit; low.Date == "" || closing.cents < low.ClosingCash.cents {
+			low.Date, low.ClosingCash = day.Date, closing
 		}
-		result.OperatingCashLimit.Headroom = aboveFloor(result.OperatingCashLimit.ClosingCash, result.ReserveFloor)
-		result.Surplus = aboveFloor(result.UnreservedCash, result.ReserveFloor)
-		result.ProposedTransfer = surplusShare(result.Surplus, result.ShareBps)
-		if q.FundingSource != nil {
-			funding, err := quoteFundingSource(ctx, q, coverage)
+		if dates[day.Date] || day.Reconciliation != nil || len(day.Postings) > 0 {
+			report, err := envelopeReportFromCalendar(p, day.Date, window)
 			if err != nil {
 				return empty, err
 			}
-			result.FundingSource = &funding
-			result.FundingAccountStatus = "checked"
-			result.LimitingConstraint = funding.LimitingConstraint
-			result.ProposedTransfer = USDFromCents(min(result.ProposedTransfer.cents, funding.Available.cents))
+			free, err = unreservedEnvelopeCash(report)
+			if err != nil {
+				return empty, err
+			}
+			if result.LimitingDate == "" || free.cents < result.UnreservedCash.cents {
+				result.LimitingDate = day.Date
+				result.HouseholdCash = report.Cash
+				afterCard, err := moneyDifference(report.Cash, report.CardPaymentReserve)
+				if err != nil {
+					return empty, err
+				}
+				result.CategoryReserve, err = moneyDifference(afterCard, free)
+				if err != nil {
+					return empty, err
+				}
+				result.CardPaymentReserve = report.CardPaymentReserve
+				result.UnreservedCash = free
+			}
 		}
-		result.CardInputs = surplusCardInputs(p, q.Date, q.ThroughDate)
-		result.Readiness = surplusReadiness(result.CashCoverage, result.CardInputs)
-		return result, nil
-	})
+		if q.FundingSource != nil {
+			coverage = append(coverage, surplusCashDay{day.Date, closing, free})
+		}
+	}
+	if result.LimitingDate == "" {
+		return empty, contractjson.At("date", errNoCoveredCashDate)
+	}
+	result.OperatingCashLimit.Headroom = aboveFloor(result.OperatingCashLimit.ClosingCash, result.ReserveFloor)
+	result.Surplus = aboveFloor(result.UnreservedCash, result.ReserveFloor)
+	result.ProposedTransfer = surplusShare(result.Surplus, result.ShareBps)
+	if q.FundingSource != nil {
+		funding, err := quoteFundingSource(ctx, q, coverage)
+		if err != nil {
+			return empty, err
+		}
+		result.FundingSource = &funding
+		result.FundingAccountStatus = "checked"
+		result.LimitingConstraint = funding.LimitingConstraint
+		result.ProposedTransfer = USDFromCents(min(result.ProposedTransfer.cents, funding.Available.cents))
+	}
+	result.CardInputs = surplusCardInputs(p, q.Date, q.ThroughDate)
+	result.Readiness = surplusReadiness(result.CashCoverage, result.CardInputs)
+	return result, nil
 }
