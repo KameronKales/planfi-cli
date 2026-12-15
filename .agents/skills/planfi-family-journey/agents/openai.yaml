@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Family Journey"
+  short_description: "Run and extend the 12-month synthetic household lifecycle audit"
+  default_prompt: "Use $planfi-family-journey to run or extend the 12-month synthetic household lifecycle audit across SQLite, CLI, HTML review, and read-only MCP."

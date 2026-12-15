@@ -10,6 +10,8 @@
 .agents/skills/planfi-dx-review-loop/agents/openai.yaml
 .agents/skills/planfi-factory-orchestrator/SKILL.md
 .agents/skills/planfi-factory-orchestrator/agents/openai.yaml
+.agents/skills/planfi-family-journey/SKILL.md
+.agents/skills/planfi-family-journey/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/SKILL.md
 .agents/skills/planfi-financial-specialist/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/scripts/check_funding.py
@@ -119,6 +121,7 @@ cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
 cmd/planfi/family_brain_e2e_test.go
+cmd/planfi/family_journey_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/forecast_source_version_test.go
 cmd/planfi/benefit_accounts_test.go
