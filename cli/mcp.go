@@ -256,7 +256,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		if args.IncludeWriteOps != nil {
 			includeWrites = *args.IncludeWriteOps
 		}
-		matched := listOperations(args.Domain, args.Search)
+		matched := listOperations(catalogFilter{Domain: args.Domain, Search: args.Search})
 		items := make([]mcpCatalogOperation, 0, len(matched))
 		for _, op := range matched {
 			if !includeWrites && op.HouseholdAccess == "write" {

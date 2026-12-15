@@ -30,6 +30,14 @@ func TestNoDuplicateRegisteredOpNames(t *testing.T) {
 	}
 }
 
+func TestAllRegisteredOpsValidHouseholdAccess(t *testing.T) {
+	for _, op := range operationDefinitions {
+		if !slices.Contains(operationAccessModes, op.HouseholdAccess) {
+			t.Errorf("registered operation %q (domain %q) has invalid householdAccess %q; allowed: %v", op.Name, op.Domain, op.HouseholdAccess, operationAccessModes)
+		}
+	}
+}
+
 func TestFormatOpsUsageDomainCoverage(t *testing.T) {
 	usage := formatOpsUsage()
 	lines := strings.Split(usage, "\n")

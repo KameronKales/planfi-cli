@@ -156,18 +156,31 @@ func TestFirstLaunchContextualHelp(t *testing.T) {
 
 func TestOperationListAlias(t *testing.T) {
 	c := isolatedCLI(t)
+	unusedDB := filepath.Join(c.dir, "unused-catalog.sqlite")
 	for _, mode := range [][]string{{}, {"--json"}} {
-		catalog := c.must("", append(mode, "ops", "catalog")...)
-		if got := c.must("", append(mode, "ops", "list")...); got != catalog {
-			t.Fatal("list and catalog returned different registries")
+		for _, filter := range [][]string{{}, {"-access", "read", "-exclude-deprecated"}} {
+			base := append(append([]string{}, mode...), "--db", unusedDB)
+			catalog := c.must("", append(append(append([]string{}, base...), "ops", "catalog"), filter...)...)
+			if got := c.must("", append(append(append([]string{}, base...), "ops", "list"), filter...)...); got != catalog {
+				t.Fatalf("list and catalog returned different registries for mode=%v filter=%v", mode, filter)
+			}
 		}
 	}
-	for _, args := range [][]string{{"ops", "list", "--help"}, {"help", "ops", "catalog"}} {
+	if _, err := os.Stat(unusedDB); !os.IsNotExist(err) {
+		t.Fatal("ops catalog/list created the unused database")
+	}
+	for _, args := range [][]string{{"ops", "catalog", "--help"}, {"ops", "list", "--help"}, {"help", "ops", "catalog"}} {
 		help := c.must("", args...)
-		for _, command := range []string{"ops list", "ops catalog", "ops schema NAME", "ops examples"} {
-			if !strings.Contains(help, command) {
-				t.Errorf("%v help lacks %q", args, command)
+		for _, want := range []string{"ops list", "ops catalog", "ops schema NAME", "ops examples", "-access", "-exclude-deprecated", "none, read, write, action-dependent"} {
+			if !strings.Contains(help, want) {
+				t.Errorf("%v help lacks %q", args, want)
 			}
+		}
+	}
+	opsHelp := c.must("", "help", "ops")
+	for _, want := range []string{"-access", "-exclude-deprecated"} {
+		if !strings.Contains(opsHelp, want) {
+			t.Errorf("help ops lacks %q", want)
 		}
 	}
 }
