@@ -35,7 +35,7 @@ rows = client.forecast(sample)
 print("Month 12 net worth:", rows[12]["netWorth"]["amount"])
 
 # Household reads and writes with explicit unknown vs. known zero handling
-records = client.call("budget-records")
+records = client.call("list-budget-records")
 if not is_known(records["openingCash"]):
     client.call("set-opening-cash", {"date": "2026-01-01", "amount": usd("1500.00")})
 
@@ -84,3 +84,4 @@ print("Month 12 net worth:", rows[12]["netWorth"]["amount"])
 - `call(op, body=None)`, `catalog(domain=None, search=None)`, `schema(name, compact=False, example=False)`, `sample(name)`, `run_raw(args, body=None)`.
 - Convenience wrappers: `forecast(plan_or_request)`, `household_state()`, `backtest(request)`, `calculate(calculator, input_obj)`.
 - Helpers and types: `usd(amount)`, `is_known(observation)`, `unwrap_observation(observation)`, `USD`, `CurrencyAmount`, `UnitPrice`, `PlanFiError`.
+- **Unified string revisions & `deprecatedFor` metadata:** All `revision` tokens returned across every domain are opaque JSON strings (`planning.Revision`, with pre-`v1.0.0` CLI decoding for legacy non-negative JSON integers). Legacy read-op aliases returned by `client.catalog()` include a `"deprecatedFor"` key naming their canonical `list-*` / `get-*` operation (omitted on canonical operations).

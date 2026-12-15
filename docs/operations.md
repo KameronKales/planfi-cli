@@ -21,7 +21,7 @@ Detailed operation contracts and runnable CLI/Go workflows are grouped into focu
 Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
 
 
-Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a `name`, `domain`, `description`, `householdAccess` value, and an optional `deprecatedFor` field when a legacy alias points to a canonical operation. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
+Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a `name`, `domain`, `description`, `householdAccess` value, and an optional `deprecatedFor` field when a legacy alias points to a canonical operation. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write. `planfi help ops` is generated dynamically by domain from the same operation registry so CLI help, `ops catalog`, and `ops schema` never drift.
 
 Canonical read operations follow a `get-<singular>` / `list-<plural>` naming taxonomy: single-record lookups use `get-<singular>` (for example `get-scenario`, `get-investment-account`, `get-loan-register`, `get-equity-grant`, `get-real-estate-property`) and collection reads use `list-<plural>` (for example `list-scenarios`, `list-budget-records`, `list-merchant-rules`, `list-bank-reconciliations`, `list-bank-transfers`, `list-investment-accounts`, `list-investment-valuations`, `list-lender-loans`, `list-reimbursement-claims`, `list-quotes`). The seven pre-`v1.0.0` collection and register aliases remain registered with `deprecatedFor` set to their canonical name and return identical results; see the [pre-v1.0.0 read-operation deprecation table](upgrading.md#migrate-deprecated-read-operation-aliases-before-v100).
 
@@ -151,6 +151,12 @@ The CLI and Go planning API share the Invest plan fields for rental property, ho
 
 See [Locate an invalid field](operations-forecasts.md#locate-an-invalid-field) for RFC 6901 error pointers and [Keep a forecast receipt](operations-forecasts.md#keep-a-forecast-receipt) for reproducible forecast receipts.
 
+### Unified string revisions and forecast receipts
+
+All optimistic-concurrency and provenance revision fields across every domain (`scenarios`, `budget`, `bank`, `envelopes`, `brokerage`, `loans`, and `currency`) use `planning.Revision` and always serialize as canonical opaque JSON **strings** on the wire (never JSON integers). During the pre-`v1.0.0` transition, request decoders also accept legacy non-negative JSON integer literals (`0` decodes to `""`, `1..9223372036854775807` decodes to its base-10 string) while rejecting negative integers, fractional or scientific numbers, out-of-range integers, booleans, arrays, and objects with `invalid_input`. Treat revisions as opaque strings and pass the exact value returned by the previous read or write back on the next mutation.
+
+`ForecastReceipt` uses `receiptVersion: 6` for standard scenario receipts and `receiptVersion: 7` for inventory-linked receipts with `accountSources`. Both formats record canonical string `scenarioRevision` and `accountSources[].revision` tokens inside the SHA-256 `integrityDigest`. Passing a legacy v4 or v5 receipt to `ops replay-forecast` (or `planning.ReplayForecast`) fails with `incompatible_version`; re-capture receipts with `ops saved-forecast-receipt` after upgrading. [Pre-v1.0.0 API consistency upgrade notes](upgrading.md#pre-v100-api-consistency-unified-string-revisions-and-forecastreceipt-v6v7)
+
 ## Generate TypeScript operation declarations
 
 Run `planfi ops typescript NAME` to export one operation's request, result and JSON response types, or `planfi ops typescript -all` / `planfi ops typescript -domain DOMAIN` to emit a bundled `OperationMap` module from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
@@ -206,7 +212,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | --- | --- | --- | --- |
 | `archive-scenario` | `scenario`, `revision` | `h.ArchiveScenario(ctx, id, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
 | `compare-scenarios` | `baseline`, `alternative`, `months` | `h.CompareScenarios(ctx, baseline, alternative, months)` | `ForecastComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
-| `create-scenario` | `scenario`, `plan` | `info, err := h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":1}` on creation |
+| `create-scenario` | `scenario`, `plan` | `info, err := h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":"1"}` on creation |
 | `edit-scenario` | `scenario`, `revision`, `path`, `value` | `h.EditScenario(ctx, id, revision, path, value)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
 | `extract-scenario` | `scenario` | `h.ExtractScenario(ctx, id)` | `Plan` |
 | `fork-scenario` | `source`, `target`, `revision` | `h.ForkScenario(ctx, source, target, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |

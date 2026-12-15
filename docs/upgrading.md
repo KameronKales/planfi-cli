@@ -1,5 +1,22 @@
 # Upgrade a PlanFi integration
 
+## Pre-v1.0.0 API consistency: unified string revisions and ForecastReceipt v6/v7
+
+Before freezing the `v1.0.0` wire contract, PlanFi unified all optimistic-concurrency and provenance revision fields across every domain onto a single opaque string type (`planning.Revision`), bumped `ForecastReceipt` versions to v6/v7, and normalized read-operation names. Zero financial calculation formulas or numerical outputs changed.
+
+### Breaking: revision wire unification (`int64` -> opaque string `planning.Revision`)
+
+- **Wire serialization (JSON):** Every `revision`, `scenarioRevision`, `fromRevision`, `toRevision`, `expectedRevisions.<id>`, and `accountSources[].revision` field across `scenarios`, `budget`, `bank`, `envelopes`, `brokerage`, `loans`, and `currency` now serializes as a canonical JSON **string** (for example `"1"`, `"2"`, or a content-derived token). Update JSON consumers that previously decoded counter-backed revisions as integers (such as `create-scenario`, `edit-scenario`, `use-budget-cash`, `save-investment-account`, `save-equity-grant`, `save-hsa-receipt`, `save-real-estate-property`, `save-reimbursement-claim`, and `household-state`).
+- **Pre-`v1.0.0` backward-compatible integer request decoding:** During the pre-`v1.0.0` transition, `planning.Revision` request decoders also accept legacy non-negative JSON integer literals (`0` -> `""`, `1..9223372036854775807` -> base-10 string). Negative numbers, fractional or scientific numbers, out-of-range integers, booleans, arrays, and objects are rejected with `invalid_input`. Treat revisions as opaque strings in new code so your integration is ready for `v1.0.0`.
+- **Go `Household` and `planning` API changes:** Public struct fields and `Household` method parameters that previously used `int64` revisions now use `planning.Revision` (including `ScenarioInfo.Revision`, `ScenarioRecord.Revision`, `BudgetCashRequest.Revision`, `BudgetCashSelection.Revision`, `HouseholdState` revision maps, `InvestmentAccountDetail.Revision`, `EquityGrantRecord.Revision`, `HSAReceiptRecord.Revision`, `RealEstatePropertyRecord.Revision`, `SavedReimbursementClaim.Revision`, `ForecastReceipt.ScenarioRevision`, `InventoryForecastSource.Revision`, and `Household` methods such as `EditScenario`, `ArchiveScenario`, `ForkScenario`, `ArchiveInvestmentAccount`, `ArchiveEquityGrant`, `ArchiveHSAReceipt`, and `ArchiveRealEstateProperty`). Pass the `Revision` returned by the preceding read or write, or use `planning.RevisionFromInt64(n)` when adapting an internal counter.
+- **Zero storage migration required:** Existing SQLite and PostgreSQL household databases reopen without schema changes (including legacy integer `@reimbursement/<id>` rows).
+
+### Breaking: `ForecastReceipt` v4/v5 -> v6/v7 (`incompatible_version`)
+
+- Standard scenario receipts advance from `receiptVersion: 4` to `receiptVersion: 6`, and inventory-linked receipts (with `accountSources`) advance from `receiptVersion: 5` to `receiptVersion: 7`, because `scenarioRevision` and `accountSources[].revision` are now canonical JSON strings inside the SHA-256 `integrityDigest`.
+- Submitting a legacy v4 or v5 receipt to `ops replay-forecast` or `planning.ReplayForecast` fails with `error.code: "incompatible_version"` (`planning.ErrIncompatibleReceipt`). Supplying an empty or `"0"` `scenarioRevision` on replay is also rejected with `invalid_input`.
+- **Upgrade action:** Re-capture archived forecast receipts from the saved household using `ops saved-forecast-receipt` (or `h.ForecastWithReceipt` / `h.ForecastWithAccountsReceipt`) after upgrading. Replayed monthly balances are numerically identical.
+
 ## Migrate deprecated read-operation aliases before v1.0.0
 
 To align all read operations with the `get-<singular>` / `list-<plural>` taxonomy before `v1.0.0`, seven collection and register operations now have canonical names. The legacy names remain registered as aliases with `"deprecatedFor": "<canonical>"` in `planfi --json ops catalog` (and optional `deprecatedFor?: string` on `OperationInfo` in `sdk/typescript/client.ts`), share identical Draft 2020-12 request/result schemas, and return byte-identical runtime JSON until the `v1.0.0` cutoff.
