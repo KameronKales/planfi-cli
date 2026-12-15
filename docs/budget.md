@@ -59,9 +59,11 @@ To find how much today's paycheck can cover toward a dated bill, [quote monthly 
 
 ### Check when card statements close
 
+Use `ops save-card` (Go: `Household.SaveCard`) to create or revise a card's monthly closing and payment schedule, and `ops save-card-statement` (Go: `Household.SaveCardStatement`) to book or update a full statement total in typed USD. Both reuse the same saved card identity, payment-month resolution, optimistic revision checks, and booked statement dates as the legacy `budget save-card` and `budget save-card-statement` commands. A booked statement replaces its payment-month estimate once, accepts an explicit `$0.00` total, preserves booked close and payment dates on later edits, and debits cash on the payment date rather than on statement close.
+
 Use `ops upcoming-card-statements` to find out when to check each issuer for a statement covering the selected payment month. Results are ordered by statement close date, then card ID. Every saved card appears, including cards without an estimate. A booked total of zero sets `statementEntered` to true. If a schedule changes, booked cycles keep their original dates.
 
-Run `planfi guide example upcoming-card-statements` for the [synthetic January 2031 walkthrough](walkthroughs/upcoming-card-statements.md). Use `budget-calendar` to see how the payment affects cash and reserves.
+Run `planfi guide example upcoming-card-statements` for the [synthetic January 2031 walkthrough](walkthroughs/upcoming-card-statements.md), or see the [typed card schedule and statement reference](operations-budget.md#manage-card-schedules-and-statements). Use `budget-calendar` to see how the payment affects cash and reserves.
 
 For a brokerage sweep, run `planfi guide example sweep-quote-limits` to compare cash above the operating reserve, cash left after earmarks, and the limit on the account that pays for the sweep. To run a complete month-end sweep review that automatically advances the quote date to the next open month after `reconcile-month`, surfaces missing destination/funding inputs and outstanding statements, and pairs with `planfi invest transfer -from budget -to brokerage`, run `planfi guide example month-end-sweep-review` ([month-end sweep review reference](operations-budget.md#review-a-month-end-brokerage-sweep)).
 

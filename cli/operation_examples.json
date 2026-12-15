@@ -1625,6 +1625,20 @@
     "asOf": "2024-02-29",
     "scenario": "base"
   },
+  "save-card": {
+    "closingDay": 26,
+    "id": "everyday",
+    "name": "Everyday Card",
+    "paymentDay": 20
+  },
+  "save-card-statement": {
+    "amount": {
+      "amount": "10.07",
+      "currency": "USD"
+    },
+    "cardId": "everyday",
+    "paymentMonth": "2031-01"
+  },
   "save-category-spending-target": {
     "category": "repairs",
     "month": "2024-02",

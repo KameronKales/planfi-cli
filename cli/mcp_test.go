@@ -966,3 +966,202 @@ func TestMCPAdvisorKnownZeroUnknownBalanceAndErrors(t *testing.T) {
 		t.Fatalf("advisor tools created missing SQLite file: statErr=%v", statErr)
 	}
 }
+
+func TestMCPCardScheduleAndStatementWriteGate(t *testing.T) {
+	ctx := context.Background()
+	dbPath, beforeState, beforeBytes := seedMCPHousehold(t)
+
+	// 1. Default read-only MCP discovers schemas, marks both write ops permitted=false,
+	//    and blocks planfi_run_op for save-card and save-card-statement without mutating SQLite.
+	roResps := runMCPSession(t, []string{"mcp", "--db", dbPath},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"budget","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"save-card","includeExample":true}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"save-card-statement","includeExample":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card","request":{"id":"everyday","name":"Everyday Card","closingDay":26,"paymentDay":20}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card-statement","request":{"cardId":"everyday","paymentMonth":"2031-01","amount":{"currency":"USD","amount":"10.07"}}}}}`,
+	)
+	if len(roResps) != 6 {
+		t.Fatalf("read-only session returned %d responses, want 6", len(roResps))
+	}
+
+	catCall, catObj := decodeCallToolResult(t, roResps[1])
+	if catCall.IsError {
+		t.Fatalf("catalog failed: %+v", catObj)
+	}
+	foundOps := map[string]bool{}
+	for _, raw := range catObj["operations"].([]any) {
+		m := raw.(map[string]any)
+		name, _ := m["name"].(string)
+		if name == "save-card" || name == "save-card-statement" {
+			foundOps[name] = true
+			if m["householdAccess"] != "write" || m["permitted"] != false {
+				t.Fatalf("read-only catalog %s = %+v, want householdAccess=write permitted=false", name, m)
+			}
+		}
+	}
+	if !foundOps["save-card"] || !foundOps["save-card-statement"] {
+		t.Fatalf("missing card ops in catalog: %+v", foundOps)
+	}
+
+	for idx, opName := range map[int]string{2: "save-card", 3: "save-card-statement"} {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if callRes.IsError || obj["name"] != opName || obj["requestSchema"] == nil || obj["resultSchema"] == nil || obj["exampleRequest"] == nil || obj["permitted"] != false {
+			t.Fatalf("read-only planfi_ops_schema(%s) = isError=%v obj=%+v", opName, callRes.IsError, obj)
+		}
+	}
+
+	for idx, opName := range map[int]string{4: "save-card", 5: "save-card-statement"} {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != opName || obj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only planfi_run_op(%s) = isError=%v obj=%+v, want write_not_permitted", opName, callRes.IsError, obj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite after read-only: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("SQLite bytes changed during read-only MCP card session")
+	}
+
+	// Layer 2 read-only store guards block Go SaveCard and SaveCardStatement directly.
+	hRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("OpenReadOnly: %v", err)
+	}
+	if _, err := hRO.SaveCard(ctx, planning.SaveCardRequest{ID: "everyday", Name: "Everyday Card", ClosingDay: 26, PaymentDay: 20}); !errors.Is(err, planning.ErrWriteNotPermitted) {
+		t.Fatalf("SaveCard on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
+	}
+	if _, err := hRO.SaveCardStatement(ctx, planning.SaveCardStatementRequest{CardID: "everyday", PaymentMonth: "2031-01", Amount: planning.USDFromCents(1007)}); !errors.Is(err, planning.ErrWriteNotPermitted) {
+		t.Fatalf("SaveCardStatement on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
+	}
+	afterROState, err := hRO.StateSummary(ctx)
+	_ = hRO.Close()
+	if err != nil || afterROState.Digest != beforeState.Digest {
+		t.Fatalf("read-only digest changed: %q != %q (err=%v)", afterROState.Digest, beforeState.Digest, err)
+	}
+	hMemRO, err := planning.WithReadOnlyStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithReadOnlyStore: %v", err)
+	}
+	defer hMemRO.Close()
+	if _, err := hMemRO.SaveCard(ctx, planning.SaveCardRequest{ID: "everyday", Name: "Everyday Card", ClosingDay: 26, PaymentDay: 20}); !errors.Is(err, planning.ErrWriteNotPermitted) {
+		t.Fatalf("SaveCard on WithReadOnlyStore err = %v, want ErrWriteNotPermitted", err)
+	}
+	if _, err := hMemRO.SaveCardStatement(ctx, planning.SaveCardStatementRequest{CardID: "everyday", PaymentMonth: "2031-01", Amount: planning.USDFromCents(0)}); !errors.Is(err, planning.ErrWriteNotPermitted) {
+		t.Fatalf("SaveCardStatement on WithReadOnlyStore err = %v, want ErrWriteNotPermitted", err)
+	}
+
+	// 2. Write-enabled MCP (--allow-writes) permits both operations, enforces revisions, and persists.
+	rwCreate := runMCPSession(t, []string{"mcp", "--db", dbPath, "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"budget"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card","request":{"id":"everyday","name":"Everyday Card","closingDay":26,"paymentDay":20}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card","request":{"id":"everyday","name":"Stale Edit","closingDay":15,"paymentDay":10,"revision":"stale"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card-statement","request":{"cardId":"everyday","paymentMonth":"2031-01","amount":{"currency":"USD","amount":"0.00"}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"upcoming-card-statements","request":{"paymentMonth":"2031-01"}}}}`,
+	)
+	if len(rwCreate) != 5 {
+		t.Fatalf("write-enabled session returned %d responses, want 5", len(rwCreate))
+	}
+
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwCreate[0])
+	if rwCatCall.IsError {
+		t.Fatalf("write-enabled catalog failed: %+v", rwCatObj)
+	}
+	rwFound := map[string]bool{}
+	for _, raw := range rwCatObj["operations"].([]any) {
+		m := raw.(map[string]any)
+		name, _ := m["name"].(string)
+		if name == "save-card" || name == "save-card-statement" {
+			rwFound[name] = true
+			if m["permitted"] != true {
+				t.Fatalf("write-enabled catalog %s permitted=%v, want true", name, m["permitted"])
+			}
+		}
+	}
+	if !rwFound["save-card"] || !rwFound["save-card-statement"] {
+		t.Fatalf("write-enabled default catalog missing card ops: %+v", rwFound)
+	}
+
+	cardCall, cardObj := decodeCallToolResult(t, rwCreate[1])
+	if cardCall.IsError {
+		t.Fatalf("save-card with --allow-writes failed: %+v", cardObj)
+	}
+	cardRes := cardObj["result"].(map[string]any)
+	cardRev, _ := cardRes["revision"].(string)
+	if cardRes["id"] != "everyday" || cardRev == "" {
+		t.Fatalf("unexpected save-card result: %+v", cardRes)
+	}
+
+	staleCall, staleObj := decodeCallToolResult(t, rwCreate[2])
+	if !staleCall.IsError || staleObj["code"] != "revision_conflict" {
+		t.Fatalf("expected revision_conflict for stale save-card, got isError=%v obj=%+v", staleCall.IsError, staleObj)
+	}
+
+	stmtCall, stmtObj := decodeCallToolResult(t, rwCreate[3])
+	if stmtCall.IsError {
+		t.Fatalf("save-card-statement with --allow-writes failed: %+v", stmtObj)
+	}
+	stmtRes := stmtObj["result"].(map[string]any)
+	stmtRev, _ := stmtRes["revision"].(string)
+	if stmtRes["statementCloseDate"] != "2030-12-26" || stmtRes["paymentDate"] != "2031-01-20" || stmtRev == "" {
+		t.Fatalf("unexpected save-card-statement result: %+v", stmtRes)
+	}
+	amtObj := stmtRes["amount"].(map[string]any)
+	if amtObj["currency"] != "USD" || amtObj["amount"] != "0.00" {
+		t.Fatalf("explicit zero amount mismatch: %+v", amtObj)
+	}
+
+	upcomingCall, upcomingObj := decodeCallToolResult(t, rwCreate[4])
+	if upcomingCall.IsError {
+		t.Fatalf("upcoming-card-statements failed: %+v", upcomingObj)
+	}
+	rows := upcomingObj["result"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["statementEntered"] != true {
+		t.Fatalf("unexpected upcoming-card-statements rows: %+v", rows)
+	}
+
+	// Update card schedule and revise statement using returned revisions; booked dates remain preserved.
+	updateCardFrame, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "save-card",
+				"request": map[string]any{
+					"id": "everyday", "name": "Everyday Rewards", "closingDay": 15, "paymentDay": 10, "revision": cardRev,
+				},
+			},
+		},
+	})
+	updateStmtFrame, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "save-card-statement",
+				"request": map[string]any{
+					"cardId": "everyday", "paymentMonth": "2031-01",
+					"amount":   map[string]any{"currency": "USD", "amount": "10.07"},
+					"revision": stmtRev,
+				},
+			},
+		},
+	})
+	rwUpdate := runMCPSession(t, []string{"mcp", "--db", dbPath, "--allow-writes"}, string(updateCardFrame), string(updateStmtFrame))
+	upCardCall, upCardObj := decodeCallToolResult(t, rwUpdate[0])
+	if upCardCall.IsError || upCardObj["result"].(map[string]any)["name"] != "Everyday Rewards" {
+		t.Fatalf("save-card update failed: %+v", upCardObj)
+	}
+	upStmtCall, upStmtObj := decodeCallToolResult(t, rwUpdate[1])
+	if upStmtCall.IsError {
+		t.Fatalf("save-card-statement update failed: %+v", upStmtObj)
+	}
+	upStmtRes := upStmtObj["result"].(map[string]any)
+	if upStmtRes["statementCloseDate"] != "2030-12-26" || upStmtRes["paymentDate"] != "2031-01-20" || upStmtRes["amount"].(map[string]any)["amount"] != "10.07" {
+		t.Fatalf("updated statement did not preserve booked dates/amount: %+v", upStmtRes)
+	}
+}
