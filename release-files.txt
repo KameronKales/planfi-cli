@@ -1120,3 +1120,4 @@ planning/pension_elections_export_test.go
 cli/ops_pension.go
 cli/ops_pension_schema.go
 cli/ops_pension_test.go
+examples/financial-cases/groups/compare-pension-elections.json
