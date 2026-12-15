@@ -1113,3 +1113,5 @@ cmd/planfi/charitable_test.go
 examples/financial-cases/groups/compare-charitable-giving.json
 planning/pension_elections.go
 planning/pension_elections_test.go
+planning/pension_elections_lump_sum.go
+planning/pension_elections_lump_sum_test.go

@@ -140,14 +140,14 @@ func TestComparePensionElections_CaseA_AnnuityMatrixAndInvariantEPV(t *testing.T
 		base.FinalCalendarYear != 2056 || base.WidowTaxTransitionYear == nil || *base.WidowTaxTransitionYear != 2047 {
 		t.Fatalf("unexpected baseline dates: %+v", base)
 	}
-	if base.BestOptionID != "single_life" || base.BestAfterTaxPresentValue != USDFromCents(358822_49) {
-		t.Fatalf("baseline best = (%q, %s), want (single_life, 358822.49)", base.BestOptionID, base.BestAfterTaxPresentValue)
+	if base.BestOptionID != PensionOptionIDLumpSumIRARollover || base.BestAfterTaxPresentValue != USDFromCents(392460_18) {
+		t.Fatalf("baseline best = (%q, %s), want (lump_sum_ira_rollover, 392460.18)", base.BestOptionID, base.BestAfterTaxPresentValue)
 	}
 
 	sl := findPensionOption(t, base, "single_life")
 	if sl.CumulativeAfterTaxCashFlow != USDFromCents(536964_00) ||
 		sl.AfterTaxPresentValue != USDFromCents(358822_49) ||
-		sl.AfterTaxPVAdvantageVsBest != USDFromCents(0) ||
+		sl.AfterTaxPVAdvantageVsBest != USDFromCents(358822_49-392460_18) ||
 		sl.FirstYearPrimaryMonthlyGross != USDFromCents(2400_00) ||
 		sl.FirstYearSurvivorMonthlyGross == nil || *sl.FirstYearSurvivorMonthlyGross != USDFromCents(0) ||
 		sl.FirstYearSurvivorAnnualAfterTax == nil || *sl.FirstYearSurvivorAnnualAfterTax != USDFromCents(0) ||
@@ -161,7 +161,7 @@ func TestComparePensionElections_CaseA_AnnuityMatrixAndInvariantEPV(t *testing.T
 	j50 := findPensionOption(t, base, "js_50")
 	if j50.CumulativeAfterTaxCashFlow != USDFromCents(581316_00) ||
 		j50.AfterTaxPresentValue != USDFromCents(353844_00) ||
-		j50.AfterTaxPVAdvantageVsBest != USDFromCents(353844_00-358822_49) ||
+		j50.AfterTaxPVAdvantageVsBest != USDFromCents(353844_00-392460_18) ||
 		j50.FirstYearSurvivorMonthlyGross == nil || *j50.FirstYearSurvivorMonthlyGross != USDFromCents(1050_00) ||
 		j50.FirstYearSurvivorAnnualAfterTax == nil || *j50.FirstYearSurvivorAnnualAfterTax != USDFromCents(11088_00) {
 		t.Fatalf("unexpected js_50 outcome: %+v", j50)

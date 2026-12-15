@@ -527,6 +527,11 @@ func ComparePensionElections(ctx context.Context, req PensionElectionRequest) (P
 		"For married households, IRC §6013(a)(3) preserves married_joint filing in the calendar year of the first spouse's death and transitions the surviving spouse to single filing in the following calendar year.",
 		"Actuarial preTaxActuarialEpv uses 26 CFR §1.401(a)(9)-9(e) Table 4 (2026 unisex) mortality through age 120 assuming independent primary and spousal survival and is invariant across deterministic longevity pairs.",
 	}
+	if resolved.lumpSumCents != nil {
+		assumptions = append(assumptions,
+			fmt.Sprintf("Traditional IRA rollover (lump_sum_ira_rollover) assumes a tax-free direct IRC §402(c) rollover growing at %d bps/yr, SECURE 2.0 RMDs via Table II (>10 yr younger sole spouse) or Table III with IRC §408(d)(3)(C) spousal treat-as-own after primary death, after-tax withdrawals matching benchmark option %q, and terminal bequest valuation at %d bps tax.", resolved.annualReturnBps, resolved.benchmarkOptionID, resolved.terminalPretaxTaxRateBps),
+		)
+	}
 
 	return PensionElectionResult{
 		Status:               "complete",
@@ -965,8 +970,12 @@ func evaluatePensionLongevityCell(
 		return PensionLongevityCell{}, err
 	}
 
-	outcomes := make([]PensionOptionOutcome, 0, len(resolved.options))
-	cumAfterTaxByOption := make(map[string][]int64, len(resolved.options))
+	extraCap := 0
+	if resolved.lumpSumCents != nil {
+		extraCap = 1
+	}
+	outcomes := make([]PensionOptionOutcome, 0, len(resolved.options)+extraCap)
+	seriesByOption := make(map[string]pensionAnnuitySeries, len(resolved.options))
 	refSingleLifeID := ""
 	for _, opt := range resolved.options {
 		if opt.SurvivorPctBps == 0 && refSingleLifeID == "" {
@@ -975,7 +984,7 @@ func evaluatePensionLongevityCell(
 	}
 
 	for _, opt := range resolved.options {
-		outcome, cumNetSeries, err := evaluatePensionAnnuityOption(
+		outcome, series, err := evaluatePensionAnnuityOption(
 			resolved,
 			opt,
 			primaryDeathYear,
@@ -987,17 +996,17 @@ func evaluatePensionLongevityCell(
 			return PensionLongevityCell{}, err
 		}
 		outcomes = append(outcomes, outcome)
-		cumAfterTaxByOption[opt.ID] = cumNetSeries
+		seriesByOption[opt.ID] = series
 	}
 
 	// Pairwise J&S vs reference single-life cumulative after-tax break-even.
 	if refSingleLifeID != "" && resolved.hasSpouse {
-		refSeries := cumAfterTaxByOption[refSingleLifeID]
+		refSeries := seriesByOption[refSingleLifeID].cumAfterTax
 		for i := range outcomes {
 			if outcomes[i].Kind != PensionOptionKindAnnuity || outcomes[i].SurvivorPctBps == nil || *outcomes[i].SurvivorPctBps == 0 {
 				continue
 			}
-			series := cumAfterTaxByOption[outcomes[i].OptionID]
+			series := seriesByOption[outcomes[i].OptionID].cumAfterTax
 			be := &PensionBreakEvenVsSingleLife{
 				ReferenceOptionID: refSingleLifeID,
 			}
@@ -1011,6 +1020,38 @@ func evaluatePensionLongevityCell(
 				}
 			}
 			outcomes[i].BreakEvenVsSingleLife = be
+		}
+	}
+
+	// Traditional IRA rollover simulation and per-annuity lumpSumComparison.
+	if resolved.lumpSumCents != nil {
+		var standaloneIRAOutcome PensionOptionOutcome
+		hasStandaloneIRA := false
+		for i := range outcomes {
+			if outcomes[i].Kind != PensionOptionKindAnnuity {
+				continue
+			}
+			isBenchmark := outcomes[i].OptionID == resolved.benchmarkOptionID
+			comp, sim, err := evaluatePensionLumpSumComparison(
+				resolved,
+				outcomes[i],
+				seriesByOption[outcomes[i].OptionID],
+				primaryDeathYear,
+				spouseDeathYearPtr,
+				yearCtxs,
+				includeYearlyRows && isBenchmark,
+			)
+			if err != nil {
+				return PensionLongevityCell{}, err
+			}
+			outcomes[i].LumpSumComparison = comp
+			if isBenchmark {
+				standaloneIRAOutcome = sim.outcome
+				hasStandaloneIRA = true
+			}
+		}
+		if hasStandaloneIRA {
+			outcomes = append(outcomes, standaloneIRAOutcome)
 		}
 	}
 
@@ -1130,13 +1171,14 @@ func evaluatePensionAnnuityOption(
 	spouseDeathYear *int,
 	yearCtxs []pensionYearTaxContext,
 	includeYearlyRows bool,
-) (PensionOptionOutcome, []int64, error) {
+) (PensionOptionOutcome, pensionAnnuitySeries, error) {
 	baseAnnualCents, err := checkedMulInt64Local(opt.MonthlyBenefit.Cents(), 12)
 	if err != nil {
-		return PensionOptionOutcome{}, nil, err
+		return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 	}
 
 	numYears := len(yearCtxs)
+	grossCFs := make([]int64, numYears)
 	afterTaxCFs := make([]int64, numYears)
 	cumAfterTaxSeries := make([]int64, numYears)
 	var rows []PensionYearlyRow
@@ -1153,7 +1195,7 @@ func evaluatePensionAnnuityOption(
 	for i, tc := range yearCtxs {
 		indexedAnnual, err := specialist.ScaleCentsHalfUp(baseAnnualCents, opt.ColaBps, tc.yearOffset)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 
 		var gross int64
@@ -1163,7 +1205,7 @@ func evaluatePensionAnnuityOption(
 		case tc.spouseAlive:
 			gross, err = specialist.MulBpsHalfUp(indexedAnnual, opt.SurvivorPctBps)
 			if err != nil {
-				return PensionOptionOutcome{}, nil, err
+				return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 			}
 		default:
 			gross = 0
@@ -1171,33 +1213,34 @@ func evaluatePensionAnnuityOption(
 
 		incTax, err := pensionIncrementalFederalTax(tc, gross)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 		net, err := pensionCheckedSubInt64(gross, incTax)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 
 		cumGross, err = pensionCheckedAddInt64(cumGross, gross)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 		cumTax, err = pensionCheckedAddInt64(cumTax, incTax)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 		cumNet, err = pensionCheckedAddInt64(cumNet, net)
 		if err != nil {
-			return PensionOptionOutcome{}, nil, err
+			return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 		}
 
+		grossCFs[i] = gross
 		afterTaxCFs[i] = net
 		cumAfterTaxSeries[i] = cumNet
 
 		if hasPostPrimarySurvivorYear && tc.calendarYear == primaryDeathYear+1 {
 			survMoCents, err := roundHalfAwayFromZero(big.NewInt(gross), big.NewInt(12))
 			if err != nil {
-				return PensionOptionOutcome{}, nil, err
+				return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 			}
 			moUSD := USDFromCents(survMoCents)
 			netUSD := USDFromCents(net)
@@ -1235,7 +1278,7 @@ func evaluatePensionAnnuityOption(
 
 	pvCents, err := pensionPresentValueCents(afterTaxCFs, 0, resolved.discountRateBps)
 	if err != nil {
-		return PensionOptionOutcome{}, nil, err
+		return PensionOptionOutcome{}, pensionAnnuitySeries{}, err
 	}
 
 	survPctCopy := opt.SurvivorPctBps
@@ -1259,7 +1302,11 @@ func evaluatePensionAnnuityOption(
 		FirstYearSurvivorAnnualAfterTax: firstYearSurvNet,
 		YearlyRows:                      rows,
 	}
-	return outcome, cumAfterTaxSeries, nil
+	return outcome, pensionAnnuitySeries{
+		gross:       grossCFs,
+		afterTax:    afterTaxCFs,
+		cumAfterTax: cumAfterTaxSeries,
+	}, nil
 }
 
 // pensionPresentValueCents computes exact rational end-of-year Present Value
