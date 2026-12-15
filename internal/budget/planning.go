@@ -143,6 +143,10 @@ type CashAvailability struct {
 
 func availability(p Plan, asOf string, cash int64) CashAvailability {
 	out := CashAvailability{Commitments: []CardCommitment{}}
+	if len(p.Cards) == 0 {
+		out.Unassigned = cash
+		return out
+	}
 	day, _ := date(asOf)
 	// A charge after this month's close can remain unpaid until two months later.
 	for n := 0; n <= 2; n++ {

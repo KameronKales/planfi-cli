@@ -158,3 +158,47 @@ Schema version 9 adds the household reporting currency, dated exchange rates, na
 The calculator input definitions are embedded in the executable. The database holds saved household data. See the [Invest guide](invest.md) for monthly balance selection and linking.
 
 Schema version 8 retains investment statement revisions and actual account cash movements. Upgrading a version 7 SQLite file preserves its current account and revision as the first available historical observation. A statement overwritten before the upgrade cannot be reconstructed. Backup and copy include both collections.
+
+## Scale characteristics and benchmarks
+
+PlanFi includes a deterministic 10-year synthetic SQLite household suite in `cmd/planfi/scale_benchmark_test.go` (isolated inside `t.TempDir()`, never touching a real household database) to catch `O(N^2)` loops, full-table scans, and heap-allocation spikes across multi-year household history on laptops and single-board computers.
+
+The 1,000-record Budget limit excludes bank postings, statement references, corrections, bank balances, and reconciliation closes. Households can continue importing statements after reaching the limit on ordinary Budget records.
+
+### Synthetic 10-year household shape
+
+The generator (`seedScaleHousehold`) populates a temporary SQLite store through public `planning.Household` APIs using fixed evaluation date `2026-06-15` (opening cash anchored at `2016-08-01` so the 120-month cash horizon covers `2026-06` and the 30-day lookahead through `2026-07-31`):
+
+- **5,040 bank postings** across 120 calendar months (`2016-07` through `2026-06`, 42 postings/month, imported in 10 deterministic annual CSV batches)
+- **50 recurring budget entries** (2 income streams and 48 monthly/quarterly/annual expenses, including a `2026-06` bill-variance trigger)
+- **500 brokerage tax lots and trades** across two taxable brokerage accounts (`480` tracked US-equity lots + `20` executed `PostBrokerageTrade` buys, including recent purchases within 30 days for wash-sale lookback), plus Traditional IRA, Roth IRA, College 529, and Family HSA accounts and 5 same-day market quotes
+- **5 saved Invest scenarios**, **3 lender loans** (360-month mortgage with PMI, high-APR credit card, auto loan), **4 equity grants** (RSU, ISO, ESPP), **12 HSA receipts**, and **2 real estate properties**
+
+### Running the scale smoke test and benchmarks
+
+Short-mode runs (`go test -short`) skip the scale smoke test before creating its database. CI runs it in the coverage pass and skips it in the repeated race pass. To run all six read paths with latency and allocation checks, use the following command.
+
+```sh
+go test -count=1 -v ./cmd/planfi -run '^TestScaleHousehold'
+```
+
+Run the Go benchmarks with allocation reporting (use `-benchtime=1x` for a fast single-pass check on low-power hardware, or omit `-benchtime` for full statistical sampling):
+
+```sh
+go test -bench='^BenchmarkScale' -benchmem -benchtime=1x -run='^$' ./cmd/planfi
+```
+
+### Representative baseline metrics and regression ceilings
+
+Observed single-pass (`-benchtime=1x`) baseline on `linux/arm64` (Raspberry Pi 4 / ARM Cortex-A72) alongside the conservative regression ceilings enforced by `TestScaleHouseholdSmoke` (calibrated ~3.5x–5x above low-power ARM baselines to avoid CI runner jitter while catching superlinear blowups; automatically scaled when `-race` is active):
+
+| Operation | Benchmark | Observed (`linux/arm64`) | Heap / op (`linux/arm64`) | Smoke time ceiling | Smoke alloc ceiling |
+| --- | --- | --- | --- | --- | --- |
+| `ops household-state` | `BenchmarkScaleHouseholdState` | `~0.93 s/op` | `~38.0 MiB` (`240k allocs`) | `8s` | `150 MiB` |
+| `ops verify-household` | `BenchmarkScaleVerifyHousehold` | `~2.06 s/op` | `~45.3 MiB` (`457k allocs`) | `10s` | `180 MiB` |
+| `ops budget-month` | `BenchmarkScaleBudgetMonth` | `~0.52 s/op` | `~37.8 MiB` (`227k allocs`) | `8s` | `150 MiB` |
+| `ops bill-variance` | `BenchmarkScaleBillVariance` | `~0.54 s/op` | `~25.4 MiB` (`209k allocs`) | `6s` | `110 MiB` |
+| `ops household-opportunity-brief` | `BenchmarkScaleOpportunityBrief` | `~4.75 s/op` | `~168.9 MiB` (`2.32M allocs`) | `30s` | `600 MiB` |
+| `planfi review --html` | `BenchmarkScaleReviewHTML` | `~5.71 s/op` | `~260.5 MiB` (`3.22M allocs`) | `35s` | `850 MiB` |
+
+The benchmark files are build-tagged `//go:build !planfi_nosqlite` so `-tags planfi_nosqlite` builds remain completely isolated from SQLite.

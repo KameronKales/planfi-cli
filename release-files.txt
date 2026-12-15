@@ -358,6 +358,7 @@ internal/budget/envelope.go
 internal/budget/posting_allocations.go
 internal/budget/statement.go
 internal/budget/store.go
+internal/budget/store_batch_test.go
 internal/budget/transfer.go
 internal/cli/mode.go
 internal/cli/suggest.go
@@ -1143,3 +1144,6 @@ cli/ops_pension.go
 cli/ops_pension_schema.go
 cli/ops_pension_test.go
 examples/financial-cases/groups/compare-pension-elections.json
+cmd/planfi/scale_benchmark_test.go
+cmd/planfi/scale_race_disabled_test.go
+cmd/planfi/scale_race_enabled_test.go

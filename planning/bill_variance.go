@@ -207,8 +207,11 @@ func billVarianceRangeWithPlan(ctx context.Context, p budget.Plan, month, throug
 	}
 
 	type actualCandidate struct {
-		posting budget.BankPosting
-		counted bool
+		posting   budget.BankPosting
+		counted   bool
+		lowerName string
+		dayNum    int
+		dayOK     bool
 	}
 	var actuals []actualCandidate
 	bankPostingCount := 0
@@ -234,7 +237,19 @@ func billVarianceRangeWithPlan(ctx context.Context, p budget.Plan, month, throug
 			continue
 		}
 		if matchedInRange || (bp.Date >= minDate && bp.Date <= maxDate) {
-			actuals = append(actuals, actualCandidate{posting: bp, counted: counted})
+			var dayNum int
+			var dayOK bool
+			if t, err := time.Parse(time.DateOnly, bp.Date); err == nil {
+				dayNum = int(t.Unix() / 86400)
+				dayOK = true
+			}
+			actuals = append(actuals, actualCandidate{
+				posting:   bp,
+				counted:   counted,
+				lowerName: strings.ToLower(bp.Name),
+				dayNum:    dayNum,
+				dayOK:     dayOK,
+			})
 		}
 	}
 
@@ -254,6 +269,15 @@ func billVarianceRangeWithPlan(ctx context.Context, p budget.Plan, month, throug
 	})
 
 	used := make([]bool, len(actuals))
+	bySchedule := make(map[string][]int)
+	unlinked := make([]int, 0, len(actuals))
+	for i, cand := range actuals {
+		if cand.posting.Schedule != "" {
+			bySchedule[cand.posting.Schedule] = append(bySchedule[cand.posting.Schedule], i)
+		} else {
+			unlinked = append(unlinked, i)
+		}
+	}
 	report := BillVarianceReport{
 		Month:              month,
 		ThroughMonth:       throughMonth,
@@ -271,41 +295,58 @@ func billVarianceRangeWithPlan(ctx context.Context, p budget.Plan, month, throug
 		scheduledCents := ev.Amount
 		schedSum += scheduledCents
 
+		var evDay int
+		var evDayOK bool
+		if t, err := time.Parse(time.DateOnly, ev.Date); err == nil {
+			evDay = int(t.Unix() / 86400)
+			evDayOK = true
+		}
+
 		// Pass 1: aggregate all explicitly linked postings for (ev.ID, ev.Date)
 		// (supporting both cross-month cleared dates and multi-part split payments).
 		var matchedIdxs []int
-		for i, cand := range actuals {
-			bp := cand.posting
-			if used[i] || bp.Schedule != ev.ID {
+		for _, i := range bySchedule[ev.ID] {
+			if used[i] {
 				continue
 			}
+			cand := actuals[i]
+			bp := cand.posting
 			if bp.ScheduleDate != "" {
 				if bp.ScheduleDate == ev.Date {
 					matchedIdxs = append(matchedIdxs, i)
 				}
 				continue
 			}
-			if d, ok := billDateDiffDays(bp.Date, ev.Date); ok && d <= windowDays {
-				matchedIdxs = append(matchedIdxs, i)
+			if cand.dayOK && evDayOK {
+				d := cand.dayNum - evDay
+				if d < 0 {
+					d = -d
+				}
+				if d <= windowDays {
+					matchedIdxs = append(matchedIdxs, i)
+				}
 			}
 		}
 
 		// Pass 2: unlinked payee-name fallback within ±windowDays, preferring nearest date.
 		if len(matchedIdxs) == 0 {
 			needle := strings.ToLower(strings.TrimSpace(ev.Name))
-			if needle != "" {
+			if needle != "" && evDayOK {
 				bestIdx := -1
 				bestDist := windowDays + 1
-				for i, cand := range actuals {
-					bp := cand.posting
-					if used[i] || bp.Schedule != "" {
+				for _, i := range unlinked {
+					if used[i] {
 						continue
 					}
-					if !strings.Contains(strings.ToLower(bp.Name), needle) {
+					cand := actuals[i]
+					if !cand.dayOK || !strings.Contains(cand.lowerName, needle) {
 						continue
 					}
-					d, ok := billDateDiffDays(bp.Date, ev.Date)
-					if !ok || d > windowDays {
+					d := cand.dayNum - evDay
+					if d < 0 {
+						d = -d
+					}
+					if d > windowDays {
 						continue
 					}
 					if d < bestDist {
