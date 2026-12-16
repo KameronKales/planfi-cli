@@ -146,6 +146,12 @@ type bankPostingKey struct {
 	fitID       string
 }
 
+type bankPostingRef struct {
+	destination string
+	fitID       string
+	revision    Revision
+}
+
 func validBankTransferLabel(s string) bool {
 	return s != "" && strings.TrimSpace(s) == s && strings.IndexFunc(s, unicode.IsControl) < 0
 }
@@ -280,12 +286,16 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 		}
 		usedTransferIDs := make(map[string]bool)
 		transfersByID := make(map[string][]budget.BankPosting)
+		refCounts := make(map[bankPostingRef]int, len(plan.BankPostings))
 		for _, p := range plan.BankPostings {
 			if p.TransferID != "" {
 				usedTransferIDs[p.TransferID] = true
 				if !p.Deleted {
 					transfersByID[p.TransferID] = append(transfersByID[p.TransferID], p)
 				}
+			}
+			if !p.Deleted {
+				refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}]++
 			}
 		}
 
@@ -295,8 +305,19 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 			if bankPostingExcludedFromTransferPairing(p) != "" {
 				continue
 			}
-			if p.TransferID != "" && len(transfersByID[p.TransferID]) >= 2 {
+			if !validBankTransferLabel(p.Destination) || p.FITID == "" || p.Revision == "" {
 				continue
+			}
+			if refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}] != 1 {
+				continue
+			}
+			if p.TransferID != "" {
+				if len(transfersByID[p.TransferID]) >= 2 {
+					continue
+				}
+				if !validBankTransferLabel(p.TransferID) || !validBankTransferLabel(p.Counterparty) {
+					continue
+				}
 			}
 			if p.Cents < 0 {
 				if p.CreditCard {
@@ -368,10 +389,10 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 			}
 		}
 
-		legCounts := make(map[bankPostingKey]int, len(candidates)*2)
+		legCounts := make(map[bankPostingRef]int, len(candidates)*2)
 		for _, cand := range candidates {
-			legCounts[bankPostingKey{cand.Debit.Destination, cand.Debit.FITID}]++
-			legCounts[bankPostingKey{cand.Credit.Destination, cand.Credit.FITID}]++
+			legCounts[bankPostingRef{cand.Debit.Destination, cand.Debit.FITID, cand.Debit.Revision}]++
+			legCounts[bankPostingRef{cand.Credit.Destination, cand.Credit.FITID, cand.Credit.Revision}]++
 		}
 
 		res := BankTransferMatchPreviewResult{
@@ -379,8 +400,8 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 			Candidates:  candidates,
 		}
 		for i := range res.Candidates {
-			dk := bankPostingKey{res.Candidates[i].Debit.Destination, res.Candidates[i].Debit.FITID}
-			ck := bankPostingKey{res.Candidates[i].Credit.Destination, res.Candidates[i].Credit.FITID}
+			dk := bankPostingRef{res.Candidates[i].Debit.Destination, res.Candidates[i].Debit.FITID, res.Candidates[i].Debit.Revision}
+			ck := bankPostingRef{res.Candidates[i].Credit.Destination, res.Candidates[i].Credit.FITID, res.Candidates[i].Credit.Revision}
 			if legCounts[dk] == 1 && legCounts[ck] == 1 {
 				res.Candidates[i].Status = bankTransferMatchStatusUnambiguous
 				res.UnambiguousCount++
@@ -412,7 +433,13 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 			if c := strings.Compare(a.Credit.Destination, b.Credit.Destination); c != 0 {
 				return c
 			}
-			return strings.Compare(a.Credit.FITID, b.Credit.FITID)
+			if c := strings.Compare(a.Credit.FITID, b.Credit.FITID); c != 0 {
+				return c
+			}
+			if c := strings.Compare(string(a.Debit.Revision), string(b.Debit.Revision)); c != 0 {
+				return c
+			}
+			return strings.Compare(string(a.Credit.Revision), string(b.Credit.Revision))
 		})
 		return res, nil
 	})
@@ -473,6 +500,29 @@ func validatePairBankTransfersRequest(q PairBankTransfersRequest) error {
 	return nil
 }
 
+func resolveActiveBankPosting(active map[bankPostingKey][]budget.BankPosting, ref BankTransferPairLegRef, role string) (budget.BankPosting, error) {
+	rows := active[bankPostingKey{ref.Destination, ref.FITID}]
+	if len(rows) == 0 {
+		return budget.BankPosting{}, fmt.Errorf("%w: %s posting (%s, %s)", household.ErrNotFound, role, ref.Destination, ref.FITID)
+	}
+	var matched []budget.BankPosting
+	for _, p := range rows {
+		if Revision(p.Revision) == ref.Revision {
+			matched = append(matched, p)
+		}
+	}
+	if len(matched) == 0 {
+		if len(rows) == 1 {
+			return budget.BankPosting{}, fmt.Errorf("%w: %s posting (%s, %s) is at revision %s", ErrRevisionConflict, role, ref.Destination, ref.FITID, rows[0].Revision)
+		}
+		return budget.BankPosting{}, fmt.Errorf("%w: %s posting (%s, %s) revision %s does not match any active posting", ErrRevisionConflict, role, ref.Destination, ref.FITID, ref.Revision)
+	}
+	if len(matched) > 1 {
+		return budget.BankPosting{}, contractjson.Invalid(fmt.Errorf("%s posting (%s, %s) at revision %s is ambiguous across multiple active postings", role, ref.Destination, ref.FITID, ref.Revision))
+	}
+	return matched[0], nil
+}
+
 // PairBankTransfers atomically links one or more pairs of already-imported bank
 // postings into owned transfers or credit-card payments. Any validation error or
 // revision mismatch aborts the transaction with zero partial writes.
@@ -486,7 +536,7 @@ func (h *Household) PairBankTransfers(ctx context.Context, q PairBankTransfersRe
 			return PairBankTransfersResult{}, err
 		}
 
-		active := make(map[bankPostingKey]budget.BankPosting, len(plan.BankPostings))
+		active := make(map[bankPostingKey][]budget.BankPosting, len(plan.BankPostings))
 		usedTransferIDs := make(map[string]bool)
 		transfersByID := make(map[string][]budget.BankPosting)
 		for _, p := range plan.BankPostings {
@@ -497,7 +547,8 @@ func (h *Household) PairBankTransfers(ctx context.Context, q PairBankTransfersRe
 				}
 			}
 			if !p.Deleted {
-				active[bankPostingKey{p.Destination, p.FITID}] = p
+				k := bankPostingKey{p.Destination, p.FITID}
+				active[k] = append(active[k], p)
 			}
 		}
 
@@ -507,20 +558,13 @@ func (h *Household) PairBankTransfers(ctx context.Context, q PairBankTransfersRe
 
 		for i, inst := range q.Pairs {
 			idx := strconv.Itoa(i)
-			debit, ok := active[bankPostingKey{inst.Debit.Destination, inst.Debit.FITID}]
-			if !ok {
-				return PairBankTransfersResult{}, fmt.Errorf("%w: debit posting (%s, %s)", household.ErrNotFound, inst.Debit.Destination, inst.Debit.FITID)
+			debit, err := resolveActiveBankPosting(active, inst.Debit, "debit")
+			if err != nil {
+				return PairBankTransfersResult{}, err
 			}
-			credit, ok := active[bankPostingKey{inst.Credit.Destination, inst.Credit.FITID}]
-			if !ok {
-				return PairBankTransfersResult{}, fmt.Errorf("%w: credit posting (%s, %s)", household.ErrNotFound, inst.Credit.Destination, inst.Credit.FITID)
-			}
-
-			if Revision(debit.Revision) != inst.Debit.Revision {
-				return PairBankTransfersResult{}, fmt.Errorf("%w: debit posting (%s, %s) is at revision %s", ErrRevisionConflict, debit.Destination, debit.FITID, debit.Revision)
-			}
-			if Revision(credit.Revision) != inst.Credit.Revision {
-				return PairBankTransfersResult{}, fmt.Errorf("%w: credit posting (%s, %s) is at revision %s", ErrRevisionConflict, credit.Destination, credit.FITID, credit.Revision)
+			credit, err := resolveActiveBankPosting(active, inst.Credit, "credit")
+			if err != nil {
+				return PairBankTransfersResult{}, err
 			}
 
 			if debit.Cents >= 0 || credit.Cents <= 0 || debit.Cents != -credit.Cents {

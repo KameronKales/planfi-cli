@@ -73,6 +73,19 @@ func mustImportStatement(t *testing.T, ctx context.Context, h *planning.Househol
 	return res
 }
 
+func registerPostingMap(t *testing.T, ctx context.Context, h *planning.Household, destination string) map[string]planning.AttributedBankPosting {
+	t.Helper()
+	res, err := h.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{Destination: destination})
+	if err != nil {
+		t.Fatalf("BankRegisterChanges(%s) error: %v", destination, err)
+	}
+	out := make(map[string]planning.AttributedBankPosting, len(res.Upserts))
+	for _, row := range res.Upserts {
+		out[row.Posting.FITID] = row.Posting
+	}
+	return out
+}
+
 // AC-1: Deposit-to-deposit unmatched pair preview & atomic pairing.
 func TestBankTransferPairAC1_DepositToDeposit(t *testing.T) {
 	ctx := t.Context()
@@ -293,11 +306,16 @@ func TestBankTransferPairAC2_CardRegisterParity(t *testing.T) {
 	if len(gotTransfers) != 1 || len(wantTransfers) != 1 {
 		t.Fatalf("BankTransfers count mismatch: got=%+v want=%+v", gotTransfers, wantTransfers)
 	}
-	gt, wt := gotTransfers[0], wantTransfers[0]
-	if gt.ID != wt.ID || gt.Status != wt.Status || gt.From != wt.From || gt.To != wt.To ||
-		gt.Debit == nil || wt.Debit == nil || gt.Debit.FITID != wt.Debit.FITID || gt.Debit.Date != wt.Debit.Date || gt.Debit.Change != wt.Debit.Change ||
-		!reflect.DeepEqual(gt.Credit, wt.Credit) {
-		t.Fatalf("BankTransfers mismatch:\ngot:  %+v\nwant: %+v", gt, wt)
+	if !reflect.DeepEqual(gotTransfers, wantTransfers) {
+		t.Fatalf("BankTransfers mismatch:\ngot:  %+v\nwant: %+v", gotTransfers, wantTransfers)
+	}
+	if !reflect.DeepEqual(paired.Transfers[0].Transfer, wantTransfers[0]) {
+		t.Fatalf("PairBankTransfers returned transfer mismatch:\ngot:  %+v\nwant: %+v", paired.Transfers[0].Transfer, wantTransfers[0])
+	}
+	if gotTransfers[0].Debit == nil || gotTransfers[0].Debit.StatementClose == nil ||
+		gotTransfers[0].Debit.StatementClose.Date != "2024-01-31" ||
+		gotTransfers[0].Debit.StatementClose.Amount.Cents() != 92000 {
+		t.Fatalf("expected checking debit statementClose 2024-01-31 $920.00, got %+v", gotTransfers[0].Debit)
 	}
 
 	gotSpend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2024-01"})
@@ -452,9 +470,67 @@ func TestBankTransferPairAC2_CardRegisterParity(t *testing.T) {
 	if err != nil || res2.PairedCount != 1 {
 		t.Fatalf("unexpected non-round pair result: %+v err=%v", res2, err)
 	}
+	if res2.Transfers[0].Transfer.Debit == nil || res2.Transfers[0].Transfer.Debit.StatementClose == nil ||
+		res2.Transfers[0].Transfer.Debit.StatementClose.Date != "2026-02-28" ||
+		res2.Transfers[0].Transfer.Debit.StatementClose.Amount.Cents() != 41653 {
+		t.Fatalf("expected non-round checking statementClose 2026-02-28 $416.53, got %+v", res2.Transfers[0].Transfer.Debit)
+	}
 	env2, err := h2.CategoryEnvelopes(ctx, planning.EnvelopeRequest{Date: "2026-02-28"})
 	if err != nil || env2.CardPaymentReserve.Cents() != 1653 {
 		t.Fatalf("expected cardPaymentReserve $16.53, got %+v err=%v", env2, err)
+	}
+
+	// Unknown historical closes must remain unknown (nil StatementClose), even when
+	// another statement has recorded a ledger balance for the same destination.
+	h3 := newTestHousehold(t)
+	mustImportStatement(t, ctx, h3, planning.BankStatementRequest{
+		BankID:      "111",
+		AccountID:   "CHK-3",
+		Destination: "checking",
+		Statement: depositOFX("111", "CHK-3", "CHECKING", "20260301", "20260331", "950.00", "20260331",
+			ofxTrn("DEBIT", "20260305", "-50.00", "OTHER-CHK", "Coffee"),
+		),
+	})
+	manDebit, err := h3.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "hist-debit",
+		Destination: "checking",
+		Date:        "2026-03-10",
+		Payee:       "Transfer to Savings",
+		Amount:      planning.USDFromCents(-12500),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manCredit, err := h3.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "hist-credit",
+		Destination: "savings",
+		Date:        "2026-03-10",
+		Payee:       "Transfer from Checking",
+		Amount:      planning.USDFromCents(12500),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p3, err := h3.PreviewBankTransferMatches(ctx, planning.BankTransferMatchPreviewRequest{})
+	if err != nil || len(p3.Candidates) != 1 {
+		t.Fatalf("expected 1 manual pair candidate, got %+v err=%v", p3, err)
+	}
+	res3, err := h3.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: p3.Candidates[0].SuggestedTransferID,
+			Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: manDebit.FITID, Revision: manDebit.Revision},
+			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: manCredit.FITID, Revision: manCredit.Revision},
+		}},
+	})
+	if err != nil || res3.PairedCount != 1 {
+		t.Fatalf("manual pair failed: %+v err=%v", res3, err)
+	}
+	if res3.Transfers[0].Transfer.Debit.StatementClose != nil || res3.Transfers[0].Transfer.Credit.StatementClose != nil {
+		t.Fatalf("expected unknown statementClose to remain nil, got %+v", res3.Transfers[0].Transfer)
+	}
+	tr3, err := h3.BankTransfers(ctx)
+	if err != nil || len(tr3) != 1 || tr3[0].Debit.StatementClose != nil || tr3[0].Credit.StatementClose != nil {
+		t.Fatalf("expected stored unknown statementClose to remain nil, got %+v err=%v", tr3, err)
 	}
 }
 
@@ -614,18 +690,24 @@ func TestBankTransferPairAC5_ExclusionsAndMerchantRuleClearing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. Import checking debits:
+	// 3. Import checking debits covering every excluded state plus one rule-attributed row:
+	// - SCH-D1:  -$40.00 (matched to schedule -> MUST be excluded)
 	// - RULE-D1: -$60.00 (matched by merchant rule -> MUST be eligible and cleared on pair)
-	// - MAN-D1: -$70.00 (manually attributed -> MUST be excluded)
-	// - SCH-D1: -$40.00 (matched to schedule -> MUST be excluded)
+	// - MAN-D1:  -$70.00 (manually attributed -> MUST be excluded)
+	// - CORR-D1: -$52.00 (replaced by OFX correction -> MUST be excluded)
+	// - LOAN-D1: -$120.00 (linked to lender loan -> MUST be excluded)
+	// - NAT-D1:  -$85.00 (linked to native-currency transfer -> MUST be excluded)
 	mustImportStatement(t, ctx, h, planning.BankStatementRequest{
 		BankID:      "111",
 		AccountID:   "CHK-1",
 		Destination: "checking",
-		Statement: depositOFX("111", "CHK-1", "CHECKING", "20260101", "20260131", "830.00", "20260131",
+		Statement: depositOFX("111", "CHK-1", "CHECKING", "20260101", "20260131", "573.00", "20260131",
 			ofxTrn("DEBIT", "20260105", "-40.00", "SCH-D1", "Rent"),
 			ofxTrn("DEBIT", "20260106", "-60.00", "RULE-D1", "AutoSave Transfer"),
 			ofxTrn("DEBIT", "20260107", "-70.00", "MAN-D1", "Manual Purchase"),
+			ofxTrn("DEBIT", "20260109", "-52.00", "CORR-D1", "Corrected Debit"),
+			ofxTrn("DEBIT", "20260110", "-120.00", "LOAN-D1", "Loan Servicer"),
+			ofxTrn("DEBIT", "20260111", "-85.00", "NAT-D1", "FX Wire"),
 		),
 		Matches: map[string]string{
 			"SCH-D1": "rent-bill",
@@ -635,7 +717,63 @@ func TestBankTransferPairAC5_ExclusionsAndMerchantRuleClearing(t *testing.T) {
 		},
 	})
 
-	// 4. Voided manual posting (-$90.00).
+	// 4a. Apply an OFX REPLACE correction to CORR-D1 so LastCorrectionID != "".
+	corrStmt := depositOFX("111", "CHK-1", "CHECKING", "20260101", "20260131", "573.00", "20260131",
+		`<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260109120000<TRNAMT>-52.00<FITID>CORR-FIX<CORRECTFITID>CORR-D1<CORRECTACTION>REPLACE<NAME>Corrected Debit v2</STMTTRN>`,
+	)
+	corrPrev, err := h.PreviewBankStatement(ctx, planning.BankStatementRequest{
+		BankID: "111", AccountID: "CHK-1", Destination: "checking", Statement: corrStmt,
+	})
+	if err != nil || len(corrPrev.Rows) != 1 || corrPrev.Rows[0].Correction == nil || corrPrev.Rows[0].Correction.ConfirmationToken == "" {
+		t.Fatalf("expected correction preview token, got %+v err=%v", corrPrev, err)
+	}
+	mustImportStatement(t, ctx, h, planning.BankStatementRequest{
+		BankID:             "111",
+		AccountID:          "CHK-1",
+		Destination:        "checking",
+		Statement:          corrStmt,
+		ConfirmCorrections: map[string]string{"CORR-FIX": corrPrev.Rows[0].Correction.ConfirmationToken},
+	})
+
+	// 4b. Link LOAN-D1 to a saved lender loan so LoanPayment != nil.
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID: "auto-loan", Date: "2026-01-01", Principal: planning.USDFromCents(500000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chkRowsBeforeLoan := registerPostingMap(t, ctx, h, "checking")
+	if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+		LoanID:      "auto-loan",
+		Destination: "checking",
+		FITID:       "LOAN-D1",
+		Revision:    chkRowsBeforeLoan["LOAN-D1"].Revision,
+		Principal:   planning.USDFromCents(10000),
+		Interest:    planning.USDFromCents(2000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4c. Link NAT-D1 to a native-currency EUR transfer so NativeTransferID != "".
+	eurReceived := planning.CurrencyAmount{Currency: "EUR", Amount: "78.00"}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{
+		Accounts: []planning.CurrencyAccount{{
+			ID: "eu-cash", Date: "2026-01-01", Opening: planning.CurrencyAmount{Currency: "EUR", Amount: "0.00"},
+		}},
+		Postings: []planning.CurrencyPosting{{
+			ID:       "fx-wire-1",
+			Date:     "2026-01-11",
+			Account:  "checking",
+			Kind:     "transfer",
+			To:       "eu-cash",
+			Amount:   planning.CurrencyAmount{Currency: "USD", Amount: "85.00"},
+			Received: &eurReceived,
+			BankLeg:  &planning.CurrencyBankLeg{FITID: "NAT-D1", Date: "2026-01-11"},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4d. Voided manual posting (-$90.00, FITID "void-1").
 	voided, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
 		ID:          "void-1",
 		Destination: "checking",
@@ -659,11 +797,14 @@ func TestBankTransferPairAC5_ExclusionsAndMerchantRuleClearing(t *testing.T) {
 		BankID:      "222",
 		AccountID:   "SAV-1",
 		Destination: "savings",
-		Statement: depositOFX("222", "SAV-1", "SAVINGS", "20260101", "20260131", "260.00", "20260131",
+		Statement: depositOFX("222", "SAV-1", "SAVINGS", "20260101", "20260131", "517.00", "20260131",
 			ofxTrn("CREDIT", "20260105", "40.00", "SCH-C1", "Counter 40"),
 			ofxTrn("CREDIT", "20260106", "60.00", "RULE-C1", "Counter 60"),
 			ofxTrn("CREDIT", "20260107", "70.00", "MAN-C1", "Counter 70"),
 			ofxTrn("CREDIT", "20260108", "90.00", "VOID-C1", "Counter 90"),
+			ofxTrn("CREDIT", "20260109", "52.00", "CORR-C1", "Counter 52"),
+			ofxTrn("CREDIT", "20260110", "120.00", "LOAN-C1", "Counter 120"),
+			ofxTrn("CREDIT", "20260111", "85.00", "NAT-C1", "Counter 85"),
 		),
 	})
 
@@ -680,29 +821,66 @@ func TestBankTransferPairAC5_ExclusionsAndMerchantRuleClearing(t *testing.T) {
 		t.Fatalf("unexpected candidate: %+v", cand)
 	}
 
-	// Attempting to pair manually attributed or schedule-matched posting fails with ErrInvalidInput.
-	spend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manRev planning.Revision
-	for _, row := range spend.Postings {
-		if row.FITID == "MAN-D1" {
-			manRev = row.Revision
-		}
-	}
-	if manRev == "" {
-		t.Fatal("could not locate MAN-D1 revision")
-	}
-	// Get MAN-C1 revision via another preview? We can't preview excluded, so test MAN-D1 paired with RULE-C1 (amount mismatch) or check voided returns ErrNotFound.
+	// Snapshot saved state before submitting excluded legs with real IDs and revisions.
+	chkBefore := registerPostingMap(t, ctx, h, "checking")
+	savBefore := registerPostingMap(t, ctx, h, "savings")
+
+	// Submitting the voided posting's real FITID ("void-1") and revision with valid opposite leg returns ErrNotFound.
 	if _, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
 		Pairs: []planning.BankTransferPairInstruction{{
 			TransferID: "bad-void",
-			Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: "manual:void-1", Revision: voided.Revision},
-			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: "VOID-C1", Revision: "1"},
+			Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: voided.FITID, Revision: voided.Revision},
+			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: "VOID-C1", Revision: savBefore["VOID-C1"].Revision},
 		}},
 	}); !errors.Is(err, household.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound for voided posting, got %v", err)
+		t.Fatalf("expected ErrNotFound for voided posting %q, got %v", voided.FITID, err)
+	}
+
+	// Submitting each active excluded posting with its real FITID, real revision, and valid opposite leg fails with ErrInvalidInput.
+	excludedPairs := []struct {
+		name      string
+		debitID   string
+		creditID  string
+		wantInErr string
+	}{
+		{"schedule-matched", "SCH-D1", "SCH-C1", "schedule"},
+		{"manually-attributed", "MAN-D1", "MAN-C1", "manually attributed"},
+		{"corrected", "CORR-D1", "CORR-C1", "corrected"},
+		{"loan-linked", "LOAN-D1", "LOAN-C1", "loan"},
+		{"native-currency", "NAT-D1", "NAT-C1", "native-currency"},
+	}
+	for _, tc := range excludedPairs {
+		t.Run("reject-"+tc.name, func(t *testing.T) {
+			dRow, ok := chkBefore[tc.debitID]
+			if !ok || dRow.Revision == "" {
+				t.Fatalf("missing checking row %s", tc.debitID)
+			}
+			cRow, ok := savBefore[tc.creditID]
+			if !ok || cRow.Revision == "" {
+				t.Fatalf("missing savings row %s", tc.creditID)
+			}
+			_, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+				Pairs: []planning.BankTransferPairInstruction{{
+					TransferID: "bad-" + tc.name,
+					Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: dRow.FITID, Revision: dRow.Revision},
+					Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: cRow.FITID, Revision: cRow.Revision},
+				}},
+			})
+			if !errors.Is(err, planning.ErrInvalidInput) || !strings.Contains(err.Error(), tc.wantInErr) {
+				t.Fatalf("%s: expected ErrInvalidInput containing %q, got %v", tc.name, tc.wantInErr, err)
+			}
+		})
+	}
+
+	// Verify zero writes occurred after all excluded pairing attempts.
+	if tr, err := h.BankTransfers(ctx); err != nil || len(tr) != 0 {
+		t.Fatalf("expected 0 transfers after rejected excluded pairs, got %+v err=%v", tr, err)
+	}
+	if !reflect.DeepEqual(registerPostingMap(t, ctx, h, "checking"), chkBefore) {
+		t.Fatalf("checking register mutated after rejected excluded pairs")
+	}
+	if !reflect.DeepEqual(registerPostingMap(t, ctx, h, "savings"), savBefore) {
+		t.Fatalf("savings register mutated after rejected excluded pairs")
 	}
 
 	// Pair the rule-attributed debit cleanly and verify rule allocations are cleared.
@@ -716,13 +894,14 @@ func TestBankTransferPairAC5_ExclusionsAndMerchantRuleClearing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// After pairing, "misc" category spending from RULE-D1 must be gone; only SCH-D1 ($40.00 uncategorized) and MAN-D1 ($70.00 groceries) remain ($110.00 total).
+	// After pairing, "misc" category spending from RULE-D1 must be gone; remaining spending is
+	// SCH-D1 ($40.00 uncategorized) + MAN-D1 ($70.00 groceries) + CORR-D1 ($52.00 uncategorized) + LOAN-D1 ($20.00 interest) = $182.00.
 	afterSpend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterSpend.Net.Cents() != 11000 {
-		t.Fatalf("expected $110.00 net spending after clearing rule-attributed transfer, got %s (%+v)", afterSpend.Net, afterSpend)
+	if afterSpend.Net.Cents() != 18200 {
+		t.Fatalf("expected $182.00 net spending after clearing rule-attributed transfer, got %s (%+v)", afterSpend.Net, afterSpend)
 	}
 	for _, c := range afterSpend.Categories {
 		if c.Category == "misc" {
@@ -819,6 +998,64 @@ func TestBankTransferPairAC6_ReconciledAndReimportInvariance(t *testing.T) {
 				t.Fatalf("expected duplicate on re-import %s row %s, got %+v", req.Destination, r.FITID, r)
 			}
 		}
+	}
+
+	// Explicit "separate" choice on initial import remains duplicate-safe on replay
+	// after pairing, while a conflicting actual schedule selection is still rejected.
+	hSep := newTestHousehold(t)
+	sepChk := fx.Checking
+	sepChk.Transfers = nil
+	sepChk.Matches = map[string]string{"CP1": "separate"}
+	mustImportStatement(t, ctx, hSep, sepChk)
+	mustImportStatement(t, ctx, hSep, fx.Card)
+
+	sepPrev, err := hSep.PreviewBankTransferMatches(ctx, planning.BankTransferMatchPreviewRequest{})
+	if err != nil || len(sepPrev.Candidates) != 1 {
+		t.Fatalf("expected 1 candidate after explicit separate import, got %+v err=%v", sepPrev, err)
+	}
+	sc := sepPrev.Candidates[0]
+	if _, err := hSep.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID:  sc.SuggestedTransferID,
+			CardPayment: true,
+			Debit:       planning.BankTransferPairLegRef{Destination: sc.Debit.Destination, FITID: sc.Debit.FITID, Revision: sc.Debit.Revision},
+			Credit:      planning.BankTransferPairLegRef{Destination: sc.Credit.Destination, FITID: sc.Credit.FITID, Revision: sc.Credit.Revision},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Replaying the identical explicit "separate" checking request succeeds as duplicate on preview and import.
+	repPrev, err := hSep.PreviewBankStatement(ctx, sepChk)
+	if err != nil || !repPrev.Ready || len(repPrev.Rows) != 1 || repPrev.Rows[0].Status != "duplicate" {
+		t.Fatalf("expected duplicate on explicit separate re-preview, got %+v err=%v", repPrev, err)
+	}
+	repImp, err := hSep.ImportBankStatement(ctx, sepChk)
+	if err != nil || !repImp.Ready || len(repImp.Rows) != 1 || repImp.Rows[0].Status != "duplicate" {
+		t.Fatalf("expected duplicate on explicit separate re-import, got %+v err=%v", repImp, err)
+	}
+
+	// Replaying with a conflicting actual schedule selection is rejected on both preview and import.
+	badSched := fx.Checking
+	badSched.Transfers = nil
+	badSched.Matches = map[string]string{"CP1": "rent"}
+	badPrev, err := hSep.PreviewBankStatement(ctx, badSched)
+	if err != nil || badPrev.Ready || len(badPrev.Rows) != 1 || badPrev.Rows[0].Status != "conflict" {
+		t.Fatalf("expected conflict on schedule replay preview, got %+v err=%v", badPrev, err)
+	}
+	if _, err := hSep.ImportBankStatement(ctx, badSched); err == nil {
+		t.Fatalf("expected error on conflicting schedule replay import")
+	}
+
+	// Replaying with both transfers and matches: separate is also rejected on preview and import.
+	bothSel := fx.Checking
+	bothSel.Matches = map[string]string{"CP1": "separate"}
+	bothPrev, err := hSep.PreviewBankStatement(ctx, bothSel)
+	if err != nil || bothPrev.Ready || len(bothPrev.Rows) != 1 || bothPrev.Rows[0].Status != "conflict" {
+		t.Fatalf("expected conflict when combining transfers and matches on replay preview, got %+v err=%v", bothPrev, err)
+	}
+	if _, err := hSep.ImportBankStatement(ctx, bothSel); err == nil {
+		t.Fatalf("expected error when combining transfers and matches on replay import")
 	}
 }
 
@@ -925,16 +1162,18 @@ func TestBankTransferPairAC8_InvalidRequestGuards(t *testing.T) {
 		BankID:      "222",
 		AccountID:   "SAV-1",
 		Destination: "savings",
-		Statement: depositOFX("222", "SAV-1", "SAVINGS", "20260101", "20260131", "100.00", "20260131",
+		Statement: depositOFX("222", "SAV-1", "SAVINGS", "20260101", "20260131", "150.00", "20260131",
 			ofxTrn("CREDIT", "20260110", "100.00", "SAV-C1", "Transfer 1"),
+			ofxTrn("CREDIT", "20260105", "50.00", "SAV-C2", "Transfer 2"),
 		),
 	})
 	mustImportStatement(t, ctx, h, planning.BankStatementRequest{
 		BankID:      "cc",
 		AccountID:   "CARD-1",
 		Destination: "visa",
-		Statement: cardOFX("CARD-1", "20260101", "20260131", "0.00", "20260131",
+		Statement: cardOFX("CARD-1", "20260101", "20260131", "-50.00", "20260131",
 			ofxTrn("DEBIT", "20260105", "-50.00", "CC-D1", "Store"),
+			ofxTrn("DEBIT", "20260106", "-50.00", "CC-D2", "Unallocated Card Charge"),
 			ofxTrn("CREDIT", "20260111", "50.00", "CC-C1", "Payment"),
 		),
 		Allocations: map[string][]planning.PostingAllocation{
@@ -951,6 +1190,14 @@ func TestBankTransferPairAC8_InvalidRequestGuards(t *testing.T) {
 	}
 	dep := preview.Candidates[0]  // CHK-D1 -> SAV-C1
 	card := preview.Candidates[1] // CHK-D2 -> CC-C1
+
+	chkBefore := registerPostingMap(t, ctx, h, "checking")
+	savBefore := registerPostingMap(t, ctx, h, "savings")
+	visaBefore := registerPostingMap(t, ctx, h, "visa")
+	transfersBefore, err := h.BankTransfers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	badCases := []struct {
 		name string
@@ -974,6 +1221,33 @@ func TestBankTransferPairAC8_InvalidRequestGuards(t *testing.T) {
 				TransferID: "t2",
 				Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: "CHK-D2", Revision: card.Debit.Revision},
 				Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: "SAV-C1", Revision: dep.Credit.Revision},
+			}}},
+		},
+		{
+			name: "credit-card debit leg (unallocated, cardPayment false)",
+			req: planning.PairBankTransfersRequest{Pairs: []planning.BankTransferPairInstruction{{
+				TransferID:  "t-cc-debit-1",
+				CardPayment: false,
+				Debit:       planning.BankTransferPairLegRef{Destination: "visa", FITID: "CC-D2", Revision: visaBefore["CC-D2"].Revision},
+				Credit:      planning.BankTransferPairLegRef{Destination: "savings", FITID: "SAV-C2", Revision: savBefore["SAV-C2"].Revision},
+			}}},
+		},
+		{
+			name: "credit-card debit leg (unallocated, cardPayment true)",
+			req: planning.PairBankTransfersRequest{Pairs: []planning.BankTransferPairInstruction{{
+				TransferID:  "t-cc-debit-2",
+				CardPayment: true,
+				Debit:       planning.BankTransferPairLegRef{Destination: "visa", FITID: "CC-D2", Revision: visaBefore["CC-D2"].Revision},
+				Credit:      planning.BankTransferPairLegRef{Destination: "savings", FITID: "SAV-C2", Revision: savBefore["SAV-C2"].Revision},
+			}}},
+		},
+		{
+			name: "credit-card debit leg (allocated)",
+			req: planning.PairBankTransfersRequest{Pairs: []planning.BankTransferPairInstruction{{
+				TransferID:  "t-cc-debit-3",
+				CardPayment: false,
+				Debit:       planning.BankTransferPairLegRef{Destination: "visa", FITID: "CC-D1", Revision: visaBefore["CC-D1"].Revision},
+				Credit:      planning.BankTransferPairLegRef{Destination: "savings", FITID: "SAV-C2", Revision: savBefore["SAV-C2"].Revision},
 			}}},
 		},
 		{
@@ -1034,6 +1308,183 @@ func TestBankTransferPairAC8_InvalidRequestGuards(t *testing.T) {
 				t.Fatalf("%s: expected ErrInvalidInput, got %v", tc.name, err)
 			}
 		})
+	}
+
+	// Verify zero writes occurred across all rejected invalid requests.
+	transfersAfter, err := h.BankTransfers(ctx)
+	if err != nil || !reflect.DeepEqual(transfersAfter, transfersBefore) {
+		t.Fatalf("transfers changed after invalid requests:\nbefore: %+v\nafter:  %+v\nerr: %v", transfersBefore, transfersAfter, err)
+	}
+	if !reflect.DeepEqual(registerPostingMap(t, ctx, h, "checking"), chkBefore) {
+		t.Fatalf("checking register mutated after invalid requests")
+	}
+	if !reflect.DeepEqual(registerPostingMap(t, ctx, h, "savings"), savBefore) {
+		t.Fatalf("savings register mutated after invalid requests")
+	}
+	if !reflect.DeepEqual(registerPostingMap(t, ctx, h, "visa"), visaBefore) {
+		t.Fatalf("visa register mutated after invalid requests")
+	}
+}
+
+// Regression: resolve exact posting shown in preview when an imported posting and a
+// manual posting share the same (destination, fitId).
+func TestBankTransferPairImportedAndManualSameFITID(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHousehold(t)
+
+	mustImportStatement(t, ctx, h, planning.BankStatementRequest{
+		BankID:      "111",
+		AccountID:   "CHK-1",
+		Destination: "checking",
+		Statement: depositOFX("111", "CHK-1", "CHECKING", "20260101", "20260131", "950.00", "20260131",
+			ofxTrn("DEBIT", "20260110", "-50.00", "ref1", "Transfer to Savings"),
+		),
+	})
+	manualOther, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "ref1",
+		Destination: "checking",
+		Date:        "2026-01-10",
+		Payee:       "Coffee",
+		Amount:      planning.USDFromCents(-400),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	savCredit, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "sav-ref1",
+		Destination: "savings",
+		Date:        "2026-01-10",
+		Payee:       "Transfer from Checking",
+		Amount:      planning.USDFromCents(5000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := h.PreviewBankTransferMatches(ctx, planning.BankTransferMatchPreviewRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.UnambiguousCount != 1 || preview.AmbiguousCount != 0 || len(preview.Candidates) != 1 {
+		t.Fatalf("expected 1 unambiguous candidate, got %+v", preview)
+	}
+	cand := preview.Candidates[0]
+	if cand.Debit.FITID != "ref1" || cand.Debit.Amount.Cents() != -5000 || cand.Debit.Revision == manualOther.Revision {
+		t.Fatalf("unexpected candidate debit: %+v (manual rev=%s)", cand.Debit, manualOther.Revision)
+	}
+
+	// Supplying the manual -$4.00 posting's revision resolves to the manual posting and fails amount check.
+	if _, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: cand.SuggestedTransferID,
+			Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: "ref1", Revision: manualOther.Revision},
+			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: savCredit.FITID, Revision: savCredit.Revision},
+		}},
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when submitting -$4 manual posting revision, got %v", err)
+	}
+
+	// Supplying an unknown revision returns ErrRevisionConflict.
+	if _, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: cand.SuggestedTransferID,
+			Debit:      planning.BankTransferPairLegRef{Destination: "checking", FITID: "ref1", Revision: "stale-rev"},
+			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: savCredit.FITID, Revision: savCredit.Revision},
+		}},
+	}); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("expected ErrRevisionConflict for stale revision, got %v", err)
+	}
+
+	// Submitting the exact previewed revisions succeeds and leaves the -$4 manual posting untouched.
+	paired, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: cand.SuggestedTransferID,
+			Debit:      planning.BankTransferPairLegRef{Destination: cand.Debit.Destination, FITID: cand.Debit.FITID, Revision: cand.Debit.Revision},
+			Credit:     planning.BankTransferPairLegRef{Destination: cand.Credit.Destination, FITID: cand.Credit.FITID, Revision: cand.Credit.Revision},
+		}},
+	})
+	if err != nil || paired.PairedCount != 1 || len(paired.Transfers) != 1 || paired.Transfers[0].Transfer.Debit.Change.Cents() != -5000 {
+		t.Fatalf("expected clean pair for imported ref1, got %+v err=%v", paired, err)
+	}
+
+	// Idempotent retry with updated revisions succeeds.
+	retry, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: cand.SuggestedTransferID,
+			Debit:      planning.BankTransferPairLegRef{Destination: cand.Debit.Destination, FITID: cand.Debit.FITID, Revision: paired.Transfers[0].DebitRevision},
+			Credit:     planning.BankTransferPairLegRef{Destination: cand.Credit.Destination, FITID: cand.Credit.FITID, Revision: paired.Transfers[0].CreditRevision},
+		}},
+	})
+	if err != nil || retry.PairedCount != 0 || !retry.Transfers[0].AlreadyPaired {
+		t.Fatalf("expected idempotent retry, got %+v err=%v", retry, err)
+	}
+
+	// CategorySpending still records the -$4.00 manual posting as an ordinary purchase.
+	spend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
+	if err != nil || spend.Net.Cents() != 400 {
+		t.Fatalf("expected $4.00 remaining spending from manual ref1, got %+v err=%v", spend, err)
+	}
+}
+
+// Regression: preview must not return candidates whose stored destination cannot be
+// addressed by pair-bank-transfers (e.g., trailing whitespace accepted by statement import).
+func TestBankTransferPairSkipsNonAddressableDestination(t *testing.T) {
+	ctx := t.Context()
+	h := newTestHousehold(t)
+
+	mustImportStatement(t, ctx, h, planning.BankStatementRequest{
+		BankID:      "111",
+		AccountID:   "CHK-PAD",
+		Destination: "checking ",
+		Statement: depositOFX("111", "CHK-PAD", "CHECKING", "20260101", "20260131", "950.00", "20260131",
+			ofxTrn("DEBIT", "20260110", "-50.00", "PAD-D1", "Transfer to Savings"),
+		),
+	})
+	savCredit, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "sav-pad-1",
+		Destination: "savings",
+		Date:        "2026-01-10",
+		Payee:       "Transfer from Checking",
+		Amount:      planning.USDFromCents(5000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := h.PreviewBankTransferMatches(ctx, planning.BankTransferMatchPreviewRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Candidates) != 0 || preview.UnambiguousCount != 0 || preview.AmbiguousCount != 0 {
+		t.Fatalf("expected 0 candidates for trailing-whitespace destination, got %+v", preview)
+	}
+
+	// Stored account identity ("checking ") remains intact.
+	spend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPadded := false
+	var paddedRev planning.Revision
+	for _, p := range spend.Postings {
+		if p.FITID == "PAD-D1" && p.Destination == "checking " {
+			foundPadded = true
+			paddedRev = p.Revision
+		}
+	}
+	if !foundPadded || paddedRev == "" {
+		t.Fatalf("expected stored posting with intact destination %q, got %+v", "checking ", spend.Postings)
+	}
+
+	// Submitting that destination directly to PairBankTransfers still fails validation.
+	if _, err := h.PairBankTransfers(ctx, planning.PairBankTransfersRequest{
+		Pairs: []planning.BankTransferPairInstruction{{
+			TransferID: "bad-pad",
+			Debit:      planning.BankTransferPairLegRef{Destination: "checking ", FITID: "PAD-D1", Revision: paddedRev},
+			Credit:     planning.BankTransferPairLegRef{Destination: "savings", FITID: savCredit.FITID, Revision: savCredit.Revision},
+		}},
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for trailing-whitespace destination, got %v", err)
 	}
 }
 
