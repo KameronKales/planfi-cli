@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("bill-variance", billVarianceContractSchema)
+}
+
 func billVarianceContractSchema(root schema, request bool) {
 	fields := root["properties"].(schema)
 	monthPattern := `^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$`

@@ -8,6 +8,46 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+func init() {
+	registerOperation(operation[scenarioRevisionRequest, planning.ScenarioInfo]("scenarios", "archive-scenario", "Archive a saved scenario at its observed revision.", "write"))
+	registerOperation(operation[compareScenariosRequest, planning.ForecastComparison]("scenarios", "compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"))
+	registerOperation(operation[scenarioRequest, scenarioRevisionRequest]("scenarios", "create-scenario", "Create an investment scenario with a canonical plan.", "write"))
+	registerOperation(operation[editScenarioRequest, planning.ScenarioInfo]("scenarios", "edit-scenario", "Edit one plan field at the observed scenario revision.", "write"))
+	registerOperation(operation[scenarioIDRequest, planning.Plan]("scenarios", "extract-scenario", "Export a plan with its current effective cash.", "read"))
+	registerOperation(operation[forkScenarioRequest, planning.ScenarioInfo]("scenarios", "fork-scenario", "Create an independent alternative from a saved revision.", "write"))
+	registerOperation(operation[scenarioIDRequest, planning.ScenarioRecord]("scenarios", "get-scenario", "Read a saved plan, revision and selected cash source.", "read"))
+	registerOperation(operation[listScenariosRequest, []planning.ScenarioInfo]("scenarios", "list-scenarios", "List active scenarios or include archived scenarios.", "read"))
+	registerOperation(operation[planning.OpportunityBriefRequest, planning.OpportunityBriefResult]("scenarios", "household-opportunity-brief", "Read a snapshot-consistent, urgency-prioritized household opportunity brief with per-section completeness across available domains.", "read"))
+	registerOperation(operation[planning.HouseholdChangesRequest, planning.HouseholdChangesResult]("scenarios", "household-changes", "Poll incremental multi-domain household changes since a prior HouseholdState snapshot.", "read"))
+	registerOperation(operation[struct{}, planning.HouseholdState]("scenarios", "household-state", "Read deterministic revision markers across all household domains in one snapshot.", "read"))
+	registerOperation(operation[struct{}, planning.HouseholdVerification]("scenarios", "verify-household", "Verify JSON payloads and cross-collection referential integrity across all household collections without mutating state.", "read"))
+	registerOperation(operation[reviewRequest, planning.Review]("scenarios", "review", "Preview a dated household review.", "read"))
+	registerOperation(operation[planning.SavedBacktestRequest, planning.SavedBacktestResult]("scenarios", "saved-backtest", "Run rolling historical retirement backtesting against a saved scenario and its effective household inputs.", "read"))
+	registerOperation(operation[savedForecastRequest, []planning.MonthBalance]("scenarios", "saved-forecast", "Project a saved scenario with its household inputs.", "read"))
+	registerOperation(operation[savedReceiptRequest, planning.ForecastReceipt]("scenarios", "saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"))
+	registerOperation(operation[savedForecastRequest, planning.ForecastSummary]("scenarios", "saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"))
+	registerOperation(operation[planning.SavedSpendingPathsRequest, planning.SavedSpendingPathsResult]("scenarios", "saved-spending-paths", "Run seeded sequence-of-returns stress tests against a saved scenario and its effective household inputs.", "read"))
+	registerOperation(operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("scenarios", "use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"))
+	registerOperationDispatcher(dispatchScenarioOp)
+	registerOperationSchema("use-budget-cash", useBudgetCashContractSchema)
+}
+
+func useBudgetCashContractSchema(root schema, request bool) {
+	if !request {
+		return
+	}
+	// The Go request treats empty selectors and an empty inspection revision
+	// as omitted. Actual writes always require the observed scenario revision.
+	revision := schema{"type": "string", "minLength": 1}
+	emptyMonth := schema{"const": ""}
+	root["oneOf"] = []schema{
+		{"properties": schema{"action": schema{"const": "status"}, "month": emptyMonth, "revision": schema{"const": ""}}},
+		{"properties": schema{"action": schema{"const": "unlink"}, "month": emptyMonth, "revision": revision}, "required": []string{"revision"}},
+		{"properties": schema{"action": schema{"enum": []string{"link", "copy"}}, "revision": revision,
+			"month": schema{"type": "string", "pattern": "^(|opening|current|latest|(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2]))$"}}, "required": []string{"revision"}},
+	}
+}
+
 type savedForecastRequest struct {
 	Scenario string `json:"scenario"`
 	Months   int    `json:"months"`

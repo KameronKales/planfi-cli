@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-mortgage-refinance", refinanceContractSchema)
+}
+
 func mortgagePMIQuoteSchema() schema {
 	nonNegativeUSD := schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"type": "string", "pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
 	return schema{

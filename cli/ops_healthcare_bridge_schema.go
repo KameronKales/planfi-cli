@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-healthcare-bridge", healthcareBridgeContractSchema)
+}
+
 // Match the Go healthcare bridge comparison operation's input modes (standalone
 // inline JSON or saved household scenario with optional inline overrides),
 // field bounds, controlled assumption/exclusion/warning vocabularies, and

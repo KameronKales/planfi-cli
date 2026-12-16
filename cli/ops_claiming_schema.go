@@ -1,5 +1,9 @@
 package cli
 
+func init() {
+	registerOperationSchema("compare-social-security-claiming", claimingContractSchema)
+}
+
 // Match the Go operation's calendar, age and election boundaries. Relative
 // dates, arithmetic limits and entitlement still require the planning engine.
 func claimingContractSchema(root schema, request bool) {

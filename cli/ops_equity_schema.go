@@ -2,6 +2,16 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	for _, name := range []string{"save-equity-grant", "get-equity-grant", "list-equity-grants", "archive-equity-grant"} {
+		opName := name
+		registerOperationSchema(opName, func(root schema, request bool) {
+			equityGrantContractSchema(root, opName, request)
+		})
+	}
+	registerOperationSchema("project-equity-comp", projectEquityCompContractSchema)
+}
+
 const equityGrantSlugPattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
 
 func positiveShareQuantitySchema() schema {

@@ -1,5 +1,9 @@
 package cli
 
+func init() {
+	registerOperationSchema("compare-rmd-schedule", rmdScheduleContractSchema)
+}
+
 // Match the Go operation's calendar, age, account, QCD and status-dependent
 // result boundaries. Relative dates, funding checks, aggregate limits and
 // arithmetic bounds still require the planning engine.

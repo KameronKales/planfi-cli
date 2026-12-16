@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-debt-payoff", debtPayoffContractSchema)
+}
+
 func debtPayoffContractSchema(root schema, request bool) {
 	fields := root["properties"].(schema)
 	loanID := schema{"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}

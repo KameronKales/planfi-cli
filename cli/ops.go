@@ -149,24 +149,19 @@ func locateForecastSyntax(raw []byte, source string, err error) error {
 	}
 }
 
+type requestSourceKey struct{}
+
+func withRequestSource(ctx context.Context, source string) context.Context {
+	return context.WithValue(ctx, requestSourceKey{}, source)
+}
+
+func requestSource(ctx context.Context) string {
+	source, _ := ctx.Value(requestSourceKey{}).(string)
+	return source
+}
+
 func typedOperation(ctx context.Context, path, op, source string, raw []byte) (any, error) {
-	if res, err, ok := dispatchForecastOp(ctx, path, op, source, raw); ok {
-		return res, err
-	}
-	for _, dispatch := range []func(context.Context, string, string, []byte) (any, error, bool){
-		dispatchScenarioOp,
-		dispatchBudgetOp,
-		dispatchBankOp,
-		dispatchEnvelopeOp,
-		dispatchBrokerageOp,
-		dispatchLoanOp,
-		dispatchQuoteOp,
-		dispatchCurrencyOp,
-	} {
-		if res, err, ok := dispatch(ctx, path, op, raw); ok {
-			return res, err
-		}
-	}
+	ctx = withRequestSource(ctx, source)
 	for _, dispatch := range registeredDispatchers {
 		if res, err, ok := dispatch(ctx, path, op, raw); ok {
 			return res, err

@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("household-opportunity-brief", opportunityBriefContractSchema)
+}
+
 func opportunityBriefContractSchema(root schema, request bool) {
 	fields := root["properties"].(schema)
 	dateSchema := func() schema {

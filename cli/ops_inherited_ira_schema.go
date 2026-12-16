@@ -1,5 +1,9 @@
 package cli
 
+func init() {
+	registerOperationSchema("compare-inherited-ira", inheritedIRAContractSchema)
+}
+
 // Match the Go operation's beneficiary-class, date, account-source, and
 // status-dependent result boundaries for compare-inherited-ira. Relative
 // calendar dates, RBD determination, and exact cent schedules still require

@@ -7,6 +7,73 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+func init() {
+	registerOperation(operation[planning.ReportingCurrency, planning.ReportingCurrency]("currency", "set-reporting-currency", "Set the currency in which the household sees its budget and net worth.", "write"))
+	registerOperation(operation[planning.SaveExchangeRatesRequest, planning.SaveExchangeRatesResult]("currency", "save-exchange-rates", "Store dated exchange-rate observations in either direction.", "write"))
+	registerOperation(operation[planning.SaveCurrencyBudgetRecordsRequest, planning.SaveCurrencyBudgetRecordsResult]("currency", "save-currency-budget-records", "Record native account openings, spending, transfers and monthly targets.", "write"))
+	registerOperation(operation[planning.HouseholdCurrencyReportRequest, planning.HouseholdCurrencyReport]("currency", "household-currency-report", "Show household net worth at closing rates and spending at posting-date rates.", "read"))
+	registerOperationDispatcher(dispatchCurrencyOp)
+	registerOperationSchema("save-currency-budget-records", saveCurrencyBudgetRecordsContractSchema)
+}
+
+func saveCurrencyBudgetRecordsContractSchema(root schema, request bool) {
+	if !request {
+		return
+	}
+	postings := root["properties"].(schema)["postings"].(schema)["items"].(schema)
+	postingProps := postings["properties"].(schema)
+	postingProps["kind"] = schema{"type": "string", "enum": []string{"expense", "refund", "income", "transfer"}}
+	postingProps["category"] = schema{"type": "string", "minLength": 1, "description": "Single lowercase spending category for an expense or refund. Mutually exclusive with allocations."}
+	allocItems := postingProps["allocations"].(schema)["items"].(schema)
+	allocItems["properties"].(schema)["category"] = schema{"type": "string", "minLength": 1}
+	postingProps["allocations"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"items":       allocItems,
+		"description": "Positive category splits in the posting currency summing to amount in exact minor units. Mutually exclusive with category; valid only for expense or refund.",
+	}
+	postings["oneOf"] = []schema{
+		{
+			"properties": schema{
+				"kind":        schema{"enum": []string{"expense", "refund"}},
+				"allocations": false,
+				"to":          false,
+				"received":    false,
+				"bankLeg":     false,
+			},
+			"required": []string{"category"},
+		},
+		{
+			"properties": schema{
+				"kind":     schema{"enum": []string{"expense", "refund"}},
+				"category": false,
+				"to":       false,
+				"received": false,
+				"bankLeg":  false,
+			},
+			"required": []string{"allocations"},
+		},
+		{
+			"properties": schema{
+				"kind":        schema{"const": "income"},
+				"category":    false,
+				"allocations": false,
+				"to":          false,
+				"received":    false,
+				"bankLeg":     false,
+			},
+		},
+		{
+			"properties": schema{
+				"kind":        schema{"const": "transfer"},
+				"category":    false,
+				"allocations": false,
+			},
+			"required": []string{"to", "received"},
+		},
+	}
+}
+
 func dispatchCurrencyOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
 	case "set-reporting-currency":
