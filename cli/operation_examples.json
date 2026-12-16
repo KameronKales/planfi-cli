@@ -879,6 +879,10 @@
     "id": "pay",
     "revision": "fa8a6c0faf4f937bb6d8e956de8f0644"
   },
+  "detect-recurring-charges": {
+    "asOf": "2026-03-31",
+    "lookbackMonths": 15
+  },
   "edit-scenario": {
     "path": "stocks.annualAppreciationRate",
     "revision": "1",
