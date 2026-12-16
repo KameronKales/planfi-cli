@@ -108,3 +108,63 @@ func ProjectCalendarWindow(ctx context.Context, p Plan, month, throughMonth stri
 	})
 	return window, nil
 }
+
+// ScheduledExpenseOccurrence describes one projected occurrence of a saved
+// recurring Budget expense entry, including monthly expenses charged to a card
+// on their purchase date. Synthetic statement payments and allowance estimates
+// are excluded.
+type ScheduledExpenseOccurrence struct {
+	EntryID string
+	Name    string
+	CardID  string
+	Date    string
+	Amount  int64
+}
+
+// ScheduledRecurringExpenses projects all saved recurring expense occurrences
+// (both direct-cash bills and card-charged monthly expenses) whose actual
+// occurrence or purchase date falls within [lo, hi] inclusive.
+func (p Plan) ScheduledRecurringExpenses(ctx context.Context, lo, hi time.Time) ([]ScheduledExpenseOccurrence, error) {
+	lo = time.Date(lo.Year(), lo.Month(), lo.Day(), 0, 0, 0, 0, time.UTC)
+	hi = time.Date(hi.Year(), hi.Month(), hi.Day(), 0, 0, 0, 0, time.UTC)
+	minDate := time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)
+	maxDate := time.Date(2199, time.December, 31, 0, 0, 0, 0, time.UTC)
+	if lo.Before(minDate) {
+		lo = minDate
+	}
+	if hi.After(maxDate) {
+		hi = maxDate
+	}
+	if lo.After(hi) {
+		return nil, nil
+	}
+	var out []ScheduledExpenseOccurrence
+	for _, e := range p.Entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if e.Kind != "expense" || e.Statement != nil || e.Frequency == "once" {
+			continue
+		}
+		if _, err := date(e.Start); err != nil {
+			continue
+		}
+		eachOccurrence(e.Entry, lo, hi, func(nominal, posted time.Time) {
+			ev := e.scheduledEvent(nominal, posted)
+			out = append(out, ScheduledExpenseOccurrence{
+				EntryID: e.ID,
+				Name:    e.Name,
+				CardID:  e.CardID,
+				Date:    ev.Date,
+				Amount:  ev.Amount,
+			})
+		})
+	}
+	slices.SortStableFunc(out, func(a, b ScheduledExpenseOccurrence) int {
+		if c := cmp.Compare(a.Date, b.Date); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.EntryID, b.EntryID)
+	})
+	return out, nil
+}

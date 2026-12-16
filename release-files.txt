@@ -1159,3 +1159,7 @@ examples/financial-cases/groups/compare-pension-elections.json
 cmd/planfi/scale_benchmark_test.go
 cmd/planfi/scale_race_disabled_test.go
 cmd/planfi/scale_race_enabled_test.go
+planning/recurring_charges.go
+planning/recurring_charges_test.go
+cli/ops_recurring_charges.go
+cli/ops_recurring_charges_test.go

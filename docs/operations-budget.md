@@ -305,3 +305,23 @@ In the January report, `Oak Rent` scheduled for `2026-01-31` matches the `2026-0
 Each item in `items` reports `matched`, `amount_changed`, `missing_past_due`, or `upcoming`, preserving matching even when a bank debit is split across multiple category allocations. Check `evidenceStatus` before acting on missing bills: `no_bank_postings` means zero bank postings were recorded for the requested window, `partial_month` means a `missing_past_due` bill falls after `latestPostingDate`, and `complete` means imported postings cover all due bills. Transfers and credit-card payments are excluded from `unmatchedRecurring`.
 
 **Currency scope:** `bill-variance` operates strictly on USD Budget schedules and USD bank/card postings. Non-USD currency bill variance is out of scope.
+
+## Detect unscheduled recurring charges
+
+Use `ops detect-recurring-charges` (or `Household.DetectRecurringCharges` in Go) to deterministically scan imported USD bank or card postings for unscheduled recurring charges (`biweekly`, `monthly`, `quarterly`, `annual`) and subscription price creep without mutating the household. Optional `asOf` (`YYYY-MM-DD`, defaulting to the latest non-deleted posting date) and `lookbackMonths` (`2`–`36`, default `15`) define the scan window. Optional `destination` restricts the scan to one account, and `includeScheduled: true` opts into returning charges already matched to scheduled Budget bills alongside their `scheduledEntryId`.
+
+Run a self-contained offline example against a disposable household:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+echo '{"id":"sb-1","destination":"checking","date":"2026-01-15","payee":"StreamBox #101","amount":{"currency":"USD","amount":"-14.99"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"sb-2","destination":"checking","date":"2026-02-15","payee":"StreamBox #102","amount":{"currency":"USD","amount":"-14.99"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"sb-3","destination":"checking","date":"2026-03-15","payee":"StreamBox #103","amount":{"currency":"USD","amount":"-17.99"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"tj-1","destination":"checking","date":"2026-01-04","payee":"Trader Joe'\''s","amount":{"currency":"USD","amount":"-112.40"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"tj-2","destination":"checking","date":"2026-01-18","payee":"Trader Joe'\''s","amount":{"currency":"USD","amount":"-64.15"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"tj-3","destination":"checking","date":"2026-02-02","payee":"Trader Joe'\''s","amount":{"currency":"USD","amount":"-88.90"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"tj-4","destination":"checking","date":"2026-02-20","payee":"Trader Joe'\''s","amount":{"currency":"USD","amount":"-145.30"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"asOf":"2026-03-31","lookbackMonths":15}' | planfi --db "$db" --json ops detect-recurring-charges
+```
+
+In this example, `StreamBox` is detected as a `monthly` recurring charge (`priceStatus: "increased"`, `priceDelta: "$3.00"`, `priceDeltaBps: 2001`, `estimatedAnnualCost: "$215.88"`, `annualizedPriceDelta: "$36.00"`, `nextExpectedDate: "2026-04-15"`), while variable `Trader Joe's` grocery purchases are suppressed by the interval-regularity and amount-consistency gates. Check `evidenceStatus` before acting on an empty list (`no_bank_postings`, `insufficient_history`, or `complete`).
