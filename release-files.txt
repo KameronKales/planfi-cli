@@ -1184,6 +1184,8 @@ cli/ops_sinking_funds.go
 cli/ops_sinking_funds_test.go
 internal/specialist/paycheck_rules.go
 internal/specialist/paycheck_rules_test.go
+planning/paycheck_pace.go
+planning/paycheck_pace_test.go
 planning/paycheck_pace_types.go
 planning/paycheck_pace_401k.go
 planning/paycheck_pace_401k_test.go
