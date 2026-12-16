@@ -27,6 +27,9 @@ PlanFiErrorCode: TypeAlias = (
 )
 
 
+OperationAccess: TypeAlias = Literal["none", "read", "write", "action-dependent"] | str
+
+
 class USD(TypedDict):
     currency: Literal["USD"]
     amount: str
@@ -251,13 +254,19 @@ class PlanFiClient:
         domain: str | None = None,
         search: str | None = None,
         *,
+        access: OperationAccess | None = None,
+        exclude_deprecated: bool = False,
         timeout: float | None = None,
     ) -> list[dict[str, Any]]:
         args = ["ops", "catalog"]
         if domain:
             args.extend(["-domain", domain])
+        if access:
+            args.extend(["-access", access])
         if search:
             args.extend(["-search", search])
+        if exclude_deprecated:
+            args.append("-exclude-deprecated")
         return self.run_raw(args, timeout=timeout)
 
     def schema(

@@ -13,7 +13,14 @@ import {
   unitPrice,
   usd,
 } from "./client.ts";
-import type { CurrencyValue, Observation, OperationSpec, USD } from "./client.ts";
+import type {
+  CatalogFilter,
+  CurrencyValue,
+  Observation,
+  OperationAccess,
+  OperationSpec,
+  USD,
+} from "./client.ts";
 
 interface ForecastRow {
   month: number;
@@ -166,6 +173,72 @@ async function main(): Promise<void> {
       searchOps.some((op) => op.name === "forecast"),
       "catalog search for 'forecast' must include forecast",
     );
+
+    // 1b. Catalog access & excludeDeprecated filters (AC-1, AC-2).
+    const accessLandmarks: Array<[OperationAccess, string]> = [
+      ["read", "budget-month"],
+      ["none", "forecast"],
+      ["write", "save-entry"],
+      ["action-dependent", "use-budget-cash"],
+    ];
+    for (const [mode, landmark] of accessLandmarks) {
+      const filter: CatalogFilter = { access: mode };
+      const filtered = await untyped.catalog(filter);
+      assert.ok(filtered.length > 0, `catalog({ access: ${mode} }) must be non-empty`);
+      assert(
+        filtered.every((op) => op.householdAccess === mode),
+        `catalog({ access: ${mode} }) returned mismatched householdAccess`,
+      );
+      assert(
+        filtered.some((op) => op.name === landmark),
+        `catalog({ access: ${mode} }) missing landmark ${landmark}`,
+      );
+    }
+
+    const canonicalOps = await untyped.catalog({ excludeDeprecated: true });
+    assert.ok(canonicalOps.length > 0, "catalog({ excludeDeprecated: true }) must be non-empty");
+    assert(
+      canonicalOps.every((op) => op.deprecatedFor === undefined),
+      "catalog({ excludeDeprecated: true }) must omit all deprecatedFor entries",
+    );
+    const canonicalNames = new Set(canonicalOps.map((op) => op.name));
+    assert(canonicalNames.has("list-budget-records"), "canonical catalog missing list-budget-records");
+    assert(canonicalNames.has("list-bank-transfers"), "canonical catalog missing list-bank-transfers");
+    assert(!canonicalNames.has("budget-records"), "canonical catalog must omit budget-records");
+    assert(!canonicalNames.has("bank-transfers"), "canonical catalog must omit bank-transfers");
+
+    const bankReadCanonical = await untyped.catalog({
+      domain: "bank",
+      access: "read",
+      excludeDeprecated: true,
+    });
+    assert.ok(bankReadCanonical.length > 0, "bank read canonical catalog must be non-empty");
+    assert(
+      bankReadCanonical.every(
+        (op) => op.domain === "bank" && op.householdAccess === "read" && op.deprecatedFor === undefined,
+      ),
+      "bank read canonical catalog returned mismatched entry",
+    );
+    assert(
+      bankReadCanonical.some((op) => op.name === "list-bank-transfers"),
+      "bank read canonical catalog missing list-bank-transfers",
+    );
+    assert(
+      !bankReadCanonical.some((op) => op.name === "bank-transfers"),
+      "bank read canonical catalog must omit bank-transfers",
+    );
+
+    const quotesNone = await untyped.catalog({ domain: "quotes", access: "none" });
+    assert.deepEqual(quotesNone, []);
+
+    const fullCatalog = await untyped.catalog();
+    assert.deepEqual(await untyped.catalog({ access: "" }), fullCatalog);
+    assert.deepEqual(await untyped.catalog({ excludeDeprecated: false }), fullCatalog);
+
+    for (const badAccess of ["bogus", "READ", " read"]) {
+      await expectPlanFiError(() => untyped.catalog({ access: badAccess }), "invalid_input");
+    }
+    assert.equal(existsSync(db), false, "catalog discovery must not create household database");
 
     const untypedSample = await untyped.sample<ForecastRequest>("forecast");
     assert(

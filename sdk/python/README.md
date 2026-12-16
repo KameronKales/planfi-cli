@@ -81,7 +81,7 @@ print("Month 12 net worth:", rows[12]["netWorth"]["amount"])
 ## Client methods and helpers
 
 - `PlanFiClient(binary="planfi", db=None, timeout=30.0)`: wraps `planfi --json ops` with `apiVersion: 1` envelope validation and UTF-8 stdin/stdout.
-- `call(op, body=None)`, `catalog(domain=None, search=None)`, `schema(name, compact=False, example=False)`, `sample(name)`, `run_raw(args, body=None)`.
+- `call(op, body=None)`, `catalog(domain=None, search=None, *, access=None, exclude_deprecated=False, timeout=None)`, `schema(name, compact=False, example=False)`, `sample(name)`, `run_raw(args, body=None)`.
 - Convenience wrappers: `forecast(plan_or_request)`, `household_state()`, `backtest(request)`, `calculate(calculator, input_obj)`.
-- Helpers and types: `usd(amount)`, `is_known(observation)`, `unwrap_observation(observation)`, `USD`, `CurrencyAmount`, `UnitPrice`, `PlanFiError`.
-- **Unified string revisions & `deprecatedFor` metadata:** All `revision` tokens returned across every domain are opaque JSON strings (`planning.Revision`, with pre-`v1.0.0` CLI decoding for legacy non-negative JSON integers). Legacy read-op aliases returned by `client.catalog()` include a `"deprecatedFor"` key naming their canonical `list-*` / `get-*` operation (omitted on canonical operations).
+- Helpers and types: `usd(amount)`, `is_known(observation)`, `unwrap_observation(observation)`, `USD`, `CurrencyAmount`, `UnitPrice`, `OperationAccess`, `PlanFiError`.
+- **Unified string revisions & `deprecatedFor` metadata:** All `revision` tokens returned across every domain are opaque JSON strings (`planning.Revision`, with pre-`v1.0.0` CLI decoding for legacy non-negative JSON integers). Legacy read-op aliases returned by `client.catalog()` include a `"deprecatedFor"` key naming their canonical `list-*` / `get-*` operation (omitted on canonical operations); pass `exclude_deprecated=True` (optionally combined with `access="read" | "none" | "write" | "action-dependent"`) to filter them out server-side.

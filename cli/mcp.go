@@ -182,9 +182,11 @@ func registerMCPAdvisorTools(server *mcp.Server, opts mcpOptions) {
 }
 
 type mcpCatalogArgs struct {
-	Domain          string `json:"domain,omitempty"`
-	Search          string `json:"search,omitempty"`
-	IncludeWriteOps *bool  `json:"includeWriteOps,omitempty"`
+	Domain            string `json:"domain,omitempty"`
+	Access            string `json:"access,omitempty"`
+	Search            string `json:"search,omitempty"`
+	IncludeWriteOps   *bool  `json:"includeWriteOps,omitempty"`
+	ExcludeDeprecated bool   `json:"excludeDeprecated,omitempty"`
 }
 
 type mcpCatalogOperation struct {
@@ -213,10 +215,14 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 	for i, d := range operationDomains {
 		domains[i] = d
 	}
+	accessModes := make([]any, len(operationAccessModes))
+	for i, a := range operationAccessModes {
+		accessModes[i] = a
+	}
 
 	server.RegisterTool(mcp.Tool{
 		Name:        "planfi_ops_catalog",
-		Description: "List registered PlanFi typed operations filtered by optional domain, search keyword, and write-operation inclusion, annotating each operation with whether it is permitted in the current server mode.",
+		Description: "List registered PlanFi typed operations filtered by optional domain, household access mode, search keyword, deprecation status, and write-operation inclusion, annotating each operation with whether it is permitted in the current server mode.",
 		InputSchema: schema{
 			"$schema":              schemaDraft,
 			"type":                 "object",
@@ -227,6 +233,11 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 					"enum":        domains,
 					"description": "Optional operation domain filter.",
 				},
+				"access": schema{
+					"type":        "string",
+					"enum":        accessModes,
+					"description": "Optional household access mode filter. Note: write operations still require includeWriteOps: true or starting the server with --allow-writes.",
+				},
 				"search": schema{
 					"type":        "string",
 					"description": "Optional case-insensitive substring filter over operation name, domain, and description.",
@@ -234,6 +245,10 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 				"includeWriteOps": schema{
 					"type":        "boolean",
 					"description": "Include write operations in the returned catalog. Defaults to false in read-only mode and true when --allow-writes is enabled.",
+				},
+				"excludeDeprecated": schema{
+					"type":        "boolean",
+					"description": "Omit legacy operation aliases whose deprecatedFor field is set.",
 				},
 			},
 		},
@@ -252,11 +267,19 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		if args.Domain != "" && !slices.Contains(operationDomains, args.Domain) {
 			return mcpToolError("invalid_input", "", fmt.Sprintf("unknown domain %q; choose from %s", args.Domain, strings.Join(operationDomains, ", ")))
 		}
+		if args.Access != "" && !slices.Contains(operationAccessModes, args.Access) {
+			return mcpToolError("invalid_input", "", fmt.Sprintf("unknown access %q; choose from %s", args.Access, strings.Join(operationAccessModes, ", ")))
+		}
 		includeWrites := opts.allowWrites
 		if args.IncludeWriteOps != nil {
 			includeWrites = *args.IncludeWriteOps
 		}
-		matched := listOperations(catalogFilter{Domain: args.Domain, Search: args.Search})
+		matched := listOperations(catalogFilter{
+			Domain:            args.Domain,
+			Access:            args.Access,
+			Search:            args.Search,
+			ExcludeDeprecated: args.ExcludeDeprecated,
+		})
 		items := make([]mcpCatalogOperation, 0, len(matched))
 		for _, op := range matched {
 			if !includeWrites && op.HouseholdAccess == "write" {
