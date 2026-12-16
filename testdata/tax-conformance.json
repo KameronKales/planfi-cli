@@ -2117,6 +2117,48 @@
       2026,
       null,
       37
+    ],
+    [
+      "roth_catchup_fica_wage_threshold",
+      2026,
+      null,
+      150000
+    ],
+    [
+      "qualified_plan_compensation_limit",
+      2026,
+      null,
+      360000
+    ],
+    [
+      "additional_medicare_tax_rate",
+      2026,
+      null,
+      0.9
+    ],
+    [
+      "additional_medicare_tax_threshold",
+      2026,
+      "single",
+      200000
+    ],
+    [
+      "additional_medicare_tax_threshold",
+      2026,
+      "mfj",
+      250000
+    ],
+    [
+      "additional_medicare_tax_threshold",
+      2026,
+      "mfs",
+      125000
+    ],
+    [
+      "additional_medicare_tax_threshold",
+      2026,
+      "hoh",
+      200000
     ]
   ],
   "RMD_GOLDEN": [
