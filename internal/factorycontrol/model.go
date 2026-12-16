@@ -172,7 +172,6 @@ func DefaultConfig() Config {
 		ContentionFiles: []string{
 			"cli/ops.go",
 			"cli/ops_schema.go",
-			"release-files.txt",
 		},
 		EnableCapabilities:           false,
 		MaxVerificationAttempts:      3,
