@@ -570,54 +570,80 @@ func TestSinkingFundTargetsAC7FilteringWeekdayAndEmpty(t *testing.T) {
 
 func TestSinkingFundTargetsAC8ValidationAndReadOnlySQLite(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "sinking-funds.sqlite")
-	h, err := planning.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SetOpeningCash(ctx, "2026-04-01", planning.USDFromCents(100000), ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SaveEntry(ctx, planning.Entry{
-		ID:        "auto-insurance",
-		Name:      "Auto Insurance",
-		Kind:      "expense",
-		Category:  "insurance",
-		Amount:    planning.USDFromCents(120000),
-		Frequency: "annual",
-		StartDate: "2026-07-01",
-	}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	ro, err := planning.OpenReadOnly(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("OpenReadOnly: %v", err)
-	}
-	defer ro.Close()
-
-	res, err := ro.SinkingFundTargets(ctx, planning.SinkingFundTargetsRequest{Date: "2026-04-01"})
-	if err != nil {
-		t.Fatalf("SinkingFundTargets on read-only store: %v", err)
-	}
-	if res.Completeness != "complete" || len(res.Items) != 1 {
-		t.Fatalf("unexpected read-only result: %+v", res)
-	}
-
-	for _, bad := range []planning.SinkingFundTargetsRequest{
-		{Date: ""},
-		{Date: "not-a-date"},
-		{Date: "1899-12-31"},
-		{Date: "2200-01-01"},
-		{Date: "2026-04-01", HorizonMonths: intPtr(0)},
-		{Date: "2026-04-01", HorizonMonths: intPtr(37)},
-	} {
-		_, err := ro.SinkingFundTargets(ctx, bad)
-		if !errors.Is(err, planning.ErrInvalidInput) {
-			t.Errorf("expected invalid_input for %+v, got %v", bad, err)
+	seed := func(t *testing.T, h *planning.Household) {
+		t.Helper()
+		if _, err := h.SetOpeningCash(ctx, "2026-04-01", planning.USDFromCents(100000), ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID:        "auto-insurance",
+			Name:      "Auto Insurance",
+			Kind:      "expense",
+			Category:  "insurance",
+			Amount:    planning.USDFromCents(120000),
+			Frequency: "annual",
+			StartDate: "2026-07-01",
+		}, ""); err != nil {
+			t.Fatal(err)
 		}
 	}
+	assertReadOnlyAndValidation := func(t *testing.T, ro *planning.Household) {
+		t.Helper()
+		res, err := ro.SinkingFundTargets(ctx, planning.SinkingFundTargetsRequest{Date: "2026-04-01"})
+		if err != nil {
+			t.Fatalf("SinkingFundTargets on read-only store: %v", err)
+		}
+		if res.Completeness != "complete" || len(res.Items) != 1 {
+			t.Fatalf("unexpected read-only result: %+v", res)
+		}
+
+		for _, bad := range []planning.SinkingFundTargetsRequest{
+			{Date: ""},
+			{Date: "not-a-date"},
+			{Date: "1899-12-31"},
+			{Date: "2200-01-01"},
+			{Date: "2026-04-01", HorizonMonths: intPtr(0)},
+			{Date: "2026-04-01", HorizonMonths: intPtr(37)},
+		} {
+			_, err := ro.SinkingFundTargets(ctx, bad)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Errorf("expected invalid_input for %+v, got %v", bad, err)
+			}
+		}
+	}
+
+	t.Run("memory_read_only", func(t *testing.T) {
+		store := memory.New()
+		h, err := planning.WithStore(store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed(t, h)
+		ro, err := planning.WithReadOnlyStore(store)
+		if err != nil {
+			t.Fatalf("WithReadOnlyStore: %v", err)
+		}
+		defer ro.Close()
+		assertReadOnlyAndValidation(t, ro)
+	})
+
+	t.Run("sqlite_read_only", func(t *testing.T) {
+		requireSQLite(t)
+		dbPath := filepath.Join(t.TempDir(), "sinking-funds.sqlite")
+		h, err := planning.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed(t, h)
+		if err := h.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		ro, err := planning.OpenReadOnly(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("OpenReadOnly: %v", err)
+		}
+		defer ro.Close()
+		assertReadOnlyAndValidation(t, ro)
+	})
 }

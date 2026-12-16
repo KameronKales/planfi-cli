@@ -24,6 +24,7 @@ func openTestEnvelopeFundingHousehold(t *testing.T, sqlite bool) *planning.House
 		t.Cleanup(func() { _ = h.Close() })
 		return h
 	}
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "envelope-funding.sqlite")
 	h, err := planning.Open(t.Context(), db)
 	if err != nil {

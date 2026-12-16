@@ -21,6 +21,7 @@ import (
 
 func seedMCPHousehold(t *testing.T) (string, planning.HouseholdState, []byte) {
 	t.Helper()
+	requireSQLite(t)
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "household.sqlite")
 	h, err := planning.Open(ctx, dbPath)
@@ -594,62 +595,68 @@ func TestMCPStatelessForecastAndErrorEdges(t *testing.T) {
 
 func TestMCPStorageLayerReadOnlyEnforcement(t *testing.T) {
 	ctx := context.Background()
-	dbPath, _, beforeBytes := seedMCPHousehold(t)
 
 	// Layer 2a: SQLite OpenReadOnly blocks writes with ErrWriteNotPermitted and leaves bytes unchanged.
-	hSQLite, err := planning.OpenReadOnly(ctx, dbPath)
-	if err != nil {
-		t.Fatalf("OpenReadOnly(sqlite): %v", err)
-	}
-	defer hSQLite.Close()
+	t.Run("sqlite_open_read_only", func(t *testing.T) {
+		dbPath, _, beforeBytes := seedMCPHousehold(t)
 
-	if _, err := hSQLite.UseBudgetCash(ctx, planning.BudgetCashRequest{
-		Scenario: "default",
-		Action:   planning.InspectBudgetCash,
-	}); err != nil {
-		t.Fatalf("UseBudgetCash(status) on OpenReadOnly failed: %v", err)
-	}
-	if _, err := hSQLite.SaveEntry(ctx, planning.Entry{
-		ID:        "blocked",
-		Name:      "Blocked",
-		Kind:      planning.Expense,
-		Frequency: planning.Monthly,
-		StartDate: "2026-01-01",
-		Amount:    planning.USDFromCents(1000),
-	}, ""); !errors.Is(err, planning.ErrWriteNotPermitted) {
-		t.Fatalf("SaveEntry on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
-	}
-	if _, err := hSQLite.UseBudgetCash(ctx, planning.BudgetCashRequest{
-		Scenario: "default",
-		Revision: "1",
-		Action:   planning.LinkBudgetCash,
-		Month:    "opening",
-	}); !errors.Is(err, planning.ErrWriteNotPermitted) {
-		t.Fatalf("UseBudgetCash(link) on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
-	}
-	afterBytes, err := os.ReadFile(dbPath)
-	if err != nil {
-		t.Fatalf("read sqlite bytes: %v", err)
-	}
-	if !bytes.Equal(beforeBytes, afterBytes) {
-		t.Fatal("OpenReadOnly modified SQLite file bytes")
-	}
+		hSQLite, err := planning.OpenReadOnly(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("OpenReadOnly(sqlite): %v", err)
+		}
+		defer hSQLite.Close()
+
+		if _, err := hSQLite.UseBudgetCash(ctx, planning.BudgetCashRequest{
+			Scenario: "default",
+			Action:   planning.InspectBudgetCash,
+		}); err != nil {
+			t.Fatalf("UseBudgetCash(status) on OpenReadOnly failed: %v", err)
+		}
+		if _, err := hSQLite.SaveEntry(ctx, planning.Entry{
+			ID:        "blocked",
+			Name:      "Blocked",
+			Kind:      planning.Expense,
+			Frequency: planning.Monthly,
+			StartDate: "2026-01-01",
+			Amount:    planning.USDFromCents(1000),
+		}, ""); !errors.Is(err, planning.ErrWriteNotPermitted) {
+			t.Fatalf("SaveEntry on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
+		}
+		if _, err := hSQLite.UseBudgetCash(ctx, planning.BudgetCashRequest{
+			Scenario: "default",
+			Revision: "1",
+			Action:   planning.LinkBudgetCash,
+			Month:    "opening",
+		}); !errors.Is(err, planning.ErrWriteNotPermitted) {
+			t.Fatalf("UseBudgetCash(link) on OpenReadOnly err = %v, want ErrWriteNotPermitted", err)
+		}
+		afterBytes, err := os.ReadFile(dbPath)
+		if err != nil {
+			t.Fatalf("read sqlite bytes: %v", err)
+		}
+		if !bytes.Equal(beforeBytes, afterBytes) {
+			t.Fatal("OpenReadOnly modified SQLite file bytes")
+		}
+	})
 
 	// Layer 2b: In-memory WithReadOnlyStore blocks Update with ErrWriteNotPermitted.
-	hMem, err := planning.WithReadOnlyStore(memory.New())
-	if err != nil {
-		t.Fatalf("WithReadOnlyStore: %v", err)
-	}
-	defer hMem.Close()
-	if _, err := hMem.StateSummary(ctx); err != nil {
-		t.Fatalf("StateSummary on WithReadOnlyStore failed: %v", err)
-	}
-	if _, err := hMem.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100), ""); !errors.Is(err, planning.ErrWriteNotPermitted) {
-		t.Fatalf("SetOpeningCash on WithReadOnlyStore err = %v, want ErrWriteNotPermitted", err)
-	}
+	t.Run("memory_with_read_only_store", func(t *testing.T) {
+		hMem, err := planning.WithReadOnlyStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithReadOnlyStore: %v", err)
+		}
+		defer hMem.Close()
+		if _, err := hMem.StateSummary(ctx); err != nil {
+			t.Fatalf("StateSummary on WithReadOnlyStore failed: %v", err)
+		}
+		if _, err := hMem.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100), ""); !errors.Is(err, planning.ErrWriteNotPermitted) {
+			t.Fatalf("SetOpeningCash on WithReadOnlyStore err = %v, want ErrWriteNotPermitted", err)
+		}
+	})
 }
 
 func TestMCPAdvisorHouseholdReviewAndOpportunityBrief(t *testing.T) {
+	requireSQLite(t)
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "advisor.sqlite")
 	h, err := planning.Open(ctx, dbPath)
@@ -854,6 +861,7 @@ func TestMCPAdvisorHouseholdReviewAndOpportunityBrief(t *testing.T) {
 }
 
 func TestMCPAdvisorKnownZeroUnknownBalanceAndErrors(t *testing.T) {
+	requireSQLite(t)
 	ctx := context.Background()
 	planDoc, err := exampleRequest("forecast")
 	if err != nil {

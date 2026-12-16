@@ -27,6 +27,7 @@ func openBriefStores(t *testing.T, fn func(t *testing.T, h *planning.Household))
 		fn(t, h)
 	})
 	t.Run("sqlite", func(t *testing.T) {
+		requireSQLite(t)
 		h, err := planning.Open(t.Context(), filepath.Join(t.TempDir(), "brief.sqlite"))
 		if err != nil {
 			t.Fatal(err)

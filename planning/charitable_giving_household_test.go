@@ -44,6 +44,7 @@ func openCharitableTestHousehold(t *testing.T, backend string) *planning.Househo
 	case "memory":
 		h, err = planning.WithStore(memory.New())
 	case "sqlite":
+		requireSQLite(t)
 		h, err = planning.Open(t.Context(), filepath.Join(t.TempDir(), "charitable.sqlite"))
 	default:
 		t.Fatalf("unknown backend %q", backend)

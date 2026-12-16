@@ -120,6 +120,8 @@ cli/review_html_test.go
 cli/run.go
 cli/scenarios_test.go
 cli/sqlite_disabled_test.go
+cli/sqlite_internal_disabled_test.go
+cli/sqlite_internal_test.go
 cli/sqlite_test.go
 cli/welcome.go
 cmd/planfi/AGENTS.md

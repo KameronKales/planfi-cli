@@ -388,6 +388,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if backend == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "household.sqlite"))
 			}
 			if err != nil {
@@ -1092,6 +1093,7 @@ func TestCompareDebtPayoffSavedDefaultsAndOverrides(t *testing.T) {
 			if backend == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "defaults.sqlite"))
 			}
 			if err != nil {

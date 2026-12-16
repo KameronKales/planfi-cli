@@ -19,7 +19,15 @@ import (
 	"github.com/KameronKales/planfi-cli/household"
 )
 
+func requireSQLite(t testing.TB) {
+	t.Helper()
+	if !sqliteEnabled {
+		t.Skip("requires SQLite build")
+	}
+}
+
 func TestUpgradeLegacyThenVersionOne(t *testing.T) {
+	requireSQLite(t)
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -82,6 +90,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 }
 
 func TestRefuseForeignAndFutureDatabase(t *testing.T) {
+	requireSQLite(t)
 	for _, stmt := range []string{"CREATE TABLE unrelated(id)", fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=99", applicationID), "PRAGMA application_id=12345"} {
 		path := filepath.Join(t.TempDir(), "other.sqlite")
 		db, err := sql.Open("sqlite", path)
@@ -104,6 +113,7 @@ func TestRefuseForeignAndFutureDatabase(t *testing.T) {
 }
 
 func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "existing.sqlite")
 	db, err := Open(ctx, path)
@@ -154,6 +164,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 }
 
 func TestInventoryUpgradeKeepsV6RecordsAndHistory(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "existing.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -200,6 +211,7 @@ func TestInventoryUpgradeKeepsV6RecordsAndHistory(t *testing.T) {
 }
 
 func TestPortfolioValuationUpgradeRetainsLatestV7Revision(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "legacy7.sqlite")
 	db, e := sql.Open("sqlite", path)
@@ -233,6 +245,7 @@ func TestPortfolioValuationUpgradeRetainsLatestV7Revision(t *testing.T) {
 }
 
 func TestCurrencyUpgradeKeepsV8InvestmentAndBudget(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "old.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -264,6 +277,7 @@ func TestCurrencyUpgradeKeepsV8InvestmentAndBudget(t *testing.T) {
 }
 
 func TestEquityGrantUpgradeKeepsV9Records(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "v9.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -352,6 +366,7 @@ func TestEquityGrantUpgradeKeepsV9Records(t *testing.T) {
 }
 
 func TestRealEstatePropertyUpgradeKeepsV10Records(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "v10.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -447,6 +462,7 @@ func TestRealEstatePropertyUpgradeKeepsV10Records(t *testing.T) {
 }
 
 func TestUpgradeV11ToV12PreservesRecordsAndValidatesHSAReceiptTable(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "v11.sqlite")
 	db, err := sql.Open("sqlite", path)
@@ -544,6 +560,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("new primary db enforces 0600 on unix", func(t *testing.T) {
+		requireSQLite(t)
 		path := filepath.Join(t.TempDir(), "fresh.sqlite")
 		db, err := Open(ctx, path)
 		if err != nil {
@@ -585,6 +602,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 	})
 
 	t.Run("cleanup newly created db on protect error", func(t *testing.T) {
+		requireSQLite(t)
 		orig := protectDBFile
 		t.Cleanup(func() { protectDBFile = orig })
 		protectDBFile = func(_ *os.File, label string) error {
@@ -605,6 +623,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 	})
 
 	t.Run("cleanup newly created db on migration error", func(t *testing.T) {
+		requireSQLite(t)
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		path := filepath.Join(t.TempDir(), "canceled.sqlite")
@@ -619,6 +638,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 	})
 
 	t.Run("pre-existing 0644 legacy db opens and upgrades cleanly", func(t *testing.T) {
+		requireSQLite(t)
 		path := filepath.Join(t.TempDir(), "legacy-0644.sqlite")
 		rawDB, err := sql.Open("sqlite", path)
 		if err != nil {
@@ -654,6 +674,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 	})
 
 	t.Run("wal and shm sidecars tightened to 0600 on unix", func(t *testing.T) {
+		requireSQLite(t)
 		path := filepath.Join(t.TempDir(), "wal-sidecars.sqlite")
 		db, err := Open(ctx, path)
 		if err != nil {
@@ -695,6 +716,7 @@ func TestOpenPrimaryDBPermissions(t *testing.T) {
 }
 
 func TestSQLiteConcurrentViewsAndSerializedUpdates(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "concurrent.sqlite")
 	store, err := OpenStore(ctx, path)
@@ -815,6 +837,7 @@ func TestSQLiteConcurrentViewsAndSerializedUpdates(t *testing.T) {
 }
 
 func TestSQLiteNULByteKeyRejectionAndBinaryValues(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "nul-keys.sqlite")
 	store, err := OpenStore(ctx, path)
