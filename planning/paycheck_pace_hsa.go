@@ -33,6 +33,9 @@ func evaluatePaycheckHSA(req PaycheckPaceRequest, limits specialist.PaycheckLimi
 	hasHSA := false
 	for i, earner := range req.Earners {
 		if earner.HSA == nil {
+			if earner.PriorEmployer != nil && (earner.PriorEmployer.YTDHSAEmployee.Cents() > 0 || earner.PriorEmployer.YTDHSAEmployer.Cents() > 0) {
+				return empty, contractjson.At("earners", contractjson.At(strconv.Itoa(i), contractjson.At("hsa", errors.New("hsa coverage and eligibleMonths are required when priorEmployer declares HSA contributions"))))
+			}
 			continue
 		}
 		hasHSA = true

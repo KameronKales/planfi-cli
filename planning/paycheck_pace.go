@@ -86,13 +86,28 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 			k401Res = &resCopy
 			taxExcludedPreTax401k = k401Eval.taxExcludedPreTaxCents
 			warnings = append(warnings, k401Eval.warnings...)
-		} else if earner.PriorEmployer != nil && earner.PriorEmployer.YTDPreTax401k.Cents() > 0 {
+		} else if earner.PriorEmployer != nil && (earner.PriorEmployer.YTDPreTax401k.Cents() > 0 || earner.PriorEmployer.YTDRoth401k.Cents() > 0) {
 			baseLimit, catchupLimit := paycheck401kLimitsForAge(earner.Age, limits)
 			totalLimit, ok := addCheckedInt64(baseLimit, catchupLimit)
 			if !ok {
 				return empty, errors.New("401(k) elective limit overflows int64 cents")
 			}
-			taxExcludedPreTax401k = min(earner.PriorEmployer.YTDPreTax401k.Cents(), totalLimit)
+			priorPreTax := earner.PriorEmployer.YTDPreTax401k.Cents()
+			priorRoth := earner.PriorEmployer.YTDRoth401k.Cents()
+			priorCombined, ok := addCheckedInt64(priorPreTax, priorRoth)
+			if !ok {
+				return empty, errors.New("prior-employer 401(k) YTD deferrals overflow int64 cents")
+			}
+			taxExcludedPreTax401k = min(priorPreTax, totalLimit)
+			if priorCombined > totalLimit {
+				excess := priorCombined - totalLimit
+				warnings = append(warnings, PaycheckWarning{
+					Code:     PaycheckWarningProjected402gExcessDeferral,
+					Severity: PaycheckWarningSeverityHigh,
+					EarnerID: earner.ID,
+					Message:  fmt.Sprintf("Projected combined 401(k) deferrals ($%s) exceed the $%s IRC §402(g)/§414(v) limit by $%s.", USDFromCents(priorCombined).String(), USDFromCents(totalLimit).String(), USDFromCents(excess).String()),
+				})
+			}
 		}
 
 		var (
@@ -282,14 +297,25 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 		}
 	}
 
-	// Household AGI: W-2 taxable wages + other ordinary income + LTCG, reduced
-	// by above-the-line deductions (ordinary first, then LTCG, floored at $0).
+	// Household AGI: signed W-2 taxable wages + other ordinary income + LTCG,
+	// reduced by above-the-line deductions (IRC §62 / Form 1040 Line 11). Keep
+	// nonnegative income/MAGI bases for specialist tax helpers that require them.
 	grossOrdinary, ok := addCheckedInt64(totalTaxableW2, req.OtherOrdinaryIncome.Cents())
 	if !ok {
 		return empty, errors.New("household gross ordinary income overflows int64 cents")
 	}
 	aboveTheLine := req.AboveTheLineDeductions.Cents()
 	ltcgGross := req.LongTermCapitalGains.Cents()
+
+	totalGrossIncome, ok := addCheckedInt64(grossOrdinary, ltcgGross)
+	if !ok {
+		return empty, errors.New("household total gross income overflows int64 cents")
+	}
+	agi, ok := subCheckedInt64(totalGrossIncome, aboveTheLine)
+	if !ok {
+		return empty, errors.New("household AGI overflows int64 cents")
+	}
+	agiNonNeg := max(int64(0), agi)
 
 	var adjOrdinary, adjLTCG int64
 	if grossOrdinary > aboveTheLine {
@@ -301,13 +327,9 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 			adjLTCG = ltcgGross - remATL
 		}
 	}
-	agi, ok := addCheckedInt64(adjOrdinary, adjLTCG)
-	if !ok {
-		return empty, errors.New("household AGI overflows int64 cents")
-	}
 
 	// Deductions: SALT cap + itemized vs standard + aged + OBBBA senior + IRC §68.
-	saltCap, err := taxRules.EffectiveSALTCapCents(agi)
+	saltCap, err := taxRules.EffectiveSALTCapCents(agiNonNeg)
 	if err != nil {
 		return empty, fmt.Errorf("compute effective SALT cap: %w", err)
 	}
@@ -316,7 +338,7 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 	if !ok {
 		return empty, errors.New("gross itemized deductions overflow int64 cents")
 	}
-	dedRes, err := taxRules.DeductionWithSeniorAndItemizedCents(agi, agi, eligibleSeniors, grossItemized, 0)
+	dedRes, err := taxRules.DeductionWithSeniorAndItemizedCents(agiNonNeg, agiNonNeg, eligibleSeniors, grossItemized, 0)
 	if err != nil {
 		return empty, fmt.Errorf("compute federal deductions: %w", err)
 	}
@@ -339,7 +361,7 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 	if !ok {
 		return empty, errors.New("net investment income overflows int64 cents")
 	}
-	niitTax, err := taxRules.NIITTaxCents(agi, nii)
+	niitTax, err := taxRules.NIITTaxCents(agiNonNeg, nii)
 	if err != nil {
 		return empty, fmt.Errorf("compute NIIT: %w", err)
 	}
@@ -464,10 +486,27 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 	}
 
 	if recommendedIdx == -1 && (shRes.ExtraWithholdingForSafeHarborCents > 0 || shRes.ExtraWithholdingForZeroBalanceCents > 0) {
+		var msg string
+		if !shRes.SafeHarborMet {
+			annualSafeHarborGap := int64(0)
+			if shRes.RequiredAnnualPaymentCents > totalPaymentsBeforeExcess {
+				annualSafeHarborGap = shRes.RequiredAnnualPaymentCents - totalPaymentsBeforeExcess
+			}
+			msg = fmt.Sprintf(
+				"No earner has remaining pay periods to adjust Form W-4 Step 4(c) withholding; an estimated tax payment of $%s closes the required annual payment gap (or $%s for zero balance due), though unlike Section 31 withholding a late Q4 estimated payment does not qualify for the < $1,000.00 withholding exception or cure earlier quarterly installment underpayments.",
+				USDFromCents(annualSafeHarborGap).String(),
+				USDFromCents(shRes.ExtraWithholdingForZeroBalanceCents).String(),
+			)
+		} else {
+			msg = fmt.Sprintf(
+				"No earner has remaining pay periods to adjust Form W-4 Step 4(c) withholding; IRC §6654 safe harbor is already met, with $%s projected balance due remaining.",
+				USDFromCents(shRes.ExtraWithholdingForZeroBalanceCents).String(),
+			)
+		}
 		warnings = append(warnings, PaycheckWarning{
 			Code:     PaycheckWarningNoRemainingPayPeriodsWithholding,
 			Severity: PaycheckWarningSeverityWarning,
-			Message:  fmt.Sprintf("No earner has remaining pay periods to adjust Form W-4 Step 4(c) withholding; consider a Q4 estimated tax payment ($%s for safe harbor, $%s for zero balance due).", USDFromCents(shRes.ExtraWithholdingForSafeHarborCents).String(), USDFromCents(shRes.ExtraWithholdingForZeroBalanceCents).String()),
+			Message:  msg,
 		})
 	}
 

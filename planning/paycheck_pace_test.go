@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/internal/specialist"
@@ -985,5 +986,371 @@ func TestCheckPaycheckPaceSupplementalTierOBBBAPartialSeniorAndPriorOnly401k(t *
 		seniorRes.FederalTax.TotalDeductionApplied.Cents() != 2265000 ||
 		seniorRes.FederalTax.OrdinaryTaxableIncome.Cents() != 7735000 {
 		t.Fatalf("OBBBA partial senior mismatch: %+v", seniorRes.FederalTax)
+	}
+}
+
+func TestCheckPaycheckPaceZeroPeriodEstimatedPaymentWarning(t *testing.T) {
+	ctx := context.Background()
+
+	// Case E3 with zero remaining pay periods: single age 35, $56,100 gross,
+	// $3,552 withheld, no prior-year target.
+	// Tax = $4,552.00; 90% required annual payment = $4,096.80.
+	// Extra Section 31 withholding to satisfy <$1,000 exception = $0.01,
+	// but estimated payments cannot satisfy the <$1,000 withholding-only rule:
+	// the annual-payment gap for an estimated payment is $4,096.80 - $3,552.00 = $544.80.
+	buildZeroPeriodE3 := func(whCents, estCents int64) PaycheckPaceRequest {
+		return PaycheckPaceRequest{
+			TaxYear:                  2026,
+			FilingStatus:             "single",
+			EstimatedTaxPaymentsMade: USDFromCents(estCents),
+			Earners: []PaycheckEarnerInput{
+				{
+					ID:                                   "primary",
+					Age:                                  35,
+					RemainingPayPeriods:                  0,
+					GrossPerPaycheck:                     USDFromCents(0),
+					YTDGross:                             USDFromCents(5610000),
+					YTDFederalWithholding:                USDFromCents(whCents),
+					CurrentFederalWithholdingPerPaycheck: USDFromCents(0),
+				},
+			},
+		}
+	}
+
+	got, err := CheckPaycheckPace(ctx, buildZeroPeriodE3(355200, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(zero-period E3): %v", err)
+	}
+	if got.FederalTax.ProjectedTotalFederalTax.Cents() != 455200 ||
+		got.SafeHarbor.SafeHarborMet ||
+		got.SafeHarbor.RequiredAnnualPayment.Cents() != 409680 ||
+		got.SafeHarbor.SafeHarborShortfall.Cents() != 1 ||
+		got.SafeHarbor.ExtraWithholdingNeededForSafeHarbor.Cents() != 1 ||
+		got.SafeHarbor.ExtraWithholdingNeededForZeroBalance.Cents() != 100000 ||
+		got.Earners[0].W4Step4cExtraPerPaycheckForSafeHarbor != nil ||
+		got.Earners[0].W4Step4cExtraPerPaycheckForZeroBalance != nil {
+		t.Fatalf("zero-period E3 mismatch: tax=%+v sh=%+v earner=%+v", got.FederalTax, got.SafeHarbor, got.Earners[0])
+	}
+
+	var warn *PaycheckWarning
+	for i := range got.Warnings {
+		if got.Warnings[i].Code == PaycheckWarningNoRemainingPayPeriodsWithholding {
+			warn = &got.Warnings[i]
+			break
+		}
+	}
+	if warn == nil {
+		t.Fatalf("zero-period E3 missing %s warning: %+v", PaycheckWarningNoRemainingPayPeriodsWithholding, got.Warnings)
+	}
+	if !strings.Contains(warn.Message, "$544.80") || !strings.Contains(warn.Message, "$1000.00") {
+		t.Fatalf("zero-period E3 warning must quote annual-payment gap $544.80 and zero-balance $1000.00, got: %q", warn.Message)
+	}
+	if strings.Contains(warn.Message, "$0.01") {
+		t.Fatalf("zero-period E3 warning must not recommend $0.01 withholding gap as an estimated payment, got: %q", warn.Message)
+	}
+	if !strings.Contains(warn.Message, "quarterly installment") {
+		t.Fatalf("zero-period E3 warning must explain quarterly installment timing limitation, got: %q", warn.Message)
+	}
+
+	// Entering $0.01 as an estimated payment still fails safe harbor.
+	withOneCent, err := CheckPaycheckPace(ctx, buildZeroPeriodE3(355200, 1))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(zero-period E3 + $0.01 est): %v", err)
+	}
+	if withOneCent.SafeHarbor.SafeHarborMet {
+		t.Fatalf("entering $0.01 estimated payment must not satisfy safe harbor: %+v", withOneCent.SafeHarbor)
+	}
+
+	// Entering the quoted $544.80 annual-payment gap satisfies the 90% annual target.
+	withAnnualGap, err := CheckPaycheckPace(ctx, buildZeroPeriodE3(355200, 54480))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(zero-period E3 + $544.80 est): %v", err)
+	}
+	if !withAnnualGap.SafeHarbor.SafeHarborMet ||
+		withAnnualGap.SafeHarbor.BindingMethod != specialist.SafeHarborMethodCurrentYear90 ||
+		withAnnualGap.SafeHarbor.SafeHarborShortfall.Cents() != 0 {
+		t.Fatalf("entering $544.80 estimated payment must satisfy safe harbor: %+v", withAnnualGap.SafeHarbor)
+	}
+
+	// Control: zero remaining periods when safe harbor is already met ($999.99 balance due).
+	alreadyMet, err := CheckPaycheckPace(ctx, buildZeroPeriodE3(355201, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(zero-period E3 met): %v", err)
+	}
+	if !alreadyMet.SafeHarbor.SafeHarborMet {
+		t.Fatalf("expected safe harbor met at $999.99 gap: %+v", alreadyMet.SafeHarbor)
+	}
+	var metWarn *PaycheckWarning
+	for i := range alreadyMet.Warnings {
+		if alreadyMet.Warnings[i].Code == PaycheckWarningNoRemainingPayPeriodsWithholding {
+			metWarn = &alreadyMet.Warnings[i]
+			break
+		}
+	}
+	if metWarn == nil || !strings.Contains(metWarn.Message, "already met") || !strings.Contains(metWarn.Message, "$999.99") {
+		t.Fatalf("zero-period E3 met warning mismatch: %+v", metWarn)
+	}
+}
+
+func TestCheckPaycheckPacePriorEmployerHSARequiresEligibilityAndControl(t *testing.T) {
+	ctx := context.Background()
+
+	// Single age 35 earning $50,000 at each of two jobs ($100,000 combined),
+	// with $1,000 of employee HSA contributions at the prior job.
+	buildReq := func(hsa *PaycheckHSAInput, priorEmpHSA, priorErHSA int64) PaycheckPaceRequest {
+		return PaycheckPaceRequest{
+			TaxYear:      2026,
+			FilingStatus: "single",
+			Earners: []PaycheckEarnerInput{
+				{
+					ID:                                   "primary",
+					Age:                                  35,
+					RemainingPayPeriods:                  5,
+					GrossPerPaycheck:                     USDFromCents(500000),
+					YTDGross:                             USDFromCents(2500000),
+					YTDFederalWithholding:                USDFromCents(300000),
+					CurrentFederalWithholdingPerPaycheck: USDFromCents(60000),
+					HSA:                                  hsa,
+					PriorEmployer: &PaycheckPriorEmployerInput{
+						YTDGross:              USDFromCents(5000000),
+						YTDHSAEmployee:        USDFromCents(priorEmpHSA),
+						YTDHSAEmployer:        USDFromCents(priorErHSA),
+						YTDFederalWithholding: USDFromCents(600000),
+					},
+				},
+			},
+		}
+	}
+
+	// 1. Omitting HSA config while declaring prior-employer employee HSA fails closed with /earners/0/hsa.
+	_, err := CheckPaycheckPace(ctx, buildReq(nil, 100000, 0))
+	assertPaycheckInvalidPointer(t, err, "/earners/0/hsa")
+
+	// 2. Omitting HSA config while declaring prior-employer employer HSA also fails closed with /earners/0/hsa.
+	_, err = CheckPaycheckPace(ctx, buildReq(nil, 0, 50000))
+	assertPaycheckInvalidPointer(t, err, "/earners/0/hsa")
+
+	// 3. Direct evaluatePaycheckHSA call also rejects prior-employer HSA without earner.HSA.
+	limits, err := specialist.ResolvePaycheckLimits2026()
+	if err != nil {
+		t.Fatalf("ResolvePaycheckLimits2026: %v", err)
+	}
+	_, err = evaluatePaycheckHSA(buildReq(nil, 100000, 0), limits)
+	assertPaycheckInvalidPointer(t, err, "/earners/0/hsa")
+
+	// 4. Six-month self-only eligibility control with zero current contributions:
+	//    $99,000 taxable and Medicare wages, reducing ordinary tax by exactly $220.00 (22% * $1,000).
+	baseline, err := CheckPaycheckPace(ctx, buildReq(nil, 0, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(no-HSA baseline): %v", err)
+	}
+	if baseline.FederalTax.ProjectedTaxableW2Wages.Cents() != 10000000 ||
+		baseline.FederalTax.ProjectedMedicareWages.Cents() != 10000000 {
+		t.Fatalf("baseline wages = (taxable=%s med=%s), want (100000.00, 100000.00)",
+			baseline.FederalTax.ProjectedTaxableW2Wages, baseline.FederalTax.ProjectedMedicareWages)
+	}
+
+	sixMonth, err := CheckPaycheckPace(ctx, buildReq(&PaycheckHSAInput{
+		Coverage:       PaycheckHSACoverageSelfOnly,
+		EligibleMonths: 6,
+	}, 100000, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(6-month HSA control): %v", err)
+	}
+	if sixMonth.FederalTax.ProjectedGrossW2Wages.Cents() != 10000000 ||
+		sixMonth.FederalTax.ProjectedTaxableW2Wages.Cents() != 9900000 ||
+		sixMonth.FederalTax.ProjectedMedicareWages.Cents() != 9900000 {
+		t.Fatalf("6-month HSA control wages = (gross=%s taxable=%s med=%s), want (100000.00, 99000.00, 99000.00)",
+			sixMonth.FederalTax.ProjectedGrossW2Wages, sixMonth.FederalTax.ProjectedTaxableW2Wages, sixMonth.FederalTax.ProjectedMedicareWages)
+	}
+	if sixMonth.Earners[0].HSA == nil ||
+		sixMonth.Earners[0].HSA.TotalLimit.Cents() != 220000 ||
+		sixMonth.Earners[0].HSA.AllowedEmployeeDeduction.Cents() != 100000 ||
+		sixMonth.Earners[0].HSA.ProjectedExcessContribution.Cents() != 0 {
+		t.Fatalf("6-month HSA summary mismatch: %+v", sixMonth.Earners[0].HSA)
+	}
+	taxDelta := baseline.FederalTax.OrdinaryIncomeTax.Cents() - sixMonth.FederalTax.OrdinaryIncomeTax.Cents()
+	if taxDelta != 22000 {
+		t.Fatalf("ordinary tax reduction from $1,000 prior HSA = %s, want $220.00", USDFromCents(taxDelta))
+	}
+
+	// 5. Explicit 0 eligible months prices the prior $1,000 as excess (no wage exclusion + warning).
+	zeroMonth, err := CheckPaycheckPace(ctx, buildReq(&PaycheckHSAInput{
+		Coverage:       PaycheckHSACoverageSelfOnly,
+		EligibleMonths: 0,
+	}, 100000, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(0-month HSA excess): %v", err)
+	}
+	if zeroMonth.FederalTax.ProjectedTaxableW2Wages.Cents() != 10000000 ||
+		zeroMonth.FederalTax.ProjectedMedicareWages.Cents() != 10000000 ||
+		zeroMonth.Earners[0].HSA.ProjectedExcessContribution.Cents() != 100000 ||
+		!hasPaycheckWarningCode(zeroMonth.Warnings, PaycheckWarningProjectedHSAExcessContribution) {
+		t.Fatalf("0-month HSA excess mismatch: tax=%+v hsa=%+v warnings=%+v",
+			zeroMonth.FederalTax, zeroMonth.Earners[0].HSA, zeroMonth.Warnings)
+	}
+}
+
+func TestCheckPaycheckPacePriorEmployer401kExcessWithoutCurrentPlan(t *testing.T) {
+	ctx := context.Background()
+
+	// Single age 35 with $20,000 pre-tax and $5,000 Roth 401(k) at prior job ($25,000 total vs $24,500 cap).
+	buildReq := func(k401 *Paycheck401kInput, priorPreTax, priorRoth int64) PaycheckPaceRequest {
+		return PaycheckPaceRequest{
+			TaxYear:      2026,
+			FilingStatus: "single",
+			Earners: []PaycheckEarnerInput{
+				{
+					ID:                                   "primary",
+					Age:                                  35,
+					RemainingPayPeriods:                  4,
+					GrossPerPaycheck:                     USDFromCents(500000),
+					YTDGross:                             USDFromCents(3000000),
+					YTDFederalWithholding:                USDFromCents(400000),
+					CurrentFederalWithholdingPerPaycheck: USDFromCents(60000),
+					K401:                                 k401,
+					PriorEmployer: &PaycheckPriorEmployerInput{
+						YTDGross:              USDFromCents(8000000),
+						YTDPreTax401k:         USDFromCents(priorPreTax),
+						YTDRoth401k:           USDFromCents(priorRoth),
+						YTDFederalWithholding: USDFromCents(1200000),
+					},
+				},
+			},
+		}
+	}
+
+	// Representation 1: empty current k401 struct.
+	withEmptyK401, err := CheckPaycheckPace(ctx, buildReq(&Paycheck401kInput{}, 2000000, 500000))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(empty k401): %v", err)
+	}
+	// Representation 2: omitted current k401 (nil).
+	withNilK401, err := CheckPaycheckPace(ctx, buildReq(nil, 2000000, 500000))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(nil k401): %v", err)
+	}
+
+	if !hasPaycheckWarningCode(withEmptyK401.Warnings, PaycheckWarningProjected402gExcessDeferral) {
+		t.Fatalf("empty k401 missing %s warning: %+v", PaycheckWarningProjected402gExcessDeferral, withEmptyK401.Warnings)
+	}
+	if !hasPaycheckWarningCode(withNilK401.Warnings, PaycheckWarningProjected402gExcessDeferral) {
+		t.Fatalf("nil k401 missing %s warning: %+v", PaycheckWarningProjected402gExcessDeferral, withNilK401.Warnings)
+	}
+	if !reflect.DeepEqual(withEmptyK401.Warnings, withNilK401.Warnings) {
+		t.Fatalf("empty vs nil k401 warnings diverged:\nempty: %+v\nnil:   %+v", withEmptyK401.Warnings, withNilK401.Warnings)
+	}
+	if !reflect.DeepEqual(withEmptyK401.FederalTax, withNilK401.FederalTax) {
+		t.Fatalf("empty vs nil k401 federalTax diverged:\nempty: %+v\nnil:   %+v", withEmptyK401.FederalTax, withNilK401.FederalTax)
+	}
+	if !reflect.DeepEqual(withEmptyK401.SafeHarbor, withNilK401.SafeHarbor) {
+		t.Fatalf("empty vs nil k401 safeHarbor diverged:\nempty: %+v\nnil:   %+v", withEmptyK401.SafeHarbor, withNilK401.SafeHarbor)
+	}
+	// Combined gross = $130,000; pre-tax exclusion = $20,000 -> taxable W-2 = $110,000, Medicare = $130,000.
+	if withNilK401.FederalTax.ProjectedTaxableW2Wages.Cents() != 11000000 ||
+		withNilK401.FederalTax.ProjectedMedicareWages.Cents() != 13000000 {
+		t.Fatalf("nil k401 wages = (taxable=%s med=%s), want (110000.00, 130000.00)",
+			withNilK401.FederalTax.ProjectedTaxableW2Wages, withNilK401.FederalTax.ProjectedMedicareWages)
+	}
+
+	// Roth-only prior-employer excess ($0 pre-tax, $25,000 Roth) with nil k401 still emits warning.
+	rothOnly, err := CheckPaycheckPace(ctx, buildReq(nil, 0, 2500000))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(nil k401 roth-only excess): %v", err)
+	}
+	if !hasPaycheckWarningCode(rothOnly.Warnings, PaycheckWarningProjected402gExcessDeferral) ||
+		rothOnly.FederalTax.ProjectedTaxableW2Wages.Cents() != 13000000 {
+		t.Fatalf("roth-only prior excess mismatch: taxable=%s warnings=%+v",
+			rothOnly.FederalTax.ProjectedTaxableW2Wages, rothOnly.Warnings)
+	}
+
+	// Pre-tax-only prior-employer excess ($25,000 pre-tax, $0 Roth) caps wage exclusion at $24,500 and emits warning.
+	preTaxOnly, err := CheckPaycheckPace(ctx, buildReq(nil, 2500000, 0))
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(nil k401 pre-tax-only excess): %v", err)
+	}
+	if !hasPaycheckWarningCode(preTaxOnly.Warnings, PaycheckWarningProjected402gExcessDeferral) ||
+		preTaxOnly.FederalTax.ProjectedTaxableW2Wages.Cents() != 10550000 {
+		t.Fatalf("pre-tax-only prior excess mismatch: taxable=%s warnings=%+v",
+			preTaxOnly.FederalTax.ProjectedTaxableW2Wages, preTaxOnly.Warnings)
+	}
+}
+
+func TestCheckPaycheckPaceNegativeAGI(t *testing.T) {
+	ctx := context.Background()
+
+	// $4,000 W-2 wages minus $5,000 above-the-line deductions -> AGI = -$1,000.00, taxable income = $0.00.
+	req := PaycheckPaceRequest{
+		TaxYear:                2026,
+		FilingStatus:           "single",
+		AboveTheLineDeductions: USDFromCents(500000),
+		Earners: []PaycheckEarnerInput{
+			{
+				ID:                                   "primary",
+				Age:                                  35,
+				RemainingPayPeriods:                  0,
+				GrossPerPaycheck:                     USDFromCents(0),
+				YTDGross:                             USDFromCents(400000),
+				YTDFederalWithholding:                USDFromCents(0),
+				CurrentFederalWithholdingPerPaycheck: USDFromCents(0),
+			},
+		},
+	}
+
+	got, err := CheckPaycheckPace(ctx, req)
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(negative AGI): %v", err)
+	}
+	ft := got.FederalTax
+	if ft.ProjectedAGI.Cents() != -100000 ||
+		ft.OrdinaryTaxableIncome.Cents() != 0 ||
+		ft.LTCGTaxableIncome.Cents() != 0 ||
+		ft.OrdinaryIncomeTax.Cents() != 0 ||
+		ft.LTCGTax.Cents() != 0 ||
+		ft.NIITTax.Cents() != 0 ||
+		ft.ProjectedTotalFederalTax.Cents() != 0 ||
+		!got.SafeHarbor.SafeHarborMet {
+		t.Fatalf("negative AGI mismatch: tax=%+v sh=%+v", ft, got.SafeHarbor)
+	}
+
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal negative AGI result: %v", err)
+	}
+	if !strings.Contains(string(raw), `"projectedAgi":{"currency":"USD","amount":"-1000.00"}`) {
+		t.Fatalf("negative AGI JSON missing projectedAgi -1000.00: %s", string(raw))
+	}
+
+	// Negative AGI with LTCG, NII, SALT, and senior age 65 keeps tax helpers nonnegative while reporting -$500.00 AGI.
+	seniorNeg := PaycheckPaceRequest{
+		TaxYear:                  2026,
+		FilingStatus:             "single",
+		LongTermCapitalGains:     USDFromCents(50000),
+		OtherNetInvestmentIncome: USDFromCents(100000),
+		AboveTheLineDeductions:   USDFromCents(500000),
+		StateAndLocalTaxesPaid:   USDFromCents(1000000),
+		Earners: []PaycheckEarnerInput{
+			{
+				ID:                                   "senior",
+				Age:                                  65,
+				RemainingPayPeriods:                  0,
+				GrossPerPaycheck:                     USDFromCents(0),
+				YTDGross:                             USDFromCents(400000),
+				YTDFederalWithholding:                USDFromCents(0),
+				CurrentFederalWithholdingPerPaycheck: USDFromCents(0),
+			},
+		},
+	}
+	seniorGot, err := CheckPaycheckPace(ctx, seniorNeg)
+	if err != nil {
+		t.Fatalf("CheckPaycheckPace(senior negative AGI): %v", err)
+	}
+	if seniorGot.FederalTax.ProjectedAGI.Cents() != -50000 ||
+		seniorGot.FederalTax.OrdinaryTaxableIncome.Cents() != 0 ||
+		seniorGot.FederalTax.LTCGTaxableIncome.Cents() != 0 ||
+		seniorGot.FederalTax.NIITTax.Cents() != 0 ||
+		seniorGot.FederalTax.SeniorEnhancedDeduction.Cents() != 600000 ||
+		seniorGot.FederalTax.ProjectedTotalFederalTax.Cents() != 0 {
+		t.Fatalf("senior negative AGI mismatch: %+v", seniorGot.FederalTax)
 	}
 }
