@@ -2040,5 +2040,9 @@
   "archive-hsa-receipt": {
     "id": "dental-2026-01",
     "revision": "1"
+  },
+  "sinking-fund-targets": {
+    "date": "2026-04-01",
+    "horizonMonths": 12
   }
 }

@@ -59,6 +59,40 @@ func TestThreePaychecks(t *testing.T) {
 	}
 }
 
+func TestScheduledEvents(t *testing.T) {
+	lo, _ := date("2026-04-02")
+	hi, _ := date("2027-04-01")
+	e := SavedEntry{
+		Entry: Entry{
+			ID:          "hoa",
+			Name:        "HOA Dues",
+			Kind:        "expense",
+			Category:    "hoa",
+			Amount:      30000,
+			Frequency:   "quarterly",
+			Start:       "2026-07-04",
+			NextWeekday: true,
+		},
+		Overrides: map[string]int64{
+			"2026-07": 0,
+			"2026-10": 36000,
+		},
+	}
+	events := ScheduledEvents(e, lo, hi)
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %d: %+v", len(events), events)
+	}
+	if events[0].Date != "2026-07-06" || events[0].Amount != 0 || events[0].Adjustment == nil {
+		t.Fatalf("unexpected first event: %+v", events[0])
+	}
+	if events[1].Date != "2026-10-05" || events[1].Amount != 36000 || events[1].Adjustment == nil {
+		t.Fatalf("unexpected second event: %+v", events[1])
+	}
+	if events[2].Date != "2027-01-04" || events[2].Amount != 30000 || events[2].Adjustment != nil {
+		t.Fatalf("unexpected third event: %+v", events[2])
+	}
+}
+
 func overviewPlan() Plan {
 	p := Plan{Balance: &SavedBalance{Balance: Balance{"2030-06-10", 120000}}, Cards: []SavedCard{{Card: Card{ID: "travel", Name: "Travel", CloseDay: 16, DueDay: 12}}, {Card: Card{ID: "store", Name: "Store", CloseDay: 3, DueDay: 7}}}, Entries: []SavedEntry{
 		{Entry: Entry{ID: "pay", Name: "Pay", Kind: "income", Frequency: "biweekly", Start: "2030-06-05", Amount: 42000}},

@@ -333,3 +333,17 @@ echo '{"asOf":"2026-03-31","lookbackMonths":15}' | planfi --db "$db" --json ops 
 ```
 
 In this example, `StreamBox` is detected as a `monthly` recurring charge (`priceStatus: "increased"`, `priceDelta: "$3.00"`, `priceDeltaBps: 2001`, `estimatedAnnualCost: "$215.88"`, `annualizedPriceDelta: "$36.00"`, `nextExpectedDate: "2026-04-15"`), while variable `Trader Joe's` grocery purchases are suppressed by the interval-regularity and amount-consistency gates. Check `evidenceStatus` before acting on an empty list (`no_bank_postings`, `insufficient_history`, or `complete`).
+
+## Track non-monthly bill sinking-fund targets
+
+Use `ops sinking-fund-targets` (or `Household.SinkingFundTargets` in Go) to compute steady-state and partial-year catch-up monthly accruals for upcoming `quarterly` (3-month cycle) and `annual` (12-month cycle) expense schedules against dated category envelope reserves without mutating the household. Supply `date` (`YYYY-MM-DD`, 1900–2199) and optional `horizonMonths` (`1`–`36`, default `12`).
+
+- **Steady-state monthly accrual:** `ceil(usualAmount / cycleMonths)` in integer cents so `cycleMonths * steadyStateMonthly >= usualAmount`.
+- **Catch-up monthly accrual:** Counts funding opportunities strictly before `nextDueDate` (matching `quote-envelope-target`) and divides `remaining` with front-loaded exact-cent remainders.
+- **Shared-category reserve conservation:** Multiple non-monthly bills sharing a category are sorted by `(nextDueDate, billId)` and consume the category's dated envelope balance earliest-due-first without double-counting.
+- **Cash-flow shock alerts:** Surfaces `imminent_shortfall` (`high`, 1 opportunity left), `unassigned_shortfall` (`high`, `totalRequiredThisMonth > availableToAssign`), `catch_up_spike` (`warning`, `requiredThisMonth > steadyStateMonthly`), and `uncategorized_bill` (`info`).
+- **Missing cash:** When opening cash is missing or does not cover `date`, the result degrades gracefully to `completeness: "partial"` with `missingInputs: ["opening_cash"]` or `["cash_coverage"]`, known schedule fields and `totalSteadyStateMonthly`, and `status: "unknown"` for reserve and catch-up balances.
+
+Run `./planfi guide example sinking-fund-targets` or see the [sinking-fund targets walkthrough](walkthroughs/sinking-fund-targets.md) for a complete offline example.
+
+**Currency scope:** `sinking-fund-targets` operates strictly on USD Budget schedules and USD category envelopes. Native non-USD recurring schedules are out of scope.
