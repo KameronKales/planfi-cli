@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from planfi_client import (
     CurrencyAmount,
     CurrencyValue,
+    OperationAccess,
     PlanFiClient,
     PlanFiError,
     USD,
@@ -59,6 +60,54 @@ def main() -> None:
         catalog = client.catalog(domain="forecast")
         names = {op["name"] for op in catalog}
         assert {"forecast", "backtest", "calculate", "replay-forecast"}.issubset(names), names
+
+        # 1b. Catalog access & exclude_deprecated filters + positional backward compatibility (AC-3, AC-4).
+        access_landmarks: list[tuple[OperationAccess, str]] = [
+            ("read", "budget-month"),
+            ("none", "forecast"),
+            ("write", "save-entry"),
+            ("action-dependent", "use-budget-cash"),
+        ]
+        for mode, landmark in access_landmarks:
+            filtered = client.catalog(access=mode)
+            assert len(filtered) > 0, mode
+            assert all(op["householdAccess"] == mode for op in filtered), (mode, filtered)
+            assert any(op["name"] == landmark for op in filtered), (mode, landmark)
+
+        canonical_ops = client.catalog(exclude_deprecated=True)
+        assert len(canonical_ops) > 0
+        assert all("deprecatedFor" not in op for op in canonical_ops)
+        canonical_names = {op["name"] for op in canonical_ops}
+        assert {"list-budget-records", "list-bank-transfers"}.issubset(canonical_names), canonical_names
+        assert "budget-records" not in canonical_names
+        assert "bank-transfers" not in canonical_names
+
+        bank_read_canonical = client.catalog(domain="bank", access="read", exclude_deprecated=True)
+        assert len(bank_read_canonical) > 0
+        assert all(
+            op["domain"] == "bank" and op["householdAccess"] == "read" and "deprecatedFor" not in op
+            for op in bank_read_canonical
+        )
+        bank_read_names = {op["name"] for op in bank_read_canonical}
+        assert "list-bank-transfers" in bank_read_names
+        assert "bank-transfers" not in bank_read_names
+
+        assert client.catalog(domain="quotes", access="none") == []
+
+        positional_ops = client.catalog("forecast", "forecast")
+        assert any(op["name"] == "forecast" for op in positional_ops), positional_ops
+
+        unfiltered = client.catalog()
+        assert client.catalog(access="") == unfiltered
+        assert client.catalog(exclude_deprecated=False) == unfiltered
+
+        for bad_access in ("bogus", "READ", " read"):
+            try:
+                client.catalog(access=bad_access)
+                raise AssertionError(f"expected PlanFiError for access={bad_access!r}")
+            except PlanFiError as err:
+                assert err.code == "invalid_input", (bad_access, err.code)
+        assert not db.exists(), "catalog discovery must not create household database"
 
         req = client.sample("forecast")
         rows = client.forecast(req)

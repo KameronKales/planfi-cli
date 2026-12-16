@@ -196,7 +196,7 @@ To enable write operations, append `"--allow-writes"` to `args` (or run `planfi 
 | --- | --- | --- | --- |
 | `planfi_household_review` | Single-snapshot review combining dated Invest review, current-month `BudgetMonth`, and 30-day upcoming bills. | Optional `asOf` (`YYYY-MM-DD`), optional `scenario` | Permitted |
 | `planfi_opportunity_brief` | Single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides. | `asOf`, optional `scenario`, optional per-domain override objects | Permitted |
-| `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `search`, `includeWriteOps` | Permitted (hides write ops by default) |
+| `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `access` (`none`, `read`, `write`, `action-dependent`), `search`, `includeWriteOps`, `excludeDeprecated` | Permitted (hides write ops by default; `access: "write"` still requires `includeWriteOps: true` or `--allow-writes`) |
 | `planfi_ops_schema` | Fetch Draft 2020-12 request/result JSON Schemas and optional synthetic example for one operation. | `operation`, optional `compact`, `includeExample` | Permitted |
 | `planfi_run_op` | Execute any registered typed operation against the configured store. | `operation`, optional `request` | Read-only and `use-budget-cash` `status` permitted; writes rejected unless `--allow-writes` |
 

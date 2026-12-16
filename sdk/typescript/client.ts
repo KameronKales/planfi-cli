@@ -66,12 +66,21 @@ export interface PlanFiEnvelope<T> {
   error?: PlanFiErrorPayload;
 }
 
+export type OperationAccess = "none" | "read" | "write" | "action-dependent";
+
 export interface OperationInfo {
   name: string;
   domain: string;
   description: string;
-  householdAccess: "none" | "read" | "write" | "action-dependent";
+  householdAccess: OperationAccess;
   deprecatedFor?: string;
+}
+
+export interface CatalogFilter {
+  domain?: string;
+  access?: OperationAccess | (string & {});
+  search?: string;
+  excludeDeprecated?: boolean;
 }
 
 export class PlanFiError extends Error {
@@ -295,10 +304,12 @@ export class PlanFiClient<
     return this.runRaw(["ops", op], body ?? {}, options);
   }
 
-  catalog(filter?: { domain?: string; search?: string }, options?: CallOptions): Promise<OperationInfo[]> {
+  catalog(filter?: CatalogFilter, options?: CallOptions): Promise<OperationInfo[]> {
     const args = ["ops", "catalog"];
     if (filter?.domain) args.push("-domain", filter.domain);
+    if (filter?.access) args.push("-access", filter.access);
     if (filter?.search) args.push("-search", filter.search);
+    if (filter?.excludeDeprecated) args.push("-exclude-deprecated");
     return this.runRaw<OperationInfo[]>(args, undefined, options);
   }
 

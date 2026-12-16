@@ -1165,3 +1165,311 @@ func TestMCPCardScheduleAndStatementWriteGate(t *testing.T) {
 		t.Fatalf("updated statement did not preserve booked dates/amount: %+v", upStmtRes)
 	}
 }
+
+func TestMCPCatalogAccessAndExcludeDeprecatedFilters(t *testing.T) {
+	// AC-5 & AC-6: Schema validation, filtering, excludeDeprecated, and access:"write" precedence
+	// across both default read-only and --allow-writes modes.
+	for _, allowWrites := range []bool{false, true} {
+		args := []string{"mcp"}
+		if allowWrites {
+			args = append(args, "--allow-writes")
+		}
+		resps := runMCPSession(t, args,
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"read","excludeDeprecated":true}}}`,
+			`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"none"}}}`,
+			`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"action-dependent"}}}`,
+			`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"write"}}}`,
+			`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"write","includeWriteOps":true}}}`,
+			`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"write","includeWriteOps":false}}}`,
+			`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"bank","access":"read","search":"transfer","excludeDeprecated":true}}}`,
+			`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"quotes","access":"none"}}}`,
+			`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{}}}`,
+			`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"","excludeDeprecated":false}}}`,
+		)
+		if len(resps) != 12 {
+			t.Fatalf("allowWrites=%v: got %d responses, want 12", allowWrites, len(resps))
+		}
+
+		// AC-5: Inspect planfi_ops_catalog inputSchema.
+		listRaw, _ := json.Marshal(resps[1].Result)
+		var listRes mcp.ListToolsResult
+		if err := json.Unmarshal(listRaw, &listRes); err != nil {
+			t.Fatalf("decode tools/list: %v", err)
+		}
+		var catalogTool *mcp.Tool
+		for i := range listRes.Tools {
+			if listRes.Tools[i].Name == "planfi_ops_catalog" {
+				catalogTool = &listRes.Tools[i]
+				break
+			}
+		}
+		if catalogTool == nil {
+			t.Fatal("planfi_ops_catalog missing from tools/list")
+		}
+		schemaBytes, err := json.Marshal(catalogTool.InputSchema)
+		if err != nil {
+			t.Fatalf("marshal planfi_ops_catalog inputSchema: %v", err)
+		}
+		var js jsonschema.Schema
+		if err := json.Unmarshal(schemaBytes, &js); err != nil {
+			t.Fatalf("unmarshal Draft 2020-12 inputSchema: %v", err)
+		}
+		if _, err := js.Resolve(nil); err != nil {
+			t.Fatalf("resolve Draft 2020-12 inputSchema: %v", err)
+		}
+		var schemaMap map[string]any
+		if err := json.Unmarshal(schemaBytes, &schemaMap); err != nil {
+			t.Fatalf("decode schema map: %v", err)
+		}
+		if schemaMap["additionalProperties"] != false {
+			t.Fatalf("additionalProperties = %v, want false", schemaMap["additionalProperties"])
+		}
+		props, _ := schemaMap["properties"].(map[string]any)
+		for _, prop := range []string{"domain", "access", "search", "includeWriteOps", "excludeDeprecated"} {
+			if _, ok := props[prop]; !ok {
+				t.Fatalf("planfi_ops_catalog inputSchema missing property %q", prop)
+			}
+		}
+		accessProp, _ := props["access"].(map[string]any)
+		if accessProp["type"] != "string" {
+			t.Fatalf("access.type = %v, want string", accessProp["type"])
+		}
+		enumRaw, _ := accessProp["enum"].([]any)
+		if len(enumRaw) != len(operationAccessModes) {
+			t.Fatalf("access.enum = %v, want %v", enumRaw, operationAccessModes)
+		}
+		for i, want := range operationAccessModes {
+			if enumRaw[i] != want {
+				t.Fatalf("access.enum[%d] = %v, want %q", i, enumRaw[i], want)
+			}
+		}
+		exclProp, _ := props["excludeDeprecated"].(map[string]any)
+		if exclProp["type"] != "boolean" {
+			t.Fatalf("excludeDeprecated.type = %v, want boolean", exclProp["type"])
+		}
+
+		// (1) access:"read", excludeDeprecated:true
+		call1, obj1 := decodeCallToolResult(t, resps[2])
+		if call1.IsError {
+			t.Fatalf("allowWrites=%v (1) failed: %+v", allowWrites, obj1)
+		}
+		ops1 := obj1["operations"].([]any)
+		if len(ops1) == 0 {
+			t.Fatalf("allowWrites=%v (1): expected non-empty canonical read ops", allowWrites)
+		}
+		seenListBudget := false
+		for _, item := range ops1 {
+			m := item.(map[string]any)
+			if m["householdAccess"] != "read" {
+				t.Fatalf("(1) unexpected householdAccess %v on %v", m["householdAccess"], m["name"])
+			}
+			if _, hasDep := m["deprecatedFor"]; hasDep {
+				t.Fatalf("(1) unexpected deprecated op %v (deprecatedFor=%v)", m["name"], m["deprecatedFor"])
+			}
+			if m["permitted"] != true {
+				t.Fatalf("(1) expected permitted=true on %v, got %v", m["name"], m["permitted"])
+			}
+			if m["name"] == "list-budget-records" {
+				seenListBudget = true
+			}
+			if m["name"] == "budget-records" {
+				t.Fatal("(1) deprecated alias budget-records must be omitted")
+			}
+		}
+		if !seenListBudget {
+			t.Fatal("(1) expected canonical list-budget-records")
+		}
+
+		// (2) access:"none"
+		call2, obj2 := decodeCallToolResult(t, resps[3])
+		if call2.IsError {
+			t.Fatalf("allowWrites=%v (2) failed: %+v", allowWrites, obj2)
+		}
+		ops2 := obj2["operations"].([]any)
+		seenForecast := false
+		for _, item := range ops2 {
+			m := item.(map[string]any)
+			if m["householdAccess"] != "none" || m["permitted"] != true {
+				t.Fatalf("(2) unexpected op %+v", m)
+			}
+			if m["name"] == "forecast" {
+				seenForecast = true
+			}
+		}
+		if !seenForecast {
+			t.Fatal("(2) expected forecast in access=none")
+		}
+
+		// (3) access:"action-dependent"
+		call3, obj3 := decodeCallToolResult(t, resps[4])
+		if call3.IsError {
+			t.Fatalf("allowWrites=%v (3) failed: %+v", allowWrites, obj3)
+		}
+		ops3 := obj3["operations"].([]any)
+		seenUseBudgetCash := false
+		for _, item := range ops3 {
+			m := item.(map[string]any)
+			if m["householdAccess"] != "action-dependent" || m["permitted"] != true {
+				t.Fatalf("(3) unexpected op %+v", m)
+			}
+			if m["name"] == "use-budget-cash" {
+				seenUseBudgetCash = true
+			}
+		}
+		if !seenUseBudgetCash {
+			t.Fatal("(3) expected use-budget-cash in access=action-dependent")
+		}
+
+		// (4) access:"write" (respects default includeWriteOps == allowWrites)
+		call4, obj4 := decodeCallToolResult(t, resps[5])
+		if call4.IsError {
+			t.Fatalf("allowWrites=%v (4) failed: %+v", allowWrites, obj4)
+		}
+		ops4 := obj4["operations"].([]any)
+		if !allowWrites {
+			if obj4["count"] != float64(0) || len(ops4) != 0 {
+				t.Fatalf("read-only (4): expected count=0 and empty ops, got count=%v len=%d", obj4["count"], len(ops4))
+			}
+			if !strings.Contains(call4.Content[0].Text, `"operations":[]`) {
+				t.Fatalf("read-only (4): expected JSON [] (not null), got %s", call4.Content[0].Text)
+			}
+		} else {
+			if len(ops4) == 0 {
+				t.Fatal("allowWrites=true (4): expected write ops")
+			}
+			seenSaveEntry := false
+			for _, item := range ops4 {
+				m := item.(map[string]any)
+				if m["householdAccess"] != "write" || m["permitted"] != true {
+					t.Fatalf("allowWrites=true (4): unexpected op %+v", m)
+				}
+				if m["name"] == "save-entry" {
+					seenSaveEntry = true
+				}
+			}
+			if !seenSaveEntry {
+				t.Fatal("allowWrites=true (4): expected save-entry")
+			}
+		}
+
+		// (5) access:"write", includeWriteOps:true
+		call5, obj5 := decodeCallToolResult(t, resps[6])
+		if call5.IsError {
+			t.Fatalf("allowWrites=%v (5) failed: %+v", allowWrites, obj5)
+		}
+		ops5 := obj5["operations"].([]any)
+		if len(ops5) == 0 {
+			t.Fatalf("allowWrites=%v (5): expected write ops", allowWrites)
+		}
+		for _, item := range ops5 {
+			m := item.(map[string]any)
+			if m["householdAccess"] != "write" {
+				t.Fatalf("(5) unexpected householdAccess %v on %v", m["householdAccess"], m["name"])
+			}
+			if m["permitted"] != allowWrites {
+				t.Fatalf("(5) allowWrites=%v: expected permitted=%v on %v, got %v", allowWrites, allowWrites, m["name"], m["permitted"])
+			}
+		}
+
+		// (6) access:"write", includeWriteOps:false
+		call6, obj6 := decodeCallToolResult(t, resps[7])
+		if call6.IsError {
+			t.Fatalf("allowWrites=%v (6) failed: %+v", allowWrites, obj6)
+		}
+		ops6 := obj6["operations"].([]any)
+		if obj6["count"] != float64(0) || len(ops6) != 0 {
+			t.Fatalf("allowWrites=%v (6): expected count=0 and empty ops, got count=%v len=%d", allowWrites, obj6["count"], len(ops6))
+		}
+
+		// (7) domain:"bank", access:"read", search:"transfer", excludeDeprecated:true
+		call7, obj7 := decodeCallToolResult(t, resps[8])
+		if call7.IsError {
+			t.Fatalf("allowWrites=%v (7) failed: %+v", allowWrites, obj7)
+		}
+		ops7 := obj7["operations"].([]any)
+		seenListTransfers := false
+		for _, item := range ops7 {
+			m := item.(map[string]any)
+			if m["domain"] != "bank" || m["householdAccess"] != "read" {
+				t.Fatalf("(7) unexpected op %+v", m)
+			}
+			if _, hasDep := m["deprecatedFor"]; hasDep {
+				t.Fatalf("(7) unexpected deprecated op %v", m["name"])
+			}
+			if m["name"] == "list-bank-transfers" {
+				seenListTransfers = true
+			}
+			if m["name"] == "bank-transfers" {
+				t.Fatal("(7) deprecated alias bank-transfers must be omitted")
+			}
+		}
+		if !seenListTransfers {
+			t.Fatal("(7) expected list-bank-transfers")
+		}
+
+		// (8) domain:"quotes", access:"none" -> count:0, JSON [] (not null)
+		call8, obj8 := decodeCallToolResult(t, resps[9])
+		if call8.IsError {
+			t.Fatalf("allowWrites=%v (8) failed: %+v", allowWrites, obj8)
+		}
+		ops8 := obj8["operations"].([]any)
+		if obj8["count"] != float64(0) || len(ops8) != 0 {
+			t.Fatalf("allowWrites=%v (8): expected count=0 and empty ops, got count=%v len=%d", allowWrites, obj8["count"], len(ops8))
+		}
+		if !strings.Contains(call8.Content[0].Text, `"operations":[]`) {
+			t.Fatalf("allowWrites=%v (8): expected JSON [] (not null), got %s", allowWrites, call8.Content[0].Text)
+		}
+
+		// Default parity: {} vs {"access":"","excludeDeprecated":false}
+		callEmpty, _ := decodeCallToolResult(t, resps[10])
+		callDefault, _ := decodeCallToolResult(t, resps[11])
+		if callEmpty.Content[0].Text != callDefault.Content[0].Text {
+			t.Fatalf("allowWrites=%v: access:\"\", excludeDeprecated:false should match unfiltered catalog", allowWrites)
+		}
+	}
+}
+
+func TestMCPCatalogInvalidAccessAndDBIsolation(t *testing.T) {
+	// AC-7: Fail-closed validation for invalid access/excludeDeprecated and zero DB creation.
+	dbPath := filepath.Join(t.TempDir(), "should-not-exist.sqlite")
+	resps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"bogus"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"READ"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":" read"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"excludeDeprecated":"true"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"read","excludeDeprecated":true}}}`,
+	)
+	if len(resps) != 6 {
+		t.Fatalf("got %d responses, want 6", len(resps))
+	}
+
+	for _, idx := range []int{1, 2, 3} {
+		callRes, obj := decodeCallToolResult(t, resps[idx])
+		if !callRes.IsError || obj["code"] != "invalid_input" {
+			t.Fatalf("resp[%d]: expected isError=true invalid_input, got isError=%v obj=%+v", idx, callRes.IsError, obj)
+		}
+		msg, _ := obj["message"].(string)
+		if !strings.Contains(msg, "unknown access") || !strings.Contains(msg, "none, read, write, action-dependent") {
+			t.Fatalf("resp[%d]: unexpected error message %q", idx, msg)
+		}
+	}
+
+	badBoolCall, badBoolObj := decodeCallToolResult(t, resps[4])
+	if !badBoolCall.IsError || badBoolObj["code"] != "invalid_input" {
+		t.Fatalf("non-boolean excludeDeprecated: expected invalid_input, got isError=%v obj=%+v", badBoolCall.IsError, badBoolObj)
+	}
+
+	validCall, validObj := decodeCallToolResult(t, resps[5])
+	if validCall.IsError || len(validObj["operations"].([]any)) == 0 {
+		t.Fatalf("valid filtered catalog failed: isError=%v obj=%+v", validCall.IsError, validObj)
+	}
+
+	if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("planfi_ops_catalog must not create household database %q (stat err=%v)", dbPath, err)
+	}
+}
