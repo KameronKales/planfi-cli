@@ -61,6 +61,8 @@ cli/debt_service_test.go
 cli/developer_test.go
 cli/housing_test.go
 cli/exchange_rates.go
+cli/guide.go
+cli/guide_test.go
 cli/inventory.go
 cli/inventory_test.go
 cli/mcp.go
