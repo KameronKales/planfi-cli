@@ -402,3 +402,363 @@ func TestDetectRecurringChargesDestinationEvidenceStatusAndValidation(t *testing
 		t.Fatal("expected unknown JSON field to be rejected")
 	}
 }
+
+func TestDetectRecurringChargesCardEntryMatchingAndSyntheticEventExclusion(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("card_entry_matches_card_purchase_dates_and_not_checking", func(t *testing.T) {
+		requireSQLite(t)
+		h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "card-match.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		if _, err := h.SaveCard(ctx, planning.SaveCardRequest{
+			ID:         "visa",
+			Name:       "Visa",
+			ClosingDay: 25,
+			PaymentDay: 20,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID:        "music",
+			Name:      "Music Plus",
+			Kind:      planning.Expense,
+			Frequency: planning.Monthly,
+			StartDate: "2026-01-05",
+			CardID:    "visa",
+			Amount:    planning.USDFromCents(1000),
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+
+		// Import Visa debits on Jan 6, Feb 6, Mar 6 (within ±5 days of 5th purchase dates).
+		visaCSV := strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-06,Music Plus,v-1,-10.00",
+			"2026-02-06,Music Plus,v-2,-10.00",
+			"2026-03-06,Music Plus,v-3,-10.00",
+		}, "\n") + "\n"
+		importRecurringCSV(t, h, "visa", "bank-visa", "cc-visa", "credit-card", visaCSV, nil, nil)
+
+		// Default: all 3 Visa postings suppressed; $0 annual cost.
+		defReport, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf: "2026-03-31",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if defReport.SuppressedScheduled != 3 || len(defReport.Candidates) != 0 || defReport.TotalAnnualizedCost.Cents() != 0 {
+			t.Fatalf("expected 3 suppressed Visa postings and $0 annual cost, got %+v", defReport)
+		}
+
+		// Opt-in: Music Plus reported with scheduledEntryId="music".
+		optIn, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf:             "2026-03-31",
+			IncludeScheduled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if optIn.SuppressedScheduled != 0 || len(optIn.Candidates) != 1 ||
+			optIn.Candidates[0].ScheduledEntryID != "music" || optIn.Candidates[0].Destination != "visa" {
+			t.Fatalf("expected Visa Music Plus with scheduledEntryId=music, got %+v", optIn)
+		}
+
+		// A separate unscheduled Music Plus stream on checking must NOT be suppressed by the Visa-only card entry.
+		checkingCSV := strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-06,Music Plus,c-1,-12.00",
+			"2026-02-06,Music Plus,c-2,-12.00",
+			"2026-03-06,Music Plus,c-3,-12.00",
+		}, "\n") + "\n"
+		importRecurringCSV(t, h, "checking", "bank-chk", "chk-1", "deposit", checkingCSV, nil, nil)
+
+		bothReport, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf: "2026-03-31",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bothReport.SuppressedScheduled != 3 || len(bothReport.Candidates) != 1 ||
+			bothReport.Candidates[0].Destination != "checking" || bothReport.Candidates[0].EstimatedAnnualCost.Cents() != 14400 {
+			t.Fatalf("expected checking Music Plus ($144/yr) unsuppressed while Visa is suppressed, got %+v", bothReport)
+		}
+	})
+
+	t.Run("synthetic_card_payment_and_estimate_events_do_not_suppress_genuine_charges", func(t *testing.T) {
+		requireSQLite(t)
+		h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "card-synthetic.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		// Card named "Music" due on the 20th with only a "Fuel Plan" scheduled on it.
+		if _, err := h.SaveCard(ctx, planning.SaveCardRequest{
+			ID:         "music-card",
+			Name:       "Music",
+			ClosingDay: 25,
+			PaymentDay: 20,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID:        "fuel",
+			Name:      "Fuel Plan",
+			Kind:      planning.Expense,
+			Frequency: planning.Monthly,
+			StartDate: "2026-01-05",
+			CardID:    "music-card",
+			Amount:    planning.USDFromCents(5000),
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveCardStatement(ctx, planning.SaveCardStatementRequest{
+			CardID:       "music-card",
+			PaymentMonth: "2026-02",
+			Amount:       planning.USDFromCents(15000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Three unscheduled Music Plus checking debits on the 20th.
+		checkingCSV := strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-20,Music Plus,mp-1,-10.00",
+			"2026-02-20,Music Plus,mp-2,-10.00",
+			"2026-03-20,Music Plus,mp-3,-10.00",
+		}, "\n") + "\n"
+		importRecurringCSV(t, h, "checking", "bank-chk", "chk-1", "deposit", checkingCSV, nil, nil)
+
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf: "2026-03-31",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.SuppressedScheduled != 0 || len(report.Candidates) != 1 ||
+			report.Candidates[0].Merchant != "Music Plus" || report.Candidates[0].EstimatedAnnualCost.Cents() != 12000 {
+			t.Fatalf("expected unscheduled Music Plus ($120/yr) not suppressed by synthetic card payment, got %+v", report)
+		}
+
+		optIn, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf:             "2026-03-31",
+			IncludeScheduled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(optIn.Candidates) != 1 || optIn.Candidates[0].ScheduledEntryID != "" {
+			t.Fatalf("expected empty scheduledEntryId for unscheduled Music Plus, got %+v", optIn.Candidates)
+		}
+	})
+}
+
+func TestDetectRecurringChargesDestinationFilterPreservesHouseholdClaimedOccurrences(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "two-account.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Direct-cash Music Plus bill ($10 on the 5th).
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "music",
+		Name:      "Music Plus",
+		Kind:      planning.Expense,
+		Frequency: planning.Monthly,
+		StartDate: "2026-01-05",
+		Amount:    planning.USDFromCents(1000),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Checking debits explicitly linked to the 3 scheduled occurrences.
+	checkingCSV := strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		"2026-01-05,Music Plus,chk-1,-10.00",
+		"2026-02-05,Music Plus,chk-2,-10.00",
+		"2026-03-05,Music Plus,chk-3,-10.00",
+	}, "\n") + "\n"
+	importRecurringCSV(t, h, "checking", "bank-chk", "chk-1", "deposit", checkingCSV, map[string]string{
+		"chk-1": "music",
+		"chk-2": "music",
+		"chk-3": "music",
+	}, nil)
+
+	// Separate $12 Visa debits from the same merchant on the 6th.
+	visaCSV := strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		"2026-01-06,Music Plus,visa-1,-12.00",
+		"2026-02-06,Music Plus,visa-2,-12.00",
+		"2026-03-06,Music Plus,visa-3,-12.00",
+	}, "\n") + "\n"
+	importRecurringCSV(t, h, "visa", "bank-visa", "cc-1", "credit-card", visaCSV, nil, nil)
+
+	// Unfiltered report shows Visa at $144/year and 3 suppressed checking postings.
+	unfiltered, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unfiltered.ScannedPostingCount != 6 || unfiltered.SuppressedScheduled != 3 ||
+		len(unfiltered.Candidates) != 1 || unfiltered.Candidates[0].Destination != "visa" ||
+		unfiltered.Candidates[0].EstimatedAnnualCost.Cents() != 14400 {
+		t.Fatalf("unexpected unfiltered report: %+v", unfiltered)
+	}
+
+	// Filtered to destination="visa" MUST still show Visa at $144/year with scan count 3 and 0 suppressed.
+	visaOnly, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+		Destination: "visa",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if visaOnly.ScannedPostingCount != 3 || visaOnly.SuppressedScheduled != 0 ||
+		len(visaOnly.Candidates) != 1 || visaOnly.Candidates[0].Destination != "visa" ||
+		visaOnly.Candidates[0].EstimatedAnnualCost.Cents() != 14400 ||
+		visaOnly.TotalAnnualizedCost.Cents() != 14400 {
+		t.Fatalf("unexpected visa-filtered report: %+v", visaOnly)
+	}
+
+	// Opting in with destination="visa" MUST NOT assign checking's bill ID to Visa.
+	visaOptIn, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+		Destination:      "visa",
+		IncludeScheduled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visaOptIn.Candidates) != 1 || visaOptIn.Candidates[0].ScheduledEntryID != "" {
+		t.Fatalf("expected Visa candidate to remain unlinked on opt-in, got %+v", visaOptIn.Candidates)
+	}
+
+	// Filtered to destination="checking" suppresses all 3 checking postings.
+	checkingOnly, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+		Destination: "checking",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checkingOnly.ScannedPostingCount != 3 || checkingOnly.SuppressedScheduled != 3 || len(checkingOnly.Candidates) != 0 {
+		t.Fatalf("unexpected checking-filtered report: %+v", checkingOnly)
+	}
+}
+
+func TestDetectRecurringChargesOverflowSafeArithmeticAndBoundsErrors(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("large_representable_price_increase_exact_bps", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		// $40,000,000,000,000.00 -> $50,000,000,000,000.00 (+25% = +2500 bps).
+		// Intermediate delta * 10000 = 1e19 overflows int64, but all final USD values fit.
+		firstAmt, err := planning.ParseUSD("-40000000000000.00")
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondAmt, err := planning.ParseUSD("-50000000000000.00")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID: "huge-1", Destination: "checking", Date: "2026-01-10", Payee: "Mega Cloud", Amount: firstAmt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID: "huge-2", Destination: "checking", Date: "2026-02-10", Payee: "Mega Cloud", Amount: secondAmt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-02-28"})
+		if err != nil {
+			t.Fatalf("expected large representable amounts to succeed, got %v", err)
+		}
+		if len(report.Candidates) != 1 {
+			t.Fatalf("expected 1 candidate, got %+v", report.Candidates)
+		}
+		c := report.Candidates[0]
+		if c.PriceDeltaBps != 2500 {
+			t.Fatalf("priceDeltaBps = %d, want 2500", c.PriceDeltaBps)
+		}
+		if c.PriceStatus != "increased" || c.PriceDelta.String() != "10000000000000.00" ||
+			c.AverageAmount.String() != "45000000000000.00" ||
+			c.EstimatedAnnualCost.String() != "600000000000000.00" ||
+			c.AnnualizedPriceDelta.String() != "120000000000000.00" ||
+			report.TotalAnnualizedCost.String() != "600000000000000.00" ||
+			report.TotalAnnualizedCreep.String() != "120000000000000.00" {
+			t.Fatalf("unexpected large-amount candidate/report: cand=%+v report=%+v", c, report)
+		}
+	})
+
+	t.Run("unrepresentable_candidate_annual_cost_returns_error", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		// $10,000,000,000,000,000.00/mo (1e18 cents) * 12 = 1.2e19 > MaxInt64.
+		amt, err := planning.ParseUSD("-10000000000000000.00")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID: "ovf-1", Destination: "checking", Date: "2026-01-10", Payee: "Overflow Inc", Amount: amt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+			ID: "ovf-2", Destination: "checking", Date: "2026-02-10", Payee: "Overflow Inc", Amount: amt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-02-28"}); err == nil {
+			t.Fatal("expected explicit error when estimatedAnnualCost exceeds signed 64-bit USD cents")
+		}
+	})
+
+	t.Run("unrepresentable_report_total_returns_error", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		// Two annual subscriptions of $50,000,000,000,000,000.00 (5e18 cents) each:
+		// each fits individually, but combined total (1e19 cents) exceeds MaxInt64.
+		amt, err := planning.ParseUSD("-50000000000000000.00")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []struct {
+			id, date, payee string
+		}{
+			{"a-1", "2025-02-10", "Annual Alpha"},
+			{"a-2", "2026-02-10", "Annual Alpha"},
+			{"b-1", "2025-02-12", "Annual Beta"},
+			{"b-2", "2026-02-12", "Annual Beta"},
+		} {
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID: p.id, Destination: "checking", Date: p.date, Payee: p.payee, Amount: amt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if _, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-02-28"}); err == nil {
+			t.Fatal("expected explicit error when totalAnnualizedCost exceeds signed 64-bit USD cents")
+		}
+	})
+}

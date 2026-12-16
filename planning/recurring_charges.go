@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -158,14 +161,31 @@ func nextExpectedRecurringDate(latest time.Time, cadence string) string {
 	}
 }
 
-func clampCalendarMonth(t time.Time) string {
-	if t.Year() < 1900 {
-		return "1900-01"
+// roundDivBig computes exact half-away-from-zero integer division num / den for den > 0.
+func roundDivBig(num, den *big.Int) *big.Int {
+	half := new(big.Int).Rsh(den, 1)
+	if num.Sign() >= 0 {
+		adj := new(big.Int).Add(num, half)
+		return adj.Quo(adj, den)
 	}
-	if t.Year() > 2199 {
-		return "2199-12"
+	absNum := new(big.Int).Neg(num)
+	adj := absNum.Add(absNum, half)
+	q := adj.Quo(adj, den)
+	return q.Neg(q)
+}
+
+func bigToUSD(v *big.Int, field string) (USD, error) {
+	if !v.IsInt64() {
+		return USD{}, fmt.Errorf("%s exceeds signed 64-bit USD cents", field)
 	}
-	return t.Format("2006-01")
+	return USDFromCents(v.Int64()), nil
+}
+
+func absUint64(v int64) uint64 {
+	if v < 0 {
+		return uint64(-(v + 1)) + 1
+	}
+	return uint64(v)
 }
 
 func detectRecurringChargesWithPlan(
@@ -214,17 +234,27 @@ func detectRecurringChargesWithPlan(
 
 	fromTime := asOfTime.AddDate(0, -lookbackMonths, 0)
 	fromDate := fromTime.Format(time.DateOnly)
+	schedMinTime := fromTime.AddDate(0, 0, -recurringScheduleWindowDays)
+	schedMaxTime := asOfTime.AddDate(0, 0, recurringScheduleWindowDays)
+	schedMinDate := schedMinTime.Format(time.DateOnly)
+	schedMaxDate := schedMaxTime.Format(time.DateOnly)
+	matchMaxDate := schedMaxDate
+	if hasExplicitAsOf {
+		matchMaxDate = asOf
+	}
 
 	type eligiblePosting struct {
 		posting        budget.BankPosting
 		date           time.Time
 		dayNum         int
 		lowerName      string
+		inScope        bool
 		matchedEntryID string
 	}
 
-	var eligible []eligiblePosting
+	var allEligible []eligiblePosting
 	nonDeletedInWindow := 0
+	scopedEligibleCount := 0
 	earliestWindowDate := ""
 	latestWindowDate := ""
 
@@ -232,31 +262,45 @@ func detectRecurringChargesWithPlan(
 		if bp.Deleted {
 			continue
 		}
-		if q.Destination != "" && bp.Destination != q.Destination {
-			continue
-		}
-		if bp.Date < fromDate || bp.Date > asOf {
-			continue
-		}
-		nonDeletedInWindow++
-		if earliestWindowDate == "" || bp.Date < earliestWindowDate {
-			earliestWindowDate = bp.Date
-		}
-		if bp.Date > latestWindowDate {
-			latestWindowDate = bp.Date
+		inDest := q.Destination == "" || bp.Destination == q.Destination
+		inWindow := bp.Date >= fromDate && bp.Date <= asOf
+		inScope := inDest && inWindow
+		if inScope {
+			nonDeletedInWindow++
+			if earliestWindowDate == "" || bp.Date < earliestWindowDate {
+				earliestWindowDate = bp.Date
+			}
+			if bp.Date > latestWindowDate {
+				latestWindowDate = bp.Date
+			}
 		}
 		if bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || bp.CardPayment {
+			continue
+		}
+		// Keep household-wide postings in the matching window so claimed scheduled
+		// occurrences on another account (e.g. checking) remain claimed when
+		// filtering to a single destination (e.g. visa).
+		inMatchRange := bp.Date >= schedMinDate && bp.Date <= matchMaxDate
+		if !inMatchRange && bp.Schedule != "" && bp.Date <= matchMaxDate {
+			matchedDate := bp.MatchedDate()
+			inMatchRange = matchedDate >= schedMinDate && matchedDate <= schedMaxDate
+		}
+		if !inScope && !inMatchRange {
 			continue
 		}
 		t, err := time.Parse(time.DateOnly, bp.Date)
 		if err != nil {
 			continue
 		}
-		eligible = append(eligible, eligiblePosting{
+		if inScope {
+			scopedEligibleCount++
+		}
+		allEligible = append(allEligible, eligiblePosting{
 			posting:   bp,
 			date:      t.UTC(),
 			dayNum:    int(t.UTC().Unix() / 86400),
 			lowerName: strings.ToLower(bp.Name),
+			inScope:   inScope,
 		})
 	}
 
@@ -266,10 +310,10 @@ func detectRecurringChargesWithPlan(
 
 	report.FromDate = fromDate
 	report.AsOf = asOf
-	report.ScannedPostingCount = len(eligible)
+	report.ScannedPostingCount = scopedEligibleCount
 
 	// Deterministic posting order across storage backends.
-	slices.SortFunc(eligible, func(a, b eligiblePosting) int {
+	slices.SortFunc(allEligible, func(a, b eligiblePosting) int {
 		ap, bp := a.posting, b.posting
 		if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
 			return c
@@ -283,30 +327,20 @@ func detectRecurringChargesWithPlan(
 		return cmp.Compare(ap.Key, bp.Key)
 	})
 
-	// Match postings against scheduled recurring Budget expenses within ±5 days.
-	frequencies := make(map[string]string, len(p.Entries))
-	for _, e := range p.Entries {
-		frequencies[e.ID] = e.Frequency
-	}
-	schedMinTime := fromTime.AddDate(0, 0, -recurringScheduleWindowDays)
-	schedMaxTime := asOfTime.AddDate(0, 0, recurringScheduleWindowDays)
-	schedMinDate := schedMinTime.Format(time.DateOnly)
-	schedMaxDate := schedMaxTime.Format(time.DateOnly)
-
-	schedPlan := p
-	schedPlan.BankPostings = nil
-	schedPlan.Balance = nil
-	window, err := budget.ProjectCalendarWindow(ctx, schedPlan, clampCalendarMonth(schedMinTime), clampCalendarMonth(schedMaxTime))
+	// Project real scheduled recurring expense occurrences (direct-cash bills and
+	// card-charged monthly expenses on their purchase dates), excluding synthetic
+	// card payment and allowance estimate events.
+	occurrences, err := p.ScheduledRecurringExpenses(ctx, schedMinTime, schedMaxTime)
 	if err != nil {
 		return DetectRecurringChargesReport{}, err
 	}
 
-	// Pass 1: explicitly linked postings.
+	// Pass 1: explicitly linked postings across the household.
 	bySchedule := make(map[string][]int)
-	unlinked := make([]int, 0, len(eligible))
-	for i := range eligible {
-		if schedID := eligible[i].posting.Schedule; schedID != "" {
-			eligible[i].matchedEntryID = schedID
+	unlinked := make([]int, 0, len(allEligible))
+	for i := range allEligible {
+		if schedID := allEligible[i].posting.Schedule; schedID != "" {
+			allEligible[i].matchedEntryID = schedID
 			bySchedule[schedID] = append(bySchedule[schedID], i)
 		} else {
 			unlinked = append(unlinked, i)
@@ -314,79 +348,98 @@ func detectRecurringChargesWithPlan(
 	}
 
 	// Pass 2: unlinked payee-name match against scheduled recurring expenses within ±5 days.
-	usedLinked := make([]bool, len(eligible))
-	usedUnlinked := make([]bool, len(eligible))
-	for _, ev := range window.Events {
-		if ev.Kind != "expense" || frequencies[ev.ID] == "once" {
-			continue
-		}
-		if ev.Date < schedMinDate || ev.Date > schedMaxDate {
-			continue
-		}
-		evTime, err := time.Parse(time.DateOnly, ev.Date)
-		if err != nil {
-			continue
-		}
-		evDay := int(evTime.UTC().Unix() / 86400)
-
-		linkedMatched := false
-		for _, idx := range bySchedule[ev.ID] {
-			if usedLinked[idx] {
+	// Card-specific recurring expenses run first and match only postings on their card;
+	// direct-cash recurring expenses run second and prefer non-card postings on ties.
+	usedLinked := make([]bool, len(allEligible))
+	usedUnlinked := make([]bool, len(allEligible))
+	for _, cardPhase := range []bool{true, false} {
+		for _, occ := range occurrences {
+			if (occ.CardID != "") != cardPhase {
 				continue
 			}
-			bp := eligible[idx].posting
-			if bp.ScheduleDate != "" {
-				if bp.ScheduleDate == ev.Date {
+			if occ.Date < schedMinDate || occ.Date > schedMaxDate {
+				continue
+			}
+			occTime, err := time.Parse(time.DateOnly, occ.Date)
+			if err != nil {
+				continue
+			}
+			occDay := int(occTime.UTC().Unix() / 86400)
+
+			linkedMatched := false
+			for _, idx := range bySchedule[occ.EntryID] {
+				if usedLinked[idx] {
+					continue
+				}
+				if allEligible[idx].posting.ScheduleDate == occ.Date {
 					usedLinked[idx] = true
 					linkedMatched = true
 				}
+			}
+			if !linkedMatched {
+				bestLinked := -1
+				bestLinkedDist := recurringScheduleWindowDays + 1
+				for _, idx := range bySchedule[occ.EntryID] {
+					if usedLinked[idx] || allEligible[idx].posting.ScheduleDate != "" {
+						continue
+					}
+					d := allEligible[idx].dayNum - occDay
+					if d < 0 {
+						d = -d
+					}
+					if d <= recurringScheduleWindowDays && d < bestLinkedDist {
+						bestLinkedDist = d
+						bestLinked = idx
+					}
+				}
+				if bestLinked >= 0 {
+					usedLinked[bestLinked] = true
+					linkedMatched = true
+				}
+			}
+			if linkedMatched {
 				continue
 			}
-			d := eligible[idx].dayNum - evDay
-			if d < 0 {
-				d = -d
-			}
-			if d <= recurringScheduleWindowDays {
-				usedLinked[idx] = true
-				linkedMatched = true
-			}
-		}
-		if linkedMatched {
-			continue
-		}
 
-		needle := strings.ToLower(strings.TrimSpace(ev.Name))
-		if needle == "" {
-			continue
-		}
-		bestIdx := -1
-		bestDist := recurringScheduleWindowDays + 1
-		for _, idx := range unlinked {
-			if usedUnlinked[idx] {
+			needle := strings.ToLower(strings.TrimSpace(occ.Name))
+			if needle == "" {
 				continue
 			}
-			if !strings.Contains(eligible[idx].lowerName, needle) {
-				continue
+			bestIdx := -1
+			bestDist := recurringScheduleWindowDays + 1
+			bestCreditCard := true
+			for _, idx := range unlinked {
+				if usedUnlinked[idx] {
+					continue
+				}
+				ep := allEligible[idx]
+				if occ.CardID != "" && ep.posting.Destination != occ.CardID {
+					continue
+				}
+				if !strings.Contains(ep.lowerName, needle) {
+					continue
+				}
+				d := ep.dayNum - occDay
+				if d < 0 {
+					d = -d
+				}
+				if d > recurringScheduleWindowDays {
+					continue
+				}
+				if d < bestDist || (d == bestDist && occ.CardID == "" && !ep.posting.CreditCard && bestCreditCard) {
+					bestDist = d
+					bestIdx = idx
+					bestCreditCard = ep.posting.CreditCard
+				}
 			}
-			d := eligible[idx].dayNum - evDay
-			if d < 0 {
-				d = -d
+			if bestIdx >= 0 {
+				usedUnlinked[bestIdx] = true
+				allEligible[bestIdx].matchedEntryID = occ.EntryID
 			}
-			if d > recurringScheduleWindowDays {
-				continue
-			}
-			if d < bestDist {
-				bestDist = d
-				bestIdx = idx
-			}
-		}
-		if bestIdx >= 0 {
-			usedUnlinked[bestIdx] = true
-			eligible[bestIdx].matchedEntryID = ev.ID
 		}
 	}
 
-	// Group eligible postings by (destination, normalizedMerchantKey).
+	// Group in-scope eligible postings by (destination, normalizedMerchantKey).
 	type groupKey struct {
 		destination string
 		merchantKey string
@@ -397,7 +450,10 @@ func detectRecurringChargesWithPlan(
 		postings    []eligiblePosting
 	}
 	groups := make(map[groupKey]*chargeGroup)
-	for _, ep := range eligible {
+	for _, ep := range allEligible {
+		if !ep.inScope {
+			continue
+		}
 		if ep.matchedEntryID != "" && !q.IncludeScheduled {
 			report.SuppressedScheduled++
 			continue
@@ -418,7 +474,14 @@ func detectRecurringChargesWithPlan(
 		g.postings = append(g.postings, ep)
 	}
 
-	var totalAnnualCents, totalCreepCents int64
+	big20 := big.NewInt(20)
+	big30 := big.NewInt(30)
+	big50 := big.NewInt(50)
+	big100 := big.NewInt(100)
+	big10000 := big.NewInt(10000)
+
+	totalAnnualBig := new(big.Int)
+	totalCreepBig := new(big.Int)
 	for _, g := range groups {
 		n := len(g.postings)
 		if n < 2 {
@@ -467,53 +530,94 @@ func detectRecurringChargesWithPlan(
 			continue
 		}
 
-		// Amount-consistency gate (all exact integer arithmetic).
-		amounts := make([]int64, n)
-		var totalCents int64
-		minCents := -g.postings[0].posting.Cents
-		maxCents := minCents
+		// Amount-consistency gate (overflow-safe exact integer arithmetic).
+		amounts := make([]*big.Int, n)
+		totalBig := new(big.Int)
+		var minBig, maxBig *big.Int
 		stepChanges := 0
 		stepIdx := -1
 		for i, ep := range g.postings {
-			a := -ep.posting.Cents
+			a := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
 			amounts[i] = a
-			totalCents += a
-			if a < minCents {
-				minCents = a
+			totalBig.Add(totalBig, a)
+			if i == 0 || a.Cmp(minBig) < 0 {
+				minBig = a
 			}
-			if a > maxCents {
-				maxCents = a
+			if i == 0 || a.Cmp(maxBig) > 0 {
+				maxBig = a
 			}
-			if i > 0 && a != amounts[i-1] {
+			if i > 0 && a.Cmp(amounts[i-1]) != 0 {
 				stepChanges++
 				stepIdx = i
 			}
 		}
 
-		rule1 := n >= 3 && (stepChanges == 0 || (stepChanges == 1 && absInt64(amounts[stepIdx]-amounts[stepIdx-1])*100 <= amounts[stepIdx-1]*50))
-		rule2 := n == 2 && (maxCents-minCents)*100 <= maxCents*30
-		rule3 := n >= 3 && (maxCents-minCents)*100 <= maxCents*20
+		spread := new(big.Int).Sub(maxBig, minBig)
+		spread100 := new(big.Int).Mul(spread, big100)
+		rule1 := false
+		if n >= 3 {
+			if stepChanges == 0 {
+				rule1 = true
+			} else if stepChanges == 1 {
+				stepDiff := new(big.Int).Abs(new(big.Int).Sub(amounts[stepIdx], amounts[stepIdx-1]))
+				lhs := new(big.Int).Mul(stepDiff, big100)
+				rhs := new(big.Int).Mul(amounts[stepIdx-1], big50)
+				rule1 = lhs.Cmp(rhs) <= 0
+			}
+		}
+		rule2 := n == 2 && spread100.Cmp(new(big.Int).Mul(maxBig, big30)) <= 0
+		rule3 := n >= 3 && spread100.Cmp(new(big.Int).Mul(maxBig, big20)) <= 0
 		if !rule1 && !rule2 && !rule3 {
 			continue
 		}
 
 		first := g.postings[0]
 		latest := g.postings[n-1]
-		firstCents := amounts[0]
-		latestCents := amounts[n-1]
-		avgCents := roundDivSigned(totalCents, int64(n))
-		priceDelta := latestCents - firstCents
-		priceDeltaBps := int(roundDivSigned(priceDelta*10000, firstCents))
+		firstBig := amounts[0]
+		latestBig := amounts[n-1]
+		avgBig := roundDivBig(totalBig, big.NewInt(int64(n)))
+		priceDeltaBig := new(big.Int).Sub(latestBig, firstBig)
+		priceDeltaBpsBig := roundDivBig(new(big.Int).Mul(priceDeltaBig, big10000), firstBig)
+		if !priceDeltaBpsBig.IsInt64() || priceDeltaBpsBig.Int64() < math.MinInt || priceDeltaBpsBig.Int64() > math.MaxInt {
+			return DetectRecurringChargesReport{}, errors.New("priceDeltaBps exceeds integer range")
+		}
+		priceDeltaBps := int(priceDeltaBpsBig.Int64())
 
 		priceStatus := "unchanged"
-		if priceDelta > 0 {
+		if priceDeltaBig.Sign() > 0 {
 			priceStatus = "increased"
-		} else if priceDelta < 0 {
+		} else if priceDeltaBig.Sign() < 0 {
 			priceStatus = "decreased"
 		}
 
-		estAnnualCents := latestCents * spec.annualFactor
-		annualCreepCents := priceDelta * spec.annualFactor
+		annualFactorBig := big.NewInt(spec.annualFactor)
+		estAnnualBig := new(big.Int).Mul(latestBig, annualFactorBig)
+		annualCreepBig := new(big.Int).Mul(priceDeltaBig, annualFactorBig)
+
+		firstUSD, err := bigToUSD(firstBig, "firstAmount")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		latestUSD, err := bigToUSD(latestBig, "latestAmount")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		avgUSD, err := bigToUSD(avgBig, "averageAmount")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		priceDeltaUSD, err := bigToUSD(priceDeltaBig, "priceDelta")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		estAnnualUSD, err := bigToUSD(estAnnualBig, "estimatedAnnualCost")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		annualCreepUSD, err := bigToUSD(annualCreepBig, "annualizedPriceDelta")
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
 
 		fitIDs := make([]string, n)
 		scheduledEntryID := ""
@@ -535,8 +639,8 @@ func detectRecurringChargesWithPlan(
 			}
 		}
 
-		totalAnnualCents += estAnnualCents
-		totalCreepCents += annualCreepCents
+		totalAnnualBig.Add(totalAnnualBig, estAnnualBig)
+		totalCreepBig.Add(totalCreepBig, annualCreepBig)
 
 		report.Candidates = append(report.Candidates, RecurringChargeCandidate{
 			Merchant:             g.merchant,
@@ -545,19 +649,28 @@ func detectRecurringChargesWithPlan(
 			MedianIntervalDays:   median,
 			Occurrences:          n,
 			FirstDate:            first.posting.Date,
-			FirstAmount:          USDFromCents(firstCents),
+			FirstAmount:          firstUSD,
 			LatestDate:           latest.posting.Date,
-			LatestAmount:         USDFromCents(latestCents),
-			AverageAmount:        USDFromCents(avgCents),
+			LatestAmount:         latestUSD,
+			AverageAmount:        avgUSD,
 			PriceStatus:          priceStatus,
-			PriceDelta:           USDFromCents(priceDelta),
+			PriceDelta:           priceDeltaUSD,
 			PriceDeltaBps:        priceDeltaBps,
-			EstimatedAnnualCost:  USDFromCents(estAnnualCents),
-			AnnualizedPriceDelta: USDFromCents(annualCreepCents),
+			EstimatedAnnualCost:  estAnnualUSD,
+			AnnualizedPriceDelta: annualCreepUSD,
 			NextExpectedDate:     nextExpectedRecurringDate(latest.date, spec.name),
 			ScheduledEntryID:     scheduledEntryID,
 			FITIDs:               fitIDs,
 		})
+	}
+
+	totalAnnualUSD, err := bigToUSD(totalAnnualBig, "totalAnnualizedCost")
+	if err != nil {
+		return DetectRecurringChargesReport{}, err
+	}
+	totalCreepUSD, err := bigToUSD(totalCreepBig, "totalAnnualizedCreep")
+	if err != nil {
+		return DetectRecurringChargesReport{}, err
 	}
 
 	// Deterministic candidate sort order:
@@ -566,7 +679,7 @@ func detectRecurringChargesWithPlan(
 		if c := cmp.Compare(b.EstimatedAnnualCost.Cents(), a.EstimatedAnnualCost.Cents()); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(absInt64(b.AnnualizedPriceDelta.Cents()), absInt64(a.AnnualizedPriceDelta.Cents())); c != 0 {
+		if c := cmp.Compare(absUint64(b.AnnualizedPriceDelta.Cents()), absUint64(a.AnnualizedPriceDelta.Cents())); c != 0 {
 			return c
 		}
 		if c := cmp.Compare(strings.ToLower(a.Merchant), strings.ToLower(b.Merchant)); c != 0 {
@@ -575,8 +688,8 @@ func detectRecurringChargesWithPlan(
 		return cmp.Compare(a.Destination, b.Destination)
 	})
 
-	report.TotalAnnualizedCost = USDFromCents(totalAnnualCents)
-	report.TotalAnnualizedCreep = USDFromCents(totalCreepCents)
+	report.TotalAnnualizedCost = totalAnnualUSD
+	report.TotalAnnualizedCreep = totalCreepUSD
 
 	spanDays, ok := billDateDiffDays(latestWindowDate, earliestWindowDate)
 	if len(report.Candidates) == 0 && (!ok || spanDays < minRecurringHistorySpanDays) {

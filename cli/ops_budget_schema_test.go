@@ -71,6 +71,8 @@ func runBudgetOperationContracts(h *contractHarness) {
 	if len(bvMulti["unmatchedRecurring"].([]any)) != 1 || len(bvMulti["priceDrift"].([]any)) != 1 {
 		t.Fatalf("expected non-empty unmatchedRecurring and priceDrift, got %v", bvMulti)
 	}
+	h.run("detect-recurring-charges", h.examples["detect-recurring-charges"])
+	h.run("detect-recurring-charges", object{"asOf": "", "destination": ""})
 	h.run("void-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "revision": bvPost["revision"]})
 	h.run("void-manual-posting", object{"id": "bv-net-pay-mar", "destination": "checking", "revision": bvPost2["revision"]})
 	h.run("void-manual-posting", object{"id": "bv-sub-feb", "destination": "checking", "revision": bvSub1["revision"]})

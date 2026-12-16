@@ -45,9 +45,18 @@ func detectRecurringChargesSchema(root schema, request bool) {
 	}
 
 	if request {
-		fields["asOf"] = schema{"type": "string", "format": "date"}
+		fields["asOf"] = schema{
+			"oneOf": []schema{
+				{"type": "string", "const": ""},
+				{
+					"type":    "string",
+					"format":  "date",
+					"pattern": `^(19|20|21)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`,
+				},
+			},
+		}
 		fields["lookbackMonths"] = schema{"type": "integer", "minimum": 2, "maximum": 36}
-		fields["destination"] = schema{"type": "string", "minLength": 1, "pattern": `^\S(.*\S)?$`}
+		fields["destination"] = schema{"type": "string", "pattern": `^(\S(.*\S)?)?$`}
 		fields["includeScheduled"] = schema{"type": "boolean"}
 		return
 	}

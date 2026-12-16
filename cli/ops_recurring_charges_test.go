@@ -138,21 +138,61 @@ func TestDetectRecurringChargesOperationCatalogSchemaAndE2E(t *testing.T) {
 		t.Fatalf("unexpected live CLI report: %+v", report)
 	}
 
-	// 4. Negative request schema assertions.
+	// 4. Schema and dispatcher parity assertions (empty defaults, 1900-2199 date range, invalid inputs).
 	type object = map[string]any
+	validRequests := []struct {
+		name string
+		body object
+	}{
+		{"empty object", object{}},
+		{"explicit empty destination", object{"destination": ""}},
+		{"explicit empty asOf", object{"asOf": ""}},
+		{"explicit empty asOf and destination", object{"asOf": "", "destination": ""}},
+		{"min supported asOf", object{"asOf": "1900-01-01"}},
+		{"max supported asOf", object{"asOf": "2199-12-31"}},
+		{"populated filters", object{"asOf": "2026-03-31", "lookbackMonths": 15, "destination": "checking", "includeScheduled": false}},
+	}
+	for _, tc := range validRequests {
+		raw, err := json.Marshal(tc.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reqSchema.Validate(decodeAnyJSON(t, raw)); err != nil {
+			t.Errorf("requestSchema rejected valid request (%s): %v (body=%s)", tc.name, err, string(raw))
+		}
+		resRaw := mustCommand(t, cfg, db, string(raw), "ops", "detect-recurring-charges")
+		if err := resSchema.Validate(decodeAnyJSON(t, resRaw)); err != nil {
+			t.Errorf("resultSchema rejected live response for (%s): %v (raw=%s)", tc.name, err, string(resRaw))
+		}
+	}
+
 	invalidRequests := []struct {
 		name string
 		body object
 	}{
+		{"asOf year 1800", object{"asOf": "1800-01-01"}},
+		{"asOf year 1899", object{"asOf": "1899-12-31"}},
+		{"asOf year 2200", object{"asOf": "2200-01-01"}},
+		{"asOf invalid text", object{"asOf": "bad"}},
+		{"asOf invalid month", object{"asOf": "2026-13-01"}},
 		{"lookbackMonths below 2", object{"lookbackMonths": 1}},
 		{"lookbackMonths above 36", object{"lookbackMonths": 37}},
+		{"destination whitespace only", object{"destination": " "}},
 		{"destination leading whitespace", object{"destination": " checking"}},
 		{"destination trailing whitespace", object{"destination": "checking "}},
 		{"unknown property", object{"unexpected": true}},
 	}
 	for _, tc := range invalidRequests {
-		if err := reqSchema.Validate(tc.body); err == nil {
-			t.Errorf("requestSchema accepted invalid request (%s): %+v", tc.name, tc.body)
+		raw, err := json.Marshal(tc.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reqSchema.Validate(decodeAnyJSON(t, raw)); err == nil {
+			t.Errorf("requestSchema accepted invalid request (%s): %s", tc.name, string(raw))
+		}
+		res, err := command(t, cfg, db, string(raw), "ops", "detect-recurring-charges")
+		if err == nil || res.Error == nil || res.Error.Code != "invalid_input" {
+			t.Errorf("dispatcher accepted or returned non-invalid_input for (%s): res=%+v err=%v", tc.name, res, err)
 		}
 	}
 
