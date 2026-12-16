@@ -1,3 +1,6 @@
+# Repo-local red-main circuit-breaker watchdog, offline drill, and dry-run diagnostics.
+# Live factory scheduling, dispatch, and stage transitions are owned exclusively by
+# KameronKales/home-assistant-k3s/factory (K3s controller on pi1).
 name: Factory control plane
 
 on:
