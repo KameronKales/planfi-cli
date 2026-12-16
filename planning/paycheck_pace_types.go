@@ -702,6 +702,9 @@ func validatePaycheckPaceRequest(req PaycheckPaceRequest, limits specialist.Payc
 			if err := validatePaycheckPriorEmployerInput(i, earner.PriorEmployer); err != nil {
 				return 0, err
 			}
+			if earner.HSA == nil && (earner.PriorEmployer.YTDHSAEmployee.Cents() > 0 || earner.PriorEmployer.YTDHSAEmployer.Cents() > 0) {
+				return 0, earnerErr("hsa", errors.New("hsa coverage and eligibleMonths are required when priorEmployer declares HSA contributions"))
+			}
 		}
 	}
 
