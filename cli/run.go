@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	engine "github.com/KameronKales/planfi-cli"
-	"github.com/KameronKales/planfi-cli/docs"
 	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
@@ -234,7 +233,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 	case "ops":
 		return operations(ctx, o.path, rest, in, out)
 	case "guide":
-		return docs.Show(rest, out)
+		return runGuide(o.mode == cli.JSON, rest, out)
 	case "demo":
 		if len(rest) > 0 && rest[0] == "budget" {
 			return budget.Demo(rest[1:], out, o.mode == cli.JSON)
@@ -286,7 +285,7 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 	case "invest", "budget", "ops":
 		return dispatch(ctx, o, append([]string{group, "help"}, args[1:]...), in, out)
 	case "guide":
-		return docs.Show(args[1:], out)
+		return runGuide(o.mode == cli.JSON, args[1:], out)
 	case "data":
 		if len(args) == 2 && args[1] == "exchange-rates" {
 			_, err := io.WriteString(out, exchangeRateHelp)

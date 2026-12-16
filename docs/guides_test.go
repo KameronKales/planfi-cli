@@ -2,9 +2,11 @@ package docs
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestListAndReadGuides(t *testing.T) {
@@ -20,8 +22,11 @@ func TestListAndReadGuides(t *testing.T) {
 	}
 
 	for _, item := range guideList {
-		if strings.Contains(item.Title, "\r") {
-			t.Fatalf("guide %q title contains CR: %q", item.Topic, item.Title)
+		if item.Topic == "README" {
+			t.Fatalf("List(false) exposed raw README topic")
+		}
+		if item.Title == "" || strings.HasPrefix(item.Title, "# ") || strings.Contains(item.Title, "\r") {
+			t.Fatalf("guide %q has malformed title %q", item.Topic, item.Title)
 		}
 		doc, err := Read(item.Topic, false)
 		if err != nil {
@@ -35,7 +40,6 @@ func TestListAndReadGuides(t *testing.T) {
 		}
 	}
 
-	// Spot-check specific guides required by AC-1.
 	for _, topic := range []string{"start", "integration"} {
 		doc, err := Read(topic, false)
 		if err != nil {
@@ -58,8 +62,8 @@ func TestListAndReadExamples(t *testing.T) {
 
 	sawDatedHousehold := false
 	for _, item := range exampleList {
-		if strings.Contains(item.Title, "\r") {
-			t.Fatalf("example %q title contains CR: %q", item.Topic, item.Title)
+		if item.Title == "" || strings.HasPrefix(item.Title, "# ") || strings.Contains(item.Title, "\r") {
+			t.Fatalf("example %q has malformed title %q", item.Topic, item.Title)
 		}
 		if item.Topic == "dated-household" {
 			sawDatedHousehold = true
@@ -80,46 +84,6 @@ func TestListAndReadExamples(t *testing.T) {
 	}
 }
 
-func TestReadInvalidAndNotFoundTopics(t *testing.T) {
-	invalidCases := []struct {
-		topic   string
-		example bool
-	}{
-		{topic: "", example: false},
-		{topic: "   ", example: false},
-		{topic: " start ", example: false},
-		{topic: "../AGENTS", example: false},
-		{topic: "walkthroughs/dated-household", example: false},
-		{topic: `a\b`, example: false},
-		{topic: ".", example: false},
-		{topic: "..", example: true},
-	}
-	for _, tc := range invalidCases {
-		_, err := Read(tc.topic, tc.example)
-		if !errors.Is(err, ErrInvalidTopic) {
-			t.Fatalf("Read(%q, %v) err = %v, want ErrInvalidTopic", tc.topic, tc.example, err)
-		}
-	}
-
-	notFoundCases := []struct {
-		topic   string
-		example bool
-	}{
-		{topic: "README", example: false},
-		{topic: "no-such-guide", example: false},
-		{topic: "operations.md", example: false},
-		{topic: "operations", example: true},
-		{topic: "start", example: true},
-		{topic: "dated-household", example: false},
-	}
-	for _, tc := range notFoundCases {
-		_, err := Read(tc.topic, tc.example)
-		if !errors.Is(err, ErrGuideNotFound) {
-			t.Fatalf("Read(%q, %v) err = %v, want ErrGuideNotFound", tc.topic, tc.example, err)
-		}
-	}
-}
-
 func TestGuideTitleCRLFSafe(t *testing.T) {
 	got := guideTitle([]byte("# Your first session\r\n\r\nBody text\r\n"))
 	if got != "Your first session" {
@@ -127,36 +91,280 @@ func TestGuideTitleCRLFSafe(t *testing.T) {
 	}
 }
 
-func TestShowPreservesPlainTextBehavior(t *testing.T) {
+func TestGuideShowAlignment(t *testing.T) {
+	checkAlignment := func(t *testing.T, args []string, expected []GuideInfo) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := Show(args, &buf); err != nil {
+			t.Fatalf("Show(%v): %v", args, err)
+		}
+		maxWidth := 0
+		for _, g := range expected {
+			if w := utf8.RuneCountInString(g.Topic); w > maxWidth {
+				maxWidth = w
+			}
+		}
+		wantTitleCol := maxWidth + 4
+
+		var rows []string
+		for _, line := range strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n") {
+			if strings.HasPrefix(line, "  ") {
+				rows = append(rows, line)
+			}
+		}
+		if len(rows) != len(expected) {
+			t.Fatalf("Show(%v) row count = %d, want %d", args, len(rows), len(expected))
+		}
+		for i, line := range rows {
+			g := expected[i]
+			prefix := "  " + g.Topic
+			if !strings.HasPrefix(line, prefix) {
+				t.Fatalf("row %d = %q, want prefix %q", i, line, prefix)
+			}
+			// Check at least 2 spaces between topic and title and exact title column.
+			titleCol := strings.Index(line[len(prefix):], g.Title)
+			if titleCol < 2 {
+				t.Fatalf("row %d (%s) has <2 spaces before title: %q", i, g.Topic, line)
+			}
+			actualCol := utf8.RuneCountInString(line[:len(prefix)+titleCol])
+			if actualCol != wantTitleCol {
+				t.Fatalf("row %d (%s) title starts at column %d, want %d: %q", i, g.Topic, actualCol, wantTitleCol, line)
+			}
+		}
+	}
+
+	allGuides, err := List(false)
+	if err != nil {
+		t.Fatalf("List(false): %v", err)
+	}
+	checkAlignment(t, nil, allGuides)
+
+	allExamples, err := List(true)
+	if err != nil {
+		t.Fatalf("List(true): %v", err)
+	}
+	checkAlignment(t, []string{"example"}, allExamples)
+
+	filtered529, err := Search("529", false)
+	if err != nil {
+		t.Fatalf("Search(529): %v", err)
+	}
+	if len(filtered529) == 0 {
+		t.Fatalf("Search(529) returned empty")
+	}
+	checkAlignment(t, []string{"-search", "529"}, filtered529)
+}
+
+func TestGuideSearch(t *testing.T) {
+	lower, err := Search("wash sale", false)
+	if err != nil {
+		t.Fatalf("Search(wash sale): %v", err)
+	}
+	upper, err := Search("WASH SALE", false)
+	if err != nil {
+		t.Fatalf("Search(WASH SALE): %v", err)
+	}
+	if len(lower) == 0 || len(lower) != len(upper) {
+		t.Fatalf("case-insensitive search mismatch: lower=%d upper=%d", len(lower), len(upper))
+	}
+	for i := range lower {
+		if lower[i] != upper[i] {
+			t.Fatalf("search order mismatch at %d: %+v vs %+v", i, lower[i], upper[i])
+		}
+	}
+	hasTopic := func(items []GuideInfo, topic string) bool {
+		for _, g := range items {
+			if g.Topic == topic {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasTopic(lower, "invest") || !hasTopic(lower, "invest-brokerage") {
+		t.Fatalf("Search(wash sale) missing invest or invest-brokerage: %+v", lower)
+	}
+
+	startMatches, err := Search("start", false)
+	if err != nil {
+		t.Fatalf("Search(start): %v", err)
+	}
+	if !hasTopic(startMatches, "start") {
+		t.Fatalf("Search(start) missing canonical start topic")
+	}
+
+	ex529, err := Search("529", true)
+	if err != nil {
+		t.Fatalf("Search(529, true): %v", err)
+	}
+	if !hasTopic(ex529, "529-rollover-window") {
+		t.Fatalf("Search(529, true) missing 529-rollover-window")
+	}
+	if hasTopic(ex529, "operations") {
+		t.Fatalf("Search(529, true) included non-walkthrough guide")
+	}
+
+	allGuides, err := List(false)
+	if err != nil {
+		t.Fatalf("List(false): %v", err)
+	}
+	for _, q := range []string{"", "   "} {
+		got, err := Search(q, false)
+		if err != nil {
+			t.Fatalf("Search(%q): %v", q, err)
+		}
+		if len(got) != len(allGuides) {
+			t.Fatalf("Search(%q) len = %d, want %d", q, len(got), len(allGuides))
+		}
+	}
+
+	none, err := Search("zzznomatch999", false)
+	if err != nil {
+		t.Fatalf("Search(zzznomatch999): %v", err)
+	}
+	if none == nil || len(none) != 0 {
+		t.Fatalf("Search(zzznomatch999) = %#v, want non-nil empty slice", none)
+	}
+
 	var buf bytes.Buffer
-	if err := Show(nil, &buf); err != nil {
+	if err := Show([]string{"-search", "zzznomatch999"}, &buf); err != nil {
+		t.Fatalf("Show zero-match: %v", err)
+	}
+	if got, want := buf.String(), "No guides matching \"zzznomatch999\".\n"; got != want {
+		t.Fatalf("Show zero-match = %q, want %q", got, want)
+	}
+
+	buf.Reset()
+	if err := Show([]string{"example", "-search", "zzznomatch999"}, &buf); err != nil {
+		t.Fatalf("Show example zero-match: %v", err)
+	}
+	if got, want := buf.String(), "No guide examples matching \"zzznomatch999\".\n"; got != want {
+		t.Fatalf("Show example zero-match = %q, want %q", got, want)
+	}
+}
+
+func TestGuideReadAndShowParity(t *testing.T) {
+	var indexBuf bytes.Buffer
+	if err := Show(nil, &indexBuf); err != nil {
 		t.Fatalf("Show(nil) failed: %v", err)
 	}
-	if !strings.Contains(buf.String(), "Usage: planfi guide TOPIC") || !strings.Contains(buf.String(), "start") {
-		t.Fatalf("unexpected Show(nil) output: %s", buf.String())
+	if !strings.Contains(indexBuf.String(), "Usage: planfi guide [-search TEXT] | planfi guide TOPIC") || !strings.Contains(indexBuf.String(), "start") {
+		t.Fatalf("unexpected Show(nil) output: %s", indexBuf.String())
 	}
 
-	buf.Reset()
-	if err := Show([]string{"start"}, &buf); err != nil {
-		t.Fatalf("Show([start]) failed: %v", err)
+	cases := []struct {
+		name    string
+		topic   string
+		example bool
+		args    []string
+		kind    string
+	}{
+		{"start", "start", false, []string{"start"}, "guide"},
+		{"operations", "operations", false, []string{"operations"}, "guide"},
+		{"dated-household", "dated-household", true, []string{"example", "dated-household"}, "example"},
 	}
-	doc, err := Read("start", false)
-	if err != nil {
-		t.Fatalf("Read(start, false) failed: %v", err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := Read(tc.topic, tc.example)
+			if err != nil {
+				t.Fatalf("Read(%q, %v): %v", tc.topic, tc.example, err)
+			}
+			if doc.Kind != tc.kind || doc.Topic != tc.topic || doc.Title == "" || doc.Markdown == "" {
+				t.Fatalf("unexpected doc metadata: %+v", doc)
+			}
+			var plain bytes.Buffer
+			if err := Show(tc.args, &plain); err != nil {
+				t.Fatalf("Show(%v): %v", tc.args, err)
+			}
+			if plain.String() != doc.Markdown {
+				t.Fatalf("plain Show output differs from Read Markdown")
+			}
+
+			var rawJSON bytes.Buffer
+			if err := ShowJSON(tc.args, &rawJSON); err != nil {
+				t.Fatalf("ShowJSON(%v): %v", tc.args, err)
+			}
+			var decoded GuideDocument
+			if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+				t.Fatalf("unmarshal ShowJSON: %v", err)
+			}
+			if decoded != doc {
+				t.Fatalf("ShowJSON decoded %+v != Read %+v", decoded, doc)
+			}
+		})
 	}
-	if buf.String() != doc.Markdown {
-		t.Fatal("Show([start]) output did not match Read(start, false).Markdown")
+}
+
+func TestGuideErrors(t *testing.T) {
+	notFoundCases := []struct {
+		topic   string
+		example bool
+	}{
+		{"nonexistent-topic-xyz", false},
+		{"nonexistent-example-xyz", true},
+		{"no-such-guide", false},
+		{"operations.md", false},
+		{"dated-household", false},
+		{"operations", true},
+		{"start", true},
+		{"README", false},
+	}
+	for _, tc := range notFoundCases {
+		_, err := Read(tc.topic, tc.example)
+		if !errors.Is(err, ErrGuideNotFound) {
+			t.Fatalf("Read(%q, %v) err = %v, want ErrGuideNotFound", tc.topic, tc.example, err)
+		}
 	}
 
-	buf.Reset()
-	if err := Show([]string{"example", "dated-household"}, &buf); err != nil {
-		t.Fatalf("Show([example dated-household]) failed: %v", err)
+	invalidTopicCases := []struct {
+		topic   string
+		example bool
+	}{
+		{"", false},
+		{"   ", false},
+		{".", false},
+		{"..", true},
+		{"../AGENTS", false},
+		{"../README", false},
+		{"walkthroughs/forecast", false},
+		{"walkthroughs/dated-household", false},
+		{`a\b`, false},
+		{" start", false},
+		{"start ", false},
+		{" start ", false},
 	}
-	exDoc, err := Read("dated-household", true)
-	if err != nil {
-		t.Fatalf("Read(dated-household, true) failed: %v", err)
+	for _, tc := range invalidTopicCases {
+		_, err := Read(tc.topic, tc.example)
+		if !errors.Is(err, ErrInvalidTopic) {
+			t.Fatalf("Read(%q, %v) err = %v, want ErrInvalidTopic", tc.topic, tc.example, err)
+		}
 	}
-	if buf.String() != exDoc.Markdown {
-		t.Fatal("Show([example dated-household]) output did not match Read(dated-household, true).Markdown")
+
+	invalidArgCases := [][]string{
+		{"-bogus"},
+		{"-search"},
+		{"-search", "529", "operations"},
+		{"example", "-search", "529", "dated-household"},
+		{"a", "b"},
+		{"example", "a", "b"},
+	}
+	for _, args := range invalidArgCases {
+		var buf bytes.Buffer
+		if err := Show(args, &buf); !errors.Is(err, ErrInvalidArgs) {
+			t.Fatalf("Show(%v) err = %v, want ErrInvalidArgs", args, err)
+		}
+		buf.Reset()
+		if err := ShowJSON(args, &buf); !errors.Is(err, ErrInvalidArgs) {
+			t.Fatalf("ShowJSON(%v) err = %v, want ErrInvalidArgs", args, err)
+		}
+	}
+}
+
+func TestGuideShowJSONEmptyArray(t *testing.T) {
+	var buf bytes.Buffer
+	if err := ShowJSON([]string{"-search", "zzznomatch999"}, &buf); err != nil {
+		t.Fatalf("ShowJSON zero-match: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"guides":[]`) {
+		t.Fatalf("ShowJSON zero-match = %s, want literal []", buf.String())
 	}
 }
