@@ -19,17 +19,20 @@ Route every ticket through the smallest required set of skills before implementa
 | Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
 
-## Executable control plane
+## Control plane ownership (Single Source of Truth)
 
-Use the deterministic Go control plane (`cmd/factory-control`, backed by `internal/factorycontrol`) as the source of truth for queue selection, 60/20/20 work-mix ratios, domain WIP and contention locks, resume-in-place prioritization, retry caps, Prometheus telemetry, and circuit-breaker state:
+Live scheduling, queue selection, parent-capability `DependsOn` gating, concurrency caps, review backpressure, and model-pool cooldowns are owned **exclusively** by the K3s controller in `KameronKales/home-assistant-k3s/factory/`. Do not duplicate live scheduling rules here.
+
+`planfi-cli`'s `cmd/factory-control` (backed by `internal/factorycontrol`) is the **repo-local deterministic validator and worker utility** for:
+- `validate-decomposition` and `validate-completeness` (used by `planfi-capability-decomposer` and `planfi-capability-verifier`)
+- `brief` (bounded failure handoff summaries used by `planfi-ship-work` on retries)
+- `drill` (red-main circuit-breaker verification in `.github/workflows/factory-control.yml`)
+- `plan` / `status` / `migrate` (read-only offline diagnostics and CI red-main watchdog)
 
 ```sh
-go run ./cmd/factory-control plan --repo KameronKales/planfi-cli --enable-capabilities
-go run ./cmd/factory-control status --repo KameronKales/planfi-cli --enable-capabilities --prometheus
 go run ./cmd/factory-control brief --repo KameronKales/planfi-cli --issue <N> --format markdown
 go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json>
 go run ./cmd/factory-control validate-completeness --fixture <snapshot.json> --issue <N> --report <report.json> --head-sha <SHA>
-go run ./cmd/factory-control migrate --repo KameronKales/planfi-cli
 go run ./cmd/factory-control drill
 ```
 

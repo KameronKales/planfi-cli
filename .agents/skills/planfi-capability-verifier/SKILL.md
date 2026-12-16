@@ -5,7 +5,7 @@ description: Independently verify that a decomposed PlanFi parent capability is 
 
 # Verify aggregate PlanFi capability completeness
 
-Run this skill only when all required child slices of a parent capability have merged and `factory-control plan --enable-capabilities` selects `verify_capability`. Never declare a capability complete solely because all child tickets are closed.
+Run this skill only when all required child slices of a parent capability have merged and the live Factory scheduler (`KameronKales/home-assistant-k3s/factory`) dispatches `stage:verify`. Never declare a capability complete solely because all child tickets are closed.
 
 ## Independent verification
 

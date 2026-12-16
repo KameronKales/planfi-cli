@@ -363,7 +363,8 @@ func writeJSONOutput(v any, outputPath string, stdout, stderr io.Writer, exitCod
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-decomposition|validate-completeness|migrate> [flags]
 
-Deterministic control plane for the PlanFi autonomous software factory.
+Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
+Live K3s scheduling, dispatch, concurrency, and pool management are owned by KameronKales/home-assistant-k3s/factory.
 
 Commands:
   status                  Evaluate current circuit-breaker, work-mix, WIP, capability and telemetry state
