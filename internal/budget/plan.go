@@ -189,6 +189,17 @@ func dueDates(e Entry, lo, hi time.Time) []time.Time {
 	eachOccurrence(e, lo, hi, func(_, posted time.Time) { results = append(results, posted) })
 	return results
 }
+
+// ScheduledEvents returns scheduled occurrences for e whose posted dates fall
+// in [lo, hi], with any monthly bill overrides applied, sorted chronologically.
+func ScheduledEvents(e SavedEntry, lo, hi time.Time) []Event {
+	var events []Event
+	eachOccurrence(e.Entry, lo, hi, func(nominal, posted time.Time) {
+		events = append(events, e.scheduledEvent(nominal, posted))
+	})
+	sort.SliceStable(events, func(i, j int) bool { return events[i].Date < events[j].Date })
+	return events
+}
 func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.Time)) {
 	first, _ := date(e.Start)
 	add := func(nominal time.Time) {

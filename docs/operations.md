@@ -274,6 +274,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `save-entry` | `entry` (optional `revision`) | `h.SaveEntry(ctx, entry, revision)` | Write revision |
 | `set-bill-override` | `id`, `month`, `revision`, and either `amount` or `clear: true` | `h.SetBillOverride(ctx, planning.BillOverrideRequest{…})` | Write revision |
 | `set-opening-cash` | `date`, `amount` (optional `revision`) | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
+| `sinking-fund-targets` | `date` (optional `horizonMonths`) | `h.SinkingFundTargets(ctx, planning.SinkingFundTargetsRequest{…})` | Read-only steady-state and catch-up monthly sinking-fund accruals, shared-category reserve allocation, and cash-flow shock alerts for quarterly/annual bills. [Worked example](operations-budget.md#track-non-monthly-bill-sinking-fund-targets) |
 | `upcoming-card-statements` | `paymentMonth` | `h.UpcomingCardStatements(ctx, paymentMonth)` | Statement close date, payment date and booking status for each saved card. [Worked example](budget.md#check-when-card-statements-close) |
 
 ### Bank Statements and Reconciliation

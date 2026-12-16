@@ -887,6 +887,7 @@ docs/walkthroughs/sweep-quote-readiness.md
 docs/walkthroughs/sweep-quote-limits.md
 docs/walkthroughs/month-end-sweep-review.md
 docs/walkthroughs/monthly-envelope-funding.md
+docs/walkthroughs/sinking-fund-targets.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1172,3 +1173,7 @@ planning/recurring_charges.go
 planning/recurring_charges_test.go
 cli/ops_recurring_charges.go
 cli/ops_recurring_charges_test.go
+planning/sinking_funds.go
+planning/sinking_funds_test.go
+cli/ops_sinking_funds.go
+cli/ops_sinking_funds_test.go

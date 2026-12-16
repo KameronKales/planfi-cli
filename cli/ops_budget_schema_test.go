@@ -73,6 +73,13 @@ func runBudgetOperationContracts(h *contractHarness) {
 	}
 	h.run("detect-recurring-charges", h.examples["detect-recurring-charges"])
 	h.run("detect-recurring-charges", object{"asOf": "", "destination": ""})
+	sfBill := h.run("save-entry", object{"entry": object{"id": "sf-auto-ins", "name": "Auto Insurance", "kind": "expense", "category": "insurance", "frequency": "annual", "startDate": "2024-07-01", "amount": object{"currency": "USD", "amount": "1200.00"}}}).(object)
+	sfRes := h.run("sinking-fund-targets", object{"date": "2024-02-01", "horizonMonths": 12}).(object)
+	if sfRes["completeness"] != "complete" || len(sfRes["items"].([]any)) != 1 {
+		t.Fatalf("unexpected sinking-fund-targets contract: %+v", sfRes)
+	}
+	h.run("sinking-fund-targets", h.examples["sinking-fund-targets"])
+	h.run("delete-entry", object{"id": "sf-auto-ins", "revision": sfBill["revision"]})
 	h.run("void-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "revision": bvPost["revision"]})
 	h.run("void-manual-posting", object{"id": "bv-net-pay-mar", "destination": "checking", "revision": bvPost2["revision"]})
 	h.run("void-manual-posting", object{"id": "bv-sub-feb", "destination": "checking", "revision": bvSub1["revision"]})
