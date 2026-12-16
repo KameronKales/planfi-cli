@@ -26,6 +26,9 @@ func runEnvelopesOperationContracts(h *contractHarness) {
 	h.run("category-spending-plan", object{"month": "2024-02", "category": "repairs"})
 	h.run("category-envelopes", object{"date": "2024-02-01"})
 
+	fundingPreview := h.run("preview-envelope-funding", object{"date": "2024-02-01", "priorities": []string{"repairs"}}).(object)
+	h.run("apply-envelope-funding", object{"date": "2024-02-01", "priorities": []string{"repairs"}, "expectedRevisions": fundingPreview["targetRevisions"]})
+
 	tempTarget := h.run("save-category-spending-target", object{"month": "2026-08", "category": "misc", "target": usd}).(object)
 	h.run("delete-category-spending-target", object{"month": "2026-08", "category": "misc", "revision": tempTarget["revision"]})
 }

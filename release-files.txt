@@ -81,6 +81,8 @@ cli/ops_currency.go
 cli/ops_currency_schema_test.go
 cli/ops_envelopes.go
 cli/ops_envelopes_schema_test.go
+cli/ops_envelope_funding.go
+cli/ops_envelope_funding_test.go
 cli/ops_equity_schema.go
 cli/ops_forecast.go
 cli/ops_forecast_schema_test.go
@@ -880,6 +882,7 @@ docs/walkthroughs/survivor-payoffs.md
 docs/walkthroughs/sweep-quote-readiness.md
 docs/walkthroughs/sweep-quote-limits.md
 docs/walkthroughs/month-end-sweep-review.md
+docs/walkthroughs/monthly-envelope-funding.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -923,6 +926,8 @@ examples/benchmarks/actual/envelope-priorities-observed.json
 examples/benchmarks/actual/envelope-priorities.cjs
 examples/prioritized-envelope-targets.json
 planning/envelope_priorities.go
+planning/envelope_funding.go
+planning/envelope_funding_test.go
 cmd/planfi/ecb_rates_test.go
 cmd/planfi/native_valuation_test.go
 cmd/planfi/household_currency_test.go

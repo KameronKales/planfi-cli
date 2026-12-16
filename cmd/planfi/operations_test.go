@@ -3116,3 +3116,76 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	}
 	assertJSONEqual("final household-state Go vs CLI", goFinalRaw, finalCLIRaw)
 }
+
+func TestEnvelopeFundingOperationsWire(t *testing.T) {
+	ctx := t.Context()
+	c := isolatedCLI(t)
+	db := os.Getenv("PLANFI_DB")
+
+	operationResult(t, c, `{"date":"2026-04-01","amount":{"currency":"USD","amount":"2000.00"}}`, "ops", "set-opening-cash")
+	operationResult(t, c, `{"month":"2026-04","category":"rent","target":{"currency":"USD","amount":"1000.00"}}`, "ops", "save-category-spending-target")
+	operationResult(t, c, `{"month":"2026-04","category":"groceries","target":{"currency":"USD","amount":"425.50"}}`, "ops", "save-category-spending-target")
+	operationResult(t, c, `{"month":"2026-04","category":"utilities","target":{"currency":"USD","amount":"149.75"}}`, "ops", "save-category-spending-target")
+	operationResult(t, c, `{"month":"2026-04","category":"dining","target":{"currency":"USD","amount":"120.25"}}`, "ops", "save-category-spending-target")
+	operationResult(t, c, `{"month":"2026-04","category":"transit","target":{"currency":"USD","amount":"80.00"}}`, "ops", "save-category-spending-target")
+
+	prevRaw := operationResult(t, c, `{"date":"2026-04-01","priorities":["rent","groceries"]}`, "ops", "preview-envelope-funding")
+	var cliPrev planning.EnvelopeFundingResult
+	if err := json.Unmarshal(prevRaw, &cliPrev); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goPrev, err := h.PreviewEnvelopeFunding(ctx, planning.EnvelopeFundingRequest{
+		Date:       "2026-04-01",
+		Priorities: []string{"rent", "groceries"},
+	})
+	_ = h.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goPrevRaw, err := json.Marshal(goPrev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(goPrevRaw) != string(prevRaw) {
+		t.Fatalf("Go vs CLI preview mismatch:\ngo =%s\ncli=%s", string(goPrevRaw), string(prevRaw))
+	}
+
+	applyReq, err := json.Marshal(planning.ApplyEnvelopeFundingRequest{
+		Date:              "2026-04-01",
+		Priorities:        []string{"rent", "groceries"},
+		ExpectedRevisions: cliPrev.TargetRevisions,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyRaw := operationResult(t, c, string(applyReq), "ops", "apply-envelope-funding")
+	var cliApplied planning.ApplyEnvelopeFundingResult
+	if err := json.Unmarshal(applyRaw, &cliApplied); err != nil {
+		t.Fatal(err)
+	}
+	if cliApplied.TotalApplied.Cents() != 177550 || cliApplied.AvailableAfter.Cents() != 22450 || len(cliApplied.Moves) != 5 {
+		t.Fatalf("unexpected CLI apply result: %+v", cliApplied)
+	}
+
+	// Re-running after full funding is a no-op.
+	noopRaw := operationResult(t, c, `{"date":"2026-04-01","priorities":["rent","groceries"]}`, "ops", "apply-envelope-funding")
+	var noop planning.ApplyEnvelopeFundingResult
+	if err := json.Unmarshal(noopRaw, &noop); err != nil {
+		t.Fatal(err)
+	}
+	if noop.TotalApplied.Cents() != 0 || len(noop.Moves) != 0 {
+		t.Fatalf("expected no-op re-run, got %+v", noop)
+	}
+
+	// Stale revision fails with revision_conflict at /expectedRevisions/groceries.
+	out, err := c.call(`{"date":"2026-04-01","expectedRevisions":{"groceries":"stale"}}`, "--json", "ops", "apply-envelope-funding")
+	var reply envelope
+	if err == nil || json.Unmarshal([]byte(out), &reply) != nil || reply.OK || reply.Error == nil || reply.Error.Code != "revision_conflict" || reply.Error.Pointer != "/expectedRevisions/groceries" {
+		t.Fatalf("expected revision_conflict at /expectedRevisions/groceries, got %s (%v)", out, err)
+	}
+}

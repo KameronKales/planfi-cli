@@ -257,6 +257,12 @@ Read each item's `requiredNow`, `proposed` and `shortfall` as this review's inst
 
 The quote leaves the Budget ledger untouched. To accept it, post each positive proposal in the returned order using `move-category-funds` with an individual retry-safe move ID. Recheck the ledger if another transaction or assignment intervenes. A new quote uses the balances and commitments recorded at that time.
 
+## Fund monthly envelopes from saved category targets
+
+To fund multiple envelopes in one atomic step from saved monthly USD category spending targets (`save-category-spending-target`), use `ops preview-envelope-funding` (read-only) and `ops apply-envelope-funding` (write), or `Household.PreviewEnvelopeFunding` and `Household.ApplyEnvelopeFunding` in Go.
+
+Each target category's monthly funding requirement is `max(0, target - (currentBalance + monthNetOutflows))`, where `monthNetOutflows` counts bank expenses/refunds, unlinked scheduled expenses, and non-transfer credit-card charges/refunds from the start of the month (or opening cash date) through `date`. Re-running on a second paycheck within the month tops up remaining underfunded categories without double-funding categories that were already funded and partially spent. Supply optional `priorities` (remaining targets follow alphabetically), `shortfallPolicy` (`"priority"` default or fail-closed `"fail"`), `batchId` (default `"fund-" + date`), and `expectedRevisions` (the `targetRevisions` map from preview). See the [monthly envelope funding walkthrough](walkthroughs/monthly-envelope-funding.md).
+
 ## Delete an entry, reconcile a month and maintain dated quotes
 
 Use `delete-entry` with the entry ID and revision from `budget-records`. Call `reconcile-month` with a completed month and an actual USD balance. The returned Budget month includes the revision for corrections. Both writes reject stale revisions. A missing entry returns `not_found`.
