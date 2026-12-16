@@ -592,6 +592,7 @@ func TestHouseholdCompareHSAStrategySavedAccountAndScenario(t *testing.T) {
 		{
 			name: "sqlite",
 			open: func(t *testing.T) *planning.Household {
+				requireSQLite(t)
 				h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "household.sqlite"))
 				if err != nil {
 					t.Fatalf("open sqlite household: %v", err)

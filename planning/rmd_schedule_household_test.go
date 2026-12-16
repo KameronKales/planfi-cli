@@ -24,6 +24,7 @@ func openRMDScheduleTestHousehold(t *testing.T, backend string) *planning.Househ
 	case "memory":
 		h, err = planning.WithStore(memory.New())
 	case "sqlite":
+		requireSQLite(t)
 		h, err = planning.Open(t.Context(), filepath.Join(t.TempDir(), "rmd.sqlite"))
 	default:
 		t.Fatalf("unknown backend %q", backend)

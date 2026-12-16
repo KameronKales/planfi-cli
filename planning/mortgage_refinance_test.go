@@ -700,6 +700,7 @@ func TestMortgageRefinanceAC3SavedReadAndStandaloneParity(t *testing.T) {
 	})
 
 	t.Run("sqlite", func(t *testing.T) {
+		requireSQLite(t)
 		h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "refi.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -1270,6 +1271,7 @@ func TestMortgageRefinanceNPVOpportunityCost(t *testing.T) {
 			runParity(t, h)
 		})
 		t.Run("sqlite", func(t *testing.T) {
+			requireSQLite(t)
 			h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "refi-npv.sqlite"))
 			if err != nil {
 				t.Fatal(err)
@@ -2201,6 +2203,7 @@ func TestMortgageRefinanceSavedDefaultsAndOverrides(t *testing.T) {
 			if backend == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "refi-defaults.sqlite"))
 			}
 			if err != nil {
@@ -2433,6 +2436,7 @@ func TestMortgageRefinanceSeasonedLoanElapsedDefaults(t *testing.T) {
 			if backend == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "refi-seasoned.sqlite"))
 			}
 			if err != nil {

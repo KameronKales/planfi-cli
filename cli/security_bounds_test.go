@@ -297,6 +297,7 @@ func TestCredentialRedactionInCLIErrorsAndReceipts(t *testing.T) {
 	})
 
 	t.Run("saved-forecast-receipt redacts environment secrets", func(t *testing.T) {
+		requireSQLite(t)
 		sqliteDB := filepath.Join(t.TempDir(), "receipt.sqlite")
 		createPayload := `{"scenario":"baseline","plan":` + samples.Plan + `}`
 		var createOut bytes.Buffer
