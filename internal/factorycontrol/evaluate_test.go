@@ -513,3 +513,40 @@ func TestIssueCommentContentionAndDomainLocks(t *testing.T) {
 		t.Fatalf("expected issue #431 blocked by comment domain/contention lock, got %+v", dec.Blocked)
 	}
 }
+
+func TestReleaseFilesManifestDoesNotGloballyLockUnrelatedDomains(t *testing.T) {
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	snap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		MainRuns:   []WorkflowRun{{ID: 1, Name: "Contributor checks", Status: "completed", Conclusion: "success", CreatedAt: base}},
+		PullRequests: []PullRequest{
+			{
+				Number:       752,
+				Title:        "chore(deps): upgrade go modules",
+				State:        "open",
+				HeadRef:      "hygiene/issue-744-upgrade-go-deps",
+				ChangedFiles: []string{"go.mod", "go.sum", "release-files.txt"},
+			},
+		},
+		Issues: []Issue{
+			{
+				Number: 757,
+				Title:  "Add 2026 paycheck statutory figures",
+				State:  "open",
+				Labels: []string{"stage:ready", "mix:feature", LabelScopeSingleSlice},
+				Body:   "Update internal/specialist/tax-rules-2026.json and verify release-files.txt with package-release.py --check-sources.",
+			},
+		},
+	}
+
+	dec, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "dispatch_issue" || dec.SelectedIssue == nil || dec.SelectedIssue.Number != 757 {
+		t.Fatalf("expected #757 to dispatch without global release-files.txt lock, got %+v", dec)
+	}
+	if len(dec.Blocked) != 0 {
+		t.Fatalf("expected no blocked issues, got %+v", dec.Blocked)
+	}
+}
