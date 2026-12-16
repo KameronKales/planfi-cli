@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-retirement-strategy", retirementStrategyContractSchema)
+}
+
 // Match the Go retirement strategy comparison operation's input modes (inline
 // household or saved scenario with optional overrides), field bounds,
 // controlled rule-basis and exclusion vocabularies, and status-dependent

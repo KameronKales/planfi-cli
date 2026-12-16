@@ -31,6 +31,16 @@ func TestBuildRepoMapDeterministicFromLiveRepo(t *testing.T) {
 		}
 	}
 
+	// Verify every indexed operation resolves to a non-empty domain/feature handler and schema file.
+	for _, op := range full.Operations {
+		if op.HandlerFile == "" || op.HandlerFile == "cli/ops.go" {
+			t.Errorf("operation %q has invalid HandlerFile %q", op.Name, op.HandlerFile)
+		}
+		if op.SchemaFile == "" || op.SchemaFile == "cli/ops_schema.go" {
+			t.Errorf("operation %q has invalid SchemaFile %q", op.Name, op.SchemaFile)
+		}
+	}
+
 	// Verify a known operation resolves with exact types and handler file.
 	found := false
 	for _, op := range full.Operations {

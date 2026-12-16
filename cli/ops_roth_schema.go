@@ -2,6 +2,10 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-roth-conversions", rothConversionContractSchema)
+}
+
 // Match the Go operation's request bounds and status-dependent result fields
 // while keeping root properties visible for compact schemas and generated clients.
 func rothConversionContractSchema(root schema, request bool) {

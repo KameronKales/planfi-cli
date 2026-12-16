@@ -2,6 +2,16 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	for _, name := range []string{"save-real-estate-property", "get-real-estate-property", "list-real-estate-properties", "archive-real-estate-property"} {
+		opName := name
+		registerOperationSchema(opName, func(root schema, request bool) {
+			realEstateContractSchema(root, opName, request)
+		})
+	}
+	registerOperationSchema("project-real-estate", projectRealEstateContractSchema)
+}
+
 const (
 	realEstateSlugPattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
 	lenderLoanSlugPattern = `^[a-z0-9][a-z0-9-]{0,63}$`

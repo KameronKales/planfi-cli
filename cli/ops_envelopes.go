@@ -7,6 +7,18 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+func init() {
+	registerOperation(operation[planning.EnvelopePrioritiesRequest, planning.EnvelopePrioritiesResult]("envelopes", "quote-envelope-priorities", "Split available household cash across dated envelope targets in the supplied priority order.", "read"))
+	registerOperation(operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("envelopes", "quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"))
+	registerOperation(operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("envelopes", "save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"))
+	registerOperation(operation[planning.DeleteCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("envelopes", "delete-category-spending-target", "Delete a monthly category spending target at its observed revision.", "write"))
+	registerOperation(operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("envelopes", "category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"))
+	registerOperation(operation[planning.EnvelopeRequest, planning.EnvelopeReport]("envelopes", "category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"))
+	registerOperation(operation[planning.CategoryMove, planning.EnvelopeReport]("envelopes", "move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"))
+	registerOperation(operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("envelopes", "category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"))
+	registerOperationDispatcher(dispatchEnvelopeOp)
+}
+
 func dispatchEnvelopeOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
 	case "quote-envelope-priorities":

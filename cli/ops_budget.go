@@ -8,6 +8,25 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+func init() {
+	registerOperation(operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget", "budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"))
+	registerOperation(operation[planning.BillVarianceRequest, planning.BillVarianceReport]("budget", "bill-variance", "Compare scheduled Budget bills against matched actual bank postings over one or more months, detecting unmatched recurring debits and price drift.", "read"))
+	registerOperation(operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"))
+	registerOperation(operation[struct{}, planning.BudgetRecords]("budget", "list-budget-records", "Read opening cash, scheduled entries and their revisions.", "read"))
+	registerOperation(deprecatedOperation[struct{}, planning.BudgetRecords]("budget", "budget-records", "list-budget-records", "Read opening cash, scheduled entries and their revisions.", "read"))
+	registerOperation(operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("budget", "investable-surplus", "Quote a one-time transfer to a named brokerage through a chosen date, optionally capped by a funding account with the first feasible date for a target.", "read"))
+	registerOperation(operation[planning.SpendingChoicesRequest, planning.SpendingChoicesResult]("budget", "compare-retirement-spending", "Compare annual spending options against every monthly cash reserve and spending requirement of one saved household scenario.", "read"))
+	registerOperation(operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("budget", "retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"))
+	registerOperation(operation[planning.AccountCashRequest, planning.AccountCashForecast]("budget", "project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"))
+	registerOperation(operation[planning.CashCalendarRequest, planning.CashCalendar]("budget", "project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"))
+	registerOperation(operation[deleteEntryRequest, deletedEntry]("budget", "delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"))
+	registerOperation(operation[reconcileMonthRequest, planning.BudgetMonth]("budget", "reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"))
+	registerOperation(operation[entryRequest, revisionReceipt]("budget", "save-entry", "Create or revise a scheduled Budget entry.", "write"))
+	registerOperation(operation[planning.BillOverrideRequest, revisionReceipt]("budget", "set-bill-override", "Replace or clear one month's amount for a recurring direct-cash Budget bill.", "write"))
+	registerOperation(operation[cashRequest, revisionReceipt]("budget", "set-opening-cash", "Create or revise dated opening cash.", "write"))
+	registerOperationDispatcher(dispatchBudgetOp)
+}
+
 type cashRequest struct {
 	Date     string            `json:"date"`
 	Amount   planning.USD      `json:"amount"`

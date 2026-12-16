@@ -573,3 +573,62 @@ func TestUniformRevisionSchemaType(t *testing.T) {
 		t.Fatalf("expected at least 5 *Revisions map properties checked across catalog, checked %d", revisionsMapsChecked)
 	}
 }
+
+func TestRegisterOperationSchemaDuplicatePanics(t *testing.T) {
+	const testKey = "__test-duplicate-schema-op__"
+	delete(customOperationSchemas, testKey)
+	defer delete(customOperationSchemas, testKey)
+
+	// Empty name and nil function must be safe no-ops.
+	registerOperationSchema("", func(schema, bool) {})
+	registerOperationSchema(testKey, nil)
+	if _, exists := customOperationSchemas[testKey]; exists {
+		t.Fatalf("nil schema refiner should not register %q", testKey)
+	}
+
+	registerOperationSchema(testKey, func(schema, bool) {})
+
+	var panicked any
+	func() {
+		defer func() {
+			panicked = recover()
+		}()
+		registerOperationSchema(testKey, func(schema, bool) {})
+	}()
+	if panicked == nil {
+		t.Fatalf("expected duplicate registerOperationSchema(%q) to panic", testKey)
+	}
+	if msg, ok := panicked.(string); !ok || !strings.Contains(msg, testKey) {
+		t.Fatalf("unexpected panic value: %#v", panicked)
+	}
+}
+
+func TestPlanRefNotMutatedByForecastSchema(t *testing.T) {
+	wantPlanRef := schema{"$ref": "#/$defs/Plan"}
+	for _, opName := range []string{"forecast", "forecast-summary", "validate-forecast"} {
+		for _, compact := range []bool{false, true} {
+			if _, err := describeOperation(opName, compact); err != nil {
+				t.Fatalf("describeOperation(%q, %v): %v", opName, compact, err)
+			}
+			if !reflect.DeepEqual(planRef, wantPlanRef) {
+				t.Fatalf("planRef mutated after describeOperation(%q, %v): got %#v, want %#v", opName, compact, planRef, wantPlanRef)
+			}
+		}
+	}
+
+	doc, err := describeOperation("create-scenario", false)
+	if err != nil {
+		t.Fatalf("describeOperation(create-scenario): %v", err)
+	}
+	props, ok := doc.Request["properties"].(schema)
+	if !ok {
+		t.Fatalf("create-scenario request schema missing properties")
+	}
+	planProp, ok := props["plan"].(schema)
+	if !ok {
+		t.Fatalf("create-scenario request schema missing plan property")
+	}
+	if !reflect.DeepEqual(planProp, wantPlanRef) {
+		t.Fatalf("create-scenario plan property = %#v, want %#v", planProp, wantPlanRef)
+	}
+}

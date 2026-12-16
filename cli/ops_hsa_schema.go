@@ -2,6 +2,16 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-hsa-strategy", hsaStrategyContractSchema)
+	for _, name := range []string{"save-hsa-receipt", "list-hsa-receipts", "archive-hsa-receipt"} {
+		opName := name
+		registerOperationSchema(opName, func(root schema, request bool) {
+			hsaReceiptContractSchema(root, opName, request)
+		})
+	}
+}
+
 // Match the Go HSA strategy comparison operation's input source modes (inline,
 // saved hsaAccountId, saved scenario), rate/age bounds, nullable breakEvenYear,
 // and status-discriminated result fields.

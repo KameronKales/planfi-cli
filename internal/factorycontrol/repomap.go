@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,8 +55,6 @@ type RepoMapOptions struct {
 	Area   string
 	Now    time.Time
 }
-
-var opCaseLineRe = regexp.MustCompile(`^\s*case\s+"([a-z0-9-]+)"\s*:`)
 
 // BuildRepoMap deterministically derives a RepoMap from the repository at root
 // using Go's AST parser and filesystem metadata (zero LLM calls).
@@ -200,21 +197,36 @@ func scanOpHandlers(cliDir string) (map[string]string, error) {
 	}
 	handlers := map[string]string{}
 	sort.Strings(matches)
+	fset := token.NewFileSet()
 	for _, file := range matches {
 		base := filepath.Base(file)
-		if strings.HasSuffix(base, "_test.go") || base == "ops_schema.go" || base == "ops_typescript.go" || base == "ops_python.go" {
+		if strings.HasSuffix(base, "_test.go") || strings.HasSuffix(base, "_schema.go") ||
+			base == "ops.go" || base == "ops_typescript.go" || base == "ops_python.go" {
 			continue
 		}
-		raw, err := os.ReadFile(file)
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("parse %s: %w", file, err)
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			if m := opCaseLineRe.FindStringSubmatch(line); len(m) == 2 {
-				if _, exists := handlers[m[1]]; !exists {
-					handlers[m[1]] = "cli/" + base
-				}
+		for _, decl := range parsed.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name == nil || !strings.HasPrefix(fn.Name.Name, "dispatch") || fn.Body == nil {
+				continue
 			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				cc, ok := n.(*ast.CaseClause)
+				if !ok {
+					return true
+				}
+				for _, expr := range cc.List {
+					if name, ok := unquoteBasicLit(expr); ok && name != "" {
+						if _, exists := handlers[name]; !exists {
+							handlers[name] = "cli/" + base
+						}
+					}
+				}
+				return true
+			})
 		}
 	}
 	return handlers, nil

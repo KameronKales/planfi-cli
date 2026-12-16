@@ -2,6 +2,11 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func init() {
+	registerOperationSchema("compare-529-funding", education529ContractSchema)
+	registerOperationSchema("plan-529-superfunding", education529SuperfundingContractSchema)
+}
+
 // Match the Go operation's request bounds, conditional schedule rate fields,
 // and status/issues result invariants while keeping root properties visible
 // for compact schemas and generated clients.
