@@ -108,12 +108,12 @@ jobs:
         image: postgres:18
         env:
           POSTGRES_USER: planfi
-          POSTGRES_PASSWORD: planfi_test
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
-      PLANFI_TEST_POSTGRES: postgresql://planfi:planfi_test@localhost:5432/postgres?sslmode=disable
+      PLANFI_TEST_POSTGRES: postgresql://planfi@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
