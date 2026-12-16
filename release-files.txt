@@ -1182,3 +1182,5 @@ planning/sinking_funds.go
 planning/sinking_funds_test.go
 cli/ops_sinking_funds.go
 cli/ops_sinking_funds_test.go
+internal/specialist/paycheck_rules.go
+internal/specialist/paycheck_rules_test.go

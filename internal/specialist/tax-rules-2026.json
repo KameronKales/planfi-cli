@@ -22,8 +22,11 @@
     "IRS Rev. Proc. 2024-25": "IRS Rev. Proc. 2024-25 (2025 HSA/HDHP amounts) sec. 2.01 — https://www.irs.gov/pub/irs-drop/rp-24-25.pdf",
     "IRS Rev. Proc. 2025-19": "IRS Rev. Proc. 2025-19 (2026 HSA/HDHP amounts) sec. 2.01 — https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
     "SECURE 2.0 Act of 2022, §107": "SECURE 2.0 Act of 2022 (Pub. L. 117-328, Div. T) Sec. 107 (RMD applicable age); IRC Sec. 401(a)(9)(C)(v) — https://www.congress.gov/bill/117th-congress/house-bill/2617",
-    "SECURE 2.0 Act of 2022, §603; IRS Notice 2024-80": "SECURE 2.0 Act of 2022 Sec. 603 (super catch-up, ages 60-63); IRS Notice 2024-80 (2025 amount) — https://www.irs.gov/pub/irs-drop/n-24-80.pdf",
-    "SECURE 2.0 Act of 2022, §603; IRS Notice 2025-67": "SECURE 2.0 Act of 2022 Sec. 603 (super catch-up, ages 60-63); IRS Notice 2025-67 (2026 amount) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "SECURE 2.0 Act of 2022, §109; IRS Notice 2024-80": "SECURE 2.0 Act of 2022 Sec. 109 (amending IRC Sec. 414(v)(2)(E), super catch-up ages 60-63); IRS Notice 2024-80 (2025 amount) — https://www.irs.gov/pub/irs-drop/n-24-80.pdf",
+    "SECURE 2.0 Act of 2022, §109; IRS Notice 2025-67": "SECURE 2.0 Act of 2022 Sec. 109 (amending IRC Sec. 414(v)(2)(E), super catch-up ages 60-63); IRS Notice 2025-67 (2026 amount) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "SECURE 2.0 Act of 2022, §603; IRS Notice 2025-67": "SECURE 2.0 Act of 2022 Sec. 603 (IRC Sec. 414(v)(7), mandatory Roth catch-up prior-year FICA wage threshold); IRS Notice 2025-67 (2026 threshold) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRC §401(a)(17); IRS Notice 2025-67": "IRC Sec. 401(a)(17) (annual compensation limit for qualified retirement plans); IRS Notice 2025-67 (2026 limit) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRC §3101(b)(2)": "IRC Sec. 3101(b)(2) and Sec. 3102(f) (Additional Medicare Tax 0.9% rate, filing-status thresholds, and $200,000 per-employer withholding threshold) — https://www.law.cornell.edu/uscode/text/26/3101",
     "IRC §223(b)(3)": "IRC Sec. 223(b)(3) (HSA additional / catch-up contribution, age 55+) — https://www.law.cornell.edu/uscode/text/26/223",
     "IRC §1411": "IRC Sec. 1411(a)-(b) (Net Investment Income Tax rate and threshold amount) — https://www.law.cornell.edu/uscode/text/26/1411",
     "IRC §164(b)(6) (TCJA)": "IRC Sec. 164(b)(6) (SALT deduction cap, as enacted by the Tax Cuts and Jobs Act) — https://www.law.cornell.edu/uscode/text/26/164",
@@ -222,14 +225,30 @@
       "2025": {
         "value": 11250,
         "status": "enacted",
-        "citation": "SECURE 2.0 Act of 2022, §603; IRS Notice 2024-80",
-        "note": "ages 60-63; replaces the age-50 catch-up that year"
+        "citation": "SECURE 2.0 Act of 2022, §109; IRS Notice 2024-80",
+        "note": "ages 60-63; replaces the age-50 catch-up that year (IRC §414(v)(2)(E))"
       },
       "2026": {
         "value": 11250,
         "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §109; IRS Notice 2025-67",
+        "note": "ages 60-63; held flat at 11,250 (IRC §414(v)(2)(E))"
+      }
+    },
+    "roth_catchup_fica_wage_threshold": {
+      "2026": {
+        "value": 150000,
+        "status": "enacted",
         "citation": "SECURE 2.0 Act of 2022, §603; IRS Notice 2025-67",
-        "note": "ages 60-63; held flat at 11,250"
+        "note": "prior-year sponsoring-employer FICA wage threshold (IRC §414(v)(7)); wages strictly exceeding $150,000 require age-50+ catch-up contributions to be designated Roth"
+      }
+    },
+    "qualified_plan_compensation_limit": {
+      "2026": {
+        "value": 360000,
+        "status": "enacted",
+        "citation": "IRC §401(a)(17); IRS Notice 2025-67",
+        "note": "IRC §401(a)(17) annual compensation cap per employer for qualified plan contributions and employer match"
       }
     },
     "hsa_contribution_limit": {
@@ -2902,6 +2921,42 @@
         "status": "enacted",
         "citation": "Pub. L. 119-21 §70111; IRC §68(a)",
         "note": "denominator of the 2/37 top-bracket itemized deduction reduction fraction (35% effective cap)"
+      }
+    },
+    "additional_medicare_tax_rate": {
+      "2026": {
+        "value": 0.9,
+        "status": "enacted",
+        "citation": "IRC §3101(b)(2)",
+        "note": "percent of Medicare wages above the filing-status threshold; statutorily unindexed"
+      }
+    },
+    "additional_medicare_tax_threshold": {
+      "2026": {
+        "single": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §3101(b)(2)",
+          "note": "not inflation-indexed; also per-employer withholding threshold under IRC §3102(f)(1)"
+        },
+        "mfj": {
+          "value": 250000,
+          "status": "enacted",
+          "citation": "IRC §3101(b)(2)",
+          "note": "not inflation-indexed"
+        },
+        "mfs": {
+          "value": 125000,
+          "status": "enacted",
+          "citation": "IRC §3101(b)(2)",
+          "note": "not inflation-indexed"
+        },
+        "hoh": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §3101(b)(2)",
+          "note": "not inflation-indexed"
+        }
       }
     }
   },
