@@ -193,6 +193,7 @@ docs/developer-trial.md
 docs/factory-learnings.md
 docs/financial-cases.md
 docs/guides.go
+docs/guides_test.go
 docs/install.md
 docs/integration.md
 docs/invest.md

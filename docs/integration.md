@@ -198,7 +198,9 @@ To enable write operations, append `"--allow-writes"` to `args` (or run `planfi 
 | `planfi_opportunity_brief` | Single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides. | `asOf`, optional `scenario`, optional per-domain override objects | Permitted |
 | `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `access` (`none`, `read`, `write`, `action-dependent`), `search`, `includeWriteOps`, `excludeDeprecated` | Permitted (hides write ops by default; `access: "write"` still requires `includeWriteOps: true` or `--allow-writes`) |
 | `planfi_ops_schema` | Fetch Draft 2020-12 request/result JSON Schemas and optional synthetic example for one operation. | `operation`, optional `compact`, `includeExample` | Permitted |
+| `planfi_ops_sample` | Return the canonical synthetic request JSON sample for one named operation (matching `planfi ops sample NAME`), annotated with `permitted` status. | `name` | Permitted (works offline without `--db` or `--allow-writes`) |
 | `planfi_run_op` | Execute any registered typed operation against the configured store. | `operation`, optional `request` | Read-only and `use-budget-cash` `status` permitted; writes rejected unless `--allow-writes` |
+| `planfi_guide` | List or read PlanFi's embedded offline Markdown reference guides and worked CLI walkthrough examples (matching `planfi guide`). | Optional `topic`, optional `example` | Permitted (works offline without `--db` or `--allow-writes`) |
 
 ## Generate an offline HTML family digest (`planfi review --html`)
 
