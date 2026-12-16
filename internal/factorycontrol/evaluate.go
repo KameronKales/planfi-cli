@@ -208,6 +208,22 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 					// Aggregate verification succeeded; parent is ready to close.
 					continue
 				}
+				if hasStatus && (st.DependencyCycle || len(st.BlockedBy) > 0) {
+					parts := make([]string, 0, len(st.BlockedBy))
+					for _, depNum := range st.BlockedBy {
+						parts = append(parts, fmt.Sprintf("#%d", depNum))
+					}
+					reason := fmt.Sprintf("blocked by open prerequisite capability %s", strings.Join(parts, ", "))
+					if st.DependencyCycle {
+						reason = fmt.Sprintf("blocked by circular capability dependency %s", strings.Join(parts, ", "))
+					}
+					dec.Blocked = append(dec.Blocked, BlockedIssue{
+						Number: iss.Number,
+						Title:  iss.Title,
+						Reason: reason,
+					})
+					continue
+				}
 				if hasStatus && st.VerificationStatus == "eligible" {
 					verifyCandidates = append(verifyCandidates, candidate{
 						issue:   iss,

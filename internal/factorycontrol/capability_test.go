@@ -585,3 +585,190 @@ func TestDryRunMigrationSafetyAndMarkerParsing(t *testing.T) {
 		t.Fatalf("expected #456 skipped as already capability via HTML comment marker, got %+v", byNum[456])
 	}
 }
+
+func TestResolveCapabilityMetaParsesDependsOn(t *testing.T) {
+	cases := []struct {
+		name string
+		iss  Issue
+		want []int
+	}{
+		{
+			name: "single body depends-on",
+			iss: Issue{
+				Number: 800,
+				Body:   "## Context\nDepends on: #639\n",
+			},
+			want: []int{639},
+		},
+		{
+			name: "multiple body depends-on with self reference and duplicate ignored",
+			iss: Issue{
+				Number: 801,
+				Body:   "Depends on: #100, #101, #801\nDepends-on: #101, #102\n",
+			},
+			want: []int{100, 101, 102},
+		},
+		{
+			name: "structured capability meta json marker",
+			iss: Issue{
+				Number: 802,
+				Body:   `<!-- planfi-capability-meta: {"depends_on":[700, 802, 701, 700]} -->`,
+			},
+			want: []int{700, 701},
+		},
+		{
+			name: "no metadata returns nil",
+			iss: Issue{
+				Number: 803,
+				Body:   "Plain issue without dependencies.",
+			},
+			want: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ResolveCapabilityMeta(tc.iss)
+			if tc.want == nil {
+				if got != nil {
+					t.Fatalf("expected nil CapabilityMeta, got %+v", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("expected CapabilityMeta with DependsOn=%v, got nil", tc.want)
+			}
+			if len(got.DependsOn) != len(tc.want) {
+				t.Fatalf("DependsOn=%v, want %v", got.DependsOn, tc.want)
+			}
+			for i := range tc.want {
+				if got.DependsOn[i] != tc.want[i] {
+					t.Fatalf("DependsOn[%d]=%d, want %d (full=%v)", i, got.DependsOn[i], tc.want[i], got.DependsOn)
+				}
+			}
+		})
+	}
+}
+
+func TestParentCapabilityDependsOnBlocksAndUnblocks(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.EnableCapabilities = true
+
+	// Prerequisite #639 is open -> #800 must be blocked and #639 selected.
+	snapBlocked := Snapshot{
+		Repository: "synthetic/planfi",
+		MainRuns:   []WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success"}},
+		Issues: []Issue{
+			{
+				Number: 639,
+				Title:  "Pre-v1.0.0 API consistency",
+				State:  "open",
+				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:dx"},
+			},
+			{
+				Number: 800,
+				Title:  "C0: Universal versioned envelope",
+				State:  "open",
+				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
+				Body:   "Depends on: #639\n",
+			},
+			{
+				Number: 801,
+				Title:  "C1: Household entities",
+				State:  "open",
+				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
+				Body:   "Depends on: #800, #999\n", // #999 missing from snapshot -> fail closed
+			},
+		},
+	}
+
+	dec, err := Evaluate(snapBlocked, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "decompose_capability" || dec.SelectedIssue == nil || dec.SelectedIssue.Number != 639 {
+		t.Fatalf("expected prerequisite #639 to be selected, got %+v", dec)
+	}
+	blockedReason := map[int]string{}
+	for _, b := range dec.Blocked {
+		blockedReason[b.Number] = b.Reason
+	}
+	if !strings.Contains(blockedReason[800], "#639") {
+		t.Fatalf("expected #800 blocked by #639, got %q", blockedReason[800])
+	}
+	if !strings.Contains(blockedReason[801], "#800") || !strings.Contains(blockedReason[801], "#999") {
+		t.Fatalf("expected #801 blocked by #800 and missing #999, got %q", blockedReason[801])
+	}
+	statusByNum := map[int]CapabilityStatus{}
+	for _, st := range dec.Capabilities {
+		statusByNum[st.CapabilityIssue] = st
+	}
+	if len(statusByNum[800].BlockedBy) != 1 || statusByNum[800].BlockedBy[0] != 639 {
+		t.Fatalf("expected CapabilityStatus[800].BlockedBy=[639], got %v", statusByNum[800].BlockedBy)
+	}
+
+	// Now close #639 -> #800 automatically unblocks and becomes selected.
+	snapUnblocked := snapBlocked
+	snapUnblocked.Issues = append([]Issue(nil), snapBlocked.Issues...)
+	snapUnblocked.Issues[0].State = "closed"
+
+	dec2, err := Evaluate(snapUnblocked, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec2.Action != "decompose_capability" || dec2.SelectedIssue == nil || dec2.SelectedIssue.Number != 800 {
+		t.Fatalf("expected #800 to unblock and be selected after #639 closes, got %+v", dec2)
+	}
+	for _, st := range dec2.Capabilities {
+		if st.CapabilityIssue == 800 && len(st.BlockedBy) != 0 {
+			t.Fatalf("expected #800 BlockedBy empty after #639 closes, got %v", st.BlockedBy)
+		}
+	}
+}
+
+func TestParentCapabilityCycleFailsClosed(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.EnableCapabilities = true
+
+	snap := Snapshot{
+		Repository: "synthetic/planfi",
+		MainRuns:   []WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success"}},
+		Issues: []Issue{
+			{
+				Number: 900,
+				Title:  "Cycle A",
+				State:  "open",
+				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
+				Body:   "Depends on: #901\n",
+			},
+			{
+				Number: 901,
+				Title:  "Cycle B",
+				State:  "open",
+				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
+				Body:   "Depends on: #900\n",
+			},
+		},
+	}
+
+	dec, err := Evaluate(snap, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "hold" || dec.SelectedIssue != nil {
+		t.Fatalf("expected cyclic capabilities to hold with no selection, got %+v", dec)
+	}
+	if len(dec.Blocked) != 2 {
+		t.Fatalf("expected both cyclic capabilities in dec.Blocked, got %+v", dec.Blocked)
+	}
+	for _, b := range dec.Blocked {
+		if !strings.Contains(b.Reason, "circular capability dependency") {
+			t.Fatalf("expected circular dependency reason for #%d, got %q", b.Number, b.Reason)
+		}
+	}
+	for _, st := range dec.Capabilities {
+		if !st.DependencyCycle {
+			t.Fatalf("expected DependencyCycle=true for #%d, got %+v", st.CapabilityIssue, st)
+		}
+	}
+}
