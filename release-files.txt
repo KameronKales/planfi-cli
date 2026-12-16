@@ -1189,3 +1189,7 @@ planning/paycheck_pace_401k.go
 planning/paycheck_pace_401k_test.go
 planning/paycheck_pace_hsa.go
 planning/paycheck_pace_hsa_test.go
+planning/asset_ref.go
+planning/asset_ref_test.go
+planning/ownership_types.go
+planning/ownership_types_test.go
