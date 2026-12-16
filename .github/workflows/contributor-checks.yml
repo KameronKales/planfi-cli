@@ -49,7 +49,7 @@ jobs:
           echo "PR #$PR · head $GITHUB_SHA · base $base" >> "$GITHUB_STEP_SUMMARY"
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
 
-  check:
+  check-go-coverage:
     needs: candidate
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
@@ -69,38 +69,12 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
           persist-credentials: false
-          fetch-depth: 0
       - name: Verify candidate checkout
         if: github.event_name == 'workflow_dispatch'
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Check calculation release notes
-        env:
-          BASE_SHA: ${{ needs.candidate.outputs.base || github.event.pull_request.base.sha }}
-        run: python3 scripts/check-calculation-note.py "$BASE_SHA"
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-      - name: Validate agent instructions
-        run: npm run lint:agents
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - name: Check release source coverage for all CLI targets
-        id: sources
-        run: python3 scripts/package-release.py --check-sources
-      - name: Verify the generated public plan matches the schema
-        run: |
-          go generate ./planning
-          git diff --exit-code -- planning/model_gen.go
-      - name: Type-check an independent TypeScript consumer
-        env:
-          PLANFI_REQUIRE_TYPESCRIPT: "1"
-        run: npx --yes --package=typescript@5.9.3 -- go test ./cli -count=1 -run '^TestTypeScriptCompiler$'
-      - name: Rehearse release evidence verification
-        run: |
-          python3 -m venv "$RUNNER_TEMP/rc-rehearsal"
-          "$RUNNER_TEMP/rc-rehearsal/bin/pip" install PyYAML==6.0.3 jsonschema==4.25.1
-          "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/test-rc-evidence.py
       - name: Test the CLI and library
         run: go test -coverpkg=./... -coverprofile="$RUNNER_TEMP/go-coverage.out" ./...
       - name: Summarize Go test coverage
@@ -117,10 +91,63 @@ jobs:
           path: ${{ runner.temp }}/go-coverage-summary.json
           overwrite: true
           if-no-files-found: warn
+      - name: Verify the SQLite-free build
+        run: |
+          go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
+          go list -tags planfi_nosqlite -deps ./planning ./cmd/planfi > "$RUNNER_TEMP/planfi-deps"
+          ! grep -Fx modernc.org/sqlite "$RUNNER_TEMP/planfi-deps"
+      - name: Check Go source
+        run: go vet ./...
+
+  check-go-race:
+    needs: candidate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: planfi
+          POSTGRES_PASSWORD: planfi_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PLANFI_TEST_POSTGRES: postgresql://planfi:planfi_test@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          persist-credentials: false
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
       - name: Run race detector on storage, household, planning, CLI, cmd and MCP
         run: go test -short -race -count=1 ./internal/storage ./household/... ./planning/... ./cli/... ./cmd/planfi/... ./internal/mcp/...
       - name: Verify golden SQLite upgrade and receipt replay corpus
         run: go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'
+
+  check-conformance:
+    needs: candidate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          persist-credentials: false
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
       - name: Run the two-household developer example
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
@@ -132,8 +159,10 @@ jobs:
           python3 scripts/verification/accept_forecast.py "$RUNNER_TEMP/planfi"
       - name: Verify Draft 2020-12 schemas and TypeScript/Python codegen parity
         run: |
+          python3 -m venv "$RUNNER_TEMP/schema-check"
+          "$RUNNER_TEMP/schema-check/bin/pip" install jsonschema==4.25.1
           python3 scripts/test-schema-codegen.py
-          "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/check-schema-codegen.py "$RUNNER_TEMP/planfi" --require-jsonschema
+          "$RUNNER_TEMP/schema-check/bin/python" scripts/check-schema-codegen.py "$RUNNER_TEMP/planfi" --require-jsonschema
       - name: Run the documented CLI walkthroughs
         run: python3 scripts/check-cli-examples.py "$RUNNER_TEMP/planfi"
       - name: Run TypeScript and Python SDK end-to-end tests
@@ -173,26 +202,64 @@ jobs:
           name: ${{ github.event_name == 'workflow_dispatch' && format('planning-conformance-{0}', github.run_attempt) || 'planning-conformance' }}
           path: ${{ runner.temp }}/planning-conformance.json
           if-no-files-found: ${{ github.event_name == 'workflow_dispatch' && 'error' || 'warn' }}
-      - name: Verify the SQLite-free build
+
+  check-policy-release:
+    needs: candidate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check calculation release notes
+        env:
+          BASE_SHA: ${{ needs.candidate.outputs.base || github.event.pull_request.base.sha }}
+        run: python3 scripts/check-calculation-note.py "$BASE_SHA"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Validate agent instructions
+        run: npm run lint:agents
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Check release source coverage for all CLI targets
+        id: sources
+        run: python3 scripts/package-release.py --check-sources
+      - name: Verify the generated public plan matches the schema
         run: |
-          go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
-          go list -tags planfi_nosqlite -deps ./planning ./cmd/planfi > "$RUNNER_TEMP/planfi-deps"
-          ! grep -Fx modernc.org/sqlite "$RUNNER_TEMP/planfi-deps"
-      - name: Check Go source
-        run: go vet ./...
+          go generate ./planning
+          git diff --exit-code -- planning/model_gen.go
+      - name: Type-check an independent TypeScript consumer
+        env:
+          PLANFI_REQUIRE_TYPESCRIPT: "1"
+        run: npx --yes --package=typescript@5.9.3 -- go test ./cli -count=1 -run '^TestTypeScriptCompiler$'
+      - name: Rehearse release evidence verification
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rc-rehearsal"
+          "$RUNNER_TEMP/rc-rehearsal/bin/pip" install PyYAML==6.0.3 jsonschema==4.25.1
+          "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/test-rc-evidence.py
       - name: Build and smoke-test the proposed release archives
         id: archive
         if: github.event_name == 'workflow_dispatch' || github.head_ref == 'changeset-release/main'
         run: python3 scripts/package-release.py --output "$RUNNER_TEMP/proposed-release"
 
+  check:
+    needs: [candidate, check-go-coverage, check-go-race, check-conformance, check-policy-release]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Summarize contributor gates
-        if: always() && github.event_name == 'workflow_dispatch'
         env:
-          STEPS: ${{ toJSON(steps) }}
+          JOBS: ${{ toJSON(needs) }}
         run: |
-          jq -r 'to_entries[] | "- " + .key + " — " + .value.outcome' <<< "$STEPS" >> "$GITHUB_STEP_SUMMARY"
-          jq -er '.binary_version, (.counts | to_entries[] | "- " + .key + " " + (.value|tostring))' \
-            "$RUNNER_TEMP/planning-conformance.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -r 'to_entries[] | select(.key != "candidate") | "- " + .key + " — " + .value.result' <<< "$JOBS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'to_entries | map(select(.key != "candidate")) | all(.[]; .value.result == "success")' <<< "$JOBS"
 
   federal-tax-reference:
     needs: candidate
