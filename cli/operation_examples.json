@@ -1126,6 +1126,24 @@
     "shareBps": 5000,
     "throughDate": "2024-03-15"
   },
+  "pair-bank-transfers": {
+    "pairs": [
+      {
+        "cardPayment": false,
+        "credit": {
+          "destination": "savings",
+          "fitId": "SAV-X1",
+          "revision": "1"
+        },
+        "debit": {
+          "destination": "checking",
+          "fitId": "CHK-X1",
+          "revision": "1"
+        },
+        "transferId": "pair-2026-01-10-a1b2c3d4"
+      }
+    ]
+  },
   "plan-529-superfunding": {
     "beneficiaryCount": 1,
     "contributionPerBeneficiary": {
@@ -1245,6 +1263,14 @@
         "id": "pay-jan"
       }
     }
+  },
+  "preview-bank-transfer-matches": {
+    "destinations": [
+      "checking"
+    ],
+    "endDate": "2026-01-31",
+    "maxDayDelta": 5,
+    "startDate": "2026-01-01"
   },
   "preview-brokerage-statement": {
     "account": "stmt-broker",

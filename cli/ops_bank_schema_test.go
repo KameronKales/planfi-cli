@@ -119,6 +119,21 @@ func runBankOperationContracts(h *contractHarness) {
 		"snapshotRevision": retroPreview["snapshotRevision"],
 	})
 
+	h.run("save-manual-posting", object{"id": "pair-chk-1", "destination": "checking", "date": "2026-02-10", "payee": "Transfer to Savings", "amount": object{"currency": "USD", "amount": "-245.67"}})
+	h.run("save-manual-posting", object{"id": "pair-sav-1", "destination": "savings", "date": "2026-02-11", "payee": "Transfer from Checking", "amount": object{"currency": "USD", "amount": "245.67"}})
+	pairPreview := h.run("preview-bank-transfer-matches", object{"maxDayDelta": 5, "destinations": []any{"checking"}, "startDate": "2026-02-01", "endDate": "2026-02-28"}).(object)
+	pairCand := pairPreview["candidates"].([]any)[0].(object)
+	pairDebit := pairCand["debit"].(object)
+	pairCredit := pairCand["credit"].(object)
+	h.run("pair-bank-transfers", object{
+		"pairs": []object{{
+			"transferId":  pairCand["suggestedTransferId"],
+			"cardPayment": false,
+			"debit":       object{"destination": pairDebit["destination"], "fitId": pairDebit["fitId"], "revision": pairDebit["revision"]},
+			"credit":      object{"destination": pairCredit["destination"], "fitId": pairCredit["fitId"], "revision": pairCredit["revision"]},
+		}},
+	})
+
 	for _, tc := range []struct {
 		name string
 		body any
@@ -130,6 +145,13 @@ func runBankOperationContracts(h *contractHarness) {
 		{"apply-merchant-rules", object{"scope": "invalid"}},
 		{"apply-merchant-rules", object{"throughDate": "not-a-date"}},
 		{"apply-merchant-rules", object{"extra": true}},
+		{"preview-bank-transfer-matches", object{"maxDayDelta": -1}},
+		{"preview-bank-transfer-matches", object{"maxDayDelta": 31}},
+		{"preview-bank-transfer-matches", object{"startDate": "2026-13-01"}},
+		{"preview-bank-transfer-matches", object{"destinations": []any{""}}},
+		{"preview-bank-transfer-matches", object{"extra": true}},
+		{"pair-bank-transfers", object{"pairs": []any{}}},
+		{"pair-bank-transfers", object{"extra": true}},
 	} {
 		if err := h.validateRequest(tc.name, tc.body); err == nil {
 			t.Fatalf("%s schema accepted malformed request %+v", tc.name, tc.body)

@@ -144,6 +144,8 @@ printf '{}' | planfi --db example.sqlite --json ops bank-transfers
 
 The first posted leg is pending until its reciprocal bank observation arrives. The paired report shows checking down $300 to its observed $700 close and savings up $300 to $550. Each optional statement close is dated and comes from the file that supplied that leg. The calendar shows the signed account changes on February 6 and 8. The household owns the funds in transit, so its aggregate cash and linked Invest opening cash stay $1,250 and consumption is zero. This household total does not establish either bank's available-to-spend balance while funds are in transit.
 
+If statements were imported separately without pre-assigned `transfers`, call `preview-bank-transfer-matches` to discover opposite-sign candidate pairs (including pending credit-card payment completions) and `pair-bank-transfers` to link them atomically by posting `revision` without re-importing the original files. See [Pair transfers and credit-card payments after import](card-register.md#pair-transfers-and-credit-card-payments-after-import).
+
 ## Split a bank purchase or record a refund
 
 In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.
