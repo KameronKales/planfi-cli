@@ -31,3 +31,32 @@ The examples were independently checked with GnuCash 5.10’s accounting engine 
 Use the issuer's original OFX or QFX statement with the development build. Negative `INT`, `FEE` and `SRVCHG` identify interest charged, fees and service charges on a credit-card account. Each increases the amount owed on its bank posting date. Keep the issuer's stable transaction IDs across imports. Assign these debits to your expense categories through `allocations` or merchant rules. A payment still needs an explicit link to its checking debit.
 
 The [posted charges example](../examples/card-finance-charges.json) adds $12.34 interest, a $4.50 fee and a $1.25 service charge to the $120 purchase and $20 grocery refund. At January 31, $18.09 is in `card-charges`, $100.00 is in groceries and paying $80 leaves $920.00 checking and $38.09 owed. Positive interest or fee reversals require separate review. Future interest assumptions belong in the scenario's debt model.
+
+## Pair transfers and credit-card payments after import
+
+When checking, savings, and credit-card statements are imported in separate sessions without pre-coordinated `transfers`, use `ops preview-bank-transfer-matches` to discover opposite-sign candidate pairs within a posting-date window (default `maxDayDelta: 5`, range `0..30`) and `ops pair-bank-transfers` to link them atomically without re-importing raw statement files.
+
+- **Deposit-to-deposit transfers (`unmatched-pair`)**: pairs an unclassified checking/savings debit with an exact opposite-sign credit on another deposit account, clearing any merchant-rule auto-attribution and eliminating double-counted expense/income in `budget-month` and `category-spending`.
+- **Pending credit-card payments (`pending-completion`)**: pairs an unclassified checking/savings debit with an already-imported pending credit-card payment leg, adopting the pending leg's `transferId` so completed reconciliations stay balanced and re-importing original statements remains duplicate-safe.
+
+```sh
+# 1. Seed two opposite-sign postings in separate accounts
+printf '{"id":"chk-xfer-1","destination":"checking","date":"2026-01-10","payee":"Transfer to Savings","amount":{"currency":"USD","amount":"-312.45"}}\n' \
+  | planfi --db pair-demo.sqlite --json ops save-manual-posting
+printf '{"id":"sav-xfer-1","destination":"savings","date":"2026-01-12","payee":"Transfer from Checking","amount":{"currency":"USD","amount":"312.45"}}\n' \
+  | planfi --db pair-demo.sqlite --json ops save-manual-posting
+
+# 2. Preview candidate pairs (read-only)
+printf '{}\n' | planfi --db pair-demo.sqlite --json ops preview-bank-transfer-matches
+
+# 3. Pair using the suggestedTransferId and posting revisions from the preview
+# (set "cardPayment": true when the credit leg is a credit-card account)
+printf '{"pairs":[{"transferId":"<suggestedTransferId>","debit":{"destination":"checking","fitId":"chk-xfer-1","revision":"<debitRevision>"},"credit":{"destination":"savings","fitId":"sav-xfer-1","revision":"<creditRevision>"}}]}\n' \
+  | planfi --db pair-demo.sqlite --json ops pair-bank-transfers
+
+# 4. Verify the paired transfer
+printf '{}\n' | planfi --db pair-demo.sqlite --json ops list-bank-transfers
+```
+
+Go clients call `Household.PreviewBankTransferMatches` and `Household.PairBankTransfers` against the same household.
+

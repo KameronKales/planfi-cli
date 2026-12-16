@@ -208,13 +208,17 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			continue
 		}
 		selection, selectedTransfer := q.Transfers[r.id]
-		_, selectedSchedule := q.Matches[r.id]
+		matchSelection, selectedSchedule := q.Matches[r.id]
 		canonicalID := r.id
 		if r.review != nil {
 			canonicalID = r.review.resolution
 		}
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+canonicalID)))
 		p := budget.BankPosting{LocallyNamed: r.review != nil && r.review.nativeID == "", FromCSV: r.line != 0, CreditCard: statement.creditCard, Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: canonicalID, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
+		if statement.closing != nil {
+			p.CloseDate = statement.closing.Date
+			p.CloseCents = statement.closing.Amount.Cents()
+		}
 		allocations, attributed := q.Allocations[r.id]
 		if attributed {
 			p.Allocations, err = bankAllocations(allocations, p.Cents)
@@ -261,6 +265,10 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.NativeTransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
 				p.Revision = old.Revision
 				p.LocallyNamed = old.LocallyNamed
+				if p.CloseDate == "" && old.CloseDate != "" {
+					p.CloseDate = old.CloseDate
+					p.CloseCents = old.CloseCents
+				}
 				row.Reclassified = true
 			} else {
 				row.Schedule = old.Schedule
@@ -276,7 +284,8 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 					row.Reason = "use attribute-bank-posting with the saved revision to change allocations"
 					report.Ready = false
 				}
-				if !same || changedSelection || selectedSchedule && (old.TransferID != "" || old.NativeTransferID != "") {
+				conflictingMatch := selectedSchedule && (selectedTransfer || matchSelection != "separate")
+				if !same || changedSelection || conflictingMatch && (old.TransferID != "" || old.NativeTransferID != "") {
 					row.Status = "conflict"
 					row.Reason = "the stored transaction has different details or transfer instructions"
 					report.Ready = false
@@ -307,10 +316,6 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				row.Status = "transfer-pending"
 				if len(transfers[selection.ID]) == 1 {
 					row.Status = "transfer-paired"
-				}
-				if statement.closing != nil {
-					p.CloseDate = statement.closing.Date
-					p.CloseCents = statement.closing.Amount.Cents()
 				}
 				transfers[selection.ID] = append(transfers[selection.ID], p)
 			}

@@ -90,6 +90,8 @@ cli/ops_horizontal_invariants_test.go
 cli/ops_inherited_ira_schema.go
 cli/ops_loans.go
 cli/ops_loans_schema_test.go
+cli/ops_bank_transfer_pair.go
+cli/ops_bank_transfer_pair_test.go
 cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
@@ -616,6 +618,8 @@ planning/statement.go
 planning/bank_reconciliation.go
 planning/bank_correction.go
 planning/bank_transfer.go
+planning/bank_transfer_pair.go
+planning/bank_transfer_pair_test.go
 planning/money.go
 planning/money_test.go
 planning/quotes.go
