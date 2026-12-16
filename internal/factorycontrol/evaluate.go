@@ -483,7 +483,9 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 			return dec, nil
 		}
 		if len(reviewDecompCandidates) > 0 {
-			sort.Slice(reviewDecompCandidates, func(i, j int) bool { return reviewDecompCandidates[i].issue.Number < reviewDecompCandidates[j].issue.Number })
+			sort.Slice(reviewDecompCandidates, func(i, j int) bool {
+				return reviewDecompCandidates[i].issue.Number < reviewDecompCandidates[j].issue.Number
+			})
 			chosen := reviewDecompCandidates[0]
 			dec.Action = "review_decomposition"
 			dec.SelectedIssue = &SelectedIssue{
@@ -497,7 +499,9 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 			return dec, nil
 		}
 		if len(materializeCandidates) > 0 {
-			sort.Slice(materializeCandidates, func(i, j int) bool { return materializeCandidates[i].issue.Number < materializeCandidates[j].issue.Number })
+			sort.Slice(materializeCandidates, func(i, j int) bool {
+				return materializeCandidates[i].issue.Number < materializeCandidates[j].issue.Number
+			})
 			chosen := materializeCandidates[0]
 			dec.Action = "materialize_children"
 			dec.SelectedIssue = &SelectedIssue{

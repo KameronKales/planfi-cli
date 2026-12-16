@@ -596,11 +596,11 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			isMerged := mergedPR != nil
 
 			cp := ChildProgress{
-				Number:   ch.Number,
-				Title:    ch.Title,
-				State:    ch.State,
-				Stage:    issueStage(ch.Labels),
-				Merged:   isMerged,
+				Number:        ch.Number,
+				Title:         ch.Title,
+				State:         ch.State,
+				Stage:         issueStage(ch.Labels),
+				Merged:        isMerged,
 				BlockedBy:     blockedByNums[ch.Number],
 				BlockedByKeys: blockedByKeys[ch.Number],
 			}

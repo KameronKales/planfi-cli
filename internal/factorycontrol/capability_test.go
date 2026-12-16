@@ -170,22 +170,22 @@ func TestValidateDecompositionRejectsAllInvalidConditions(t *testing.T) {
 		IntegrationOwners:    map[string]string{},
 		Slices: []PlannedSlice{
 			{
-				Key:              "s1",
-				Title:            "Duplicate title",
-				Outcome:          "", // missing outcome
-				Scope:            "same scope",
-				DependsOn:        []string{"s2", "missing-slice"}, // cycle + undefined
-				ContractVersions: map[string]string{"policy": "v1"},
+				Key:               "s1",
+				Title:             "Duplicate title",
+				Outcome:           "", // missing outcome
+				Scope:             "same scope",
+				DependsOn:         []string{"s2", "missing-slice"}, // cycle + undefined
+				ContractVersions:  map[string]string{"policy": "v1"},
 				SatisfiesCriteria: []string{"AC-1"}, // AC-2 missing
 			},
 			{
 				Key:              "s2",
 				Title:            "Duplicate title", // duplicate responsibility
 				Outcome:          "Valid outcome",
-				Scope:            "same scope", // duplicate scope
-				DependsOn:        []string{"s1"}, // cycle
+				Scope:            "same scope",                      // duplicate scope
+				DependsOn:        []string{"s1"},                    // cycle
 				ContractVersions: map[string]string{"policy": "v2"}, // contract conflict
-				RequiredTests:    nil, // missing tests
+				RequiredTests:    nil,                               // missing tests
 			},
 		},
 	}
