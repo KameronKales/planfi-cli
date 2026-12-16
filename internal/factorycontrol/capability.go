@@ -39,6 +39,7 @@ type AcceptanceCriterion struct {
 
 // CapabilityMeta stores structured metadata for a parent capability issue.
 type CapabilityMeta struct {
+	DependsOn                   []int                 `json:"depends_on,omitempty"`
 	AcceptanceCriteria          []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
 	SharedContracts             []string              `json:"shared_contracts,omitempty"`
 	Exclusions                  []string              `json:"exclusions,omitempty"`
@@ -104,6 +105,8 @@ type CapabilityStatus struct {
 	Title                     string          `json:"title"`
 	State                     string          `json:"state"`
 	Stage                     string          `json:"stage,omitempty"`
+	BlockedBy                 []int           `json:"blocked_by,omitempty"`
+	DependencyCycle           bool            `json:"dependency_cycle,omitempty"`
 	ChildrenTotal             int             `json:"children_total"`
 	ChildrenMerged            int             `json:"children_merged"`
 	ChildrenInFlight          int             `json:"children_in_flight"`
@@ -203,16 +206,43 @@ func IsCapabilityIssue(iss Issue) bool {
 }
 
 // ResolveCapabilityMeta returns structured capability metadata from the issue
-// struct or embedded machine-readable markers in the body/comments.
+// struct, embedded machine-readable markers in the body/comments, or plain
+// `Depends on: #<N>` lines in the issue body.
 func ResolveCapabilityMeta(iss Issue) *CapabilityMeta {
+	var meta CapabilityMeta
+	found := false
 	if iss.Capability != nil {
-		cp := *iss.Capability
-		return &cp
+		meta = *iss.Capability
+		meta.DependsOn = append([]int(nil), iss.Capability.DependsOn...)
+		found = true
+	} else if parsed, ok := extractJSONMarker[CapabilityMeta](iss, "planfi-capability-meta"); ok {
+		meta = parsed
+		found = true
 	}
-	if meta, ok := extractJSONMarker[CapabilityMeta](iss, "planfi-capability-meta"); ok {
-		return &meta
+	if len(meta.DependsOn) == 0 {
+		for _, m := range dependsOnLineRe.FindAllStringSubmatch(iss.Body, -1) {
+			if len(m) == 2 {
+				for _, tok := range issueNumTokenRe.FindAllStringSubmatch(m[1], -1) {
+					if n, err := strconv.Atoi(tok[1]); err == nil && n > 0 && n != iss.Number {
+						meta.DependsOn = appendUniqueInt(meta.DependsOn, n)
+						found = true
+					}
+				}
+			}
+		}
+	} else {
+		var cleaned []int
+		for _, n := range meta.DependsOn {
+			if n > 0 && n != iss.Number {
+				cleaned = appendUniqueInt(cleaned, n)
+			}
+		}
+		meta.DependsOn = cleaned
 	}
-	return nil
+	if !found {
+		return nil
+	}
+	return &meta
 }
 
 // ResolveSliceMeta returns structured slice metadata from the issue struct,
@@ -503,6 +533,13 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 	}
 	sort.Slice(parents, func(i, j int) bool { return parents[i].Number < parents[j].Number })
 
+	capDepsByIssue := make(map[int][]int, len(parents))
+	for _, parent := range parents {
+		if meta := ResolveCapabilityMeta(parent); meta != nil && len(meta.DependsOn) > 0 {
+			capDepsByIssue[parent.Number] = append([]int(nil), meta.DependsOn...)
+		}
+	}
+
 	for _, parent := range parents {
 		meta := ResolveCapabilityMeta(parent)
 		children := append([]Issue(nil), childrenByParent[parent.Number]...)
@@ -513,6 +550,22 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			Title:           parent.Title,
 			State:           parent.State,
 			Stage:           issueStage(parent.Labels),
+		}
+		if deps := capDepsByIssue[parent.Number]; len(deps) > 0 {
+			for _, depNum := range deps {
+				depIss, ok := issueByNum[depNum]
+				if !ok || isOpen(depIss.State) {
+					st.BlockedBy = appendUniqueInt(st.BlockedBy, depNum)
+				}
+			}
+			sort.Ints(st.BlockedBy)
+			if hasCapabilityDependencyCycle(parent.Number, capDepsByIssue) {
+				st.DependencyCycle = true
+				if len(st.BlockedBy) == 0 {
+					st.BlockedBy = append([]int(nil), deps...)
+					sort.Ints(st.BlockedBy)
+				}
+			}
 		}
 
 		requiredACs := map[string]bool{}
@@ -543,11 +596,11 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			isMerged := mergedPR != nil
 
 			cp := ChildProgress{
-				Number:   ch.Number,
-				Title:    ch.Title,
-				State:    ch.State,
-				Stage:    issueStage(ch.Labels),
-				Merged:   isMerged,
+				Number:        ch.Number,
+				Title:         ch.Title,
+				State:         ch.State,
+				Stage:         issueStage(ch.Labels),
+				Merged:        isMerged,
 				BlockedBy:     blockedByNums[ch.Number],
 				BlockedByKeys: blockedByKeys[ch.Number],
 			}
@@ -723,6 +776,27 @@ func FormatCapabilitySummary(st CapabilityStatus) string {
 		st.CriteriaTotal,
 		statusLabel,
 	)
+}
+
+func hasCapabilityDependencyCycle(start int, deps map[int][]int) bool {
+	visited := make(map[int]bool)
+	var dfs func(int) bool
+	dfs = func(curr int) bool {
+		for _, next := range deps[curr] {
+			if next == start {
+				return true
+			}
+			if visited[next] {
+				continue
+			}
+			visited[next] = true
+			if dfs(next) {
+				return true
+			}
+		}
+		return false
+	}
+	return dfs(start)
 }
 
 func appendUniqueString(list []string, val string) []string {
