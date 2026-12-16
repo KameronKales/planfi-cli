@@ -1187,3 +1187,5 @@ internal/specialist/paycheck_rules_test.go
 planning/paycheck_pace_types.go
 planning/paycheck_pace_401k.go
 planning/paycheck_pace_401k_test.go
+planning/paycheck_pace_hsa.go
+planning/paycheck_pace_hsa_test.go
