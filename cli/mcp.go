@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/KameronKales/planfi-cli/docs"
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/mcp"
@@ -92,7 +93,7 @@ func newMCPServer(opts mcpOptions) *mcp.Server {
 	server := mcp.NewServer(mcp.ServerConfig{
 		Name:         "planfi",
 		Version:      opts.version,
-		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Use curated read-only family-advisor tools planfi_household_review and planfi_opportunity_brief, discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, and run typed operations with planfi_run_op. " + modeNote,
+		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Use curated read-only family-advisor tools planfi_household_review and planfi_opportunity_brief, discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, fetch canonical synthetic request JSON with planfi_ops_sample, run typed operations with planfi_run_op, and list or read embedded offline Markdown guides and walkthroughs with planfi_guide. " + modeNote,
 	})
 	registerMCPAdvisorTools(server, opts)
 	registerMCPOpsTools(server, opts)
@@ -205,9 +206,33 @@ type mcpSchemaResult struct {
 	Permitted bool `json:"permitted"`
 }
 
+type mcpSampleArgs struct {
+	Name string `json:"name"`
+}
+
+type mcpSampleResult struct {
+	Name            string          `json:"name"`
+	Domain          string          `json:"domain"`
+	HouseholdAccess string          `json:"householdAccess"`
+	DeprecatedFor   string          `json:"deprecatedFor,omitempty"`
+	Permitted       bool            `json:"permitted"`
+	Sample          json.RawMessage `json:"sample"`
+}
+
 type mcpRunOpArgs struct {
 	Operation string          `json:"operation"`
 	Request   json.RawMessage `json:"request,omitempty"`
+}
+
+type mcpGuideArgs struct {
+	Topic   string `json:"topic,omitempty"`
+	Example bool   `json:"example,omitempty"`
+}
+
+type mcpGuideListResult struct {
+	Kind   string           `json:"kind"`
+	Count  int              `json:"count"`
+	Guides []docs.GuideInfo `json:"guides"`
 }
 
 func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
@@ -353,6 +378,55 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 	})
 
 	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_ops_sample",
+		Description: "Return the canonical synthetic request JSON sample for one named PlanFi operation (same source as planfi ops sample), annotated with whether the operation is permitted in the current server mode.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"name"},
+			"properties": schema{
+				"name": schema{
+					"type":        "string",
+					"minLength":   1,
+					"description": "Registered PlanFi operation name (from planfi_ops_catalog, matching planfi ops sample NAME).",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Operation Sample",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(_ context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		var args mcpSampleArgs
+		if err := contractjson.Object(raw, &args); err != nil {
+			return mcpErrorFromGo("", err)
+		}
+		if strings.TrimSpace(args.Name) == "" {
+			return mcpToolError("invalid_input", "", "name is required")
+		}
+		op, ok := findOperation(args.Name)
+		if !ok {
+			return mcpErrorFromGo(args.Name, unknownOperation(args.Name, "planfi ops sample"))
+		}
+		sample, err := exampleRequest(op.Name)
+		if err != nil {
+			return mcpErrorFromGo(op.Name, err)
+		}
+		return mcp.JSONToolResult(mcpSampleResult{
+			Name:            op.Name,
+			Domain:          op.Domain,
+			HouseholdAccess: op.HouseholdAccess,
+			DeprecatedFor:   op.DeprecatedFor,
+			Permitted:       mcpOperationPermittedInCatalog(op.HouseholdAccess, opts.allowWrites),
+			Sample:          sample,
+		}, false)
+	})
+
+	server.RegisterTool(mcp.Tool{
 		Name:        "planfi_run_op",
 		Description: "Execute a registered typed PlanFi operation subject to the server's read-only gate (unless started with --allow-writes) and configured household database.",
 		InputSchema: schema{
@@ -420,6 +494,64 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			"operation": op.Name,
 			"result":    res,
 		}, false)
+	})
+
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_guide",
+		Description: "List or read PlanFi's embedded offline Markdown guides and worked CLI walkthrough examples (same source as planfi guide). Omit topic to list available topics and titles; supply topic to return the full Markdown document.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": schema{
+				"topic": schema{
+					"type":        "string",
+					"description": "Optional guide or walkthrough topic name (for example 'start', 'operations', 'integration', or 'dated-household' with example=true). Omit to list available topics.",
+				},
+				"example": schema{
+					"type":        "boolean",
+					"description": "Read or list worked CLI walkthrough examples instead of reference guides. Defaults to false.",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Offline Guides",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(_ context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		var args mcpGuideArgs
+		if err := contractjson.Object(raw, &args); err != nil {
+			return mcpErrorFromGo("", err)
+		}
+		if args.Topic == "" {
+			items, err := docs.List(args.Example)
+			if err != nil {
+				return mcpErrorFromGo("", err)
+			}
+			kind := "guide"
+			if args.Example {
+				kind = "example"
+			}
+			if items == nil {
+				items = []docs.GuideInfo{}
+			}
+			return mcp.JSONToolResult(mcpGuideListResult{
+				Kind:   kind,
+				Count:  len(items),
+				Guides: items,
+			}, false)
+		}
+		doc, err := docs.Read(args.Topic, args.Example)
+		if err != nil {
+			if errors.Is(err, docs.ErrInvalidTopic) || errors.Is(err, docs.ErrGuideNotFound) {
+				return mcpToolError("invalid_input", "", err.Error())
+			}
+			return mcpErrorFromGo("", err)
+		}
+		return mcp.JSONToolResult(doc, false)
 	})
 }
 

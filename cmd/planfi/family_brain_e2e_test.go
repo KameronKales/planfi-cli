@@ -759,9 +759,11 @@ func TestFamilyCentralBrainEndToEndCrossStoreAndSurfaces(t *testing.T) {
 			}
 			slices.Sort(gotTools)
 			wantTools := []string{
+				"planfi_guide",
 				"planfi_household_review",
 				"planfi_opportunity_brief",
 				"planfi_ops_catalog",
+				"planfi_ops_sample",
 				"planfi_ops_schema",
 				"planfi_run_op",
 			}

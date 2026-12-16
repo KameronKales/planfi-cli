@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/docs"
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/mcp"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -164,14 +166,25 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 			t.Fatalf("allowWrites=%v: got %d responses, want 6", allowWrites, len(resps))
 		}
 
+		// Verify initialize instructions mention planfi_ops_sample and planfi_guide.
+		initRaw, _ := json.Marshal(resps[0].Result)
+		var initRes map[string]any
+		if err := json.Unmarshal(initRaw, &initRes); err != nil {
+			t.Fatalf("decode initialize result: %v", err)
+		}
+		instructions, _ := initRes["instructions"].(string)
+		if !strings.Contains(instructions, "planfi_ops_sample") || !strings.Contains(instructions, "planfi_guide") {
+			t.Fatalf("initialize instructions missing new discovery tools: %q", instructions)
+		}
+
 		// Validate tools/list Draft 2020-12 inputSchemas and annotations.
 		listRaw, _ := json.Marshal(resps[1].Result)
 		var listRes mcp.ListToolsResult
 		if err := json.Unmarshal(listRaw, &listRes); err != nil {
 			t.Fatalf("decode tools/list: %v", err)
 		}
-		if len(listRes.Tools) != 5 {
-			t.Fatalf("expected all 5 curated MCP tools, got %d", len(listRes.Tools))
+		if len(listRes.Tools) != 7 {
+			t.Fatalf("expected all 7 curated MCP tools, got %d", len(listRes.Tools))
 		}
 		found := map[string]mcp.Tool{}
 		for _, tool := range listRes.Tools {
@@ -193,13 +206,22 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 			if _, err := s.Resolve(nil); err != nil {
 				t.Fatalf("resolve Draft 2020-12 inputSchema for %q: %v", tool.Name, err)
 			}
+			var rawSchema map[string]any
+			if err := json.Unmarshal(schemaBytes, &rawSchema); err != nil {
+				t.Fatalf("decode raw inputSchema for %q: %v", tool.Name, err)
+			}
+			if rawSchema["additionalProperties"] != false {
+				t.Fatalf("tool %q inputSchema additionalProperties = %v, want false", tool.Name, rawSchema["additionalProperties"])
+			}
 		}
 		wantOrder := []string{
 			"planfi_household_review",
 			"planfi_opportunity_brief",
 			"planfi_ops_catalog",
 			"planfi_ops_schema",
+			"planfi_ops_sample",
 			"planfi_run_op",
+			"planfi_guide",
 		}
 		for i, name := range wantOrder {
 			if listRes.Tools[i].Name != name {
@@ -209,7 +231,7 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 				t.Fatalf("missing tool %q in tools/list", name)
 			}
 		}
-		for _, roName := range []string{"planfi_household_review", "planfi_opportunity_brief", "planfi_ops_catalog", "planfi_ops_schema"} {
+		for _, roName := range []string{"planfi_household_review", "planfi_opportunity_brief", "planfi_ops_catalog", "planfi_ops_schema", "planfi_ops_sample", "planfi_guide"} {
 			ann := found[roName].Annotations
 			if !ann.ReadOnlyHint || ann.DestructiveHint || !ann.IdempotentHint || ann.OpenWorldHint {
 				t.Fatalf("tool %q annotations = %+v, want readOnly=true destructive=false idempotent=true openWorld=false", roName, ann)
@@ -220,6 +242,32 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 		}
 		if found["planfi_run_op"].Annotations.DestructiveHint != allowWrites {
 			t.Fatalf("planfi_run_op destructiveHint = %v, want %v", found["planfi_run_op"].Annotations.DestructiveHint, allowWrites)
+		}
+
+		// Verify planfi_ops_sample and planfi_guide inputSchema contracts.
+		sampleSchemaBytes, _ := json.Marshal(found["planfi_ops_sample"].InputSchema)
+		var sampleSchema map[string]any
+		if err := json.Unmarshal(sampleSchemaBytes, &sampleSchema); err != nil {
+			t.Fatalf("decode planfi_ops_sample inputSchema: %v", err)
+		}
+		sampleReq, _ := sampleSchema["required"].([]any)
+		if len(sampleReq) != 1 || sampleReq[0] != "name" {
+			t.Fatalf("planfi_ops_sample required = %v, want [name]", sampleReq)
+		}
+		guideSchemaBytes, _ := json.Marshal(found["planfi_guide"].InputSchema)
+		var guideSchema map[string]any
+		if err := json.Unmarshal(guideSchemaBytes, &guideSchema); err != nil {
+			t.Fatalf("decode planfi_guide inputSchema: %v", err)
+		}
+		if _, hasReq := guideSchema["required"]; hasReq {
+			t.Fatalf("planfi_guide should have no required fields, got %v", guideSchema["required"])
+		}
+		guideProps, _ := guideSchema["properties"].(map[string]any)
+		if topicProp, _ := guideProps["topic"].(map[string]any); topicProp["type"] != "string" {
+			t.Fatalf("planfi_guide topic schema = %v, want type=string", guideProps["topic"])
+		}
+		if exProp, _ := guideProps["example"].(map[string]any); exProp["type"] != "boolean" {
+			t.Fatalf("planfi_guide example schema = %v, want type=boolean", guideProps["example"])
 		}
 
 		// Verify advisor tool inputSchema required fields and properties.
@@ -1471,5 +1519,298 @@ func TestMCPCatalogInvalidAccessAndDBIsolation(t *testing.T) {
 
 	if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("planfi_ops_catalog must not create household database %q (stat err=%v)", dbPath, err)
+	}
+}
+
+func TestMCPOpsSampleHappyPathsAndCatalogParity(t *testing.T) {
+	t.Setenv("PLANFI_DB", "")
+
+	for _, allowWrites := range []bool{false, true} {
+		args := []string{"mcp"}
+		if allowWrites {
+			args = append(args, "--allow-writes")
+		}
+
+		frames := []string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		}
+		for i, op := range operationDefinitions {
+			frame, err := json.Marshal(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      i + 2,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name":      "planfi_ops_sample",
+					"arguments": map[string]any{"name": op.Name},
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshal sample frame for %q: %v", op.Name, err)
+			}
+			frames = append(frames, string(frame))
+		}
+
+		resps := runMCPSession(t, args, frames...)
+		if len(resps) != len(operationDefinitions)+1 {
+			t.Fatalf("allowWrites=%v: got %d responses, want %d", allowWrites, len(resps), len(operationDefinitions)+1)
+		}
+
+		samplesByOp := make(map[string]any, len(operationDefinitions))
+		for i, op := range operationDefinitions {
+			callRes, obj := decodeCallToolResult(t, resps[i+1])
+			if callRes.IsError {
+				t.Fatalf("allowWrites=%v planfi_ops_sample(%q) returned error: %+v", allowWrites, op.Name, obj)
+			}
+			if obj["name"] != op.Name || obj["domain"] != op.Domain || obj["householdAccess"] != op.HouseholdAccess {
+				t.Fatalf("planfi_ops_sample(%q) metadata mismatch: %+v", op.Name, obj)
+			}
+			wantPermitted := mcpOperationPermittedInCatalog(op.HouseholdAccess, allowWrites)
+			if obj["permitted"] != wantPermitted {
+				t.Fatalf("allowWrites=%v planfi_ops_sample(%q) permitted=%v, want %v", allowWrites, op.Name, obj["permitted"], wantPermitted)
+			}
+			wantSampleRaw, err := exampleRequest(op.Name)
+			if err != nil {
+				t.Fatalf("exampleRequest(%q): %v", op.Name, err)
+			}
+			var wantSample any
+			if err := json.Unmarshal(wantSampleRaw, &wantSample); err != nil {
+				t.Fatalf("unmarshal expected sample for %q: %v", op.Name, err)
+			}
+			if !reflect.DeepEqual(obj["sample"], wantSample) {
+				t.Fatalf("planfi_ops_sample(%q) sample mismatch:\ngot:  %#v\nwant: %#v", op.Name, obj["sample"], wantSample)
+			}
+			samplesByOp[op.Name] = obj["sample"]
+
+			switch op.Name {
+			case "save-entry":
+				if obj["householdAccess"] != "write" || obj["permitted"] != allowWrites {
+					t.Fatalf("save-entry sample metadata = %+v, want write & permitted=%v", obj, allowWrites)
+				}
+			case "budget-records":
+				if obj["deprecatedFor"] != "list-budget-records" {
+					t.Fatalf("budget-records deprecatedFor = %v, want list-budget-records", obj["deprecatedFor"])
+				}
+			case "household-state":
+				m, ok := obj["sample"].(map[string]any)
+				if !ok || len(m) != 0 {
+					t.Fatalf("household-state sample = %#v, want empty object {}", obj["sample"])
+				}
+			}
+		}
+
+		if !reflect.DeepEqual(samplesByOp["budget-records"], samplesByOp["list-budget-records"]) {
+			t.Fatalf("budget-records sample did not match list-budget-records")
+		}
+
+		// Round-trip: pass planfi_ops_sample("forecast").sample directly into planfi_run_op("forecast").
+		runFrame, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      2,
+			"method":  "tools/call",
+			"params": map[string]any{
+				"name": "planfi_run_op",
+				"arguments": map[string]any{
+					"operation": "forecast",
+					"request":   samplesByOp["forecast"],
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("marshal forecast run frame: %v", err)
+		}
+		runResps := runMCPSession(t, args,
+			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+			string(runFrame),
+		)
+		runCall, runObj := decodeCallToolResult(t, runResps[1])
+		if runCall.IsError {
+			t.Fatalf("planfi_run_op(forecast) with sample failed: %+v", runObj)
+		}
+		rows, ok := runObj["result"].([]any)
+		if !ok || len(rows) != 13 {
+			t.Fatalf("forecast rows = %d, want 13", len(rows))
+		}
+		row0, _ := rows[0].(map[string]any)
+		row12, _ := rows[12].(map[string]any)
+		nw0, _ := row0["netWorth"].(map[string]any)
+		nw12, _ := row12["netWorth"].(map[string]any)
+		if nw0["amount"] != "30000.00" || nw12["amount"] != "36187.26" {
+			t.Fatalf("unexpected forecast totals: month0=%+v month12=%+v", row0["netWorth"], row12["netWorth"])
+		}
+	}
+}
+
+func TestMCPOpsSampleInvalidInputs(t *testing.T) {
+	t.Setenv("PLANFI_DB", "")
+
+	resps := runMCPSession(t, []string{"mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":""}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"   "}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"no-such-op"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"emergency-fund"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"forecast","extra":true}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":123}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"forecast"}}}`,
+	)
+	if len(resps) != 9 {
+		t.Fatalf("got %d responses, want 9", len(resps))
+	}
+
+	for idx := 1; idx <= 7; idx++ {
+		callRes, obj := decodeCallToolResult(t, resps[idx])
+		if !callRes.IsError || obj["code"] != "invalid_input" {
+			t.Fatalf("case %d: got isError=%v obj=%+v, want isError=true code=invalid_input", idx, callRes.IsError, obj)
+		}
+	}
+
+	// Unknown operation and calculator calls include operation and preserve unknownOperation guidance.
+	_, unknownObj := decodeCallToolResult(t, resps[4])
+	if unknownObj["operation"] != "no-such-op" || !strings.Contains(unknownObj["message"].(string), "unknown operation") {
+		t.Fatalf("unexpected unknown-op error detail: %+v", unknownObj)
+	}
+	_, calcObj := decodeCallToolResult(t, resps[5])
+	if calcObj["operation"] != "emergency-fund" || !strings.Contains(calcObj["message"].(string), "calculate") {
+		t.Fatalf("unexpected calculator error detail: %+v", calcObj)
+	}
+
+	// Subsequent valid call in same session succeeds.
+	okCall, okObj := decodeCallToolResult(t, resps[8])
+	if okCall.IsError || okObj["name"] != "forecast" {
+		t.Fatalf("subsequent valid planfi_ops_sample failed: isError=%v obj=%+v", okCall.IsError, okObj)
+	}
+}
+
+func TestMCPGuideIndexAndRead(t *testing.T) {
+	t.Setenv("PLANFI_DB", "")
+
+	resps := runMCPSession(t, []string{"mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_guide","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":""}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"example":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"start"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"operations"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"dated-household","example":true}}}`,
+	)
+	if len(resps) != 7 {
+		t.Fatalf("got %d responses, want 7", len(resps))
+	}
+
+	for _, idx := range []int{1, 2} {
+		callRes, obj := decodeCallToolResult(t, resps[idx])
+		if callRes.IsError {
+			t.Fatalf("guide index case %d failed: %+v", idx, obj)
+		}
+		if obj["kind"] != "guide" {
+			t.Fatalf("guide index case %d kind = %v, want guide", idx, obj["kind"])
+		}
+		guides := obj["guides"].([]any)
+		if int(obj["count"].(float64)) != len(guides) || len(guides) < 44 {
+			t.Fatalf("guide index case %d count=%v len=%d, want >= 44", idx, obj["count"], len(guides))
+		}
+		first := guides[0].(map[string]any)
+		if first["topic"] != "start" || first["title"] != "Your first session" {
+			t.Fatalf("guide index case %d first entry = %+v", idx, first)
+		}
+		sawOperations := false
+		for _, g := range guides {
+			if g.(map[string]any)["topic"] == "operations" {
+				sawOperations = true
+			}
+		}
+		if !sawOperations {
+			t.Fatalf("guide index case %d missing operations topic", idx)
+		}
+	}
+
+	exCall, exObj := decodeCallToolResult(t, resps[3])
+	if exCall.IsError || exObj["kind"] != "example" {
+		t.Fatalf("example index failed: isError=%v obj=%+v", exCall.IsError, exObj)
+	}
+	exGuides := exObj["guides"].([]any)
+	if int(exObj["count"].(float64)) != len(exGuides) || len(exGuides) < 55 {
+		t.Fatalf("example index count=%v len=%d, want >= 55", exObj["count"], len(exGuides))
+	}
+	sawDated := false
+	for _, g := range exGuides {
+		if g.(map[string]any)["topic"] == "dated-household" {
+			sawDated = true
+		}
+	}
+	if !sawDated {
+		t.Fatal("example index missing dated-household")
+	}
+
+	docCases := []struct {
+		respIdx int
+		topic   string
+		example bool
+	}{
+		{respIdx: 4, topic: "start", example: false},
+		{respIdx: 5, topic: "operations", example: false},
+		{respIdx: 6, topic: "dated-household", example: true},
+	}
+	for _, tc := range docCases {
+		callRes, obj := decodeCallToolResult(t, resps[tc.respIdx])
+		if callRes.IsError {
+			t.Fatalf("planfi_guide(%q, %v) failed: %+v", tc.topic, tc.example, obj)
+		}
+		wantDoc, err := docs.Read(tc.topic, tc.example)
+		if err != nil {
+			t.Fatalf("docs.Read(%q, %v): %v", tc.topic, tc.example, err)
+		}
+		if obj["kind"] != wantDoc.Kind || obj["topic"] != wantDoc.Topic || obj["title"] != wantDoc.Title || obj["markdown"] != wantDoc.Markdown {
+			t.Fatalf("planfi_guide(%q, %v) mismatch with docs.Read", tc.topic, tc.example)
+		}
+	}
+}
+
+func TestMCPGuideInvalidInputsAndDBIsolation(t *testing.T) {
+	missingDB := filepath.Join(t.TempDir(), "never-created.sqlite")
+
+	resps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"no-such-guide"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"README"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"operations","example":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"dated-household"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"operations.md"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"../AGENTS"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"walkthroughs/dated-household"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"   "}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"example":"yes"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"start","extra":true}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"replay-forecast"}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_guide","arguments":{"topic":"start"}}}`,
+	)
+	if len(resps) != 13 {
+		t.Fatalf("got %d responses, want 13", len(resps))
+	}
+
+	for idx := 1; idx <= 10; idx++ {
+		callRes, obj := decodeCallToolResult(t, resps[idx])
+		if !callRes.IsError || obj["code"] != "invalid_input" {
+			t.Fatalf("invalid guide case %d: got isError=%v obj=%+v, want isError=true code=invalid_input", idx, callRes.IsError, obj)
+		}
+	}
+
+	replayCall, replayObj := decodeCallToolResult(t, resps[11])
+	if replayCall.IsError || replayObj["name"] != "replay-forecast" {
+		t.Fatalf("planfi_ops_sample(replay-forecast) failed: isError=%v obj=%+v", replayCall.IsError, replayObj)
+	}
+	startCall, startObj := decodeCallToolResult(t, resps[12])
+	if startCall.IsError || startObj["topic"] != "start" {
+		t.Fatalf("planfi_guide(start) failed: isError=%v obj=%+v", startCall.IsError, startObj)
+	}
+
+	if _, err := os.Stat(missingDB); !os.IsNotExist(err) {
+		t.Fatalf("expected %s not to exist after static MCP discovery calls, stat err=%v", missingDB, err)
 	}
 }
