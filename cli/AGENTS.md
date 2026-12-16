@@ -1,8 +1,8 @@
 # CLI Package Guidelines
 
 ## Typed Operations & Schema Alignment
-- Keep `cli/ops.go` (and domain files `cli/ops_<domain>.go`), `cli/ops_schema.go`, and `cli/ops_schema_test.go` (`TestOperationContracts`) strictly aligned.
-- Register every new or modified operation in `cli/ops_schema.go` using the exact request and result types handled by its dispatcher, and exercise a public request/result fixture in `TestOperationContracts`.
+- Keep `cli/ops.go` (and domain files `cli/ops_<domain>.go`), `cli/ops_schema.go`, and the operation contract suites (`cli/ops_<domain>_schema_test.go` or dedicated `cli/ops_<feature>_schema_test.go`, registered via `registerOperationContractSuite` and run by `TestOperationContracts` in `cli/ops_schema_test.go`) strictly aligned.
+- Register every new or modified operation in `cli/ops_schema.go` (or its domain/feature file) using the exact request and result types handled by its dispatcher, and add its public request/result fixture in `cli/ops_<domain>_schema_test.go` (or a dedicated `cli/ops_<feature>_schema_test.go`) via `registerOperationContractSuite` rather than appending directly to `cli/ops_schema_test.go`.
 - Return RFC 6901 JSON pointers (`contractjson.At(...)`) in `error.pointer` for input validation failures so callers can pinpoint invalid fields.
 
 ## Compact Schema & Cross-Platform Rules

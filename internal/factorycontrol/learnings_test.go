@@ -15,8 +15,8 @@ func TestLearningsLedgerValidAndHealthStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("docs/factory-learnings.md failed audit: %v", err)
 	}
-	if health.ActiveEntries == 0 || health.PromotedEntries == 0 {
-		t.Fatalf("expected seeded active and promoted entries, got %+v", health)
+	if health.ActiveEntries == 0 || health.PromotedEntries < 0 {
+		t.Fatalf("expected active entries and non-negative promoted entries, got %+v", health)
 	}
 	if health.LineCount == 0 || health.LineCount > MaxLearningsLines {
 		t.Fatalf("unexpected line_count: %+v", health)
@@ -25,14 +25,14 @@ func TestLearningsLedgerValidAndHealthStats(t *testing.T) {
 		t.Fatalf("expected non-negative oldest_active_entry_days, got %d", health.OldestActiveEntryDays)
 	}
 
-	// Verify exact day calculation against a synthetic fixture.
-	synth := "| Date | Area | Trigger / Symptom | Rule / Fix | Promotion Status |\n| --- | --- | --- | --- | --- |\n| 2026-12-05 | ci | s | f | active |\n"
+	// Verify exact day calculation and active/promoted parsing against a synthetic fixture.
+	synth := "| Date | Area | Trigger / Symptom | Rule / Fix | Promotion Status |\n| --- | --- | --- | --- | --- |\n| 2026-12-05 | ci | s | f | active |\n| 2026-12-05 | cli | s2 | f2 | promoted:cli/ops_schema_test.go |\n"
 	synthHealth, err := auditLearningsContent(synth, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if synthHealth.OldestActiveEntryDays != 10 {
-		t.Fatalf("expected synthetic oldest_active_entry_days=10, got %d", synthHealth.OldestActiveEntryDays)
+	if synthHealth.ActiveEntries != 1 || synthHealth.PromotedEntries != 1 || synthHealth.OldestActiveEntryDays != 10 {
+		t.Fatalf("expected synthetic active=1 promoted=1 oldest_active_entry_days=10, got %+v", synthHealth)
 	}
 }
 
