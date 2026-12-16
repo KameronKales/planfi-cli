@@ -305,10 +305,12 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
+| `apply-envelope-funding` | `date` (optional `batchId`, `priorities`, `shortfallPolicy`, `expectedRevisions`) | `h.ApplyEnvelopeFunding(ctx, planning.ApplyEnvelopeFundingRequest{…})` | `ApplyEnvelopeFundingResult` with `batchId`, `totalApplied`, persisted `moves`, and post-apply `envelopes`. [Worked example](walkthroughs/monthly-envelope-funding.md) |
 | `category-envelopes` | `date` | `h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
 | `category-spending` | `month` | `h.CategorySpending(ctx, planning.CategorySpendingRequest{…})` | `CategorySpendingReport` including `month`, `categories`, `postings` |
 | `category-spending-plan` | `month`, `category` | `h.CategorySpendingPlan(ctx, planning.CategorySpendingPlanRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
 | `move-category-funds` | `id`, `date`, `amount` (optional `from`, `to`) | `h.MoveCategoryFunds(ctx, planning.CategoryMove{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
+| `preview-envelope-funding` | `date` (optional `priorities`, `shortfallPolicy`, `expectedRevisions`) | `h.PreviewEnvelopeFunding(ctx, planning.EnvelopeFundingRequest{…})` | Read-only `EnvelopeFundingResult` with `availableBefore`, `availableAfter`, `cardPaymentReserve`, `targetRevisions`, prioritized `items`, and totals. [Worked example](walkthroughs/monthly-envelope-funding.md) |
 | `quote-envelope-priorities` | `date`, `targets` | `h.QuoteEnvelopePriorities(ctx, planning.EnvelopePrioritiesRequest{…})` | `EnvelopePrioritiesResult` including `date`, `items`, `totalRequired` |
 | `quote-envelope-target` | `date`, `category`, `target`, `dueDate` | `h.QuoteEnvelopeTarget(ctx, planning.EnvelopeTargetRequest{…})` | `EnvelopeTargetQuote` including `date`, `category`, `target` |
 | `delete-category-spending-target` | `month`, `category`, `revision` | `h.DeleteCategorySpendingTarget(ctx, planning.DeleteCategorySpendingTargetRequest{…})` | `CategorySpendingPlanReport` with the cleared target |
