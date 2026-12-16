@@ -41,14 +41,10 @@ Run `python3 examples/benchmarks/verify.py ./planfi` against the development bin
 
 Run heavy Go, conformance, and verification checks sequentially in memory-constrained factory workers so builds do not compete for RAM. Give writable tests separate databases, report files, and build outputs. After deployment, independent download checks can share a read-only binary and run against separate temporary households.
 
-Before opening or updating the PR, run the deterministic PR policy verifier locally on your committed `HEAD` against `origin/main` (passing a draft PR body file with the closing issue link and verification evidence) and fix any blocking finding (`float64_contract`, `unregistered_op`, `missing_release_files`, `missing_changeset`, `secret_or_household_leak`) before pushing:
+Before opening or updating the PR, run the fast pre-push check script (which enforces `gofmt -l`, `go vet ./...`, `package-release.py --check-sources`, and `check-pr-review-gate.py` against `origin/main` using your draft PR body file) and fix any blocking finding (`gofmt_unformatted`, `float64_contract`, `unregistered_op`, `missing_ticket_link`, `missing_release_files`, `missing_changeset`, `secret_or_household_leak`) before pushing:
 
 ```sh
-python3 scripts/check-pr-review-gate.py \
-  --base-sha "$(git merge-base origin/main HEAD)" \
-  --head-sha HEAD \
-  --pr-body-file /tmp/pr-body.md \
-  --result-out /tmp/pr-gate-result.json
+scripts/pre-push-check.sh /tmp/pr-body.md
 ```
 
 ## 4. Open and follow the PR

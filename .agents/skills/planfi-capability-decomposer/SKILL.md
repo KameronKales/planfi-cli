@@ -21,7 +21,7 @@ Produce a JSON `DecompositionPlan` embedded in the parent capability (`<!-- plan
 - `parent_capability`: parent issue number.
 - `acceptance_criteria`: observable slice-level criteria.
 - `shared_contracts` and `contract_versions`: shared contracts reused or introduced, with consistent versions across slices.
-- `depends_on`: prerequisite slice keys (acyclic).
+- `depends_on`: prerequisite slice keys (acyclic). **Prefer parallel DAG branches over strictly linear chains**: only add a `depends_on` edge when a slice truly depends on another slice's Go types, SQLite/PostgreSQL migration number, or shared helper contract. Independent engines, disjoint domains, and separate test/doc targets should fan out in parallel from their shared foundation slice so `factory-control` can schedule non-conflicting work concurrently while another PR is waiting on CI.
 - `required_tests`: concrete unit, integration, or conformance tests required.
 - `out_of_scope`: explicit exclusions owned by sibling slices or deferred.
 - `satisfies_criteria`: parent `AC-*` IDs covered by this slice.
