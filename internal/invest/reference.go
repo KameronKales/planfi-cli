@@ -380,15 +380,47 @@ func SaveDatedQuote(tx storage.Writer, q quotes.Quote) error {
 func writeDatedQuote(tx storage.Writer, symbol string, q storage.Quote, statement bool) (bool, error) {
 	key := storage.K("quote", symbol)
 	old, err := storage.Get[storage.Quote](tx, key)
+	hadOld := err == nil
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return false, err
 	}
-	if err == nil && old.AsOf != nil && *old.AsOf > *q.AsOf {
+	if hadOld && old.AsOf != nil && *old.AsOf > *q.AsOf {
 		return false, errOlderQuote
 	}
-	if err == nil && old.AsOf != nil && *old.AsOf == *q.AsOf && ((statement && old.Source != "brokerage-statement") || (old.Source == q.Source && old.Price == q.Price)) {
+	if hadOld && old.AsOf != nil && *old.AsOf == *q.AsOf && ((statement && old.Source != "brokerage-statement") || (old.Source == q.Source && old.Price == q.Price)) {
 		return false, nil
 	}
-	err = storage.Put(tx, key, q)
-	return err == nil, err
+	latest, err := storage.LatestRevision(tx, "v1/quote_obs", []string{symbol})
+	if err != nil {
+		return false, err
+	}
+	nextRev := latest + 1
+	var seedPrior func(tx storage.Writer) error
+	if hadOld && latest == 0 {
+		prior := old
+		nextRev = 2
+		seedPrior = func(tx storage.Writer) error {
+			return storage.SeedPriorQuote(tx, symbol, prior)
+		}
+	}
+	currentBytes, err := json.Marshal(q)
+	if err != nil {
+		return false, err
+	}
+	now := time.Now().UTC()
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  "v1/quote",
+		RevisionCollection: "v1/quote_obs",
+		EntityParts:        []string{symbol},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      1,
+		Revision:           nextRev,
+		EffectiveAt:        storage.QuoteEffectiveAt(q.AsOf),
+		RecordedAt:         now,
+		Payload:            currentBytes,
+		SeedPrior:          seedPrior,
+	}); err != nil {
+		return false, err
+	}
+	return true, nil
 }

@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
@@ -618,7 +620,14 @@ func importPrices(tx storage.Writer, raw []byte) error {
 	if prices == nil {
 		return errors.New("expected a price object keyed by symbol")
 	}
-	for symbol, price := range prices {
+	symbols := make([]string, 0, len(prices))
+	for symbol := range prices {
+		symbols = append(symbols, symbol)
+	}
+	sort.Strings(symbols)
+	now := time.Now().UTC()
+	for _, symbol := range symbols {
+		price := prices[symbol]
 		if symbol != strings.ToUpper(strings.TrimSpace(symbol)) || symbol == "" || len(symbol) > 10 || strings.ContainsAny(symbol, " \t\r\n") || price <= 0 {
 			return errors.New("invalid ticker or price")
 		}
@@ -633,7 +642,26 @@ func importPrices(tx storage.Writer, raw []byte) error {
 		if !errors.Is(err, storage.ErrNotFound) {
 			return err
 		}
-		if err = storage.Put(tx, key, storage.Quote{Price: price, Source: "legacy"}); err != nil {
+		latest, err := storage.LatestRevision(tx, "v1/quote_obs", []string{symbol})
+		if err != nil {
+			return err
+		}
+		newQuote := storage.Quote{Price: price, Source: "legacy"}
+		currentBytes, err := json.Marshal(newQuote)
+		if err != nil {
+			return err
+		}
+		if err = storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  "v1/quote",
+			RevisionCollection: "v1/quote_obs",
+			EntityParts:        []string{symbol},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           latest + 1,
+			EffectiveAt:        storage.BackfillFallbackEffectiveAt,
+			RecordedAt:         now,
+			Payload:            currentBytes,
+		}); err != nil {
 			return err
 		}
 	}
