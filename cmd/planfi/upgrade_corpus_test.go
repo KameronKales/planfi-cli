@@ -1388,13 +1388,13 @@ func verifyV010Schema12Snapshot(t *testing.T, root string) {
 	ctx := t.Context()
 	c := isolatedCLI(t)
 	manifest := loadManifest(t, filepath.Join(root, "v0.1.0-schema12", "manifest.json"))
-	if manifest.InitialSchemaVersion != storage.Version || manifest.ExpectedUpgradedSchemaVersion != storage.Version {
+	if manifest.InitialSchemaVersion != 12 || manifest.ExpectedUpgradedSchemaVersion != storage.Version {
 		t.Fatalf("unexpected v0.1.0-schema12 manifest versions: %+v", manifest)
 	}
 
 	workDB := filepath.Join(t.TempDir(), "v0.1.0-schema12.sqlite")
 	copyFixtureFile(t, filepath.Join(root, "v0.1.0-schema12", "household.sqlite"), workDB)
-	verifyPreUpgradeReadOnly(t, workDB, storage.Version)
+	verifyPreUpgradeReadOnly(t, workDB, 12)
 
 	h, err := planning.Open(ctx, workDB)
 	if err != nil {
@@ -1994,7 +1994,7 @@ func verifyUpgradeCorpusReceipts(t *testing.T, root string) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if len(keys) != 21 {
-		t.Fatalf("expected 21 logical collections in v0.1.0-schema12 verify manifest, got %d (%v)", len(keys), keys)
+	if len(keys) != 27 {
+		t.Fatalf("expected 27 logical collections in v0.1.0-schema12 verify manifest, got %d (%v)", len(keys), keys)
 	}
 }
