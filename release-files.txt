@@ -496,6 +496,8 @@ internal/storage/011.sql
 internal/storage/012.sql
 internal/storage/db.go
 internal/storage/db_test.go
+internal/storage/envelope.go
+internal/storage/envelope_test.go
 internal/storage/private_unix.go
 internal/storage/private_windows.go
 internal/storage/readonly.go
@@ -548,6 +550,8 @@ planning/cash_calendar_test.go
 planning/decision.go
 planning_decisions_test.go
 planning/doc.go
+planning/envelope.go
+planning/envelope_test.go
 planning/equity_comp_projection.go
 planning/equity_comp_projection_test.go
 planning/equity_grant.go
