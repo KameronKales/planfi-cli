@@ -28,7 +28,7 @@ PLANFI_DEST_DB="$PLANFI_DB" planfi --db household.sqlite data copy
 planfi data verify
 ```
 
-The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, and saved reviews with their frozen datasets. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. Verification on SQLite, PostgreSQL, and in-memory stores checks JSON record payloads, cross-collection referential integrity (`scenario_assumption`, `scenario_account`, `household_review`, `account_transfer`, and `brokerage_statement` -> `scenario`, `household_review.history_digest` -> `review_dataset`, and `investment_valuation.account_id` -> `investment_account`), and logical record counts without mutating state. SQLite file verification also runs `PRAGMA integrity_check` and `pragma_foreign_key_check`. Applications can invoke the same read-only check as a typed JSON operation via `echo '{}' | planfi --json ops verify-household` or `(*planning.Household).Verify(ctx)`.
+The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, saved reviews with their frozen datasets, and schema-13 append-only revision logs. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. Verification on SQLite, PostgreSQL, and in-memory stores checks JSON record payloads, versioned revision envelopes (`VersionedEnvelope` metadata, zero-padded `revision_key` parity, active-revision presence in current projections, and tombstone consistency), cross-collection referential integrity (`scenario_assumption`, `scenario_account`, `household_review`, `account_transfer`, and `brokerage_statement` -> `scenario`, `household_review.history_digest` -> `review_dataset`, and `investment_valuation.account_id` -> `investment_account`), and logical record counts across all 27 collections without mutating state. SQLite file verification also runs `PRAGMA integrity_check` and `pragma_foreign_key_check`. Applications can invoke the same read-only check as a typed JSON operation via `echo '{}' | planfi --json ops verify-household` or `(*planning.Household).Verify(ctx)`.
 
 ### Portable JSON snapshots (`HouseholdSnapshot/v1`)
 
@@ -151,13 +151,64 @@ Schema version 9 adds the household reporting currency, dated exchange rates, na
 | Investment inventory | Schema version 7 stores each household investment account, its dated balance, optional holdings and edit revision independently of scenarios. |
 | Scenario archives | Schema version 6 stores an optional archive timestamp. Every existing scenario starts active. |
 | Account records | Schema version 5 records dated transfers and brokerage statements by scenario. |
-| Market snapshots | Schema version 3 stores the selected historical-return and rental overrides in `reference_data`, including provider and import time. A reset selects the embedded dataset. |
+| Market snapshots | Schema version 3 stores the selected historical-return and rental overrides in `reference_data`, including provider and import time. A reset selects the embedded dataset. Historical review datasets are stored immutably by SHA-256 digest in `review_dataset`, so `reference_data` does not maintain a separate revision table. |
 | Cash sources | `cash_balance` exposes Budget opening cash and Invest’s independent cash assumptions in USD. From schema version 2, a scenario may also select a Budget cash source for projections. |
 | Imports | `import_receipt` records content hashes. `browser_backup` preserves imported legacy plan files and complete browser exports. The `imported_net_worth` and `imported_check_in` views expose historical observations from those exports. |
+| Append-only revision logs | Schema version 13 adds six append-only revision tables (`quote_observation`, `scenario_revision`, `equity_grant_revision`, `real_estate_property_revision`, `hsa_receipt_revision`, and `household_currency_revision`) keyed by entity parts plus a zero-padded 20-digit `revision_key` (`%020d`), storing `VersionedEnvelope[T]` JSON alongside the existing current-projection tables. |
 
 The calculator input definitions are embedded in the executable. The database holds saved household data. See the [Invest guide](invest.md) for monthly balance selection and linking.
 
 Schema version 8 retains investment statement revisions and actual account cash movements. Upgrading a version 7 SQLite file preserves its current account and revision as the first available historical observation. A statement overwritten before the upgrade cannot be reconstructed. Backup and copy include both collections.
+
+Schema version 13 (`internal/storage/013.sql`) is strictly additive: it leaves existing tables and immutable historical rows (`plan_history`, `investment_valuation`, `review_dataset`, `household_review`, `browser_backup`, `import_receipt`, `account_transfer`, `brokerage_statement`) untouched while deterministically seeding each pre-existing row in the six mutable domains as an initial `schemaVersion: 1` revision with `recordedAt: "1970-01-01T00:00:00Z"` and domain-derived `effectiveAt` (`as_of` date for quotes, `grantDate` for equity grants, `purchaseDate` for real estate properties, `serviceDate` for HSA receipts, record `date`/`month` for currency rates/postings/targets, and `1970-01-01` fallback otherwise).
+
+## Versioned revision envelopes, upcasters, and bi-temporal replay
+
+PlanFi records household mutations as immutable `VersionedEnvelope[T]` entries so per-record schemas can evolve over multi-decade household histories without rewriting historical rows or altering existing forecast receipts.
+
+### `VersionedEnvelope[T]` and pure per-record upcasters
+
+Both `planning.VersionedEnvelope[T]` and `internal/storage.VersionedEnvelope[T]` share a byte-identical UTF-8 JSON wire contract:
+
+- `schemaVersion`: positive integer record schema version (`>= 1`).
+- `revision`: canonical base-10 positive monotonic `planning.Revision` (`"1"`, `"2"`, …), mirrored by the zero-padded 20-digit `revision_key` (`%020d`) in storage.
+- `status`: `"active"` for live revisions or `"tombstoned"` for logical deletions (history is never hard-deleted; tombstoning removes the entity from its current projection table while preserving its full revision log).
+- `effectiveAt`: strict civil calendar date (`YYYY-MM-DD`) when the financial fact took effect.
+- `recordedAt`: UTC RFC3339 / RFC3339Nano timestamp recording when the household learned or saved the fact.
+- `actorEntityId`, `sourceDocId`, `proposalId`: optional provenance identifiers omitted when empty.
+- `payload`: domain record payload (`T`), required non-null for `"active"` revisions.
+
+Live mutations use transactional dual-write helpers (`WriteDual` and `TombstoneDual`) so appending to `*_revision` and updating or deleting from `*_current` succeed or roll back atomically in one transaction. Keeping `*_current` up to date lets `HouseholdState` and `verify-household` keep `O(active)` hot-path reads within the scale budgets below.
+
+Callers decode envelopes through `planning.DecodeVersioned[T]` (or `storage.DecodeVersioned[T]`):
+
+- When a stored record has `schemaVersion < targetVersion`, `DecodeVersioned` applies pure deterministic sequential upcasters (`v1 -> v2 -> ... -> targetVersion`) to cloned in-memory payload buffers without mutating persisted bytes.
+- When a stored record has `schemaVersion > targetVersion` or any intermediate upcaster step is missing, `DecodeVersioned` fails closed with `planning.ErrUnsupportedSchemaVersion` (`storage.ErrUnsupportedSchemaVersion`) rather than silently dropping fields or falling back to an older revision.
+
+### PostgreSQL, memory, and `BackfillRevisions` parity
+
+PostgreSQL (`planfi.store_version = 1`) and in-memory `household.Store` adapters store all six schema-13 revision collections (`v1/quote_obs`, `v1/scenario_rev`, `v1/equitygrant_rev`, `v1/realestate_rev`, `v1/hsareceipt_rev`, `v1/currency_rev`) transparently alongside existing collections. For pre-v13 PostgreSQL or custom Go stores, `storage.BackfillRevisions(ctx, store)` (and `BackfillRevisionsTx`) performs a fast read-only check first—avoiding a write lock when already seeded—and otherwise idempotently seeds missing `v1` revisions using the exact same deterministic `1970-01-01T00:00:00Z` backfill rules as `013.sql`. Live dual-write paths also lazily seed unbackfilled pre-v13 records on first edit. All 27 collections have full parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` export/import (pre-v13 snapshots continue importing cleanly), and `verify-household`.
+
+### Bi-temporal `AsOf` replay
+
+Read-only historical reconstruction uses `planning.AsOfQuery` (`EffectiveDate` required `YYYY-MM-DD`, optional UTC `RecordedCutoff`, and optional `IncludeTombstoned`):
+
+```go
+cutoff := time.Date(2026, 2, 1, 23, 59, 59, 0, time.UTC)
+snap, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{
+    EffectiveDate:  "2026-02-15",
+    RecordedCutoff: &cutoff,
+})
+```
+
+Generic helpers `planning.ReadAsOf[T]` and `planning.ScanAsOf[T]` operate over any `household.Reader`, and `*planning.Household` exposes single-snapshot read-only domain readers: `QuotesAsOf`, `ScenarioAsOf`, `EquityGrantsAsOf`, `RealEstatePropertiesAsOf`, `HSAReceiptsAsOf`, `ReportingCurrencyAsOf`, and `HouseholdSnapshotAsOf`.
+
+Every `AsOf` query enforces the same deterministic temporal rule:
+
+1. **Eligibility:** A revision is eligible only if `effectiveAt <= query.EffectiveDate` (inclusive civil date) and, when `RecordedCutoff` is set, `recordedAt <= query.RecordedCutoff.UTC()` (inclusive UTC instant).
+2. **Winner selection:** Among eligible revisions for an entity, the highest `(effectiveAt, revision)` tuple wins—so a backdated correction with an earlier `effectiveAt` never clobbers a later-effective revision, while same-day corrections resolve by highest monotonic revision.
+3. **Tombstones and fail-closed safety:** If no revision is eligible or the winning revision is `"tombstoned"` (and `IncludeTombstoned` is false), the entity is treated as absent (`household.ErrNotFound` for single-entity reads). If any evaluated revision has `schemaVersion > targetVersion`, the query fails closed with `ErrUnsupportedSchemaVersion`.
+4. **Pre-v13 read-only fallback:** When inspecting an unmigrated SQLite v12 or un-backfilled store via `planning.OpenReadOnly`, domain `*AsOf` readers synthesize the deterministic seed revision in memory without mutating the database file.
 
 ## Scale characteristics and benchmarks
 

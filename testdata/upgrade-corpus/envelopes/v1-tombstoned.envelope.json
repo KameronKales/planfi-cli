@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "revision": "2",
+  "status": "tombstoned",
+  "effectiveAt": "2026-02-01",
+  "recordedAt": "2026-02-01T15:30:00Z",
+  "actorEntityId": "alder-household-owner",
+  "sourceDocId": "doc-alder-2026-002",
+  "proposalId": "prop-alder-2026-002",
+  "payload": null
+}

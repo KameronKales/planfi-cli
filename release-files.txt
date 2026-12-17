@@ -678,6 +678,9 @@ scripts/verify-rc-evidence.py
 scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
+testdata/upgrade-corpus/envelopes/v1-active.envelope.json
+testdata/upgrade-corpus/envelopes/v1-tombstoned.envelope.json
+testdata/upgrade-corpus/envelopes/v99-future.envelope.json
 testdata/upgrade-corpus/legacy-pre-v1/budget.sqlite
 testdata/upgrade-corpus/legacy-pre-v1/manifest.json
 testdata/upgrade-corpus/receipts/mismatched-engine-v6.receipt.json
@@ -688,6 +691,8 @@ testdata/upgrade-corpus/receipts/v6-scenario.receipt.json
 testdata/upgrade-corpus/receipts/v7-inventory.receipt.json
 testdata/upgrade-corpus/v0.1.0-schema12/household.sqlite
 testdata/upgrade-corpus/v0.1.0-schema12/manifest.json
+testdata/upgrade-corpus/v0.1.0-schema13/household.sqlite
+testdata/upgrade-corpus/v0.1.0-schema13/manifest.json
 testdata/upgrade-corpus/v6-pre-inventory/household.sqlite
 testdata/upgrade-corpus/v6-pre-inventory/manifest.json
 version.go

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -399,5 +401,79 @@ func TestTombstoneDualAndPlanningDecodeIntegration(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("verify T-4 planning decode failed: %v", err)
+	}
+}
+
+func TestVersionedEnvelope(t *testing.T) {
+	dir := filepath.Join("..", "testdata", "upgrade-corpus", "envelopes")
+	readStrict := func(name string) []byte {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(raw, []byte("\r\n")) {
+			t.Fatalf("fixture %s must be UTF-8 without BOM and LF line endings", name)
+		}
+		return raw
+	}
+
+	type v1Payload struct {
+		ID     string `json:"id"`
+		Amount string `json:"amount"`
+	}
+	type v2Payload struct {
+		ID         string `json:"id"`
+		Amount     string `json:"amount"`
+		BasisCents int64  `json:"basisCents"`
+	}
+
+	upcasters := map[int]planning.UpcasterFunc{
+		1: func(raw json.RawMessage) (json.RawMessage, error) {
+			var v1 v1Payload
+			if err := json.Unmarshal(raw, &v1); err != nil {
+				return nil, err
+			}
+			usd, err := planning.ParseUSD(v1.Amount)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(v2Payload{
+				ID:         v1.ID,
+				Amount:     v1.Amount,
+				BasisCents: usd.Cents(),
+			})
+		},
+	}
+
+	activeRaw := readStrict("v1-active.envelope.json")
+	pass1, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("DecodeVersioned v1-active pass 1: %v", err)
+	}
+	pass2, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("DecodeVersioned v1-active pass 2: %v", err)
+	}
+	if pass1.SchemaVersion != 2 || pass1.Payload.BasisCents != 12345 || pass1 != pass2 {
+		t.Fatalf("unexpected v1->v2 upcast result: pass1=%+v pass2=%+v", pass1, pass2)
+	}
+	if _, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, nil); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+		t.Fatalf("missing upcaster err = %v, want ErrUnsupportedSchemaVersion", err)
+	}
+
+	tombRaw := readStrict("v1-tombstoned.envelope.json")
+	tomb, err := planning.DecodeVersioned[v2Payload](tombRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("DecodeVersioned v1-tombstoned: %v", err)
+	}
+	if tomb.SchemaVersion != 2 || tomb.Revision != "2" || tomb.Status != planning.EnvelopeStatusTombstoned || tomb.Payload != (v2Payload{}) {
+		t.Fatalf("unexpected v1-tombstoned result: %+v", tomb)
+	}
+
+	futureRaw := readStrict("v99-future.envelope.json")
+	if _, err := planning.DecodeVersioned[v2Payload](futureRaw, 2, upcasters); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+		t.Fatalf("v99-future err = %v, want ErrUnsupportedSchemaVersion", err)
 	}
 }
