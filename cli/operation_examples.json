@@ -2227,5 +2227,77 @@
     "effectiveAt": "2026-06-15",
     "expectedRevision": "1"
   },
-  "audit-ownership": {}
+  "audit-ownership": {},
+  "save-document-ref": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "home-deed-2026",
+      "kind": "deed",
+      "title": "Elm Street Home Recorded Deed",
+      "uri": "file:///demo/home-deed.pdf",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "effectiveDate": "2026-06-01",
+      "verifiedAt": "2026-06-01T15:00:00Z",
+      "linkedRefs": [
+        "property:home"
+      ]
+    }
+  },
+  "get-document-ref": {
+    "id": "home-deed-2026"
+  },
+  "list-document-refs": {
+    "linkedRef": "property:home"
+  },
+  "archive-document-ref": {
+    "id": "home-deed-2026",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "save-advisor-contact": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "cpa-pat",
+      "role": "cpa",
+      "name": "Pat Chen",
+      "firm": "Example Tax Advisory",
+      "email": "pat@example.invalid",
+      "phone": "555-0100",
+      "notes": "Annual federal return and estimated payment review.",
+      "linkedRefs": [
+        "doc:home-deed-2026",
+        "property:home"
+      ]
+    }
+  },
+  "get-advisor-contact": {
+    "id": "cpa-pat"
+  },
+  "list-advisor-contacts": {
+    "role": "cpa",
+    "linkedRef": "property:home"
+  },
+  "archive-advisor-contact": {
+    "id": "cpa-pat",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "check-documents": {
+    "asOf": "2026-06-15",
+    "requirements": [
+      {
+        "kind": "deed",
+        "linkedRef": "property:home"
+      }
+    ]
+  },
+  "audit-log": {
+    "targetRef": {
+      "domain": "document-ref",
+      "keyParts": [
+        "home-deed-2026"
+      ]
+    },
+    "limit": 10
+  }
 }

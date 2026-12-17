@@ -81,6 +81,9 @@ cli/ops_catalog_test.go
 cli/ops_claiming_schema.go
 cli/ops_currency.go
 cli/ops_currency_schema_test.go
+cli/ops_documents.go
+cli/ops_documents_schema.go
+cli/ops_documents_test.go
 cli/ops_envelopes.go
 cli/ops_envelopes_schema_test.go
 cli/ops_envelope_funding.go
@@ -142,6 +145,7 @@ cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
+cmd/planfi/documents_test.go
 cmd/planfi/family_brain_e2e_test.go
 cmd/planfi/family_journey_test.go
 cmd/planfi/financial_acceptance_test.go

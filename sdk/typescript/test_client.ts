@@ -551,6 +551,31 @@ async function main(): Promise<void> {
         `ownership TypeScript bundle missing ${opName}`,
       );
     }
+    const documentsDecl = execFileSync(
+      binary,
+      ["--db", unusedDb, "ops", "typescript", "-domain", "documents"],
+      {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
+    for (const opName of [
+      "save-document-ref",
+      "get-document-ref",
+      "list-document-refs",
+      "archive-document-ref",
+      "save-advisor-contact",
+      "get-advisor-contact",
+      "list-advisor-contacts",
+      "archive-advisor-contact",
+      "check-documents",
+      "audit-log",
+    ]) {
+      assert(
+        documentsDecl.includes(`"${opName}": { request:`),
+        `documents TypeScript bundle missing ${opName}`,
+      );
+    }
     assert.equal(existsSync(unusedDb), false, "ops typescript must not create household database");
 
     // 7. Ownership CRUD, audit, and error-envelope parity on synthetic household fixture.
@@ -734,6 +759,256 @@ async function main(): Promise<void> {
     );
     assert.equal(archivedEnt.status, "tombstoned");
     assert.equal(archivedEnt.revision, "2");
+
+    // 8. Documents, advisors, freshness check, and audit-log parity on synthetic household fixture.
+    const documentsOps = await untyped.catalog({ domain: "documents" });
+    assert.equal(documentsOps.length, 10, `expected 10 documents ops, got ${documentsOps.length}`);
+
+    const docDb = path.join(work, "documents-ts-test.sqlite");
+    const docClient = new PlanFiClient({ binary, db: docDb });
+    await docClient.call("save-real-estate-property", {
+      property: {
+        id: "home",
+        name: "Elm Street Home",
+        kind: "primary_residence",
+        owner: "Alex & Ren",
+        purchaseDate: "2020-05-01",
+        purchasePrice: usd("550000.00"),
+        primaryResidenceStartDate: "2020-05-01",
+        primaryResidenceEndDate: "2026-06-01",
+      },
+    });
+    for (const ent of [
+      { id: "alex", kind: "person", displayName: "Alex Rivera" },
+      { id: "ren", kind: "person", displayName: "Ren Rivera" },
+    ]) {
+      await docClient.call("save-household-entity", { effectiveAt: "2026-06-01", payload: ent });
+    }
+
+    const sha1 = "1".repeat(64);
+    const sha2 = "2".repeat(64);
+    const sha3 = "3".repeat(64);
+    const savedPolicy = await docClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "save-document-ref",
+      {
+        effectiveAt: "2026-06-01",
+        actorEntityId: "alex",
+        payload: {
+          id: "policy-home-2026",
+          kind: "policy_dec",
+          title: "Homeowners Policy Declarations",
+          uri: "file:///demo/home-policy-2026.pdf",
+          sha256: sha1,
+          effectiveDate: "2026-06-01",
+          expiresOn: "2026-06-30",
+          verifiedAt: "2026-06-01T12:00:00Z",
+          linkedRefs: ["policy:home"],
+        },
+      },
+    );
+    assert.equal(savedPolicy.revision, "1");
+    assert.equal(savedPolicy.status, "active");
+
+    const savedDeed = await docClient.call<Record<string, unknown>, { revision: string }>("save-document-ref", {
+      effectiveAt: "2026-06-01",
+      actorEntityId: "alex",
+      payload: {
+        id: "home-deed-2026",
+        kind: "deed",
+        title: "Elm Street Home Recorded Deed",
+        uri: "file:///demo/home-deed.pdf",
+        sha256: sha2,
+        effectiveDate: "2026-06-01",
+        linkedRefs: ["property:home"],
+      },
+    });
+    assert.equal(savedDeed.revision, "1");
+    assert.equal(
+      (await docClient.call<{ id: string }, { payload: { id: string } }>("get-document-ref", { id: "home-deed-2026" }))
+        .payload.id,
+      "home-deed-2026",
+    );
+    const listedDocs = await docClient.call<{ linkedRef: string }, Array<{ payload: { id: string } }>>(
+      "list-document-refs",
+      { linkedRef: "property:home" },
+    );
+    assert.deepEqual(
+      listedDocs.map((d) => d.payload.id),
+      ["home-deed-2026"],
+    );
+
+    const savedAdv = await docClient.call<
+      Record<string, unknown>,
+      { revision: string; payload: { linkedRefs: string[] } }
+    >("save-advisor-contact", {
+      effectiveAt: "2026-06-01",
+      actorEntityId: "alex",
+      sourceDocId: "home-deed-2026",
+      payload: {
+        id: "cpa-pat",
+        role: "cpa",
+        name: "Pat Chen",
+        firm: "Example Tax Advisory",
+        email: "pat@example.invalid",
+        phone: "555-0100",
+        linkedRefs: ["property:home", "doc:home-deed-2026"],
+      },
+    });
+    assert.equal(savedAdv.revision, "1");
+    assert.deepEqual(savedAdv.payload.linkedRefs, ["doc:home-deed-2026", "property:home"]);
+    assert.equal(
+      (await docClient.call<{ id: string }, { payload: { name: string } }>("get-advisor-contact", { id: "cpa-pat" }))
+        .payload.name,
+      "Pat Chen",
+    );
+    assert.equal(
+      (
+        await docClient.call<{ role: string; linkedRef: string }, unknown[]>("list-advisor-contacts", {
+          role: "cpa",
+          linkedRef: "doc:home-deed-2026",
+        })
+      ).length,
+      1,
+    );
+
+    const checkJune30 = await docClient.call<
+      Record<string, unknown>,
+      { complete: boolean; checks: Array<{ status: string }> }
+    >("check-documents", {
+      asOf: "2026-06-30",
+      requirements: [
+        { kind: "policy_dec", linkedRef: "policy:home" },
+        { kind: "deed", linkedRef: "property:home" },
+        { kind: "1040", linkedRef: "entity:ren", taxYear: 2025 },
+        { kind: "deed", linkedRef: "property:missing" },
+      ],
+    });
+    assert.equal(checkJune30.complete, false);
+    assert.deepEqual(
+      checkJune30.checks.map((row) => row.status),
+      ["current", "unverified", "missing", "unknown_target"],
+    );
+    const checkJune30Json = JSON.stringify(checkJune30);
+    assert(!checkJune30Json.includes("file:///"), "check-documents must omit URIs");
+    assert(!checkJune30Json.includes("pat@example.invalid"), "check-documents must omit advisor email");
+
+    const checkJuly1 = await docClient.call<
+      Record<string, unknown>,
+      { complete: boolean; checks: Array<{ status: string }> }
+    >("check-documents", {
+      asOf: "2026-07-01",
+      requirements: [{ kind: "policy_dec", linkedRef: "policy:home" }],
+    });
+    assert.equal(checkJuly1.complete, false);
+    assert.equal(checkJuly1.checks[0].status, "expired");
+
+    await docClient.call("save-document-ref", {
+      effectiveAt: "2026-07-01",
+      expectedRevision: "1",
+      actorEntityId: "alex",
+      payload: {
+        id: "policy-home-2026",
+        kind: "policy_dec",
+        title: "Homeowners Policy Declarations Renewed",
+        uri: "file:///demo/home-policy-2027.pdf",
+        sha256: sha3,
+        effectiveDate: "2026-07-01",
+        expiresOn: "2027-06-30",
+        verifiedAt: "2026-07-01T09:00:00Z",
+        linkedRefs: ["policy:home"],
+      },
+    });
+    const checkRenewed = await docClient.call<
+      Record<string, unknown>,
+      { complete: boolean; checks: Array<{ status: string }> }
+    >("check-documents", {
+      asOf: "2026-07-01",
+      requirements: [{ kind: "policy_dec", linkedRef: "policy:home" }],
+    });
+    assert.equal(checkRenewed.complete, true);
+    assert.equal(checkRenewed.checks[0].status, "current");
+
+    // Audit log filter & limit-1 cursor pagination.
+    const srcAudit = await docClient.call<
+      Record<string, unknown>,
+      { entries: Array<{ targetRef: { domain: string; keyParts: string[] } }>; coveredDomains: string[] }
+    >("audit-log", { sourceDocId: "home-deed-2026" });
+    assert.equal(srcAudit.entries.length, 1);
+    assert.deepEqual(srcAudit.entries[0].targetRef, { domain: "advisor-contact", keyParts: ["cpa-pat"] });
+    assert.equal(srcAudit.coveredDomains.length, 11);
+    const auditJson = JSON.stringify(srcAudit);
+    assert(!auditJson.includes("file:///"), "audit-log must omit URIs");
+    assert(!auditJson.includes("pat@example.invalid"), "audit-log must omit advisor email");
+
+    const pagedEntries: unknown[] = [];
+    let cursor: string | undefined;
+    while (true) {
+      const reqBody: Record<string, unknown> = { actorEntityId: "alex", limit: 1 };
+      if (cursor) {
+        reqBody.after = cursor;
+      }
+      const page = await docClient.call<
+        Record<string, unknown>,
+        { entries: unknown[]; nextCursor?: string }
+      >("audit-log", reqBody);
+      pagedEntries.push(...page.entries);
+      cursor = page.nextCursor;
+      if (!cursor) {
+        break;
+      }
+    }
+    assert.equal(pagedEntries.length, 4);
+
+    // Structured error paths: already_exists, not_found, revision_conflict, invalid_input + JSON Pointer.
+    await expectPlanFiError(
+      () =>
+        docClient.call("save-advisor-contact", {
+          effectiveAt: "2026-07-01",
+          payload: { id: "cpa-pat", role: "cpa", name: "Dup", linkedRefs: [] },
+        }),
+      "already_exists",
+    );
+    await expectPlanFiError(() => docClient.call("get-document-ref", { id: "missing" }), "not_found");
+    await expectPlanFiError(
+      () =>
+        docClient.call("archive-document-ref", {
+          id: "policy-home-2026",
+          effectiveAt: "2026-07-02",
+          expectedRevision: "1",
+        }),
+      "revision_conflict",
+    );
+    await expectPlanFiError(
+      () =>
+        docClient.call("save-document-ref", {
+          effectiveAt: "2026-07-01",
+          payload: {
+            id: "bad-uri",
+            kind: "deed",
+            title: "Bad",
+            uri: "https://example.invalid/bad.pdf",
+            sha256: sha1,
+            effectiveDate: "2026-07-01",
+            linkedRefs: [],
+          },
+        }),
+      "invalid_input",
+      "/payload/uri",
+    );
+
+    const archAdv = await docClient.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-advisor-contact",
+      { id: "cpa-pat", effectiveAt: "2026-07-02", expectedRevision: "1" },
+    );
+    assert.equal(archAdv.status, "tombstoned");
+    assert.equal(archAdv.revision, "2");
+
+    const archDoc = await docClient.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-document-ref",
+      { id: "home-deed-2026", effectiveAt: "2026-07-02", expectedRevision: "1" },
+    );
+    assert.equal(archDoc.status, "tombstoned");
+    assert.equal(archDoc.revision, "2");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

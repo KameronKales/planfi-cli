@@ -1,5 +1,6 @@
 """End-to-end integration test for sdk/python/planfi_client.py against a built planfi binary."""
 import ast
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -260,15 +261,18 @@ def main() -> None:
                 assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, op_name  # type: ignore[attr-defined]
                 assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, op_name  # type: ignore[attr-defined]
 
-        # 4b. Generate bundled Python TypedDict declarations via `-all`, `-domain quotes`, and `-domain ownership`.
+        # 4b. Generate bundled Python TypedDict declarations via `-all`, `-domain quotes`, `-domain ownership`, and `-domain documents`.
         full_catalog = {op["name"] for op in client.catalog()}
         quotes_catalog = {op["name"] for op in client.catalog(domain="quotes")}
         ownership_catalog = {op["name"] for op in client.catalog(domain="ownership")}
+        documents_catalog = {op["name"] for op in client.catalog(domain="documents")}
         assert len(ownership_catalog) == 13, ownership_catalog
+        assert len(documents_catalog) == 10, documents_catalog
         for label, extra_args, expected_names in [
             ("all.py", ["-all"], full_catalog),
             ("quotes.py", ["-domain", "quotes"], quotes_catalog),
             ("ownership.py", ["-domain", "ownership"], ownership_catalog),
+            ("documents.py", ["-domain", "documents"], documents_catalog),
         ]:
             proc = subprocess.run(
                 [str(binary), "--db", str(unused_db), "ops", "python", *extra_args],
@@ -292,11 +296,18 @@ def main() -> None:
             }.issubset(ns), label
             assert ns["ErrorDetail"].__required_keys__ == frozenset({"code", "message"}), label  # type: ignore[attr-defined]
             assert ns["ErrorDetail"].__optional_keys__ == frozenset({"path", "pointer", "source", "line", "column"}), label  # type: ignore[attr-defined]
-            if label != "ownership.py":
+            if label == "ownership.py":
+                assert {"SaveOwnershipEdgeRequest", "AuditOwnershipResult"}.issubset(ns), label
+            elif label == "documents.py":
+                assert {
+                    "SaveDocumentRefRequest",
+                    "SaveAdvisorContactRequest",
+                    "CheckDocumentsResult",
+                    "AuditLogResult",
+                }.issubset(ns), label
+            else:
                 assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), label  # type: ignore[attr-defined]
                 assert ns["ListQuotesRequest"].__required_keys__ == frozenset(), label  # type: ignore[attr-defined]
-            else:
-                assert {"SaveOwnershipEdgeRequest", "AuditOwnershipResult"}.issubset(ns), label
             op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
             assert set(op_hints.keys()) == expected_names, (label, set(op_hints.keys()) ^ expected_names)
             assert ns["OperationMap"].__required_keys__ == frozenset(expected_names), label  # type: ignore[attr-defined]
@@ -462,6 +473,210 @@ def main() -> None:
             "expectedRevision": "1",
         })
         assert archived_ent["status"] == "tombstoned" and archived_ent["revision"] == "2"
+
+        # 6. Documents, advisors, freshness check, and audit-log parity on synthetic household fixture.
+        doc_db = Path(work) / "documents-test.sqlite"
+        doc_client = PlanFiClient(binary=binary, db=doc_db)
+        doc_client.call("save-real-estate-property", {
+            "property": {
+                "id": "home",
+                "name": "Elm Street Home",
+                "kind": "primary_residence",
+                "owner": "Alex & Ren",
+                "purchaseDate": "2020-05-01",
+                "purchasePrice": usd("550000.00"),
+                "primaryResidenceStartDate": "2020-05-01",
+                "primaryResidenceEndDate": "2026-06-01",
+            }
+        })
+        for ent in [
+            {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+            {"id": "ren", "kind": "person", "displayName": "Ren Rivera"},
+        ]:
+            doc_client.call("save-household-entity", {"effectiveAt": "2026-06-01", "payload": ent})
+
+        sha1 = "1" * 64
+        sha2 = "2" * 64
+        sha3 = "3" * 64
+        saved_policy = doc_client.call("save-document-ref", {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+                "id": "policy-home-2026",
+                "kind": "policy_dec",
+                "title": "Homeowners Policy Declarations",
+                "uri": "file:///demo/home-policy-2026.pdf",
+                "sha256": sha1,
+                "effectiveDate": "2026-06-01",
+                "expiresOn": "2026-06-30",
+                "verifiedAt": "2026-06-01T12:00:00Z",
+                "linkedRefs": ["policy:home"],
+            },
+        })
+        assert saved_policy["revision"] == "1" and saved_policy["status"] == "active"
+        saved_deed = doc_client.call("save-document-ref", {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+                "id": "home-deed-2026",
+                "kind": "deed",
+                "title": "Elm Street Home Recorded Deed",
+                "uri": "file:///demo/home-deed.pdf",
+                "sha256": sha2,
+                "effectiveDate": "2026-06-01",
+                "linkedRefs": ["property:home"],
+            },
+        })
+        assert saved_deed["revision"] == "1"
+        assert doc_client.call("get-document-ref", {"id": "home-deed-2026"})["payload"]["id"] == "home-deed-2026"
+        assert [d["payload"]["id"] for d in doc_client.call("list-document-refs", {"linkedRef": "property:home"})] == [
+            "home-deed-2026"
+        ]
+
+        saved_adv = doc_client.call("save-advisor-contact", {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "sourceDocId": "home-deed-2026",
+            "payload": {
+                "id": "cpa-pat",
+                "role": "cpa",
+                "name": "Pat Chen",
+                "firm": "Example Tax Advisory",
+                "email": "pat@example.invalid",
+                "phone": "555-0100",
+                "linkedRefs": ["property:home", "doc:home-deed-2026"],
+            },
+        })
+        assert saved_adv["revision"] == "1" and saved_adv["payload"]["linkedRefs"] == [
+            "doc:home-deed-2026",
+            "property:home",
+        ]
+        assert doc_client.call("get-advisor-contact", {"id": "cpa-pat"})["payload"]["name"] == "Pat Chen"
+        assert len(doc_client.call("list-advisor-contacts", {"role": "cpa", "linkedRef": "doc:home-deed-2026"})) == 1
+
+        check_june30 = doc_client.call("check-documents", {
+            "asOf": "2026-06-30",
+            "requirements": [
+                {"kind": "policy_dec", "linkedRef": "policy:home"},
+                {"kind": "deed", "linkedRef": "property:home"},
+                {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025},
+                {"kind": "deed", "linkedRef": "property:missing"},
+            ],
+        })
+        assert check_june30["complete"] is False
+        assert [row["status"] for row in check_june30["checks"]] == [
+            "current",
+            "unverified",
+            "missing",
+            "unknown_target",
+        ], check_june30
+        check_june30_json = json.dumps(check_june30)
+        assert "file:///" not in check_june30_json and "pat@example.invalid" not in check_june30_json
+
+        check_july1 = doc_client.call("check-documents", {
+            "asOf": "2026-07-01",
+            "requirements": [{"kind": "policy_dec", "linkedRef": "policy:home"}],
+        })
+        assert check_july1["complete"] is False and check_july1["checks"][0]["status"] == "expired"
+
+        doc_client.call("save-document-ref", {
+            "effectiveAt": "2026-07-01",
+            "expectedRevision": "1",
+            "actorEntityId": "alex",
+            "payload": {
+                "id": "policy-home-2026",
+                "kind": "policy_dec",
+                "title": "Homeowners Policy Declarations Renewed",
+                "uri": "file:///demo/home-policy-2027.pdf",
+                "sha256": sha3,
+                "effectiveDate": "2026-07-01",
+                "expiresOn": "2027-06-30",
+                "verifiedAt": "2026-07-01T09:00:00Z",
+                "linkedRefs": ["policy:home"],
+            },
+        })
+        check_renewed = doc_client.call("check-documents", {
+            "asOf": "2026-07-01",
+            "requirements": [{"kind": "policy_dec", "linkedRef": "policy:home"}],
+        })
+        assert check_renewed["complete"] is True and check_renewed["checks"][0]["status"] == "current"
+
+        # Audit log filter & limit-1 cursor pagination.
+        src_audit = doc_client.call("audit-log", {"sourceDocId": "home-deed-2026"})
+        assert len(src_audit["entries"]) == 1
+        assert src_audit["entries"][0]["targetRef"] == {"domain": "advisor-contact", "keyParts": ["cpa-pat"]}
+        assert len(src_audit["coveredDomains"]) == 11
+        audit_json = json.dumps(src_audit)
+        assert "file:///" not in audit_json and "pat@example.invalid" not in audit_json
+
+        paged_entries = []
+        cursor = None
+        while True:
+            req_body = {"actorEntityId": "alex", "limit": 1}
+            if cursor:
+                req_body["after"] = cursor
+            page = doc_client.call("audit-log", req_body)
+            paged_entries.extend(page["entries"])
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
+        assert len(paged_entries) == 4, paged_entries
+
+        # Structured error paths: already_exists, not_found, revision_conflict, invalid_input + JSON Pointer.
+        try:
+            doc_client.call("save-advisor-contact", {
+                "effectiveAt": "2026-07-01",
+                "payload": {"id": "cpa-pat", "role": "cpa", "name": "Dup", "linkedRefs": []},
+            })
+            raise AssertionError("expected already_exists")
+        except PlanFiError as err:
+            assert err.code == "already_exists", err.code
+
+        try:
+            doc_client.call("get-document-ref", {"id": "missing"})
+            raise AssertionError("expected not_found")
+        except PlanFiError as err:
+            assert err.code == "not_found", err.code
+
+        try:
+            doc_client.call("archive-document-ref", {
+                "id": "policy-home-2026",
+                "effectiveAt": "2026-07-02",
+                "expectedRevision": "1",
+            })
+            raise AssertionError("expected revision_conflict")
+        except PlanFiError as err:
+            assert err.code == "revision_conflict", err.code
+
+        try:
+            doc_client.call("save-document-ref", {
+                "effectiveAt": "2026-07-01",
+                "payload": {
+                    "id": "bad-uri",
+                    "kind": "deed",
+                    "title": "Bad",
+                    "uri": "https://example.invalid/bad.pdf",
+                    "sha256": sha1,
+                    "effectiveDate": "2026-07-01",
+                    "linkedRefs": [],
+                },
+            })
+            raise AssertionError("expected invalid_input")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/uri", (err.code, err.pointer)
+
+        arch_adv = doc_client.call("archive-advisor-contact", {
+            "id": "cpa-pat",
+            "effectiveAt": "2026-07-02",
+            "expectedRevision": "1",
+        })
+        assert arch_adv["status"] == "tombstoned" and arch_adv["revision"] == "2"
+        arch_doc = doc_client.call("archive-document-ref", {
+            "id": "home-deed-2026",
+            "effectiveAt": "2026-07-02",
+            "expectedRevision": "1",
+        })
+        assert arch_doc["status"] == "tombstoned" and arch_doc["revision"] == "2"
 
         print("PASS Python SDK end-to-end integration")
 
