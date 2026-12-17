@@ -169,6 +169,7 @@ cmd/planfi/category_spending_plan_test.go
 cmd/planfi/posting_allocations_test.go
 cmd/planfi/saved_backtest_test.go
 cmd/planfi/saved_spending_paths_test.go
+cmd/planfi/dual_write_assets_currency_test.go
 cmd/planfi/dual_write_scenario_quote_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
@@ -558,6 +559,7 @@ planning_decisions_test.go
 planning/doc.go
 planning/envelope.go
 planning/envelope_test.go
+planning/assets_currency_dual_write_test.go
 planning/scenario_quote_dual_write_test.go
 planning/equity_comp_projection.go
 planning/equity_comp_projection_test.go

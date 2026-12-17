@@ -2,10 +2,12 @@ package planning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -261,8 +263,12 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 				if err != nil {
 					return result, atItem("targets", i, err)
 				}
+				var oldRec currencyRecord
+				if err := json.Unmarshal(b, &oldRec); err != nil {
+					return result, err
+				}
 				var old CurrencyBudgetTarget
-				if err := decodeCurrencyRecord(b, &old); err != nil {
+				if err := json.Unmarshal([]byte(oldRec.Document), &old); err != nil {
 					return result, err
 				}
 				if old.Target == t.Target {
@@ -272,11 +278,11 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 				if old.Target != *previous {
 					return result, atItem("targets", i, ErrRevisionConflict)
 				}
-				b, err = currencyDocument(t)
+				docBytes, currentBytes, err := encodeCurrencyRecord(t)
 				if err != nil {
 					return result, err
 				}
-				if err = w.Put(k, b); err != nil {
+				if err = writeCurrencyRecordDual(w, "target", key, docBytes, currentBytes, &oldRec, time.Now().UTC()); err != nil {
 					return result, err
 				}
 				count(true)

@@ -10,9 +10,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 // CurrencyAmount represents signed major units in the currency's ISO minor-unit precision.
@@ -77,7 +79,10 @@ type SaveExchangeRatesResult struct {
 	Unchanged int `json:"unchanged"`
 }
 
-const currencyCollection = "v1/currency"
+const (
+	currencyCollection         = "v1/currency"
+	currencyRevisionCollection = "v1/currency_rev"
+)
 
 func currencyKey(kind, id string) household.Key {
 	return household.Key{Collection: currencyCollection, Parts: []string{kind, id}}
@@ -87,12 +92,95 @@ type currencyRecord struct {
 	Document string `json:"document"`
 }
 
-func currencyDocument[T any](v T) ([]byte, error) {
-	b, err := json.Marshal(v)
+func encodeCurrencyRecord[T any](v T) ([]byte, []byte, error) {
+	docBytes, err := json.Marshal(v)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.Marshal(currencyRecord{string(b)})
+	currentBytes, err := json.Marshal(currencyRecord{string(docBytes)})
+	if err != nil {
+		return nil, nil, err
+	}
+	return docBytes, currentBytes, nil
+}
+func currencyLiveEffectiveAt(kind string, docBytes []byte, now time.Time) string {
+	switch kind {
+	case "rate", "posting":
+		var obj struct {
+			Date string `json:"date"`
+		}
+		if json.Unmarshal(docBytes, &obj) == nil && storage.ValidateEffectiveAt(obj.Date) == nil {
+			return obj.Date
+		}
+	case "target":
+		var obj struct {
+			Month string `json:"month"`
+		}
+		if json.Unmarshal(docBytes, &obj) == nil && len(obj.Month) == 7 {
+			candidate := obj.Month + "-01"
+			if storage.ValidateEffectiveAt(candidate) == nil {
+				return candidate
+			}
+		}
+	}
+	return now.UTC().Format("2006-01-02")
+}
+func writeCurrencyRecordDual(w household.Writer, kind, id string, docBytes, currentBytes []byte, prior *currencyRecord, now time.Time) error {
+	parts := []string{kind, id}
+	latest, err := storage.LatestRevision(w, currencyRevisionCollection, parts)
+	if err != nil {
+		return err
+	}
+	nextRev := latest + 1
+	var seedPrior func(tx household.Writer) error
+	if prior != nil && latest == 0 {
+		priorDoc := prior.Document
+		nextRev = 2
+		seedPrior = func(tx household.Writer) error {
+			return storage.SeedPriorCurrencyRecord(tx, kind, id, priorDoc)
+		}
+	}
+	return storage.WriteDual(w, storage.DualWriteRequest{
+		CurrentCollection:  currencyCollection,
+		RevisionCollection: currencyRevisionCollection,
+		EntityParts:        parts,
+		CurrentValue:       currentBytes,
+		SchemaVersion:      1,
+		Revision:           nextRev,
+		EffectiveAt:        currencyLiveEffectiveAt(kind, docBytes, now),
+		RecordedAt:         now,
+		Payload:            docBytes,
+		SeedPrior:          seedPrior,
+	})
+}
+func tombstoneCurrencyRecordDual(w household.Writer, kind, id string, prior currencyRecord, effectiveAt string, now time.Time) error {
+	parts := []string{kind, id}
+	latest, err := storage.LatestRevision(w, currencyRevisionCollection, parts)
+	if err != nil {
+		return err
+	}
+	nextRev := latest + 1
+	var seedPrior func(tx household.Writer) error
+	if latest == 0 {
+		priorDoc := prior.Document
+		nextRev = 2
+		seedPrior = func(tx household.Writer) error {
+			return storage.SeedPriorCurrencyRecord(tx, kind, id, priorDoc)
+		}
+	}
+	if storage.ValidateEffectiveAt(effectiveAt) != nil {
+		effectiveAt = now.UTC().Format("2006-01-02")
+	}
+	return storage.TombstoneDual(w, storage.DualWriteRequest{
+		CurrentCollection:  currencyCollection,
+		RevisionCollection: currencyRevisionCollection,
+		EntityParts:        parts,
+		SchemaVersion:      1,
+		Revision:           nextRev,
+		EffectiveAt:        effectiveAt,
+		RecordedAt:         now,
+		SeedPrior:          seedPrior,
+	})
 }
 func decodeCurrencyRecord[T any](b []byte, v *T) error {
 	var rec currencyRecord
@@ -118,7 +206,7 @@ func currencyRecords[T any](r household.Reader, kind string) ([]T, error) {
 }
 func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bool, error) {
 	key := currencyKey(kind, id)
-	raw, err := currencyDocument(value)
+	docBytes, raw, err := encodeCurrencyRecord(value)
 	if err != nil {
 		return false, err
 	}
@@ -128,10 +216,7 @@ func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bo
 		if err = json.Unmarshal(existing, &doc); err != nil {
 			return false, err
 		}
-		var next currencyRecord
-		if err = json.Unmarshal(raw, &next); err != nil {
-			return false, err
-		}
+		next := currencyRecord{Document: string(docBytes)}
 		if doc == next {
 			return false, nil
 		}
@@ -140,7 +225,10 @@ func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bo
 	if !errors.Is(err, household.ErrNotFound) {
 		return false, err
 	}
-	return true, w.Put(key, raw)
+	if err := writeCurrencyRecordDual(w, kind, id, docBytes, raw, nil, time.Now().UTC()); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SetReportingCurrency changes the presentation currency without rewriting source records.
@@ -156,24 +244,43 @@ func (h *Household) SetReportingCurrency(ctx context.Context, q ReportingCurrenc
 		}
 	}
 	next := ReportingCurrency{Currency: q.Currency}
-	raw, err := currencyDocument(next)
+	docBytes, raw, err := encodeCurrencyRecord(next)
 	if err != nil {
 		return ReportingCurrency{}, err
 	}
 	err = h.db.Update(ctx, func(w household.Writer) error {
-		if q.ExpectedCurrency != "" {
-			current, err := reportingCurrency(w)
-			if err != nil {
+		key := currencyKey("settings", "reporting")
+		existing, err := w.Get(key)
+		hadOld := err == nil
+		if err != nil && !errors.Is(err, household.ErrNotFound) {
+			return err
+		}
+		var oldRec currencyRecord
+		current := "USD"
+		if hadOld {
+			if err := json.Unmarshal(existing, &oldRec); err != nil {
 				return err
 			}
-			if current != q.ExpectedCurrency {
-				return &locatedError{
-					pointer: "/expectedCurrency",
-					cause:   fmt.Errorf("%w: reporting currency is currently %q, not %q", ErrRevisionConflict, current, q.ExpectedCurrency),
-				}
+			var oldVal ReportingCurrency
+			if err := json.Unmarshal([]byte(oldRec.Document), &oldVal); err != nil {
+				return err
+			}
+			current = oldVal.Currency
+		}
+		if q.ExpectedCurrency != "" && current != q.ExpectedCurrency {
+			return &locatedError{
+				pointer: "/expectedCurrency",
+				cause:   fmt.Errorf("%w: reporting currency is currently %q, not %q", ErrRevisionConflict, current, q.ExpectedCurrency),
 			}
 		}
-		return w.Put(currencyKey("settings", "reporting"), raw)
+		if hadOld && oldRec.Document == string(docBytes) {
+			return nil
+		}
+		var prior *currencyRecord
+		if hadOld {
+			prior = &oldRec
+		}
+		return writeCurrencyRecordDual(w, "settings", "reporting", docBytes, raw, prior, time.Now().UTC())
 	})
 	if err != nil {
 		return ReportingCurrency{}, err

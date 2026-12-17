@@ -261,6 +261,26 @@ func backfillScenariosTx(tx household.Writer) error {
 	})
 }
 
+// SeedPriorDocument lazily seeds an unbackfilled pre-v13 revisioned document
+// row (equity_grant, real_estate_property, or hsa_receipt) into its companion
+// *_revision collection at rev using deterministic backfill metadata.
+// It is a no-op when revName already contains any revision for id.
+func SeedPriorDocument(tx Writer, revName, id string, rev int64, docJSON, dateField string) error {
+	seeded, err := hasAnyRevision(tx, revName, []string{id})
+	if err != nil || seeded {
+		return err
+	}
+	if rev < 1 {
+		return fmt.Errorf("invalid %s %q revision %d", revName, id, rev)
+	}
+	compacted, err := compactJSONBytes([]byte(docJSON))
+	if err != nil {
+		return fmt.Errorf("compact %s %q document: %w", revName, id, err)
+	}
+	effectiveAt := extractEffectiveDateField(compacted, dateField)
+	return putBackfillRevision(tx, revName, []string{id}, rev, effectiveAt, compacted)
+}
+
 func backfillDocumentDomainTx(tx household.Writer, parentName, revName, docField, dateField string) error {
 	return walk(tx, parentName, func(row Record) error {
 		if len(row.Parts) != 1 {
@@ -282,13 +302,37 @@ func backfillDocumentDomainTx(tx household.Writer, parentName, revName, docField
 		if err := json.Unmarshal(fields[docField], &docStr); err != nil {
 			return fmt.Errorf("decode %s %q %s: %w", parentName, row.Parts[0], docField, err)
 		}
-		compacted, err := compactJSONBytes([]byte(docStr))
-		if err != nil {
-			return fmt.Errorf("compact %s %q %s: %w", parentName, row.Parts[0], docField, err)
-		}
-		effectiveAt := extractEffectiveDateField(compacted, dateField)
-		return putBackfillRevision(tx, revName, row.Parts, rev, effectiveAt, compacted)
+		return SeedPriorDocument(tx, revName, row.Parts[0], rev, docStr, dateField)
 	})
+}
+
+// SeedPriorCurrencyRecord lazily seeds an unbackfilled pre-v13
+// household_currency_record row into v1/currency_rev at revision 1 using
+// deterministic backfill metadata. It is a no-op when v1/currency_rev already
+// contains any revision for (kind, id).
+func SeedPriorCurrencyRecord(tx Writer, kind, id, docJSON string) error {
+	parts := []string{kind, id}
+	seeded, err := hasAnyRevision(tx, "currency_rev", parts)
+	if err != nil || seeded {
+		return err
+	}
+	compacted, err := compactJSONBytes([]byte(docJSON))
+	if err != nil {
+		return fmt.Errorf("compact currency %v document: %w", parts, err)
+	}
+	effectiveAt := BackfillFallbackEffectiveAt
+	switch kind {
+	case "rate", "posting":
+		effectiveAt = extractEffectiveDateField(compacted, "date")
+	case "target":
+		if month, ok := extractStringField(compacted, "month"); ok && len(month) == 7 {
+			candidate := month + "-01"
+			if ValidateEffectiveAt(candidate) == nil {
+				effectiveAt = candidate
+			}
+		}
+	}
+	return putBackfillRevision(tx, "currency_rev", parts, 1, effectiveAt, compacted)
 }
 
 func backfillCurrencyTx(tx household.Writer) error {
@@ -306,23 +350,7 @@ func backfillCurrencyTx(tx household.Writer) error {
 		if err := json.Unmarshal(row.Value, &rec); err != nil {
 			return fmt.Errorf("decode currency %v for backfill: %w", row.Parts, err)
 		}
-		compacted, err := compactJSONBytes([]byte(rec.Document))
-		if err != nil {
-			return fmt.Errorf("compact currency %v document: %w", row.Parts, err)
-		}
-		effectiveAt := BackfillFallbackEffectiveAt
-		switch row.Parts[0] {
-		case "rate", "posting":
-			effectiveAt = extractEffectiveDateField(compacted, "date")
-		case "target":
-			if month, ok := extractStringField(compacted, "month"); ok && len(month) == 7 {
-				candidate := month + "-01"
-				if ValidateEffectiveAt(candidate) == nil {
-					effectiveAt = candidate
-				}
-			}
-		}
-		return putBackfillRevision(tx, "currency_rev", row.Parts, 1, effectiveAt, compacted)
+		return SeedPriorCurrencyRecord(tx, row.Parts[0], row.Parts[1], rec.Document)
 	})
 }
 

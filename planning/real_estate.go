@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -14,7 +15,11 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
-const realEstateCollection = "realestate"
+const (
+	realEstateCollection         = "realestate"
+	realEstateCurrentCollection  = "v1/realestate"
+	realEstateRevisionCollection = "v1/realestate_rev"
+)
 
 // RealEstateProperty records a saved household primary residence, residential
 // rental, or converted residence property with optional LenderLoan linkage.
@@ -318,7 +323,32 @@ func (h *Household) SaveRealEstateProperty(ctx context.Context, req SaveRealEsta
 			}
 		}
 		stored := realEstateStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return RealEstatePropertyRecord{}, err
+		}
+		now := time.Now().UTC()
+		effectiveAt := prop.PurchaseDate
+		var seedPrior func(tx household.Writer) error
+		if old.Revision > 0 {
+			effectiveAt = now.Format("2006-01-02")
+			prevRev, prevDoc := old.Revision, old.Document
+			seedPrior = func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "realestate_rev", prop.ID, prevRev, prevDoc, "purchaseDate")
+			}
+		}
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  realEstateCurrentCollection,
+			RevisionCollection: realEstateRevisionCollection,
+			EntityParts:        []string{prop.ID},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        effectiveAt,
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior:          seedPrior,
+		}); err != nil {
 			return RealEstatePropertyRecord{}, err
 		}
 		return RealEstatePropertyRecord{Property: prop, Revision: RevisionFromInt64(nextRev)}, nil
@@ -404,7 +434,26 @@ func (h *Household) ArchiveRealEstateProperty(ctx context.Context, id string, re
 			return RealEstatePropertyRecord{}, err
 		}
 		stored := realEstateStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return RealEstatePropertyRecord{}, err
+		}
+		now := time.Now().UTC()
+		prevRev, prevDoc := old.Revision, old.Document
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  realEstateCurrentCollection,
+			RevisionCollection: realEstateRevisionCollection,
+			EntityParts:        []string{id},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        now.Format("2006-01-02"),
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior: func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "realestate_rev", id, prevRev, prevDoc, "purchaseDate")
+			},
+		}); err != nil {
 			return RealEstatePropertyRecord{}, err
 		}
 		return RealEstatePropertyRecord{Property: prior.Property, Revision: RevisionFromInt64(nextRev)}, nil
