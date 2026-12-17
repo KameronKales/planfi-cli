@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -38,16 +41,19 @@ func registerMemoryStoreTarget(t *testing.T, st household.Store) string {
 
 func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 	return map[string]planning.DomainState{
-		"budget":    s.Budget,
-		"bank":      s.Bank,
-		"envelopes": s.Envelopes,
-		"loans":     s.Loans,
-		"scenarios": s.Scenarios,
-		"accounts":  s.Accounts,
-		"quotes":    s.Quotes,
-		"currency":  s.Currency,
-		"reference": s.Reference,
-		"reviews":   s.Reviews,
+		"budget":            s.Budget,
+		"bank":              s.Bank,
+		"envelopes":         s.Envelopes,
+		"loans":             s.Loans,
+		"scenarios":         s.Scenarios,
+		"accounts":          s.Accounts,
+		"quotes":            s.Quotes,
+		"currency":          s.Currency,
+		"reference":         s.Reference,
+		"reviews":           s.Reviews,
+		"householdEntities": s.HouseholdEntities,
+		"estateInstruments": s.EstateInstruments,
+		"ownershipEdges":    s.OwnershipEdges,
 	}
 }
 
@@ -899,6 +905,172 @@ func TestSetReportingCurrencyOptimisticGuard(t *testing.T) {
 			if !((firstErr == nil && errors.Is(secondErr, planning.ErrRevisionConflict)) ||
 				(secondErr == nil && errors.Is(firstErr, planning.ErrRevisionConflict))) {
 				t.Fatalf("expected exactly one success and one ErrRevisionConflict, got first=%v second=%v", firstErr, secondErr)
+			}
+		})
+	}
+}
+
+func TestHouseholdStateSummaryC1OwnershipDomainsAndFailedWrites(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+
+	writeC1 := func(t *testing.T, st household.Store, curCol, revCol, key string, rev int64, eff string, recorded time.Time, payload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   eff,
+			RecordedAt:    recorded.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(payload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        eff,
+				RecordedAt:         recorded,
+				Payload:            json.RawMessage(payload),
+			})
+		})
+	}
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var st household.Store
+			var err error
+			if backend == "memory" {
+				st = memory.New()
+			} else {
+				requireSQLite(t)
+				st, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c1-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, err := planning.WithStore(st)
+			if err != nil {
+				st.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Empty/legacy household reports empty C1 counts and non-empty deterministic digests.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.HouseholdEntities.Count != 0 || state.EstateInstruments.Count != 0 || state.OwnershipEdges.Count != 0 ||
+				state.HouseholdEntities.Digest == "" || state.EstateInstruments.Digest == "" || state.OwnershipEdges.Digest == "" {
+				t.Fatalf("unexpected empty C1 state: %+v", state)
+			}
+
+			// 1. Mutating householdentity/householdentityrev advances only householdEntities.
+			if err := writeC1(t, st, "v1/householdentity", "v1/householdentityrev", "alex", 1, "2026-03-01", t1,
+				`{"id":"alex","kind":"person","displayName":"Alex Rivera"}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "householdEntities", state, next)
+			if next.HouseholdEntities.Count != 2 {
+				t.Fatalf("householdEntities count = %d, want 2 (1 current + 1 revision)", next.HouseholdEntities.Count)
+			}
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired || !slices.Equal(delta.ChangedDomains, []string{"householdEntities"}) {
+				t.Fatalf("StateChanges after householdEntity write = (resync=%v, domains=%v), want (false, [householdEntities])", delta.FullResyncRequired, delta.ChangedDomains)
+			}
+			state = next
+
+			// 2. Failed write (stale revision conflict) leaves C1 counts and all digests completely unchanged.
+			if err := writeC1(t, st, "v1/householdentity", "v1/householdentityrev", "alex", 1, "2026-03-02", t2,
+				`{"id":"alex","kind":"person","displayName":"Stale Conflict"}`); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate rev 1, got %v", err)
+			}
+			afterFailed, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterFailed) {
+				t.Fatalf("failed C1 write changed HouseholdState:\nbefore=%+v\nafter =%+v", state, afterFailed)
+			}
+
+			// 3. Mutating estateinstrument/estateinstrumentrev advances only estateInstruments.
+			if err := writeC1(t, st, "v1/estateinstrument", "v1/estateinstrumentrev", "will-alex", 1, "2026-03-01", t1,
+				`{"id":"will-alex","kind":"will","subjectRefs":["entity:alex"],"appointments":[]}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "estateInstruments", state, next)
+			if next.EstateInstruments.Count != 2 {
+				t.Fatalf("estateInstruments count = %d, want 2", next.EstateInstruments.Count)
+			}
+			state = next
+
+			// 4. Mutating ownershipedge/ownershipedgerev advances only ownershipEdges.
+			if err := writeC1(t, st, "v1/ownershipedge", "v1/ownershipedgerev", "account:broker", 1, "2026-03-01", t1,
+				`{"assetRef":"account:broker","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}]}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "ownershipEdges", state, next)
+			if next.OwnershipEdges.Count != 2 {
+				t.Fatalf("ownershipEdges count = %d, want 2", next.OwnershipEdges.Count)
+			}
+			state = next
+
+			// 5. Tombstoning an ownership edge advances only ownershipEdges (0 current + 2 revisions = 2 rows, new digest).
+			if err := st.Update(ctx, func(w household.Writer) error {
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/ownershipedge",
+					RevisionCollection: "v1/ownershipedgerev",
+					EntityParts:        []string{"account:broker"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-03-02",
+					RecordedAt:         t2,
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "ownershipEdges", state, next)
+			if next.OwnershipEdges.Count != 2 {
+				t.Fatalf("ownershipEdges count after tombstone = %d, want 2 (0 current + 2 revisions)", next.OwnershipEdges.Count)
+			}
+			state = next
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C1 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

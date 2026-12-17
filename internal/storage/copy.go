@@ -3,15 +3,18 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -37,21 +40,28 @@ var collections = []collection{
 	{"currency", "household_currency_record", 9}, {"currency_rev", "household_currency_revision", 13},
 	{"inventory", "investment_account", 7}, {"valuation", "investment_valuation", 8}, {"investflow", "investment_flow", 8},
 	{"transfer", "account_transfer", 5}, {"statement", "brokerage_statement", 5},
+	{"householdentity", "household_entity", 14}, {"householdentityrev", "household_entity_revision", 14},
+	{"estateinstrument", "estate_instrument", 14}, {"estateinstrumentrev", "estate_instrument_revision", 14},
+	{"ownershipedge", "ownership_edge", 14}, {"ownershipedgerev", "ownership_edge_revision", 14},
 }
 
 type revisionCollectionSpec struct {
-	parentName      string
-	parentReceipt   string
-	entityPartCount int
+	parentName           string
+	parentReceipt        string
+	entityPartCount      int
+	strictCurrentHistory bool
 }
 
 var revisionCollections = map[string]revisionCollectionSpec{
-	"quote_obs":       {parentName: "quote", parentReceipt: "quote", entityPartCount: 1},
-	"scenario_rev":    {parentName: "scenario", parentReceipt: "scenario", entityPartCount: 1},
-	"equitygrant_rev": {parentName: "equitygrant", parentReceipt: "equity_grant", entityPartCount: 1},
-	"realestate_rev":  {parentName: "realestate", parentReceipt: "real_estate_property", entityPartCount: 1},
-	"hsareceipt_rev":  {parentName: "hsareceipt", parentReceipt: "hsa_receipt", entityPartCount: 1},
-	"currency_rev":    {parentName: "currency", parentReceipt: "household_currency_record", entityPartCount: 2},
+	"quote_obs":           {parentName: "quote", parentReceipt: "quote", entityPartCount: 1},
+	"scenario_rev":        {parentName: "scenario", parentReceipt: "scenario", entityPartCount: 1},
+	"equitygrant_rev":     {parentName: "equitygrant", parentReceipt: "equity_grant", entityPartCount: 1},
+	"realestate_rev":      {parentName: "realestate", parentReceipt: "real_estate_property", entityPartCount: 1},
+	"hsareceipt_rev":      {parentName: "hsareceipt", parentReceipt: "hsa_receipt", entityPartCount: 1},
+	"currency_rev":        {parentName: "currency", parentReceipt: "household_currency_record", entityPartCount: 2},
+	"householdentityrev":  {parentName: "householdentity", parentReceipt: "household_entity", entityPartCount: 1, strictCurrentHistory: true},
+	"estateinstrumentrev": {parentName: "estateinstrument", parentReceipt: "estate_instrument", entityPartCount: 1, strictCurrentHistory: true},
+	"ownershipedgerev":    {parentName: "ownershipedge", parentReceipt: "ownership_edge", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -72,24 +82,30 @@ type jsonStringField struct {
 }
 
 var embeddedJSONFields = map[string][]jsonStringField{
-	"assumption":      {{field: "value"}},
-	"account":         {{field: "assumptions"}},
-	"budget":          {{field: "payload"}},
-	"history":         {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
-	"statement":       {{field: "statement_json"}},
-	"inventory":       {{field: "account_json"}},
-	"valuation":       {{field: "account_json"}},
-	"investflow":      {{field: "flow_json"}},
-	"currency":        {{field: "document"}},
-	"equitygrant":     {{field: "grant_json"}},
-	"realestate":      {{field: "property_json"}},
-	"hsareceipt":      {{field: "receipt_json"}},
-	"quote_obs":       {{field: "envelope_json"}},
-	"scenario_rev":    {{field: "envelope_json"}},
-	"equitygrant_rev": {{field: "envelope_json"}},
-	"realestate_rev":  {{field: "envelope_json"}},
-	"hsareceipt_rev":  {{field: "envelope_json"}},
-	"currency_rev":    {{field: "envelope_json"}},
+	"assumption":          {{field: "value"}},
+	"account":             {{field: "assumptions"}},
+	"budget":              {{field: "payload"}},
+	"history":             {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
+	"statement":           {{field: "statement_json"}},
+	"inventory":           {{field: "account_json"}},
+	"valuation":           {{field: "account_json"}},
+	"investflow":          {{field: "flow_json"}},
+	"currency":            {{field: "document"}},
+	"equitygrant":         {{field: "grant_json"}},
+	"realestate":          {{field: "property_json"}},
+	"hsareceipt":          {{field: "receipt_json"}},
+	"quote_obs":           {{field: "envelope_json"}},
+	"scenario_rev":        {{field: "envelope_json"}},
+	"equitygrant_rev":     {{field: "envelope_json"}},
+	"realestate_rev":      {{field: "envelope_json"}},
+	"hsareceipt_rev":      {{field: "envelope_json"}},
+	"currency_rev":        {{field: "envelope_json"}},
+	"householdentity":     {{field: "envelope_json"}},
+	"householdentityrev":  {{field: "envelope_json"}},
+	"estateinstrument":    {{field: "envelope_json"}},
+	"estateinstrumentrev": {{field: "envelope_json"}},
+	"ownershipedge":       {{field: "envelope_json"}},
+	"ownershipedgerev":    {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -103,13 +119,22 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 	datasets := map[string]struct{}{}
 	inventories := map[string]struct{}{}
 	currentEntities := map[string]map[string]struct{}{
-		"quote":       {},
-		"scenario":    {},
-		"equitygrant": {},
-		"realestate":  {},
-		"hsareceipt":  {},
-		"currency":    {},
+		"quote":            {},
+		"scenario":         {},
+		"equitygrant":      {},
+		"realestate":       {},
+		"hsareceipt":       {},
+		"currency":         {},
+		"householdentity":  {},
+		"estateinstrument": {},
+		"ownershipedge":    {},
 	}
+	c1Current := map[string]map[string]c1CurrentState{
+		"householdentity":  {},
+		"estateinstrument": {},
+		"ownershipedge":    {},
+	}
+	activeHouseholdEntities := map[string]struct{}{}
 
 	for _, c := range collections {
 		if schemaVersion < c.since {
@@ -120,8 +145,12 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		expectedParts := len(relations["v1/"+name].keys)
 		revSpec, isRevCollection := revisionCollections[name]
 		var latestByEntity map[string]latestRevisionState
+		var revisionsByEntity map[string]map[int64]c1RevisionEntry
 		if isRevCollection {
 			latestByEntity = map[string]latestRevisionState{}
+			if revSpec.strictCurrentHistory {
+				revisionsByEntity = map[string]map[int64]c1RevisionEntry{}
+			}
 		}
 		var count int64
 		err := walk(r, name, func(row Record) error {
@@ -157,6 +186,10 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
+			case "householdentity", "estateinstrument", "ownershipedge":
+				if len(parts) == expectedParts {
+					currentEntities[name][entityKeyID(parts)] = struct{}{}
+				}
 			}
 
 			var fields map[string]json.RawMessage
@@ -179,18 +212,34 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			if isRevCollection {
-				revNum, status, hasState, revIssues := validateRevisionRow(receipt, parts, fields, expectedParts, embeddedBad)
+				if revSpec.strictCurrentHistory {
+					issues = append(issues, validateC1RevisionKey(name, receipt, parts, expectedParts)...)
+				}
+				revInfo, revIssues := validateRevisionRow(receipt, parts, fields, expectedParts, embeddedBad)
 				issues = append(issues, revIssues...)
-				if hasState {
+				if revInfo.valid {
 					eParts := parts[:revSpec.entityPartCount]
 					eKey := entityKeyID(eParts)
 					prev, seen := latestByEntity[eKey]
-					if !seen || revNum > prev.rev {
+					if !seen || revInfo.rev > prev.rev {
 						latestByEntity[eKey] = latestRevisionState{
-							rev:         revNum,
+							rev:         revInfo.rev,
 							parts:       parts,
 							entityParts: eParts,
-							status:      status,
+							status:      revInfo.status,
+						}
+					}
+					if revSpec.strictCurrentHistory {
+						if revisionsByEntity[eKey] == nil {
+							revisionsByEntity[eKey] = map[int64]c1RevisionEntry{}
+						}
+						revisionsByEntity[eKey][revInfo.rev] = c1RevisionEntry{
+							status:    revInfo.status,
+							envDigest: revInfo.envDigest,
+							parts:     parts,
+						}
+						if name == "ownershipedgerev" && revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+							issues = append(issues, validateOwnershipEdgePayload(receipt, parts, eParts[0], revInfo.rawPayload, nil)...)
 						}
 					}
 				}
@@ -198,6 +247,16 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
+			case "householdentity", "estateinstrument", "ownershipedge":
+				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
+				issues = append(issues, curIssues...)
+				if len(parts) == expectedParts {
+					eKey := entityKeyID(parts)
+					c1Current[name][eKey] = curState
+					if name == "householdentity" && curState.isActive && parts[0] != "" {
+						activeHouseholdEntities[parts[0]] = struct{}{}
+					}
+				}
 			case "assumption", "account", "statement":
 				if len(parts) >= 1 {
 					if _, ok := scenarios[parts[0]]; !ok {
@@ -234,18 +293,22 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			return nil, nil, err
 		}
 		if isRevCollection {
-			parents := currentEntities[revSpec.parentName]
-			for eKey, state := range latestByEntity {
-				_, existsInCurrent := parents[eKey]
-				targetKey := formatTargetKey(state.entityParts)
-				switch state.status {
-				case EnvelopeStatusActive:
-					if !existsInCurrent {
-						issues = append(issues, orphanIssue(receipt, state.parts, "", revSpec.parentReceipt, targetKey))
-					}
-				case EnvelopeStatusTombstoned:
-					if existsInCurrent {
-						issues = append(issues, tombstoneCurrentMismatchIssue(receipt, state.parts, revSpec.parentReceipt, targetKey))
+			if revSpec.strictCurrentHistory {
+				issues = append(issues, checkStrictCurrentHistory(receipt, revSpec, c1Current[revSpec.parentName], latestByEntity, revisionsByEntity)...)
+			} else {
+				parents := currentEntities[revSpec.parentName]
+				for eKey, state := range latestByEntity {
+					_, existsInCurrent := parents[eKey]
+					targetKey := formatTargetKey(state.entityParts)
+					switch state.status {
+					case EnvelopeStatusActive:
+						if !existsInCurrent {
+							issues = append(issues, orphanIssue(receipt, state.parts, "", revSpec.parentReceipt, targetKey))
+						}
+					case EnvelopeStatusTombstoned:
+						if existsInCurrent {
+							issues = append(issues, tombstoneCurrentMismatchIssue(receipt, state.parts, revSpec.parentReceipt, targetKey))
+						}
 					}
 				}
 			}
@@ -389,13 +452,51 @@ func parseExactPositiveInt64(raw json.RawMessage) (int64, error) {
 	return n, nil
 }
 
+type validatedRevision struct {
+	rev           int64
+	status        EnvelopeStatus
+	schemaVersion int
+	envDigest     [32]byte
+	rawPayload    json.RawMessage
+	valid         bool
+}
+
+type c1CurrentState struct {
+	parts     []string
+	rev       int64
+	hasRev    bool
+	isActive  bool
+	envDigest [32]byte
+	hasDigest bool
+}
+
+type c1RevisionEntry struct {
+	status    EnvelopeStatus
+	envDigest [32]byte
+	parts     []string
+}
+
+func canonicalEnvelopeDigest(raw []byte) ([32]byte, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return [32]byte{}, false
+	}
+	canon, err := json.Marshal(v)
+	if err != nil {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256(canon), true
+}
+
 func validateRevisionRow(
 	receipt string,
 	parts []string,
 	fields map[string]json.RawMessage,
 	expectedParts int,
 	embeddedBad bool,
-) (int64, EnvelopeStatus, bool, []IntegrityIssue) {
+) (validatedRevision, []IntegrityIssue) {
 	var issues []IntegrityIssue
 	var revKey int64
 	var revKeyStr string
@@ -418,7 +519,7 @@ func validateRevisionRow(
 	}
 
 	if fields == nil {
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 
 	revCol, revColErr := parseExactPositiveInt64(fields["revision"])
@@ -441,12 +542,12 @@ func validateRevisionRow(
 	}
 
 	if embeddedBad {
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 
 	var envStr string
 	if err := json.Unmarshal(bytes.TrimSpace(fields["envelope_json"]), &envStr); err != nil {
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 	rawEnv := []byte(envStr)
 	if !utf8.Valid(rawEnv) {
@@ -457,7 +558,7 @@ func validateRevisionRow(
 			Field:      "envelope_json",
 			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: must be valid UTF-8", receipt, formatRecordKey(parts)),
 		})
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 
 	hdr, rawPayload, hasPayload, hasSchemaVersion, err := decodeRawEnvelope(rawEnv)
@@ -469,7 +570,7 @@ func validateRevisionRow(
 			Field:      "envelope_json",
 			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
 		})
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 	if !hasSchemaVersion || hdr.SchemaVersion < 1 {
 		issues = append(issues, IntegrityIssue{
@@ -479,7 +580,7 @@ func validateRevisionRow(
 			Field:      "envelope_json",
 			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: schemaVersion must be >= 1", receipt, formatRecordKey(parts)),
 		})
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 	if err := validateEnvelopeFields(
 		hdr.Revision,
@@ -497,7 +598,7 @@ func validateRevisionRow(
 			Field:      "envelope_json",
 			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
 		})
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 
 	trimmedPayload := bytes.TrimSpace(rawPayload)
@@ -510,7 +611,7 @@ func validateRevisionRow(
 				Field:      "envelope_json",
 				Message:    fmt.Sprintf("invalid %s.envelope_json at %s: active envelope requires non-null valid JSON payload", receipt, formatRecordKey(parts)),
 			})
-			return 0, "", false, issues
+			return validatedRevision{}, issues
 		}
 	} else if hasPayload && len(trimmedPayload) > 0 && (!utf8.Valid(trimmedPayload) || !json.Valid(trimmedPayload)) {
 		issues = append(issues, IntegrityIssue{
@@ -520,7 +621,7 @@ func validateRevisionRow(
 			Field:      "envelope_json",
 			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: tombstoned envelope payload must be valid JSON", receipt, formatRecordKey(parts)),
 		})
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
 
 	envRev, _ := ParseCanonicalRevision(hdr.Revision)
@@ -543,9 +644,685 @@ func validateRevisionRow(
 	}
 
 	if !keyValid {
-		return 0, "", false, issues
+		return validatedRevision{}, issues
 	}
-	return revKey, hdr.Status, true, issues
+	digest, _ := canonicalEnvelopeDigest(rawEnv)
+	return validatedRevision{
+		rev:           revKey,
+		status:        hdr.Status,
+		schemaVersion: hdr.SchemaVersion,
+		envDigest:     digest,
+		rawPayload:    trimmedPayload,
+		valid:         true,
+	}, issues
+}
+
+func validateC1RevisionKey(name, receipt string, parts []string, expectedParts int) []IntegrityIssue {
+	if len(parts) != expectedParts {
+		return nil
+	}
+	if parts[0] == "" {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has empty key", receipt, formatRecordKey(parts)),
+		}}
+	}
+	if name == "ownershipedgerev" {
+		kind, _, err := parseCanonicalAssetRef(parts[0])
+		if err != nil || !isCanonicalAssetKind(kind) {
+			return []IntegrityIssue{{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid asset_ref key: must be canonical account|property|policy|grant|other:<encoded-id>", receipt, formatRecordKey(parts)),
+			}}
+		}
+	}
+	return nil
+}
+
+func validateC1CurrentRow(
+	name string,
+	receipt string,
+	parts []string,
+	fields map[string]json.RawMessage,
+	expectedParts int,
+	embeddedBad bool,
+	activeEntities map[string]struct{},
+) (c1CurrentState, []IntegrityIssue) {
+	state := c1CurrentState{parts: parts}
+	var issues []IntegrityIssue
+
+	if len(parts) == expectedParts {
+		if parts[0] == "" {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has empty key", receipt, formatRecordKey(parts)),
+			})
+		} else if name == "ownershipedge" {
+			kind, _, err := parseCanonicalAssetRef(parts[0])
+			if err != nil || !isCanonicalAssetKind(kind) {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_key",
+					Collection: receipt,
+					Key:        parts,
+					Message:    fmt.Sprintf("%s %s has invalid asset_ref key: must be canonical account|property|policy|grant|other:<encoded-id>", receipt, formatRecordKey(parts)),
+				})
+			}
+		}
+	}
+
+	if fields == nil {
+		return state, issues
+	}
+
+	revCol, revColErr := parseExactPositiveInt64(fields["revision"])
+	if revColErr != nil {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "revision",
+			Message:    fmt.Sprintf("invalid %s.revision at %s: %v", receipt, formatRecordKey(parts), revColErr),
+		})
+	} else {
+		state.rev = revCol
+		state.hasRev = true
+	}
+
+	if embeddedBad {
+		return state, issues
+	}
+
+	var envStr string
+	if err := json.Unmarshal(bytes.TrimSpace(fields["envelope_json"]), &envStr); err != nil {
+		return state, issues
+	}
+	rawEnv := []byte(envStr)
+	if !utf8.Valid(rawEnv) {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: must be valid UTF-8", receipt, formatRecordKey(parts)),
+		})
+		return state, issues
+	}
+
+	hdr, rawPayload, hasPayload, hasSchemaVersion, err := decodeRawEnvelope(rawEnv)
+	if err != nil {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+		})
+		return state, issues
+	}
+	if !hasSchemaVersion || hdr.SchemaVersion < 1 {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: schemaVersion must be >= 1", receipt, formatRecordKey(parts)),
+		})
+		return state, issues
+	}
+	if err := validateEnvelopeFields(
+		hdr.Revision,
+		hdr.Status,
+		hdr.EffectiveAt,
+		hdr.RecordedAt,
+		hdr.ActorEntityID,
+		hdr.SourceDocID,
+		hdr.ProposalID,
+	); err != nil {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+		})
+		return state, issues
+	}
+
+	if hdr.Status != EnvelopeStatusActive {
+		issues = append(issues, IntegrityIssue{
+			Code:       "tombstone_current_mismatch",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("%s %s current row has non-active status %q", receipt, formatRecordKey(parts), hdr.Status),
+		})
+		return state, issues
+	}
+	state.isActive = true
+
+	trimmedPayload := bytes.TrimSpace(rawPayload)
+	if !hasPayload || len(trimmedPayload) == 0 || bytes.Equal(trimmedPayload, []byte("null")) || !utf8.Valid(trimmedPayload) || !json.Valid(trimmedPayload) {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: active envelope requires non-null valid JSON payload", receipt, formatRecordKey(parts)),
+		})
+		return state, issues
+	}
+
+	envRev, _ := ParseCanonicalRevision(hdr.Revision)
+	if revColErr == nil && envRev != revCol {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("%s %s envelope revision %d does not match revision column %d", receipt, formatRecordKey(parts), envRev, revCol),
+		})
+	}
+
+	if digest, ok := canonicalEnvelopeDigest(rawEnv); ok {
+		state.envDigest = digest
+		state.hasDigest = true
+	}
+
+	if hdr.SchemaVersion == 1 && len(parts) == expectedParts {
+		switch name {
+		case "householdentity":
+			issues = append(issues, validateHouseholdEntityPayload(receipt, parts, trimmedPayload)...)
+		case "estateinstrument":
+			issues = append(issues, validateEstateInstrumentPayload(receipt, parts, trimmedPayload, activeEntities)...)
+		case "ownershipedge":
+			issues = append(issues, validateOwnershipEdgePayload(receipt, parts, parts[0], trimmedPayload, activeEntities)...)
+		}
+	}
+	return state, issues
+}
+
+func checkStrictCurrentHistory(
+	receipt string,
+	revSpec revisionCollectionSpec,
+	currentByEntity map[string]c1CurrentState,
+	latestByEntity map[string]latestRevisionState,
+	revisionsByEntity map[string]map[int64]c1RevisionEntry,
+) []IntegrityIssue {
+	var issues []IntegrityIssue
+
+	latestKeys := make([]string, 0, len(latestByEntity))
+	for k := range latestByEntity {
+		latestKeys = append(latestKeys, k)
+	}
+	sort.Strings(latestKeys)
+	for _, eKey := range latestKeys {
+		state := latestByEntity[eKey]
+		cur, existsInCurrent := currentByEntity[eKey]
+		targetKey := formatTargetKey(state.entityParts)
+		switch state.status {
+		case EnvelopeStatusActive:
+			if !existsInCurrent {
+				issues = append(issues, orphanIssue(receipt, state.parts, "", revSpec.parentReceipt, targetKey))
+			} else if cur.hasRev && cur.rev != state.rev {
+				if _, hasCurRev := revisionsByEntity[eKey][cur.rev]; hasCurRev {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_key",
+						Collection: revSpec.parentReceipt,
+						Key:        cur.parts,
+						Field:      "revision",
+						Target:     receipt,
+						TargetKey:  formatTargetKey(state.parts),
+						Message:    fmt.Sprintf("%s %s current revision %d diverges from latest %s revision %d", revSpec.parentReceipt, formatRecordKey(cur.parts), cur.rev, receipt, state.rev),
+					})
+				}
+			}
+		case EnvelopeStatusTombstoned:
+			if existsInCurrent {
+				issues = append(issues, tombstoneCurrentMismatchIssue(receipt, state.parts, revSpec.parentReceipt, targetKey))
+			}
+		}
+	}
+
+	currentKeys := make([]string, 0, len(currentByEntity))
+	for k := range currentByEntity {
+		currentKeys = append(currentKeys, k)
+	}
+	sort.Strings(currentKeys)
+	for _, eKey := range currentKeys {
+		cur := currentByEntity[eKey]
+		if !cur.hasRev {
+			continue
+		}
+		entry, ok := revisionsByEntity[eKey][cur.rev]
+		if !ok {
+			wantParts := append(slices.Clone(cur.parts), FormatRevisionKey(cur.rev))
+			issues = append(issues, orphanIssue(revSpec.parentReceipt, cur.parts, "revision", receipt, formatTargetKey(wantParts)))
+			continue
+		}
+		if entry.status == EnvelopeStatusTombstoned {
+			if latest, okLatest := latestByEntity[eKey]; !okLatest || latest.status != EnvelopeStatusTombstoned {
+				issues = append(issues, tombstoneCurrentMismatchIssue(revSpec.parentReceipt, cur.parts, receipt, formatTargetKey(entry.parts)))
+			}
+			continue
+		}
+		if cur.hasDigest && entry.envDigest != cur.envDigest {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: revSpec.parentReceipt,
+				Key:        cur.parts,
+				Field:      "envelope_json",
+				Target:     receipt,
+				TargetKey:  formatTargetKey(entry.parts),
+				Message:    fmt.Sprintf("%s %s envelope_json diverges from %s %s", revSpec.parentReceipt, formatRecordKey(cur.parts), receipt, formatTargetKey(entry.parts)),
+			})
+		}
+	}
+
+	return issues
+}
+
+func isCanonicalAssetRefUnreserved(b byte) bool {
+	return ('A' <= b && b <= 'Z') ||
+		('a' <= b && b <= 'z') ||
+		('0' <= b && b <= '9') ||
+		b == '-' || b == '.' || b == '_' || b == '~'
+}
+
+func fromCanonicalUpperHex(b byte) (byte, bool) {
+	switch {
+	case '0' <= b && b <= '9':
+		return b - '0', true
+	case 'A' <= b && b <= 'F':
+		return b - 'A' + 10, true
+	default:
+		return 0, false
+	}
+}
+
+func isCanonicalAssetKind(kind string) bool {
+	switch kind {
+	case "account", "property", "policy", "grant", "other":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseCanonicalAssetRef(raw string) (string, string, error) {
+	if !utf8.ValidString(raw) {
+		return "", "", errors.New("reference must be valid UTF-8")
+	}
+	prefix, encoded, ok := strings.Cut(raw, ":")
+	if !ok {
+		return "", "", errors.New("reference must have format <kind>:<encoded-id>")
+	}
+	switch prefix {
+	case "account", "property", "policy", "grant", "other", "entity", "doc":
+	default:
+		return "", "", fmt.Errorf("unknown reference prefix %q", prefix)
+	}
+	if encoded == "" {
+		return "", "", errors.New("reference ID must be nonempty")
+	}
+	decoded := make([]byte, 0, len(encoded))
+	for i := 0; i < len(encoded); i++ {
+		c := encoded[i]
+		switch {
+		case c == ':':
+			return "", "", errors.New("reference must not contain extra raw colons")
+		case isCanonicalAssetRefUnreserved(c):
+			decoded = append(decoded, c)
+		case c == '%':
+			if i+2 >= len(encoded) {
+				return "", "", errors.New("reference has truncated percent-encoding")
+			}
+			hi, okHi := fromCanonicalUpperHex(encoded[i+1])
+			lo, okLo := fromCanonicalUpperHex(encoded[i+2])
+			if !okHi || !okLo {
+				return "", "", errors.New("reference percent-encoding must use uppercase hex")
+			}
+			val := (hi << 4) | lo
+			if isCanonicalAssetRefUnreserved(val) {
+				return "", "", errors.New("reference must not percent-encode unreserved bytes")
+			}
+			decoded = append(decoded, val)
+			i += 2
+		default:
+			return "", "", fmt.Errorf("reference contains unencoded byte 0x%02X", c)
+		}
+	}
+	if !utf8.Valid(decoded) {
+		return "", "", errors.New("decoded reference ID must be valid UTF-8")
+	}
+	id := string(decoded)
+	if id == "" || strings.TrimSpace(id) != id || strings.IndexFunc(id, unicode.IsControl) >= 0 {
+		return "", "", errors.New("invalid decoded reference ID")
+	}
+	return prefix, id, nil
+}
+
+func checkC1EntityRef(receipt string, parts []string, field, rawRef string, activeEntities map[string]struct{}) (string, *IntegrityIssue) {
+	kind, id, err := parseCanonicalAssetRef(rawRef)
+	if err != nil || kind != "entity" {
+		issue := IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      field,
+			Message:    fmt.Sprintf("invalid %s.%s entity reference %q at %s", receipt, field, rawRef, formatRecordKey(parts)),
+		}
+		return "", &issue
+	}
+	if activeEntities != nil {
+		if _, ok := activeEntities[id]; !ok {
+			issue := orphanIssue(receipt, parts, field, "household_entity", id)
+			return id, &issue
+		}
+	}
+	return id, nil
+}
+
+func validateHouseholdEntityPayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
+	var payload struct {
+		ID          string `json:"id"`
+		Kind        string `json:"kind"`
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.Unmarshal(rawPayload, &payload); err != nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: %v", receipt, formatRecordKey(parts), err),
+		}}
+	}
+	var issues []IntegrityIssue
+	if payload.ID != parts[0] {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "id",
+			Message:    fmt.Sprintf("%s %s payload id %q does not match key %q", receipt, formatRecordKey(parts), payload.ID, parts[0]),
+		})
+	}
+	switch payload.Kind {
+	case "person", "trust", "llc", "estate":
+	default:
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "kind",
+			Message:    fmt.Sprintf("%s %s has invalid entity kind %q", receipt, formatRecordKey(parts), payload.Kind),
+		})
+	}
+	if strings.TrimSpace(payload.DisplayName) == "" {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "displayName",
+			Message:    fmt.Sprintf("%s %s has empty displayName", receipt, formatRecordKey(parts)),
+		})
+	}
+	return issues
+}
+
+func validateEstateInstrumentPayload(receipt string, parts []string, rawPayload []byte, activeEntities map[string]struct{}) []IntegrityIssue {
+	var payload struct {
+		ID           string   `json:"id"`
+		Kind         string   `json:"kind"`
+		SubjectRefs  []string `json:"subjectRefs"`
+		Appointments []struct {
+			EntityRef string `json:"entityRef"`
+			WardRef   string `json:"wardRef"`
+		} `json:"appointments"`
+	}
+	if err := json.Unmarshal(rawPayload, &payload); err != nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: %v", receipt, formatRecordKey(parts), err),
+		}}
+	}
+	var issues []IntegrityIssue
+	if payload.ID != parts[0] {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "id",
+			Message:    fmt.Sprintf("%s %s payload id %q does not match key %q", receipt, formatRecordKey(parts), payload.ID, parts[0]),
+		})
+	}
+	switch payload.Kind {
+	case "revocable_trust", "irrevocable_trust", "will", "fin_poa", "med_poa":
+	default:
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "kind",
+			Message:    fmt.Sprintf("%s %s has invalid estate instrument kind %q", receipt, formatRecordKey(parts), payload.Kind),
+		})
+	}
+	for i, ref := range payload.SubjectRefs {
+		if _, issue := checkC1EntityRef(receipt, parts, fmt.Sprintf("subjectRefs[%d]", i), ref, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+	}
+	for i, appt := range payload.Appointments {
+		if _, issue := checkC1EntityRef(receipt, parts, fmt.Sprintf("appointments[%d].entityRef", i), appt.EntityRef, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+		if appt.WardRef != "" {
+			if _, issue := checkC1EntityRef(receipt, parts, fmt.Sprintf("appointments[%d].wardRef", i), appt.WardRef, activeEntities); issue != nil {
+				issues = append(issues, *issue)
+			}
+		}
+	}
+	return issues
+}
+
+type rawOwnershipShare struct {
+	EntityRef string          `json:"entityRef"`
+	Bps       json.RawMessage `json:"bps"`
+}
+
+func parseExactShareBps(raw json.RawMessage) (int64, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] < '1' || trimmed[0] > '9' {
+		return 0, errors.New("bps must be a positive integer between 1 and 10000")
+	}
+	for i := 1; i < len(trimmed); i++ {
+		if trimmed[i] < '0' || trimmed[i] > '9' {
+			return 0, errors.New("bps must be an exact integer between 1 and 10000")
+		}
+	}
+	n, err := strconv.ParseInt(string(trimmed), 10, 64)
+	if err != nil || n < 1 || n > 10000 {
+		return 0, errors.New("bps must be an integer between 1 and 10000")
+	}
+	return n, nil
+}
+
+func validateC1ShareGroup(receipt string, parts []string, field string, shares []rawOwnershipShare, required bool, activeEntities map[string]struct{}) []IntegrityIssue {
+	if len(shares) == 0 {
+		if required {
+			return []IntegrityIssue{{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      field,
+				Message:    fmt.Sprintf("%s %s field %s must be nonempty", receipt, formatRecordKey(parts), field),
+			}}
+		}
+		return nil
+	}
+	var issues []IntegrityIssue
+	seen := make(map[string]struct{}, len(shares))
+	var total int64
+	allBpsValid := true
+	for i, share := range shares {
+		entityField := fmt.Sprintf("%s[%d].entityRef", field, i)
+		bpsField := fmt.Sprintf("%s[%d].bps", field, i)
+		id, issue := checkC1EntityRef(receipt, parts, entityField, share.EntityRef, activeEntities)
+		if issue != nil {
+			issues = append(issues, *issue)
+		}
+		if id != "" {
+			if _, dup := seen[id]; dup {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      entityField,
+					Message:    fmt.Sprintf("%s %s field %s has duplicate entity reference %q", receipt, formatRecordKey(parts), entityField, share.EntityRef),
+				})
+			} else {
+				seen[id] = struct{}{}
+			}
+		}
+		bps, err := parseExactShareBps(share.Bps)
+		if err != nil {
+			allBpsValid = false
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      bpsField,
+				Message:    fmt.Sprintf("%s %s field %s has corrupt basis-point share: %v", receipt, formatRecordKey(parts), bpsField, err),
+			})
+			continue
+		}
+		if total > math.MaxInt64-bps {
+			allBpsValid = false
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      field,
+				Message:    fmt.Sprintf("%s %s field %s basis-point share sum overflows integer bounds", receipt, formatRecordKey(parts), field),
+			})
+			continue
+		}
+		total += bps
+	}
+	if allBpsValid && total != 10000 {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      field,
+			Message:    fmt.Sprintf("%s %s field %s basis-point shares must sum to exactly 10000, got %d", receipt, formatRecordKey(parts), field, total),
+		})
+	}
+	return issues
+}
+
+func validateOwnershipEdgePayload(receipt string, parts []string, expectedAssetRef string, rawPayload []byte, activeEntities map[string]struct{}) []IntegrityIssue {
+	var payload struct {
+		AssetRef       string `json:"assetRef"`
+		CurrentTitling struct {
+			HolderRefs   []string `json:"holderRefs"`
+			CustodianRef string   `json:"custodianRef"`
+		} `json:"currentTitling"`
+		TargetTitling struct {
+			HolderRefs   []string `json:"holderRefs"`
+			CustodianRef string   `json:"custodianRef"`
+		} `json:"targetTitling"`
+		Owners        []rawOwnershipShare `json:"owners"`
+		Beneficiaries *struct {
+			Applicability string              `json:"applicability"`
+			Primary       []rawOwnershipShare `json:"primary"`
+			Contingent    []rawOwnershipShare `json:"contingent"`
+		} `json:"beneficiaries"`
+	}
+	if err := json.Unmarshal(rawPayload, &payload); err != nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: %v", receipt, formatRecordKey(parts), err),
+		}}
+	}
+	var issues []IntegrityIssue
+	if payload.AssetRef != expectedAssetRef {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "assetRef",
+			Message:    fmt.Sprintf("%s %s payload assetRef %q does not match key %q", receipt, formatRecordKey(parts), payload.AssetRef, expectedAssetRef),
+		})
+	}
+	for i, ref := range payload.CurrentTitling.HolderRefs {
+		if _, issue := checkC1EntityRef(receipt, parts, fmt.Sprintf("currentTitling.holderRefs[%d]", i), ref, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+	}
+	if payload.CurrentTitling.CustodianRef != "" {
+		if _, issue := checkC1EntityRef(receipt, parts, "currentTitling.custodianRef", payload.CurrentTitling.CustodianRef, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+	}
+	for i, ref := range payload.TargetTitling.HolderRefs {
+		if _, issue := checkC1EntityRef(receipt, parts, fmt.Sprintf("targetTitling.holderRefs[%d]", i), ref, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+	}
+	if payload.TargetTitling.CustodianRef != "" {
+		if _, issue := checkC1EntityRef(receipt, parts, "targetTitling.custodianRef", payload.TargetTitling.CustodianRef, activeEntities); issue != nil {
+			issues = append(issues, *issue)
+		}
+	}
+	issues = append(issues, validateC1ShareGroup(receipt, parts, "owners", payload.Owners, true, activeEntities)...)
+	if payload.Beneficiaries != nil {
+		switch payload.Beneficiaries.Applicability {
+		case "designated":
+			issues = append(issues, validateC1ShareGroup(receipt, parts, "beneficiaries.primary", payload.Beneficiaries.Primary, false, activeEntities)...)
+			issues = append(issues, validateC1ShareGroup(receipt, parts, "beneficiaries.contingent", payload.Beneficiaries.Contingent, false, activeEntities)...)
+		case "", "unknown", "not_applicable":
+			if len(payload.Beneficiaries.Primary) > 0 {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "beneficiaries.primary",
+					Message:    fmt.Sprintf("%s %s field beneficiaries.primary must be empty when applicability is %q", receipt, formatRecordKey(parts), payload.Beneficiaries.Applicability),
+				})
+			}
+			if len(payload.Beneficiaries.Contingent) > 0 {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "beneficiaries.contingent",
+					Message:    fmt.Sprintf("%s %s field beneficiaries.contingent must be empty when applicability is %q", receipt, formatRecordKey(parts), payload.Beneficiaries.Applicability),
+				})
+			}
+		default:
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "beneficiaries.applicability",
+				Message:    fmt.Sprintf("%s %s has invalid beneficiaries.applicability %q", receipt, formatRecordKey(parts), payload.Beneficiaries.Applicability),
+			})
+		}
+	}
+	return issues
 }
 
 func formatRecordKey(parts []string) string {

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
@@ -437,4 +438,246 @@ func TestSnapshotCollectionsOutOfOrderImportedInFKOrder(t *testing.T) {
 			t.Fatalf("failed import created SQLite file: %v", err)
 		}
 	}
+}
+
+func dumpC1Collections(t *testing.T, ctx context.Context, st household.Store) []revisionDumpEntry {
+	t.Helper()
+	cols := []string{
+		"householdentity", "householdentityrev",
+		"estateinstrument", "estateinstrumentrev",
+		"ownershipedge", "ownershipedgerev",
+	}
+	var out []revisionDumpEntry
+	if err := st.View(ctx, func(r household.Reader) error {
+		for _, c := range cols {
+			rows, err := Scan(r, c)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				var rec RevisionRecord
+				if err := json.Unmarshal(row.Value, &rec); err != nil {
+					return err
+				}
+				out = append(out, revisionDumpEntry{
+					Collection: c,
+					Parts:      cloneStrings(row.Parts),
+					Revision:   rec.Revision,
+					Envelope:   rec.Envelope,
+				})
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	seedMinimalSnapshotSource(t, srcTarget)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "alex", 1, "2026-03-01", t1,
+			`{"id":"alex","kind":"person","displayName":"Alex Rivera"}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "elm-trust", 1, "2026-03-01", t1,
+			`{"id":"elm-trust","kind":"trust","displayName":"Elm Trust"}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "elm-trust", 2, "2026-03-02", t2,
+			`{"id":"elm-trust","kind":"trust","displayName":"Elm Revocable Trust"}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "temp-person", 1, "2026-03-01", t1,
+			`{"id":"temp-person","kind":"person","displayName":"Temp"}`); err != nil {
+			return err
+		}
+		if err := TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/householdentity",
+			RevisionCollection: "v1/householdentityrev",
+			EntityParts:        []string{"temp-person"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-03-02",
+			RecordedAt:         t2,
+		}); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/estateinstrument", "v1/estateinstrumentrev", "elm-doc", 1, "2026-03-01", t1,
+			`{"id":"elm-doc","kind":"revocable_trust","subjectRefs":["entity:elm-trust"],"appointments":[{"role":"grantor","entityRef":"entity:alex","priority":1}]}`); err != nil {
+			return err
+		}
+		return writeC1Dual(t, w, "v1/ownershipedge", "v1/ownershipedgerev", "account:A%3AB%201", 1, "2026-03-01", t1,
+			`{"assetRef":"account:A%3AB%201","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"trust","holderRefs":["entity:elm-trust"]},"fundingStatus":"pending","owners":[{"entityRef":"entity:alex","bps":10000}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:elm-trust","bps":10000}]}}`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srcVerify, err := VerifyStore(ctx, srcTarget)
+	if err != nil {
+		t.Fatalf("VerifyStore(src): %v", err)
+	}
+	if srcVerify.SchemaVersion != 14 || len(srcVerify.Records) != 33 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v14, 33 cols)", srcVerify.SchemaVersion, len(srcVerify.Records))
+	}
+	srcDump := dumpC1Collections(t, ctx, srcMem)
+
+	// 1. ExportSnapshot -> ImportSnapshot into Memory preserves identical C1 current, history, and tombstones.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != 14 || len(expReceipt.Records) != 33 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v14, 33 cols)", expReceipt.SchemaVersion, len(expReceipt.Records))
+	}
+
+	memSnapDst, memSnapStore := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot(memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpC1Collections(t, ctx, memSnapStore), srcDump) {
+		t.Fatalf("C1 snapshot round-trip into memory diverged")
+	}
+
+	// 2. storage.Copy Memory -> Memory preserves identical C1 current, history, and tombstones.
+	memCopyDst, memCopyStore := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy(memory->memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpC1Collections(t, ctx, memCopyStore), srcDump) {
+		t.Fatalf("C1 Copy(memory->memory) diverged")
+	}
+
+	if sqliteEnabled {
+		// 3. Copy Memory -> SQLite -> Snapshot -> SQLite -> Memory full parity.
+		sqlCopyPath := filepath.Join(t.TempDir(), "c1-copy.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyPath); err != nil {
+			t.Fatalf("Copy(memory->sqlite): %v", err)
+		}
+		ver, err := Verify(ctx, sqlCopyPath)
+		if err != nil {
+			t.Fatalf("Verify(sqlCopy): %v", err)
+		}
+		wantSQLRecords := make(map[string]int64, len(srcVerify.Records))
+		for k, v := range srcVerify.Records {
+			wantSQLRecords[k] = v
+		}
+		wantSQLRecords["history_start"] = 1 // SQLite migration 001.sql seeds singleton history_start row
+		if !reflect.DeepEqual(ver.Records, wantSQLRecords) {
+			t.Fatalf("Verify(sqlCopy): records=%+v want=%+v", ver.Records, wantSQLRecords)
+		}
+		sqlCopySt, err := OpenStore(ctx, sqlCopyPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlCopyDump := dumpC1Collections(t, ctx, sqlCopySt)
+		sqlCopySt.Close()
+		if !reflect.DeepEqual(sqlCopyDump, srcDump) {
+			t.Fatalf("C1 Copy(memory->sqlite) diverged")
+		}
+		sqlSnapDst := filepath.Join(t.TempDir(), "c1-snap.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot(sqlite): %v", err)
+		}
+		sqlSt, err := OpenStore(ctx, sqlSnapDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDump := dumpC1Collections(t, ctx, sqlSt)
+		sqlSt.Close()
+		if !reflect.DeepEqual(sqlDump, srcDump) {
+			t.Fatalf("C1 snapshot round-trip into sqlite diverged")
+		}
+	}
+
+	// 4. Legacy pre-v14 snapshot compatibility: schema_version=13 omitting all 6 C1 collections imports cleanly with empty C1 tables.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 13
+	c1Set := map[string]bool{
+		"householdentity": true, "householdentityrev": true,
+		"estateinstrument": true, "estateinstrumentrev": true,
+		"ownershipedge": true, "ownershipedgerev": true,
+	}
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if !c1Set[sc.Name] {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v14 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil {
+		t.Fatalf("VerifyStore after pre-v14 import: %v", err)
+	} else {
+		for _, col := range []string{"household_entity", "household_entity_revision", "estate_instrument", "estate_instrument_revision", "ownership_edge", "ownership_edge_revision"} {
+			if ver.Records[col] != 0 {
+				t.Fatalf("pre-v14 snapshot import populated %s = %d, want 0", col, ver.Records[col])
+			}
+		}
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v14.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v14 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil || ver.Records["household_entity"] != 0 || ver.Records["ownership_edge"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v14 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 5. Snapshot import rejects C1 divergence (missing revision collection), dangling entity refs, and corrupt bps shares.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejects snapshot with C1 current collection missing companion revision collection", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "householdentityrev" {
+				continue
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot missing householdentityrev to be rejected")
+		}
+	})
+	t.Run("rejects snapshot with corrupt C1 bps shares", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "ownershipedge" || sc.Name == "ownershipedgerev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.Replace(rec.Value, []byte(`\"bps\":10000`), []byte(`\"bps\":9999`), 1)),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with 9999 bps share sum to be rejected")
+		}
+	})
 }

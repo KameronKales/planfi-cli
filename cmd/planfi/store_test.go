@@ -192,7 +192,10 @@ func TestHouseholdBackends(t *testing.T) {
 					got.Currency != want.Currency ||
 					got.ReportingCurrency != want.ReportingCurrency ||
 					got.Reference != want.Reference ||
-					got.Reviews.Count != want.Reviews.Count {
+					got.Reviews.Count != want.Reviews.Count ||
+					got.HouseholdEntities != want.HouseholdEntities ||
+					got.EstateInstruments != want.EstateInstruments ||
+					got.OwnershipEdges != want.OwnershipEdges {
 					t.Fatalf("StateSummary backend %s diverged from baseline:\ngot:  %+v\nwant: %+v", backend, got, want)
 				}
 			}
@@ -3123,6 +3126,9 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"household_currency_record", "household_currency_revision",
 		"investment_account", "investment_valuation", "investment_flow",
 		"account_transfer", "brokerage_statement",
+		"household_entity", "household_entity_revision",
+		"estate_instrument", "estate_instrument_revision",
+		"ownership_edge", "ownership_edge_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3293,7 +3299,8 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 			operationResult(t, c, `{"property":{"id":"snap-home","name":"Snapshot Home","kind":"primary_residence","owner":"Juniper","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"closingCosts":{"currency":"USD","amount":"10000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "ops", "save-real-estate-property")
 			operationResult(t, c, `{"receipt":{"id":"snap-rx-1","hsaAccountId":"acct-hsa","serviceDate":"2021-02-01","provider":"Snapshot Clinic","amount":{"currency":"USD","amount":"450.00"},"reimbursedAmount":{"currency":"USD","amount":"50.00"},"reimbursedOn":"2021-03-01"}}`, "ops", "save-hsa-receipt")
 
-			// 8b. Backfill versioned revision envelopes for the 6 mutable legacy domains (migration 13 / BackfillRevisions).
+			// 8b. Backfill versioned revision envelopes for the 6 mutable legacy domains (migration 13 / BackfillRevisions)
+			// and seed all 6 C1 ownership collections (migration 14) including active + tombstoned history.
 			bfStore, err := storage.OpenStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
@@ -3302,11 +3309,75 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				bfStore.Close()
 				t.Fatal(err)
 			}
+			if err := bfStore.Update(ctx, func(w household.Writer) error {
+				ts1 := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+				ts2 := time.Date(2026, 2, 2, 12, 0, 0, 0, time.UTC)
+				writeC1 := func(curCol, revCol, key string, rev int64, eff string, recorded time.Time, payload string) error {
+					envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+						SchemaVersion: 1,
+						Revision:      fmt.Sprintf("%d", rev),
+						Status:        storage.EnvelopeStatusActive,
+						EffectiveAt:   eff,
+						RecordedAt:    recorded.Format(time.RFC3339Nano),
+						Payload:       json.RawMessage(payload),
+					})
+					if err != nil {
+						return err
+					}
+					curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+					if err != nil {
+						return err
+					}
+					return storage.WriteDual(w, storage.DualWriteRequest{
+						CurrentCollection:  curCol,
+						RevisionCollection: revCol,
+						EntityParts:        []string{key},
+						CurrentValue:       curBytes,
+						SchemaVersion:      1,
+						Revision:           rev,
+						EffectiveAt:        eff,
+						RecordedAt:         recorded,
+						Payload:            json.RawMessage(payload),
+					})
+				}
+				if err := writeC1("v1/householdentity", "v1/householdentityrev", "alex", 1, "2026-02-01", ts1,
+					`{"id":"alex","kind":"person","displayName":"Alex Rivera"}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdentity", "v1/householdentityrev", "elm-trust", 1, "2026-02-01", ts1,
+					`{"id":"elm-trust","kind":"trust","displayName":"Elm Revocable Trust"}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdentity", "v1/householdentityrev", "old-entity", 1, "2026-02-01", ts1,
+					`{"id":"old-entity","kind":"person","displayName":"Archived Person"}`); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/householdentity",
+					RevisionCollection: "v1/householdentityrev",
+					EntityParts:        []string{"old-entity"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				if err := writeC1("v1/estateinstrument", "v1/estateinstrumentrev", "elm-doc", 1, "2026-02-01", ts1,
+					`{"id":"elm-doc","kind":"revocable_trust","subjectRefs":["entity:elm-trust"],"appointments":[{"role":"grantor","entityRef":"entity:alex","priority":1},{"role":"trustee","entityRef":"entity:alex","priority":1}]}`); err != nil {
+					return err
+				}
+				return writeC1("v1/ownershipedge", "v1/ownershipedgerev", "account:acct-hsa", 1, "2026-02-01", ts1,
+					`{"assetRef":"account:acct-hsa","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:elm-trust","bps":10000}]}}`)
+			}); err != nil {
+				bfStore.Close()
+				t.Fatal(err)
+			}
 			if err := bfStore.Close(); err != nil {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 27 logical collections are populated (count > 0).
+			// Confirm ALL 33 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
