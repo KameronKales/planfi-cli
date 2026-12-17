@@ -1224,6 +1224,10 @@ planning/asset_ref.go
 planning/asset_ref_test.go
 planning/ownership_types.go
 planning/ownership_types_test.go
+planning/ownership_entities.go
+planning/ownership_entities_test.go
+planning/ownership_instruments.go
+planning/ownership_instruments_test.go
 planning/document_uri.go
 planning/document_types.go
 planning/audit_log_types.go
