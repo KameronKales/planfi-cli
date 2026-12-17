@@ -259,6 +259,9 @@ func TestAdvancedForecastDocumentAndZeroCash(t *testing.T) {
 	}
 	h, err := planning.Open(ctx, os.Getenv("PLANFI_DB"))
 	if err != nil {
+		if strings.Contains(err.Error(), "this build omits SQLite") {
+			t.Skip("SQLite disabled under planfi_nosqlite build tag")
+		}
 		t.Fatal(err)
 	}
 	defer h.Close()

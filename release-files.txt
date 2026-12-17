@@ -1242,6 +1242,9 @@ planning/document_uri.go
 planning/document_types.go
 planning/audit_log_types.go
 planning/document_types_test.go
+planning/documents.go
+planning/advisors.go
+planning/documents_test.go
 planning/other_assets_types.go
 planning/other_assets_secrets.go
 planning/other_assets_types_test.go
