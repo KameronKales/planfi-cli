@@ -129,6 +129,108 @@ func TestVersionedEnvelopeWireParityBetweenPlanningAndStorage(t *testing.T) {
 	}
 }
 
+func TestVersionedEnvelopePublicRejectsInvalidUTF8AndMalformedOffsets(t *testing.T) {
+	// Public EncodeEnvelope must never emit bytes that DecodeVersioned rejects.
+	badPayloads := []struct {
+		name    string
+		status  planning.EnvelopeStatus
+		payload json.RawMessage
+	}{
+		{
+			name:    "active raw string with 0xff",
+			status:  planning.EnvelopeStatusActive,
+			payload: json.RawMessage{'"', 0xff, '"'},
+		},
+		{
+			name:    "active raw object with 0xff",
+			status:  planning.EnvelopeStatusActive,
+			payload: json.RawMessage(`{"amount":"` + string([]byte{0xff}) + `"}`),
+		},
+		{
+			name:    "tombstoned raw string with 0xff",
+			status:  planning.EnvelopeStatusTombstoned,
+			payload: json.RawMessage{'"', 0xff, '"'},
+		},
+	}
+	for _, tc := range badPayloads {
+		t.Run(tc.name, func(t *testing.T) {
+			env := planning.VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1,
+				Revision:      planning.RevisionFromInt64(1),
+				Status:        tc.status,
+				EffectiveAt:   "2026-01-01",
+				RecordedAt:    "2026-01-01T12:00:00Z",
+				Payload:       tc.payload,
+			}
+			encoded, err := planning.EncodeEnvelope(env)
+			if err == nil {
+				t.Fatalf("planning.EncodeEnvelope(%s) unexpectedly succeeded with %x", tc.name, encoded)
+			}
+		})
+	}
+
+	// Public EncodeEnvelope and DecodeVersioned must reject malformed RFC3339 offsets.
+	malformedTimestamps := []string{
+		"2026-01-01T12:00:00+24:60",
+		"2026-01-01T12:00:00+24:00",
+		"2026-01-01T12:00:00-24:00",
+		"2026-01-01T12:00:00+00:60",
+		"2026-01-01T12:00:00-05:60",
+		"2026-01-01T12:00:00+0500",
+		"2026-01-01T12:00:00,5Z",
+		"2026-01-01t12:00:00Z",
+		"2026-01-01T12:00:00z",
+		"0001-01-01T00:00:00+01:00",
+	}
+	for _, ts := range malformedTimestamps {
+		t.Run("malformed_offset_"+ts, func(t *testing.T) {
+			env := planning.VersionedEnvelope[planningEnvelopePayloadV1]{
+				SchemaVersion: 1,
+				Revision:      planning.RevisionFromInt64(1),
+				Status:        planning.EnvelopeStatusActive,
+				EffectiveAt:   "2026-01-01",
+				RecordedAt:    ts,
+				Payload:       planningEnvelopePayloadV1{Amount: "10.00"},
+			}
+			if _, err := planning.EncodeEnvelope(env); err == nil {
+				t.Fatalf("planning.EncodeEnvelope accepted malformed recordedAt %q", ts)
+			}
+			raw := []byte(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-01-01","recordedAt":"` + ts + `","payload":{"amount":"10.00"}}`)
+			if _, err := planning.DecodeVersioned[planningEnvelopePayloadV1](raw, 1, nil); err == nil {
+				t.Fatalf("planning.DecodeVersioned accepted malformed recordedAt %q", ts)
+			}
+		})
+	}
+
+	// Valid boundary offsets must round-trip cleanly through public EncodeEnvelope -> DecodeVersioned.
+	for _, ts := range []string{
+		"2026-01-01T12:00:00Z",
+		"2026-01-01T12:00:00.123456789+23:59",
+		"2026-01-01T12:00:00-23:59",
+		"2026-01-01T12:00:00-00:00",
+	} {
+		env := planning.VersionedEnvelope[planningEnvelopePayloadV1]{
+			SchemaVersion: 1,
+			Revision:      planning.RevisionFromInt64(1),
+			Status:        planning.EnvelopeStatusActive,
+			EffectiveAt:   "2026-01-01",
+			RecordedAt:    ts,
+			Payload:       planningEnvelopePayloadV1{Amount: "10.00"},
+		}
+		encoded, err := planning.EncodeEnvelope(env)
+		if err != nil {
+			t.Fatalf("planning.EncodeEnvelope(%q) failed: %v", ts, err)
+		}
+		decoded, err := planning.DecodeVersioned[planningEnvelopePayloadV1](encoded, 1, nil)
+		if err != nil {
+			t.Fatalf("planning.DecodeVersioned(%q) failed: %v", ts, err)
+		}
+		if decoded != env {
+			t.Fatalf("round-trip mismatch for %q: got %+v, want %+v", ts, decoded, env)
+		}
+	}
+}
+
 func TestDecodeVersionedPlanningUpcasterAndFailClosed(t *testing.T) {
 	// Worked Case T-5 through public planning.DecodeVersioned.
 	frozenV1 := []byte(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-01-15","recordedAt":"2026-01-15T12:00:00Z","payload":{"amount":"123.45"}}`)

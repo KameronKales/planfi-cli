@@ -172,12 +172,106 @@ func TestVersionedEnvelopeEncodeRoundTrip(t *testing.T) {
 				ActorEntityID: "bad\nid", Payload: json.RawMessage(`{}`),
 			},
 		},
+		{
+			name: "active raw json invalid utf8 string",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T00:00:00Z",
+				Payload: json.RawMessage{'"', 0xff, '"'},
+			},
+		},
+		{
+			name: "active raw json object invalid utf8",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T00:00:00Z",
+				Payload: json.RawMessage(`{"amount":"` + string([]byte{0xff}) + `"}`),
+			},
+		},
+		{
+			name: "tombstoned raw json invalid utf8 string",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusTombstoned,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T00:00:00Z",
+				Payload: json.RawMessage{'"', 0xff, '"'},
+			},
+		},
+		{
+			name: "recordedAt invalid offset +24:60",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T12:00:00+24:60",
+				Payload: json.RawMessage(`{}`),
+			},
+		},
+		{
+			name: "recordedAt invalid offset -24:00",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T12:00:00-24:00",
+				Payload: json.RawMessage(`{}`),
+			},
+		},
+		{
+			name: "recordedAt invalid offset +00:60",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T12:00:00+00:60",
+				Payload: json.RawMessage(`{}`),
+			},
+		},
+		{
+			name: "recordedAt comma fractional separator",
+			env: VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-01-01", RecordedAt: "2026-01-01T12:00:00,5Z",
+				Payload: json.RawMessage(`{}`),
+			},
+		},
 	}
 	for _, tc := range badEnvelopes {
 		if _, err := EncodeEnvelope(tc.env); err == nil {
 			t.Fatalf("EncodeEnvelope(%s) succeeded, want error", tc.name)
 		}
 	}
+
+	// Verify EncodeEnvelope marshals the payload exactly once and serializes those validated bytes.
+	calls := 0
+	countingPayload := &countingMarshaler{
+		calls: &calls,
+		data:  []byte(`{"amount":"42.00"}`),
+	}
+	encodedOnce, err := EncodeEnvelope(VersionedEnvelope[*countingMarshaler]{
+		SchemaVersion: 1,
+		Revision:      "1",
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   "2026-01-01",
+		RecordedAt:    "2026-01-01T12:00:00+23:59",
+		Payload:       countingPayload,
+	})
+	if err != nil {
+		t.Fatalf("EncodeEnvelope(countingMarshaler) failed: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("EncodeEnvelope marshaled payload %d times, want 1", calls)
+	}
+	decodedOnce, err := DecodeVersioned[testEnvelopePayloadV1](encodedOnce, 1, nil)
+	if err != nil {
+		t.Fatalf("DecodeVersioned(encodedOnce) failed: %v", err)
+	}
+	if decodedOnce.Payload.Amount != "42.00" {
+		t.Fatalf("decodedOnce.Payload.Amount = %q, want 42.00", decodedOnce.Payload.Amount)
+	}
+}
+
+type countingMarshaler struct {
+	calls *int
+	data  []byte
+}
+
+func (c *countingMarshaler) MarshalJSON() ([]byte, error) {
+	*c.calls++
+	return c.data, nil
 }
 
 func TestDecodeVersionedUpcastersAndFailClosed(t *testing.T) {
@@ -382,9 +476,17 @@ func TestDecodeVersionedRejectsMalformedInputs(t *testing.T) {
 		t.Fatalf("128-rune UTF-8 provenance unexpectedly rejected: %v", err)
 	}
 
-	// RFC3339 with offset is valid and parses with RFC3339Nano.
-	if _, err := DecodeVersioned[testEnvelopePayloadV1](validBase(map[string]string{"recordedAt": `"2026-06-15T12:00:00-04:00"`}), 1, nil); err != nil {
-		t.Fatalf("RFC3339 offset recordedAt unexpectedly rejected: %v", err)
+	// RFC3339 with valid offsets (including boundary ±23:59 and ±00:00) is valid.
+	for _, validTS := range []string{
+		"2026-06-15T12:00:00-04:00",
+		"2026-06-15T12:00:00+23:59",
+		"2026-06-15T12:00:00-23:59",
+		"2026-06-15T12:00:00+00:00",
+		"2026-06-15T12:00:00-00:00",
+	} {
+		if _, err := DecodeVersioned[testEnvelopePayloadV1](validBase(map[string]string{"recordedAt": fmt.Sprintf("%q", validTS)}), 1, nil); err != nil {
+			t.Fatalf("valid RFC3339 recordedAt %q unexpectedly rejected: %v", validTS, err)
+		}
 	}
 
 	cases := []struct {
@@ -431,6 +533,21 @@ func TestDecodeVersionedRejectsMalformedInputs(t *testing.T) {
 		{"recordedAt date only", validBase(map[string]string{"recordedAt": `"2026-06-15"`}), 1},
 		{"recordedAt space separator", validBase(map[string]string{"recordedAt": `"2026-06-15 12:00:00Z"`}), 1},
 		{"recordedAt year zero", validBase(map[string]string{"recordedAt": `"0000-01-01T00:00:00Z"`}), 1},
+		{"recordedAt utc year underflow", validBase(map[string]string{"recordedAt": `"0001-01-01T00:00:00+01:00"`}), 1},
+		{"recordedAt utc year overflow", validBase(map[string]string{"recordedAt": `"9999-12-31T23:30:00-01:00"`}), 1},
+		{"recordedAt invalid offset +24:60", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+24:60"`}), 1},
+		{"recordedAt invalid offset +24:00", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+24:00"`}), 1},
+		{"recordedAt invalid offset -24:00", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00-24:00"`}), 1},
+		{"recordedAt invalid offset +00:60", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+00:60"`}), 1},
+		{"recordedAt invalid offset -05:60", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00-05:60"`}), 1},
+		{"recordedAt invalid offset +99:99", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+99:99"`}), 1},
+		{"recordedAt offset missing colon", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+0500"`}), 1},
+		{"recordedAt offset with seconds", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00+05:00:00"`}), 1},
+		{"recordedAt lowercase t", validBase(map[string]string{"recordedAt": `"2026-01-01t12:00:00Z"`}), 1},
+		{"recordedAt lowercase z", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00z"`}), 1},
+		{"recordedAt comma decimal", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00,5Z"`}), 1},
+		{"recordedAt empty fraction", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00.Z"`}), 1},
+		{"recordedAt 10 frac digits", validBase(map[string]string{"recordedAt": `"2026-01-01T12:00:00.1234567890Z"`}), 1},
 		{"actorEntityId nul", validBase(map[string]string{"actorEntityId": `"a\u0000b"`}), 1},
 		{"sourceDocId newline", validBase(map[string]string{"sourceDocId": `"doc\n1"`}), 1},
 		{"proposalId tab", validBase(map[string]string{"proposalId": `"prop\t1"`}), 1},
@@ -851,6 +968,190 @@ func TestDualWriteAtomicityCompositeAndSeedPrior(t *testing.T) {
 			if !errors.Is(err, ErrRevisionConflict) {
 				t.Fatalf("SeedPrior collision err = %v, want ErrRevisionConflict", err)
 			}
+
+			// 6. SeedPrior seeding a higher revision than incoming rev fails with ErrRevisionConflict and rolls back.
+			err = fx.store.Update(ctx, func(tx household.Writer) error {
+				return WriteDual(tx, DualWriteRequest{
+					CurrentCollection:  fx.compCurrent,
+					RevisionCollection: fx.compRev,
+					EntityParts:        []string{"rate", "JPY"},
+					CurrentValue:       fx.currentRowBytes(`{"amount":"0.0067"}`),
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-03-01",
+					RecordedAt:         recorded2,
+					Payload:            json.RawMessage(`{"amount":"0.0067"}`),
+					SeedPrior: func(seedTx household.Writer) error {
+						return Put(seedTx, household.Key{Collection: fx.compRev, Parts: []string{"rate", "JPY", FormatRevisionKey(3)}}, RevisionRecord{
+							Revision: 3,
+							Envelope: `{}`,
+						})
+					},
+				})
+			})
+			if !errors.Is(err, ErrRevisionConflict) {
+				t.Fatalf("SeedPrior newer-revision err = %v, want ErrRevisionConflict", err)
+			}
+			err = fx.store.View(ctx, func(r household.Reader) error {
+				existsCur, err := Exists(r, household.Key{Collection: fx.compCurrent, Parts: []string{"rate", "JPY"}})
+				if err != nil {
+					return err
+				}
+				if existsCur {
+					t.Fatalf("rolled-back (rate, JPY) leaked into %s", fx.compCurrent)
+				}
+				latest, err := LatestRevision(r, fx.compRev, []string{"rate", "JPY"})
+				if err != nil {
+					return err
+				}
+				if latest != 0 {
+					t.Fatalf("rolled-back (rate, JPY) leaked revision %d into %s", latest, fx.compRev)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("verify SeedPrior newer-revision rollback failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestDualWriteAndTombstoneRejectOutOfOrderRevisions(t *testing.T) {
+	ctx := context.Background()
+	rec1 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	rec2 := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
+	rec3 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	for _, fx := range openDualStoreFixtures(t) {
+		t.Run(fx.name, func(t *testing.T) {
+			rev1Row := fx.currentRowBytes(`{"amount":"1000.00"}`)
+			rev3Row := fx.currentRowBytes(`{"amount":"3000.00"}`)
+
+			// Write active revisions 1 and 3 with the same effective date.
+			for _, step := range []struct {
+				rev     int64
+				row     []byte
+				payload string
+				recAt   time.Time
+			}{
+				{1, rev1Row, `{"amount":"1000.00"}`, rec1},
+				{3, rev3Row, `{"amount":"3000.00"}`, rec3},
+			} {
+				err := fx.store.Update(ctx, func(tx household.Writer) error {
+					return WriteDual(tx, DualWriteRequest{
+						CurrentCollection:  fx.singleCurrent,
+						RevisionCollection: fx.singleRev,
+						EntityParts:        []string{"out-of-order"},
+						CurrentValue:       step.row,
+						SchemaVersion:      1,
+						Revision:           step.rev,
+						EffectiveAt:        "2026-01-01",
+						RecordedAt:         step.recAt,
+						Payload:            json.RawMessage(step.payload),
+					})
+				})
+				if err != nil {
+					t.Fatalf("WriteDual rev %d failed: %v", step.rev, err)
+				}
+			}
+
+			assertRev3Intact := func(label string) {
+				t.Helper()
+				err := fx.store.View(ctx, func(r household.Reader) error {
+					gotCur, err := r.Get(household.Key{Collection: fx.singleCurrent, Parts: []string{"out-of-order"}})
+					if err != nil {
+						return fmt.Errorf("%s: current row missing: %w", label, err)
+					}
+					if !bytes.Equal(gotCur, rev3Row) {
+						return fmt.Errorf("%s: current row = %s, want %s", label, gotCur, rev3Row)
+					}
+					latest, err := LatestRevision(r, fx.singleRev, []string{"out-of-order"})
+					if err != nil {
+						return err
+					}
+					if latest != 3 {
+						return fmt.Errorf("%s: LatestRevision = %d, want 3", label, latest)
+					}
+					rows, err := r.Scan(fx.singleRev, household.ScanOptions{Prefix: []string{"out-of-order"}})
+					if err != nil {
+						return err
+					}
+					if len(rows) != 2 {
+						return fmt.Errorf("%s: revision row count = %d, want 2", label, len(rows))
+					}
+					if rows[0].Parts[1] != FormatRevisionKey(1) || rows[1].Parts[1] != FormatRevisionKey(3) {
+						return fmt.Errorf("%s: unexpected revision keys: %v, %v", label, rows[0].Parts, rows[1].Parts)
+					}
+					var rec RevisionRecord
+					if err := json.Unmarshal(rows[1].Value, &rec); err != nil {
+						return err
+					}
+					env, err := DecodeVersioned[testEnvelopePayloadV1]([]byte(rec.Envelope), 1, nil)
+					if err != nil {
+						return err
+					}
+					if env.Status != EnvelopeStatusActive || env.Payload.Amount != "3000.00" {
+						return fmt.Errorf("%s: rev 3 envelope mutated: %+v", label, env)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Out-of-order TombstoneDual with rev 2 (< latest 3) must fail with ErrRevisionConflict.
+			err := fx.store.Update(ctx, func(tx household.Writer) error {
+				return TombstoneDual(tx, DualWriteRequest{
+					CurrentCollection:  fx.singleCurrent,
+					RevisionCollection: fx.singleRev,
+					EntityParts:        []string{"out-of-order"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-01-01",
+					RecordedAt:         rec2,
+				})
+			})
+			if !errors.Is(err, ErrRevisionConflict) {
+				t.Fatalf("stale TombstoneDual rev 2 err = %v, want ErrRevisionConflict", err)
+			}
+			assertRev3Intact("after stale TombstoneDual rev 2")
+
+			// Out-of-order WriteDual with rev 2 (< latest 3) must fail with ErrRevisionConflict.
+			err = fx.store.Update(ctx, func(tx household.Writer) error {
+				return WriteDual(tx, DualWriteRequest{
+					CurrentCollection:  fx.singleCurrent,
+					RevisionCollection: fx.singleRev,
+					EntityParts:        []string{"out-of-order"},
+					CurrentValue:       fx.currentRowBytes(`{"amount":"2000.00"}`),
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-01-01",
+					RecordedAt:         rec2,
+					Payload:            json.RawMessage(`{"amount":"2000.00"}`),
+				})
+			})
+			if !errors.Is(err, ErrRevisionConflict) {
+				t.Fatalf("stale WriteDual rev 2 err = %v, want ErrRevisionConflict", err)
+			}
+			assertRev3Intact("after stale WriteDual rev 2")
+
+			// Stale TombstoneDual with rev 3 (== latest 3) must also fail with ErrRevisionConflict.
+			err = fx.store.Update(ctx, func(tx household.Writer) error {
+				return TombstoneDual(tx, DualWriteRequest{
+					CurrentCollection:  fx.singleCurrent,
+					RevisionCollection: fx.singleRev,
+					EntityParts:        []string{"out-of-order"},
+					SchemaVersion:      1,
+					Revision:           3,
+					EffectiveAt:        "2026-01-01",
+					RecordedAt:         rec3,
+				})
+			})
+			if !errors.Is(err, ErrRevisionConflict) {
+				t.Fatalf("duplicate TombstoneDual rev 3 err = %v, want ErrRevisionConflict", err)
+			}
+			assertRev3Intact("after duplicate TombstoneDual rev 3")
 		})
 	}
 }

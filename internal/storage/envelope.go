@@ -97,11 +97,23 @@ func ValidateEffectiveAt(date string) error {
 	return nil
 }
 
-// ValidateRecordedAt parses an RFC3339 or RFC3339Nano timestamp with year in [1, 9999]
-// and returns its normalized UTC instant.
+func parseTwoASCII(s string) (int, bool) {
+	if len(s) != 2 || s[0] < '0' || s[0] > '9' || s[1] < '0' || s[1] > '9' {
+		return 0, false
+	}
+	return int(s[0]-'0')*10 + int(s[1]-'0'), true
+}
+
+// ValidateRecordedAt parses a strict RFC3339 or RFC3339Nano timestamp with
+// valid date, time, fractional seconds (up to 9 digits), and UTC offset bounds
+// (hours 00..23, minutes 00..59), with year in [1, 9999], and returns its
+// normalized UTC instant.
 func ValidateRecordedAt(ts string) (time.Time, error) {
 	if ts == "" {
 		return time.Time{}, errors.New("invalid recordedAt: must not be empty")
+	}
+	if err := validateRFC3339Syntax(ts); err != nil {
+		return time.Time{}, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, ts)
 	if err != nil {
@@ -112,6 +124,61 @@ func ValidateRecordedAt(ts string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid recordedAt %q: year must be in [1, 9999]", ts)
 	}
 	return utc, nil
+}
+
+func validateRFC3339Syntax(ts string) error {
+	// Minimum valid RFC3339 timestamp: "YYYY-MM-DDTHH:MM:SSZ" (20 bytes).
+	if len(ts) < 20 {
+		return fmt.Errorf("invalid recordedAt %q: must be RFC3339/RFC3339Nano", ts)
+	}
+	if err := ValidateEffectiveAt(ts[:10]); err != nil {
+		return fmt.Errorf("invalid recordedAt %q: invalid calendar date", ts)
+	}
+	if ts[10] != 'T' || ts[13] != ':' || ts[16] != ':' {
+		return fmt.Errorf("invalid recordedAt %q: must be RFC3339/RFC3339Nano", ts)
+	}
+	hour, ok := parseTwoASCII(ts[11:13])
+	if !ok || hour > 23 {
+		return fmt.Errorf("invalid recordedAt %q: invalid hour", ts)
+	}
+	minute, ok := parseTwoASCII(ts[14:16])
+	if !ok || minute > 59 {
+		return fmt.Errorf("invalid recordedAt %q: invalid minute", ts)
+	}
+	second, ok := parseTwoASCII(ts[17:19])
+	if !ok || second > 59 {
+		return fmt.Errorf("invalid recordedAt %q: invalid second", ts)
+	}
+
+	idx := 19
+	if idx < len(ts) && ts[idx] == '.' {
+		idx++
+		fracStart := idx
+		for idx < len(ts) && ts[idx] >= '0' && ts[idx] <= '9' {
+			idx++
+		}
+		fracLen := idx - fracStart
+		if fracLen < 1 || fracLen > 9 {
+			return fmt.Errorf("invalid recordedAt %q: invalid fractional seconds", ts)
+		}
+	}
+
+	offset := ts[idx:]
+	if offset == "Z" {
+		return nil
+	}
+	if len(offset) != 6 || (offset[0] != '+' && offset[0] != '-') || offset[3] != ':' {
+		return fmt.Errorf("invalid recordedAt %q: invalid timezone offset", ts)
+	}
+	offHour, ok := parseTwoASCII(offset[1:3])
+	if !ok || offHour > 23 {
+		return fmt.Errorf("invalid recordedAt %q: timezone offset hour out of range", ts)
+	}
+	offMin, ok := parseTwoASCII(offset[4:6])
+	if !ok || offMin > 59 {
+		return fmt.Errorf("invalid recordedAt %q: timezone offset minute out of range", ts)
+	}
+	return nil
 }
 
 // RevisionRecord is the storage wire record persisted in *_revision collections
@@ -141,7 +208,8 @@ type VersionedEnvelope[T any] struct {
 // randomness, I/O, or storage writes).
 type UpcasterFunc func(payload json.RawMessage) (json.RawMessage, error)
 
-// EncodeEnvelope validates env's metadata and serializes it to canonical UTF-8 JSON.
+// EncodeEnvelope validates env's metadata and payload and serializes it to
+// canonical UTF-8 JSON that DecodeVersioned accepts.
 func EncodeEnvelope[T any](env VersionedEnvelope[T]) ([]byte, error) {
 	if env.SchemaVersion < 1 {
 		return nil, fmt.Errorf("invalid record schema version %d", env.SchemaVersion)
@@ -161,10 +229,34 @@ func EncodeEnvelope[T any](env VersionedEnvelope[T]) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode envelope payload: %w", err)
 	}
-	if env.Status == EnvelopeStatusActive && bytes.Equal(bytes.TrimSpace(payloadRaw), []byte("null")) {
+	if !utf8.Valid(payloadRaw) {
+		return nil, errors.New("envelope payload must be valid UTF-8")
+	}
+	trimmedPayload := bytes.TrimSpace(payloadRaw)
+	if len(trimmedPayload) == 0 || !json.Valid(trimmedPayload) {
+		return nil, errors.New("envelope payload must be valid UTF-8 JSON")
+	}
+	if env.Status == EnvelopeStatusActive && bytes.Equal(trimmedPayload, []byte("null")) {
 		return nil, errors.New("active envelope requires non-null payload")
 	}
-	return json.Marshal(env)
+	encoded, err := json.Marshal(VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: env.SchemaVersion,
+		Revision:      env.Revision,
+		Status:        env.Status,
+		EffectiveAt:   env.EffectiveAt,
+		RecordedAt:    env.RecordedAt,
+		ActorEntityID: env.ActorEntityID,
+		SourceDocID:   env.SourceDocID,
+		ProposalID:    env.ProposalID,
+		Payload:       json.RawMessage(trimmedPayload),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(encoded) {
+		return nil, errors.New("versioned envelope must be valid UTF-8")
+	}
+	return encoded, nil
 }
 
 // DecodeVersioned strictly validates a UTF-8 JSON VersionedEnvelope, runs pure
@@ -477,7 +569,8 @@ type DualWriteRequest struct {
 // WriteDual atomically appends an active VersionedEnvelope to RevisionCollection
 // at (EntityParts..., FormatRevisionKey(Revision)) and writes CurrentValue to
 // CurrentCollection at EntityParts inside the caller's transaction.
-// Attempting to overwrite an existing revision key fails with ErrRevisionConflict.
+// Any incoming revision at or below the entity's latest persisted revision
+// (before or after SeedPrior) fails with ErrRevisionConflict.
 func WriteDual(tx household.Writer, req DualWriteRequest) error {
 	if len(req.CurrentValue) == 0 {
 		return errors.New("current value is required for dual write")
@@ -486,7 +579,7 @@ func WriteDual(tx household.Writer, req DualWriteRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := appendRevisionRecord(tx, revKey, req.Revision, revBytes, req.SeedPrior); err != nil {
+	if err := appendRevisionRecord(tx, revKey, currentKey.Parts, req.Revision, revBytes, req.SeedPrior); err != nil {
 		return err
 	}
 	return tx.Put(currentKey, cloneBytes(req.CurrentValue))
@@ -496,13 +589,14 @@ func WriteDual(tx household.Writer, req DualWriteRequest) error {
 // RevisionCollection at (EntityParts..., FormatRevisionKey(Revision)) and deletes
 // EntityParts from CurrentCollection inside the caller's transaction without
 // hard-deleting any revision history.
-// Attempting to overwrite an existing revision key fails with ErrRevisionConflict.
+// Any incoming revision at or below the entity's latest persisted revision
+// (before or after SeedPrior) fails with ErrRevisionConflict.
 func TombstoneDual(tx household.Writer, req DualWriteRequest) error {
 	currentKey, revKey, revBytes, err := prepareDualWrite(tx, req, EnvelopeStatusTombstoned)
 	if err != nil {
 		return err
 	}
-	if err := appendRevisionRecord(tx, revKey, req.Revision, revBytes, req.SeedPrior); err != nil {
+	if err := appendRevisionRecord(tx, revKey, currentKey.Parts, req.Revision, revBytes, req.SeedPrior); err != nil {
 		return err
 	}
 	return tx.Delete(currentKey)
@@ -631,27 +725,28 @@ func prepareDualWrite(tx household.Writer, req DualWriteRequest, status Envelope
 func appendRevisionRecord(
 	tx household.Writer,
 	revKey household.Key,
+	entityParts []string,
 	rev int64,
 	revBytes []byte,
 	seedPrior func(tx household.Writer) error,
 ) error {
-	exists, err := Exists(tx, revKey)
+	latest, err := LatestRevision(tx, revKey.Collection, entityParts)
 	if err != nil {
 		return err
 	}
-	if exists {
-		return fmt.Errorf("%w: revision %d already exists in %q", ErrRevisionConflict, rev, revKey.Collection)
+	if rev <= latest {
+		return fmt.Errorf("%w: revision %d is not greater than latest revision %d in %q", ErrRevisionConflict, rev, latest, revKey.Collection)
 	}
 	if seedPrior != nil {
 		if err := seedPrior(tx); err != nil {
 			return err
 		}
-		exists, err = Exists(tx, revKey)
+		latest, err = LatestRevision(tx, revKey.Collection, entityParts)
 		if err != nil {
 			return err
 		}
-		if exists {
-			return fmt.Errorf("%w: revision %d already exists in %q", ErrRevisionConflict, rev, revKey.Collection)
+		if rev <= latest {
+			return fmt.Errorf("%w: revision %d is not greater than latest revision %d in %q", ErrRevisionConflict, rev, latest, revKey.Collection)
 		}
 	}
 	return tx.Put(revKey, revBytes)
