@@ -3113,12 +3113,14 @@ func checkHouseholdVerifyBackendParity(t *testing.T, c cliTest, h *planning.Hous
 
 func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 	expectedCollections := []string{
-		"scenario", "scenario_assumption", "scenario_account",
-		"quote", "browser_backup", "import_receipt",
+		"scenario", "scenario_assumption", "scenario_account", "scenario_revision",
+		"quote", "quote_observation", "browser_backup", "import_receipt",
 		"history_start", "plan", "plan_history",
 		"reference_data", "review_dataset", "household_review",
-		"hsa_receipt", "real_estate_property", "equity_grant",
-		"household_currency_record",
+		"hsa_receipt", "hsa_receipt_revision",
+		"real_estate_property", "real_estate_property_revision",
+		"equity_grant", "equity_grant_revision",
+		"household_currency_record", "household_currency_revision",
 		"investment_account", "investment_valuation", "investment_flow",
 		"account_transfer", "brokerage_statement",
 	}
@@ -3291,7 +3293,20 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 			operationResult(t, c, `{"property":{"id":"snap-home","name":"Snapshot Home","kind":"primary_residence","owner":"Juniper","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"closingCosts":{"currency":"USD","amount":"10000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "ops", "save-real-estate-property")
 			operationResult(t, c, `{"receipt":{"id":"snap-rx-1","hsaAccountId":"acct-hsa","serviceDate":"2021-02-01","provider":"Snapshot Clinic","amount":{"currency":"USD","amount":"450.00"},"reimbursedAmount":{"currency":"USD","amount":"50.00"},"reimbursedOn":"2021-03-01"}}`, "ops", "save-hsa-receipt")
 
-			// Confirm ALL 21 logical collections are populated (count > 0).
+			// 8b. Backfill versioned revision envelopes for the 6 mutable legacy domains (migration 13 / BackfillRevisions).
+			bfStore, err := storage.OpenStore(ctx, srcTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := storage.BackfillRevisions(ctx, bfStore); err != nil {
+				bfStore.Close()
+				t.Fatal(err)
+			}
+			if err := bfStore.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Confirm ALL 27 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

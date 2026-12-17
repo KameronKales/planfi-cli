@@ -67,18 +67,24 @@ type snapshotEmbeddedJSON struct {
 }
 
 var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
-	"assumption":  {{field: "value"}},
-	"account":     {{field: "assumptions"}},
-	"budget":      {{field: "payload"}},
-	"history":     {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
-	"statement":   {{field: "statement_json"}},
-	"inventory":   {{field: "account_json"}},
-	"valuation":   {{field: "account_json"}},
-	"investflow":  {{field: "flow_json"}},
-	"currency":    {{field: "document"}},
-	"equitygrant": {{field: "grant_json"}},
-	"realestate":  {{field: "property_json"}},
-	"hsareceipt":  {{field: "receipt_json"}},
+	"assumption":      {{field: "value"}},
+	"account":         {{field: "assumptions"}},
+	"budget":          {{field: "payload"}},
+	"history":         {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
+	"statement":       {{field: "statement_json"}},
+	"inventory":       {{field: "account_json"}},
+	"valuation":       {{field: "account_json"}},
+	"investflow":      {{field: "flow_json"}},
+	"currency":        {{field: "document"}},
+	"equitygrant":     {{field: "grant_json"}},
+	"realestate":      {{field: "property_json"}},
+	"hsareceipt":      {{field: "receipt_json"}},
+	"quote_obs":       {{field: "envelope_json"}},
+	"scenario_rev":    {{field: "envelope_json"}},
+	"equitygrant_rev": {{field: "envelope_json"}},
+	"realestate_rev":  {{field: "envelope_json"}},
+	"hsareceipt_rev":  {{field: "envelope_json"}},
+	"currency_rev":    {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -440,6 +446,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 	scenarios := map[string]struct{}{}
 	datasets := map[string]struct{}{}
 	inventories := map[string]struct{}{}
+	currentEntities := map[string]map[string]struct{}{
+		"quote":       {},
+		"scenario":    {},
+		"equitygrant": {},
+		"realestate":  {},
+		"hsareceipt":  {},
+		"currency":    {},
+	}
 
 	// Validate collections in canonical FK order so parent key sets are populated
 	// before every referencing child collection.
@@ -449,6 +463,11 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 			continue
 		}
 		rel := relations["v1/"+c.name]
+		revSpec, isRevCollection := revisionCollections[c.name]
+		var latestByEntity map[string]latestRevisionState
+		if isRevCollection {
+			latestByEntity = map[string]latestRevisionState{}
+		}
 		seenKeys := make(map[string]struct{}, len(recs))
 		for idx, rec := range recs {
 			if len(rec.Parts) != len(rel.keys) {
@@ -498,13 +517,37 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				}
 			}
 
+			if isRevCollection {
+				revNum, status, hasState, revIssues := validateRevisionRow(c.receipt, rec.Parts, fields, len(rel.keys), false)
+				if len(revIssues) > 0 {
+					return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revIssues[0].Message)
+				}
+				if hasState {
+					eParts := rec.Parts[:revSpec.entityPartCount]
+					eKey := entityKeyID(eParts)
+					prev, seen := latestByEntity[eKey]
+					if !seen || revNum > prev.rev {
+						latestByEntity[eKey] = latestRevisionState{
+							rev:         revNum,
+							parts:       rec.Parts,
+							entityParts: eParts,
+							status:      status,
+						}
+					}
+				}
+				continue
+			}
+
 			switch c.name {
 			case "scenario":
 				scenarios[rec.Parts[0]] = struct{}{}
+				currentEntities["scenario"][entityKeyID(rec.Parts)] = struct{}{}
 			case "dataset":
 				datasets[rec.Parts[0]] = struct{}{}
 			case "inventory":
 				inventories[rec.Parts[0]] = struct{}{}
+			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
+				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 			case "assumption", "account", "statement":
 				if _, ok := scenarios[rec.Parts[0]]; !ok {
 					return nil, fmt.Errorf("malformed %s record %d: missing referenced scenario %q", c.name, idx, rec.Parts[0])
@@ -531,6 +574,23 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 			case "valuation":
 				if _, ok := inventories[rec.Parts[0]]; !ok {
 					return nil, fmt.Errorf("malformed valuation record %d: missing referenced investment account %q", idx, rec.Parts[0])
+				}
+			}
+		}
+		if isRevCollection {
+			parents := currentEntities[revSpec.parentName]
+			for eKey, state := range latestByEntity {
+				_, existsInCurrent := parents[eKey]
+				targetKey := formatTargetKey(state.entityParts)
+				switch state.status {
+				case EnvelopeStatusActive:
+					if !existsInCurrent {
+						return nil, fmt.Errorf("malformed %s record %s: missing referenced %s %q", c.name, formatRecordKey(state.parts), revSpec.parentReceipt, targetKey)
+					}
+				case EnvelopeStatusTombstoned:
+					if existsInCurrent {
+						return nil, fmt.Errorf("malformed %s record %s: highest revision is tombstoned but %s %q still exists", c.name, formatRecordKey(state.parts), revSpec.parentReceipt, targetKey)
+					}
 				}
 			}
 		}

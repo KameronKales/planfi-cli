@@ -634,7 +634,7 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.HouseholdVerification]() && key == "schemaVersion":
 		return schema{"type": "integer", "minimum": 0, "description": "Logical PlanFi household storage schema version inspected."}
 	case owner == reflect.TypeFor[planning.HouseholdIntegrityIssue]() && key == "code":
-		return schema{"type": "string", "enum": []string{"invalid_json", "invalid_key", "orphan_reference"}, "description": "Machine-readable integrity violation category."}
+		return schema{"type": "string", "enum": []string{"invalid_json", "invalid_key", "orphan_reference", "tombstone_current_mismatch"}, "description": "Machine-readable integrity violation category."}
 	default:
 		return w.describe(t)
 	}

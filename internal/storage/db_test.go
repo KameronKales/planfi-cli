@@ -71,7 +71,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -122,7 +122,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,6 +553,244 @@ func TestUpgradeV11ToV12PreservesRecordsAndValidatesHSAReceiptTable(t *testing.T
 	}
 	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 1, '{"id":"r1"}')`); err != nil {
 		t.Fatalf("expected valid hsa_receipt insert to succeed: %v", err)
+	}
+}
+
+func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v12.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:12] {
+		if _, err = db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=12;", applicationID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`
+		INSERT INTO plan VALUES('@balance','v12-rev','{"as_of":"2026-01-01","cash_cents":54321}');
+		INSERT INTO quote(symbol,price_usd,as_of,source) VALUES('SYNTH-US',294.75,'2026-01-31T20:00:00Z','synthetic');
+		INSERT INTO quote(symbol,price_usd,as_of,source) VALUES('LEGACY',80.0,NULL,'legacy');
+		INSERT INTO scenario(id,name,revision,budget_cash_source,archived_at) VALUES('base','Base & Plan',3,'2026-01',NULL);
+		INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('base','years','30');
+		INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('base','age','40');
+		INSERT INTO scenario_account(scenario_id,kind,assumptions) VALUES('base','cash','{"initialValue":5000.00}');
+		INSERT INTO scenario_account(scenario_id,kind,assumptions) VALUES('base','stocks','{"initialValue":25000.00}');
+		INSERT INTO scenario(id,name,revision,budget_cash_source,archived_at) VALUES('empty-arch','Archived Empty',5,NULL,'2025-12-31T00:00:00Z');
+		INSERT INTO equity_grant VALUES('rsu-1',2,'{"id":"rsu-1","kind":"rsu","grantDate":"2025-02-15"}');
+		INSERT INTO equity_grant VALUES('rsu-nodate',1,'{"id":"rsu-nodate","kind":"rsu"}');
+		INSERT INTO real_estate_property VALUES('home-1',4,'{"id":"home-1","kind":"primary_residence","purchaseDate":"2019-06-01"}');
+		INSERT INTO real_estate_property VALUES('home-nodate',1,'{"id":"home-nodate","kind":"rental"}');
+		INSERT INTO hsa_receipt VALUES('rx-1',2,'{"id":"rx-1","serviceDate":"2024-05-10","amount":{"currency":"USD","amount":"512.37"}}');
+		INSERT INTO hsa_receipt VALUES('rx-nodate',1,'{"id":"rx-nodate"}');
+		INSERT INTO household_currency_record VALUES('settings','reporting','{"currency":"USD"}');
+		INSERT INTO household_currency_record VALUES('rate','2026-01-31/EUR/USD/src','{"date":"2026-01-31","rate":"1.0845"}');
+		INSERT INTO household_currency_record VALUES('posting','p-1','{"date":"2026-02-14","amount":"12.34"}');
+		INSERT INTO household_currency_record VALUES('target','2026-03/groceries','{"month":"2026-03","category":"groceries"}');
+		INSERT INTO household_currency_record VALUES('account','eur-checking','{"date":"2026-01-05","currency":"EUR"}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var historySeqBefore int64
+	if err = db.QueryRow("SELECT max(seq) FROM plan_history").Scan(&historySeqBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read-only inspection on v12 must not mutate or upgrade it.
+	if receipt, err := Verify(ctx, path); err != nil || receipt.SchemaVersion != 12 {
+		t.Fatalf("expected unmutated v12 before Open, got %+v (%v)", receipt, err)
+	}
+
+	// Open upgrades transparently v12 -> v13 and deterministically backfills all 6 revision tables.
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+		t.Fatalf("expected user_version=%d, got %d (%v)", Version, version, err)
+	}
+	var historySeqAfter int64
+	if err = db.QueryRow("SELECT max(seq) FROM plan_history").Scan(&historySeqAfter); err != nil || historySeqAfter != historySeqBefore {
+		t.Fatalf("plan_history mutated during v12->v13 upgrade: before=%d after=%d err=%v", historySeqBefore, historySeqAfter, err)
+	}
+
+	// Verify seeded effectiveAt, recordedAt, revision, and revision_key across all 6 tables.
+	type revCheck struct {
+		query       string
+		wantKey     string
+		wantRev     int64
+		wantEff     string
+		wantPayload string
+	}
+	checks := []revCheck{
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM quote_observation WHERE symbol='SYNTH-US'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "2026-01-31",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM quote_observation WHERE symbol='LEGACY'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+		{
+			query:       `SELECT revision_key, revision, envelope_json FROM scenario_revision WHERE scenario_id='base'`,
+			wantKey:     "00000000000000000003",
+			wantRev:     3,
+			wantEff:     "1970-01-01",
+			wantPayload: `{"name":"Base & Plan","budget_cash_source":"2026-01","archived_at":null,"input":{"age":40,"cash":{"initialValue":5000.00},"stocks":{"initialValue":25000.00},"years":30}}`,
+		},
+		{
+			query:       `SELECT revision_key, revision, envelope_json FROM scenario_revision WHERE scenario_id='empty-arch'`,
+			wantKey:     "00000000000000000005",
+			wantRev:     5,
+			wantEff:     "1970-01-01",
+			wantPayload: `{"name":"Archived Empty","budget_cash_source":null,"archived_at":"2025-12-31T00:00:00Z","input":{}}`,
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM equity_grant_revision WHERE grant_id='rsu-1'`,
+			wantKey: "00000000000000000002", wantRev: 2, wantEff: "2025-02-15",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM equity_grant_revision WHERE grant_id='rsu-nodate'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM real_estate_property_revision WHERE property_id='home-1'`,
+			wantKey: "00000000000000000004", wantRev: 4, wantEff: "2019-06-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM real_estate_property_revision WHERE property_id='home-nodate'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM hsa_receipt_revision WHERE receipt_id='rx-1'`,
+			wantKey: "00000000000000000002", wantRev: 2, wantEff: "2024-05-10",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM hsa_receipt_revision WHERE receipt_id='rx-nodate'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM household_currency_revision WHERE kind='settings' AND record_id='reporting'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM household_currency_revision WHERE kind='rate' AND record_id='2026-01-31/EUR/USD/src'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "2026-01-31",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM household_currency_revision WHERE kind='posting' AND record_id='p-1'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "2026-02-14",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM household_currency_revision WHERE kind='target' AND record_id='2026-03/groceries'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "2026-03-01",
+		},
+		{
+			query:   `SELECT revision_key, revision, envelope_json FROM household_currency_revision WHERE kind='account' AND record_id='eur-checking'`,
+			wantKey: "00000000000000000001", wantRev: 1, wantEff: "1970-01-01",
+		},
+	}
+	for _, tc := range checks {
+		var key, envRaw string
+		var rev int64
+		if err := db.QueryRow(tc.query).Scan(&key, &rev, &envRaw); err != nil {
+			t.Fatalf("query %s: %v", tc.query, err)
+		}
+		if key != tc.wantKey || rev != tc.wantRev {
+			t.Fatalf("query %s: got (%q, %d), want (%q, %d)", tc.query, key, rev, tc.wantKey, tc.wantRev)
+		}
+		env, err := DecodeVersioned[json.RawMessage]([]byte(envRaw), 1, nil)
+		if err != nil {
+			t.Fatalf("DecodeVersioned(%s): %v (raw=%s)", tc.query, err, envRaw)
+		}
+		if env.SchemaVersion != 1 || env.Status != EnvelopeStatusActive || env.RecordedAt != BackfillRecordedAt || env.EffectiveAt != tc.wantEff || env.Revision != strconv.FormatInt(tc.wantRev, 10) {
+			t.Fatalf("unexpected envelope for %s: %+v", tc.query, env)
+		}
+		if tc.wantPayload != "" && string(env.Payload) != tc.wantPayload {
+			t.Fatalf("payload mismatch for %s:\ngot:  %s\nwant: %s", tc.query, string(env.Payload), tc.wantPayload)
+		}
+	}
+
+	// Verify post-upgrade storage.Verify succeeds with 0 issues and exact 27-collection counts.
+	receipt, err := Verify(ctx, path)
+	if err != nil {
+		t.Fatalf("post-upgrade Verify: %v", err)
+	}
+	if receipt.SchemaVersion != 13 || len(receipt.Records) != 27 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v13, 27 cols)", receipt.SchemaVersion, len(receipt.Records))
+	}
+	for col, want := range map[string]int64{
+		"quote_observation":             2,
+		"scenario_revision":             2,
+		"equity_grant_revision":         2,
+		"real_estate_property_revision": 2,
+		"hsa_receipt_revision":          2,
+		"household_currency_revision":   5,
+	} {
+		if receipt.Records[col] != want {
+			t.Fatalf("records[%q] = %d, want %d", col, receipt.Records[col], want)
+		}
+	}
+
+	// Verify STRICT, CHECK (revision > 0), CHECK (json_valid(envelope_json)), and no ON DELETE CASCADE on all 6 tables.
+	singleKeyTables := []struct {
+		table   string
+		keyCol  string
+		parent  string
+		delCond string
+		revCond string
+	}{
+		{"quote_observation", "symbol", "quote", "symbol='LEGACY'", "symbol='LEGACY'"},
+		{"scenario_revision", "scenario_id", "scenario", "id='empty-arch'", "scenario_id='empty-arch'"},
+		{"equity_grant_revision", "grant_id", "equity_grant", "id='rsu-nodate'", "grant_id='rsu-nodate'"},
+		{"real_estate_property_revision", "property_id", "real_estate_property", "id='home-nodate'", "property_id='home-nodate'"},
+		{"hsa_receipt_revision", "receipt_id", "hsa_receipt", "id='rx-nodate'", "receipt_id='rx-nodate'"},
+	}
+	for _, tbl := range singleKeyTables {
+		if _, err := db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000000', 0, '{}')`, tbl.table, tbl.keyCol)); err == nil {
+			t.Fatalf("%s accepted revision=0", tbl.table)
+		}
+		if _, err := db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 1, 'not-json')`, tbl.table, tbl.keyCol)); err == nil {
+			t.Fatalf("%s accepted invalid JSON", tbl.table)
+		}
+		if _, err := db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 'bad-int', '{}')`, tbl.table, tbl.keyCol)); err == nil {
+			t.Fatalf("%s violated STRICT integer check", tbl.table)
+		}
+		// Deleting from parent *_current must NOT cascade-delete *_revision rows.
+		if _, err := db.Exec(fmt.Sprintf(`DELETE FROM %s WHERE %s`, tbl.parent, tbl.delCond)); err != nil {
+			t.Fatalf("delete parent %s: %v", tbl.parent, err)
+		}
+		var remaining int
+		if err := db.QueryRow(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s`, tbl.table, tbl.revCond)).Scan(&remaining); err != nil || remaining != 1 {
+			t.Fatalf("deleting %s cascaded to %s (remaining=%d, err=%v)", tbl.parent, tbl.table, remaining, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO household_currency_revision(kind, record_id, revision_key, revision, envelope_json) VALUES('rate', 'bad', '00000000000000000000', 0, '{}')`); err == nil {
+		t.Fatal("household_currency_revision accepted revision=0")
+	}
+	if _, err := db.Exec(`INSERT INTO household_currency_revision(kind, record_id, revision_key, revision, envelope_json) VALUES('rate', 'bad', '00000000000000000001', 1, 'not-json')`); err == nil {
+		t.Fatal("household_currency_revision accepted invalid JSON")
+	}
+	if _, err := db.Exec(`INSERT INTO household_currency_revision(kind, record_id, revision_key, revision, envelope_json) VALUES('rate', 'bad', '00000000000000000001', 'bad-int', '{}')`); err == nil {
+		t.Fatal("household_currency_revision violated STRICT integer check")
+	}
+	if _, err := db.Exec(`DELETE FROM household_currency_record WHERE kind='account' AND id='eur-checking'`); err != nil {
+		t.Fatal(err)
+	}
+	var curRemaining int
+	if err := db.QueryRow(`SELECT count(*) FROM household_currency_revision WHERE kind='account' AND record_id='eur-checking'`).Scan(&curRemaining); err != nil || curRemaining != 1 {
+		t.Fatalf("deleting household_currency_record cascaded to household_currency_revision (remaining=%d, err=%v)", curRemaining, err)
 	}
 }
 

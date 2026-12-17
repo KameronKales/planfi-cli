@@ -309,7 +309,7 @@ func TestOperationPython(t *testing.T) {
 				"valid: bool",
 				"schemaVersion: int",
 				"records: dict[str, int]",
-				`Literal["invalid_json", "invalid_key", "orphan_reference"]`,
+				`Literal["invalid_json", "invalid_key", "orphan_reference", "tombstone_current_mismatch"]`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("verify-household: missing %q\n%s", want, text)
