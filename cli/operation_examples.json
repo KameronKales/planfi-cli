@@ -2117,5 +2117,115 @@
   "sinking-fund-targets": {
     "date": "2026-04-01",
     "horizonMonths": 12
-  }
+  },
+  "save-household-entity": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "alex",
+      "kind": "person",
+      "displayName": "Alex Rivera"
+    }
+  },
+  "get-household-entity": {
+    "id": "alex"
+  },
+  "list-household-entities": {},
+  "archive-household-entity": {
+    "id": "alex",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "save-estate-instrument": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "elm-trust-2026",
+      "kind": "revocable_trust",
+      "subjectRefs": [
+        "entity:elm"
+      ],
+      "appointments": [
+        {
+          "role": "grantor",
+          "entityRef": "entity:alex",
+          "priority": 1
+        },
+        {
+          "role": "grantor",
+          "entityRef": "entity:ren",
+          "priority": 1
+        },
+        {
+          "role": "trustee",
+          "entityRef": "entity:alex",
+          "priority": 1
+        },
+        {
+          "role": "trustee",
+          "entityRef": "entity:ren",
+          "priority": 1
+        },
+        {
+          "role": "successor_trustee",
+          "entityRef": "entity:jo",
+          "priority": 2
+        }
+      ]
+    }
+  },
+  "get-estate-instrument": {
+    "id": "elm-trust-2026"
+  },
+  "list-estate-instruments": {},
+  "archive-estate-instrument": {
+    "id": "elm-trust-2026",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "save-ownership-edge": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "assetRef": "property:home",
+      "currentTitling": {
+        "kind": "joint",
+        "holderRefs": [
+          "entity:alex",
+          "entity:ren"
+        ]
+      },
+      "targetTitling": {
+        "kind": "trust",
+        "holderRefs": [
+          "entity:elm"
+        ]
+      },
+      "fundingStatus": "pending",
+      "owners": [
+        {
+          "entityRef": "entity:alex",
+          "bps": 5000
+        },
+        {
+          "entityRef": "entity:ren",
+          "bps": 5000
+        }
+      ],
+      "beneficiaries": {
+        "applicability": "not_applicable",
+        "primary": [],
+        "contingent": []
+      },
+      "transferEvidence": "survivorship",
+      "verifiedAsOf": "2026-06-01"
+    }
+  },
+  "get-ownership-edge": {
+    "assetRef": "property:home"
+  },
+  "list-ownership-edges": {},
+  "archive-ownership-edge": {
+    "assetRef": "property:home",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "audit-ownership": {}
 }

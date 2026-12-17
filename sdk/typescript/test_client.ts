@@ -522,7 +522,218 @@ async function main(): Promise<void> {
       !forecastDecl.includes('"budget-records": { request:'),
       "forecast bundle must not include budget-records",
     );
+
+    const ownershipDecl = execFileSync(
+      binary,
+      ["--db", unusedDb, "ops", "typescript", "-domain", "ownership"],
+      {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
+    for (const opName of [
+      "save-household-entity",
+      "get-household-entity",
+      "list-household-entities",
+      "archive-household-entity",
+      "save-estate-instrument",
+      "get-estate-instrument",
+      "list-estate-instruments",
+      "archive-estate-instrument",
+      "save-ownership-edge",
+      "get-ownership-edge",
+      "list-ownership-edges",
+      "archive-ownership-edge",
+      "audit-ownership",
+    ]) {
+      assert(
+        ownershipDecl.includes(`"${opName}": { request:`),
+        `ownership TypeScript bundle missing ${opName}`,
+      );
+    }
     assert.equal(existsSync(unusedDb), false, "ops typescript must not create household database");
+
+    // 7. Ownership CRUD, audit, and error-envelope parity on synthetic household fixture.
+    const ownershipOps = await untyped.catalog({ domain: "ownership" });
+    assert.equal(ownershipOps.length, 13, `expected 13 ownership ops, got ${ownershipOps.length}`);
+
+    const ownDb = path.join(work, "ownership-ts-test.sqlite");
+    const ownClient = new PlanFiClient({ binary, db: ownDb });
+    await ownClient.call("save-real-estate-property", {
+      property: {
+        id: "home",
+        name: "Elm Street Home",
+        kind: "primary_residence",
+        owner: "Alex & Ren",
+        purchaseDate: "2020-05-01",
+        purchasePrice: usd("550000.00"),
+        primaryResidenceStartDate: "2020-05-01",
+        primaryResidenceEndDate: "2026-06-01",
+      },
+    });
+    for (const ent of [
+      { id: "alex", kind: "person", displayName: "Alex Rivera" },
+      { id: "ren", kind: "person", displayName: "Ren Rivera" },
+      { id: "jo", kind: "person", displayName: "Jo Rivera" },
+      { id: "elm", kind: "trust", displayName: "Elm Family Revocable Trust" },
+    ]) {
+      const saved = await ownClient.call<Record<string, unknown>, { revision: string; status: string }>(
+        "save-household-entity",
+        { effectiveAt: "2026-06-01", payload: ent },
+      );
+      assert.equal(saved.revision, "1");
+      assert.equal(saved.status, "active");
+    }
+
+    const listedEnts = await ownClient.call<Record<string, never>, Array<{ payload: { id: string } }>>(
+      "list-household-entities",
+    );
+    assert.deepEqual(
+      listedEnts.map((e) => e.payload.id),
+      ["alex", "elm", "jo", "ren"],
+    );
+    const gotAlex = await ownClient.call<{ id: string }, { payload: { displayName: string } }>(
+      "get-household-entity",
+      { id: "alex" },
+    );
+    assert.equal(gotAlex.payload.displayName, "Alex Rivera");
+
+    const savedInst = await ownClient.call<Record<string, unknown>, { revision: string }>(
+      "save-estate-instrument",
+      {
+        effectiveAt: "2026-06-01",
+        payload: {
+          id: "elm-trust",
+          kind: "revocable_trust",
+          subjectRefs: ["entity:elm"],
+          appointments: [
+            { role: "grantor", entityRef: "entity:alex", priority: 1 },
+            { role: "grantor", entityRef: "entity:ren", priority: 1 },
+            { role: "trustee", entityRef: "entity:alex", priority: 1 },
+            { role: "trustee", entityRef: "entity:ren", priority: 1 },
+            { role: "successor_trustee", entityRef: "entity:jo", priority: 2 },
+          ],
+        },
+      },
+    );
+    assert.equal(savedInst.revision, "1");
+    assert.equal(
+      (await ownClient.call<{ id: string }, { payload: { id: string } }>("get-estate-instrument", { id: "elm-trust" }))
+        .payload.id,
+      "elm-trust",
+    );
+    assert.equal((await ownClient.call<Record<string, never>, unknown[]>("list-estate-instruments")).length, 1);
+
+    const edge1 = await ownClient.call<Record<string, unknown>, { revision: string }>("save-ownership-edge", {
+      effectiveAt: "2026-06-01",
+      payload: {
+        assetRef: "property:home",
+        currentTitling: { kind: "joint", holderRefs: ["entity:alex", "entity:ren"] },
+        targetTitling: { kind: "trust", holderRefs: ["entity:elm"] },
+        fundingStatus: "pending",
+        owners: [
+          { entityRef: "entity:alex", bps: 5000 },
+          { entityRef: "entity:ren", bps: 5000 },
+        ],
+        beneficiaries: { applicability: "not_applicable" },
+        transferEvidence: "survivorship",
+        verifiedAsOf: "2026-06-01",
+      },
+    });
+    assert.equal(edge1.revision, "1");
+    assert.equal(
+      (await ownClient.call<{ assetRef: string }, { revision: string }>("get-ownership-edge", { assetRef: "property:home" }))
+        .revision,
+      "1",
+    );
+    assert.equal((await ownClient.call<Record<string, never>, unknown[]>("list-ownership-edges")).length, 1);
+
+    const audit1 = await ownClient.call<Record<string, never>, Record<string, unknown>>("audit-ownership");
+    assert.deepEqual(audit1, {
+      complete: true,
+      assetsReviewed: 1,
+      findings: [{ ref: "property:home", code: "pending_trust_retitling", path: "/currentTitling" }],
+    });
+
+    const edge2 = await ownClient.call<Record<string, unknown>, { revision: string }>("save-ownership-edge", {
+      effectiveAt: "2026-06-02",
+      expectedRevision: "1",
+      payload: {
+        assetRef: "property:home",
+        currentTitling: { kind: "trust", holderRefs: ["entity:elm"] },
+        targetTitling: { kind: "trust", holderRefs: ["entity:elm"] },
+        fundingStatus: "funded",
+        owners: [{ entityRef: "entity:elm", bps: 10000 }],
+        beneficiaries: { applicability: "not_applicable" },
+        transferEvidence: "none",
+        verifiedAsOf: "2026-06-02",
+      },
+    });
+    assert.equal(edge2.revision, "2");
+    assert.deepEqual(await ownClient.call("audit-ownership"), {
+      complete: true,
+      assetsReviewed: 1,
+      findings: [],
+    });
+
+    // Error paths: already_exists, not_found, revision_conflict, invalid_input with JSON Pointer.
+    await expectPlanFiError(
+      () =>
+        ownClient.call("save-household-entity", {
+          effectiveAt: "2026-06-02",
+          payload: { id: "alex", kind: "person", displayName: "Dup" },
+        }),
+      "already_exists",
+    );
+    await expectPlanFiError(
+      () => ownClient.call("get-ownership-edge", { assetRef: "policy:missing" }),
+      "not_found",
+    );
+    await expectPlanFiError(
+      () =>
+        ownClient.call("archive-ownership-edge", {
+          assetRef: "property:home",
+          effectiveAt: "2026-06-03",
+          expectedRevision: "1",
+        }),
+      "revision_conflict",
+    );
+    await expectPlanFiError(
+      () =>
+        ownClient.call("save-ownership-edge", {
+          effectiveAt: "2026-06-02",
+          payload: {
+            assetRef: "policy:bad-bps",
+            currentTitling: { kind: "individual", holderRefs: ["entity:alex"] },
+            targetTitling: { kind: "individual", holderRefs: ["entity:alex"] },
+            fundingStatus: "intentionally_outside",
+            owners: [{ entityRef: "entity:alex", bps: 9999 }],
+          },
+        }),
+      "invalid_input",
+      "/payload/owners",
+    );
+
+    const archivedEdge = await ownClient.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-ownership-edge",
+      { assetRef: "property:home", effectiveAt: "2026-06-03", expectedRevision: "2" },
+    );
+    assert.equal(archivedEdge.status, "tombstoned");
+    assert.equal(archivedEdge.revision, "3");
+
+    const archivedInst = await ownClient.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-estate-instrument",
+      { id: "elm-trust", effectiveAt: "2026-06-03", expectedRevision: "1" },
+    );
+    assert.equal(archivedInst.status, "tombstoned");
+    assert.equal(archivedInst.revision, "2");
+
+    const archivedEnt = await ownClient.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-household-entity",
+      { id: "jo", effectiveAt: "2026-06-03", expectedRevision: "1" },
+    );
+    assert.equal(archivedEnt.status, "tombstoned");
+    assert.equal(archivedEnt.revision, "2");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
