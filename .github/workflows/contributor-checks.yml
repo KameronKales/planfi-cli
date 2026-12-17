@@ -18,6 +18,10 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: contributor-checks-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   candidate:
     if: github.event_name == 'workflow_dispatch'
@@ -51,7 +55,7 @@ jobs:
 
   check-go-coverage:
     needs: candidate
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -75,6 +79,13 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-go-build-cov-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-cov-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-build-cov-
       - name: Test the CLI and library
         run: go test -coverpkg=./... -coverprofile="$RUNNER_TEMP/go-coverage.out" ./...
       - name: Summarize Go test coverage
@@ -101,7 +112,7 @@ jobs:
 
   check-go-race:
     needs: candidate
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -125,14 +136,21 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-go-build-race-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-race-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-go-build-race-
       - name: Run race detector on storage, household, planning, CLI, cmd and MCP
-        run: go test -short -race -count=1 ./internal/storage ./household/... ./planning/... ./cli/... ./cmd/planfi/... ./internal/mcp/...
+        run: go test -short -race -count=1 -skip 'UpgradeCorpus' ./internal/storage ./household/... ./planning/... ./cli/... ./cmd/planfi/... ./internal/mcp/...
       - name: Verify golden SQLite upgrade and receipt replay corpus
         run: go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'
 
   check-conformance:
     needs: candidate
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -148,6 +166,15 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/pip
+          key: ${{ runner.os }}-conformance-${{ hashFiles('go.sum') }}-py3-jsonschema-4.25.1-scipy-1.17.0
+          restore-keys: |
+            ${{ runner.os }}-conformance-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-conformance-
       - name: Run the two-household developer example
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
@@ -205,7 +232,7 @@ jobs:
 
   check-policy-release:
     needs: candidate
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -228,6 +255,15 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/pip
+          key: ${{ runner.os }}-policy-${{ hashFiles('go.sum') }}-py3-yaml-6.0.3-jsonschema-4.25.1
+          restore-keys: |
+            ${{ runner.os }}-policy-${{ hashFiles('go.sum') }}-
+            ${{ runner.os }}-policy-
       - name: Check release source coverage for all CLI targets
         id: sources
         run: python3 scripts/package-release.py --check-sources
@@ -251,7 +287,7 @@ jobs:
 
   check:
     needs: [candidate, check-go-coverage, check-go-race, check-conformance, check-policy-release]
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - name: Summarize contributor gates
@@ -263,7 +299,7 @@ jobs:
 
   federal-tax-reference:
     needs: candidate
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -273,6 +309,12 @@ jobs:
       - name: Verify candidate checkout
         if: github.event_name == 'workflow_dispatch'
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-taxcalc-6.8.5
+          restore-keys: |
+            ${{ runner.os }}-pip-taxcalc-
       - name: Cross-check federal tax fixtures with PSL Tax-Calculator
         run: |
           python3 -m venv "$RUNNER_TEMP/tax-reference"
