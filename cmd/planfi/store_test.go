@@ -4731,3 +4731,459 @@ func TestOwnershipAC1LifecycleAndStoreParity(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentAndAdvisorContactAC1StoreParity(t *testing.T) {
+	ctx := t.Context()
+
+	const (
+		sha1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		sha2 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	)
+
+	type c2RevisionSummary struct {
+		Collection  string
+		EntityKey   string
+		Revision    planning.Revision
+		Status      planning.EnvelopeStatus
+		EffectiveAt string
+		Payload     json.RawMessage
+	}
+
+	readC2Revisions := func(t *testing.T, target string) ([]household.Record, []c2RevisionSummary) {
+		t.Helper()
+		var rawAll []household.Record
+		var summaries []c2RevisionSummary
+		if err := storage.InspectRecords(ctx, target, func(r household.Reader, _ int) error {
+			for _, col := range []string{"v1/documentrefrev", "v1/advisorcontactrev"} {
+				rows, err := r.Scan(col, household.ScanOptions{})
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					rawAll = append(rawAll, household.Record{
+						Parts: append([]string{col}, row.Parts...),
+						Value: append([]byte(nil), row.Value...),
+					})
+					var rec storage.RevisionRecord
+					if err := json.Unmarshal(row.Value, &rec); err != nil {
+						return err
+					}
+					env, err := planning.DecodeVersioned[json.RawMessage]([]byte(rec.Envelope), 1, nil)
+					if err != nil {
+						return err
+					}
+					summaries = append(summaries, c2RevisionSummary{
+						Collection:  col,
+						EntityKey:   row.Parts[0],
+						Revision:    env.Revision,
+						Status:      env.Status,
+						EffectiveAt: env.EffectiveAt,
+						Payload:     env.Payload,
+					})
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("readC2Revisions(%s): %v", target, err)
+		}
+		return rawAll, summaries
+	}
+
+	var baselineSummaries []c2RevisionSummary
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			openBackend := func(t *testing.T, label string) (string, *planning.Household) {
+				t.Helper()
+				switch backend {
+				case "memory":
+					target, st := registerTestMemoryTarget(t)
+					h, err := planning.WithStore(borrowed{st})
+					if err != nil {
+						t.Fatalf("open memory (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "sqlite":
+					target := filepath.Join(t.TempDir(), label+".sqlite")
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						if strings.Contains(err.Error(), "this build omits SQLite") {
+							t.Skip("SQLite disabled under planfi_nosqlite build tag")
+						}
+						t.Fatalf("open sqlite (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "postgres":
+					target := disposablePostgres(t)
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						t.Fatalf("open postgres (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				default:
+					t.Fatalf("unknown backend %q", backend)
+					return "", nil
+				}
+			}
+
+			target, h := openBackend(t, "c2-main")
+
+			// 1. Seed AC-1 native targets: property home, person ren.
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID:                        "home",
+					Name:                      "Primary Residence",
+					Kind:                      "primary_residence",
+					Owner:                     "Ren Rivera",
+					PurchaseDate:              "2020-05-01",
+					PurchasePrice:             planning.USDFromCents(60000000),
+					PrimaryResidenceStartDate: "2020-05-01",
+					PrimaryResidenceEndDate:   "2026-05-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveRealEstateProperty(home): %v", err)
+			}
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload: planning.HouseholdEntity{
+					ID:          "ren",
+					Kind:        planning.HouseholdEntityPerson,
+					DisplayName: "Ren Rivera",
+				},
+				EffectiveAt: "2026-05-01",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity(ren): %v", err)
+			}
+
+			// 2. AC-1 fixture: deed deed-a -> property:home, estate attorney pat -> doc:deed-a.
+			deed := planning.DocumentRef{
+				ID:            "deed-a",
+				Kind:          planning.DocumentKindDeed,
+				Title:         "Demo home deed",
+				URI:           "file:///demo/home-deed.pdf",
+				SHA256:        sha1,
+				EffectiveDate: "2026-05-01",
+				VerifiedAt:    "2026-05-02T12:00:00Z",
+				LinkedRefs:    []planning.AssetRef{"property:home"},
+			}
+			deedRev1, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:       deed,
+				EffectiveAt:   "2026-05-01",
+				ActorEntityID: "entity:ren",
+				SourceDocID:   "doc:intake-2026",
+			})
+			if err != nil || deedRev1.Revision != "1" || deedRev1.Status != planning.EnvelopeStatusActive {
+				t.Fatalf("SaveDocumentRef(deed-a) = (%+v, %v)", deedRev1, err)
+			}
+
+			pat := planning.AdvisorContact{
+				ID:         "pat",
+				Role:       planning.AdvisorRoleEstateAttorney,
+				Name:       "Pat Lee",
+				Firm:       "River Law",
+				Email:      "pat@example.invalid",
+				Phone:      "555-0100",
+				Notes:      "Primary estate counsel",
+				LinkedRefs: []planning.AssetRef{"doc:deed-a"},
+			}
+			patRev1, err := h.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{
+				Payload:       pat,
+				EffectiveAt:   "2026-05-01",
+				ActorEntityID: "entity:ren",
+				SourceDocID:   "doc:deed-a",
+			})
+			if err != nil || patRev1.Revision != "1" || patRev1.Status != planning.EnvelopeStatusActive {
+				t.Fatalf("SaveAdvisorContact(pat) = (%+v, %v)", patRev1, err)
+			}
+
+			// Guarded no-op returns exact current envelope without appending noise.
+			stateBeforeNoop, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			noopDeed, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:          deed,
+				EffectiveAt:      "2026-05-01",
+				ExpectedRevision: "1",
+				ActorEntityID:    "entity:ren",
+				SourceDocID:      "doc:intake-2026",
+			})
+			if err != nil || !reflect.DeepEqual(noopDeed, deedRev1) {
+				t.Fatalf("guarded no-op deed = (%+v, %v), want %+v", noopDeed, err, deedRev1)
+			}
+			stateAfterNoop, err := h.StateSummary(ctx)
+			if err != nil || stateAfterNoop.Digest != stateBeforeNoop.Digest {
+				t.Fatalf("guarded no-op changed HouseholdState: before=%+v after=%+v err=%v", stateBeforeNoop, stateAfterNoop, err)
+			}
+
+			// 3. Competing concurrent revision-1 updates on pat -> exactly one rev 2 + remaining revision_conflict.
+			const workers = 4
+			start := make(chan struct{})
+			errs := make([]error, workers)
+			var wg sync.WaitGroup
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func(idx int) {
+					defer wg.Done()
+					<-start
+					p := pat
+					p.Phone = "555-0200"
+					_, errs[idx] = h.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{
+						Payload:          p,
+						EffectiveAt:      "2026-05-03",
+						ExpectedRevision: "1",
+						ActorEntityID:    "entity:ren",
+					})
+				}(i)
+			}
+			close(start)
+			wg.Wait()
+			wins, conflicts := 0, 0
+			for _, e := range errs {
+				switch {
+				case e == nil:
+					wins++
+				case errors.Is(e, planning.ErrRevisionConflict):
+					conflicts++
+				default:
+					t.Fatalf("unexpected concurrent advisor error: %v", e)
+				}
+			}
+			if wins != 1 || conflicts != workers-1 {
+				t.Fatalf("concurrent advisor replace wins=%d conflicts=%d, want 1 and %d", wins, conflicts, workers-1)
+			}
+			gotPat2, err := h.GetAdvisorContact(ctx, planning.GetAdvisorContactRequest{ID: "pat"})
+			if err != nil || gotPat2.Revision != "2" || gotPat2.Payload.Phone != "555-0200" {
+				t.Fatalf("GetAdvisorContact after concurrent replace = (%+v, %v)", gotPat2, err)
+			}
+
+			// 4. Attestation-reset on URI/SHA-256 mutation: stale carryover cleared, fresh explicit preserved.
+			deedReset := deedRev1.Payload
+			deedReset.SHA256 = sha2
+			deedRev2, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:          deedReset,
+				EffectiveAt:      "2026-05-04",
+				ExpectedRevision: "1",
+				ActorEntityID:    "entity:ren",
+			})
+			if err != nil || deedRev2.Revision != "2" || deedRev2.Payload.VerifiedAt != "" {
+				t.Fatalf("attestation-reset rev2 = (%+v, %v)", deedRev2, err)
+			}
+			deedFresh := deedRev2.Payload
+			deedFresh.URI = "file:///demo/home-deed-v2.pdf"
+			deedFresh.VerifiedAt = "2026-05-05T12:00:00Z"
+			deedRev3, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:          deedFresh,
+				EffectiveAt:      "2026-05-05",
+				ExpectedRevision: "2",
+				ActorEntityID:    "entity:ren",
+			})
+			if err != nil || deedRev3.Revision != "3" || deedRev3.Payload.VerifiedAt != "2026-05-05T12:00:00Z" {
+				t.Fatalf("fresh attestation rev3 = (%+v, %v)", deedRev3, err)
+			}
+
+			// 5. Add a second document + archive it to verify tombstone & ID reservation round-trip.
+			tempDoc := planning.DocumentRef{
+				ID:            "temp-policy",
+				Kind:          planning.DocumentKindPolicyDec,
+				Title:         "Old policy dec",
+				URI:           "file:///demo/policy-old.pdf",
+				SHA256:        sha1,
+				EffectiveDate: "2025-05-01",
+				ExpiresOn:     "2026-05-01",
+				LinkedRefs:    []planning.AssetRef{"policy:home-1"},
+			}
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:     tempDoc,
+				EffectiveAt: "2025-05-01",
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef(temp-policy): %v", err)
+			}
+			archTemp, err := h.ArchiveDocumentRef(ctx, planning.ArchiveDocumentRefRequest{
+				ID:               "temp-policy",
+				EffectiveAt:      "2026-05-06",
+				ExpectedRevision: "1",
+				ActorEntityID:    "entity:ren",
+			})
+			if err != nil || archTemp.Revision != "2" || archTemp.Status != planning.EnvelopeStatusTombstoned {
+				t.Fatalf("ArchiveDocumentRef(temp-policy) = (%+v, %v)", archTemp, err)
+			}
+			if _, err := h.GetDocumentRef(ctx, planning.GetDocumentRefRequest{ID: "temp-policy"}); !errors.Is(err, planning.ErrNotFound) {
+				t.Fatalf("GetDocumentRef after archive err = %v, want ErrNotFound", err)
+			}
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload:     tempDoc,
+				EffectiveAt: "2026-05-07",
+			}); !errors.Is(err, planning.ErrAlreadyExists) {
+				t.Fatalf("re-create archived doc err = %v, want ErrAlreadyExists", err)
+			}
+
+			// 6. Verify ListDocumentRefs & ListAdvisorContacts filtering and cross-backend summary parity.
+			srcVerify, err := storage.VerifyStore(ctx, target)
+			if err != nil {
+				t.Fatalf("source VerifyStore: %v", err)
+			}
+			srcState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcDocs, err := h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{LinkedRef: "property:home"})
+			if err != nil || len(srcDocs) != 1 || srcDocs[0].Payload.ID != "deed-a" {
+				t.Fatalf("ListDocumentRefs(property:home) = (%+v, %v)", srcDocs, err)
+			}
+			srcAdvs, err := h.ListAdvisorContacts(ctx, planning.ListAdvisorContactsRequest{
+				Role:      planning.AdvisorRoleEstateAttorney,
+				LinkedRef: "doc:deed-a",
+			})
+			if err != nil || len(srcAdvs) != 1 || srcAdvs[0].Payload.ID != "pat" {
+				t.Fatalf("ListAdvisorContacts(estate_attorney AND doc:deed-a) = (%+v, %v)", srcAdvs, err)
+			}
+			srcRawRevs, srcSummaries := readC2Revisions(t, target)
+			// Expect deed-a (3 revs) + temp-policy (2 revs) + pat (2 revs) = 7 total revision rows.
+			if len(srcSummaries) != 7 {
+				t.Fatalf("C2 revision count = %d, want 7 (zero noise from losers/no-ops)", len(srcSummaries))
+			}
+			if baselineSummaries == nil {
+				baselineSummaries = srcSummaries
+			} else if !reflect.DeepEqual(srcSummaries, baselineSummaries) {
+				t.Fatalf("backend %s C2 revision summaries diverged from baseline:\ngot:  %+v\nwant: %+v", backend, srcSummaries, baselineSummaries)
+			}
+
+			// 7. Copy and HouseholdSnapshot/v1 round-trip parity.
+			verifyRoundTrip := func(label, dstTarget string) {
+				t.Helper()
+				dstVerify, err := storage.VerifyStore(ctx, dstTarget)
+				if err != nil {
+					t.Fatalf("%s VerifyStore: %v", label, err)
+				}
+				if !reflect.DeepEqual(dstVerify.Records, srcVerify.Records) {
+					t.Fatalf("%s VerifyStore counts diverged: got=%+v want=%+v", label, dstVerify.Records, srcVerify.Records)
+				}
+				dstH, err := planning.Open(ctx, dstTarget)
+				if err != nil {
+					t.Fatalf("%s Open: %v", label, err)
+				}
+				defer dstH.Close()
+				dstState, err := dstH.StateSummary(ctx)
+				if err != nil || !reflect.DeepEqual(dstState, srcState) {
+					t.Fatalf("%s StateSummary diverged: err=%v got=%+v want=%+v", label, err, dstState, srcState)
+				}
+				dstDocs, err := dstH.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{LinkedRef: "property:home"})
+				if err != nil || !reflect.DeepEqual(dstDocs, srcDocs) {
+					t.Fatalf("%s ListDocumentRefs mismatch: err=%v", label, err)
+				}
+				dstAdvs, err := dstH.ListAdvisorContacts(ctx, planning.ListAdvisorContactsRequest{
+					Role:      planning.AdvisorRoleEstateAttorney,
+					LinkedRef: "doc:deed-a",
+				})
+				if err != nil || !reflect.DeepEqual(dstAdvs, srcAdvs) {
+					t.Fatalf("%s ListAdvisorContacts mismatch: err=%v", label, err)
+				}
+				dstRawRevs, _ := readC2Revisions(t, dstTarget)
+				if !reflect.DeepEqual(dstRawRevs, srcRawRevs) {
+					t.Fatalf("%s raw C2 revision history/tombstones diverged", label)
+				}
+			}
+
+			copyMemTarget, _ := registerTestMemoryTarget(t)
+			if err := storage.Copy(ctx, target, copyMemTarget); err != nil {
+				t.Fatalf("storage.Copy(%s->memory): %v", backend, err)
+			}
+			verifyRoundTrip(backend+"-copy->memory", copyMemTarget)
+			if backend == "sqlite" {
+				copySQLite := filepath.Join(t.TempDir(), "c2-copy.sqlite")
+				if err := storage.Copy(ctx, target, copySQLite); err != nil {
+					t.Fatalf("storage.Copy(sqlite->sqlite): %v", err)
+				}
+				verifyRoundTrip("sqlite-copy->sqlite", copySQLite)
+			}
+			if backend == "postgres" {
+				copyPG := disposablePostgres(t)
+				if err := storage.Copy(ctx, target, copyPG); err != nil {
+					t.Fatalf("storage.Copy(postgres->postgres): %v", err)
+				}
+				verifyRoundTrip("postgres-copy->postgres", copyPG)
+			}
+
+			var snapBuf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &snapBuf); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", backend, err)
+			}
+			snapMemTarget, _ := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, snapMemTarget, bytes.NewReader(snapBuf.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s->memory): %v", backend, err)
+			}
+			verifyRoundTrip(backend+"-snapshot->memory", snapMemTarget)
+			if backend == "sqlite" {
+				snapSQLite := filepath.Join(t.TempDir(), "c2-snap.sqlite")
+				if _, err := storage.ImportSnapshot(ctx, snapSQLite, bytes.NewReader(snapBuf.Bytes())); err != nil {
+					t.Fatalf("ImportSnapshot(sqlite->sqlite): %v", err)
+				}
+				verifyRoundTrip("sqlite-snapshot->sqlite", snapSQLite)
+			}
+			if backend == "postgres" {
+				snapPG := disposablePostgres(t)
+				if _, err := storage.ImportSnapshot(ctx, snapPG, bytes.NewReader(snapBuf.Bytes())); err != nil {
+					t.Fatalf("ImportSnapshot(postgres->postgres): %v", err)
+				}
+				verifyRoundTrip("postgres-snapshot->postgres", snapPG)
+			}
+
+			// 8. Budget opening-cash non-interference across $10.07, known $0.00, and omitted cash.
+			for _, tc := range []struct {
+				name      string
+				setCash   bool
+				cashCents int64
+			}{
+				{"cash_10_07", true, 1007},
+				{"cash_0_00", true, 0},
+				{"cash_unknown", false, 0},
+			} {
+				_, bh := openBackend(t, "c2-budget-"+tc.name)
+				if tc.setCash {
+					if _, err := bh.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(tc.cashCents), ""); err != nil {
+						t.Fatalf("SetOpeningCash(%s): %v", tc.name, err)
+					}
+				}
+				before, err := bh.MonthlyBudget(ctx, "2026-05")
+				if err != nil {
+					t.Fatalf("MonthlyBudget before (%s): %v", tc.name, err)
+				}
+				if _, err := bh.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+					Payload: planning.DocumentRef{
+						ID:            "stmt-1",
+						Kind:          planning.DocumentKindStatement,
+						Title:         "Bank statement",
+						URI:           "file:///demo/stmt.pdf",
+						SHA256:        sha1,
+						EffectiveDate: "2026-05-01",
+						LinkedRefs:    []planning.AssetRef{"other:checking"},
+					},
+					EffectiveAt: "2026-05-01",
+				}); err != nil {
+					t.Fatalf("SaveDocumentRef (%s): %v", tc.name, err)
+				}
+				if _, err := bh.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{
+					Payload: planning.AdvisorContact{
+						ID:         "cpa-1",
+						Role:       planning.AdvisorRoleCPA,
+						Name:       "Taylor CPA",
+						LinkedRefs: []planning.AssetRef{"doc:stmt-1"},
+					},
+					EffectiveAt: "2026-05-01",
+				}); err != nil {
+					t.Fatalf("SaveAdvisorContact (%s): %v", tc.name, err)
+				}
+				after, err := bh.MonthlyBudget(ctx, "2026-05")
+				if err != nil {
+					t.Fatalf("MonthlyBudget after (%s): %v", tc.name, err)
+				}
+				if !reflect.DeepEqual(after, before) {
+					t.Fatalf("backend %s (%s) BudgetMonth mutated:\nbefore=%+v\nafter =%+v", backend, tc.name, before, after)
+				}
+			}
+		})
+	}
+}
