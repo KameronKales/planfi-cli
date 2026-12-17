@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 )
 
 func requireSQLite(t testing.TB) {
@@ -71,7 +72,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -122,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -722,13 +723,13 @@ func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
 		}
 	}
 
-	// Verify post-upgrade storage.Verify succeeds with 0 issues and exact 27-collection counts.
+	// Verify post-upgrade storage.Verify succeeds with 0 issues and exact 33-collection counts.
 	receipt, err := Verify(ctx, path)
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if receipt.SchemaVersion != 13 || len(receipt.Records) != 27 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v13, 27 cols)", receipt.SchemaVersion, len(receipt.Records))
+	if receipt.SchemaVersion != Version || len(receipt.Records) != 33 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 33 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
 	}
 	for col, want := range map[string]int64{
 		"quote_observation":             2,
@@ -1178,4 +1179,458 @@ func TestSQLiteNULByteKeyRejectionAndBinaryValues(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func makeC1RowBytes(t *testing.T, rev int64, envJSON string) []byte {
+	t.Helper()
+	b, err := json.Marshal(RevisionRecord{Revision: rev, Envelope: envJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func writeC1Dual(t *testing.T, w household.Writer, curCol, revCol, key string, rev int64, eff string, recorded time.Time, payload string) error {
+	t.Helper()
+	envBytes, err := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: 1,
+		Revision:      strconv.FormatInt(rev, 10),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   eff,
+		RecordedAt:    recorded.UTC().Format(time.RFC3339Nano),
+		Payload:       json.RawMessage(payload),
+	})
+	if err != nil {
+		return err
+	}
+	return WriteDual(w, DualWriteRequest{
+		CurrentCollection:  curCol,
+		RevisionCollection: revCol,
+		EntityParts:        []string{key},
+		CurrentValue:       makeC1RowBytes(t, rev, string(envBytes)),
+		SchemaVersion:      1,
+		Revision:           rev,
+		EffectiveAt:        eff,
+		RecordedAt:         recorded,
+		Payload:            json.RawMessage(payload),
+	})
+}
+
+func TestUpgradeV13ToV14OwnershipTablesAndConstraints(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v13-to-v14.sqlite")
+
+	// Construct a native schema-13 database without 014.sql.
+	rawDB, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 13; i++ {
+		if _, err := rawDB.ExecContext(ctx, migrations[i]); err != nil {
+			rawDB.Close()
+			t.Fatalf("apply migration %d: %v", i+1, err)
+		}
+	}
+	if _, err := rawDB.ExecContext(ctx, fmt.Sprintf(`
+		INSERT INTO quote(symbol, price_usd, as_of, source) VALUES('SYNTH', 125.5, '2026-01-15T16:00:00Z', 'synthetic');
+		INSERT INTO quote_observation(symbol, revision_key, revision, envelope_json)
+		VALUES('SYNTH', '00000000000000000001', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-01-15","recordedAt":"2026-01-15T16:00:00Z","payload":{"price_usd":125.5,"as_of":"2026-01-15T16:00:00Z","source":"synthetic"}}');
+		PRAGMA application_id=%d;
+		PRAGMA user_version=13;
+	`, applicationID)); err != nil {
+		rawDB.Close()
+		t.Fatal(err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read-only pre-upgrade inspection reports v13 and 27 collections without mutating file.
+	preVerify, err := Verify(ctx, path)
+	if err != nil {
+		t.Fatalf("pre-upgrade Verify: %v", err)
+	}
+	if preVerify.SchemaVersion != 13 || len(preVerify.Records) != 27 {
+		t.Fatalf("pre-upgrade Verify = (v%d, %d cols), want (v13, 27 cols)", preVerify.SchemaVersion, len(preVerify.Records))
+	}
+
+	// Open upgrades cleanly to storage.Version (14) with 6 empty C1 tables.
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open v13->v14: %v", err)
+	}
+	var ver int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != 14 {
+		db.Close()
+		t.Fatalf("upgraded user_version = (%d, %v), want 14", ver, err)
+	}
+
+	postVerify, err := Verify(ctx, path)
+	if err != nil {
+		db.Close()
+		t.Fatalf("post-upgrade Verify: %v", err)
+	}
+	if postVerify.SchemaVersion != 14 || len(postVerify.Records) != 33 {
+		db.Close()
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v14, 33 cols)", postVerify.SchemaVersion, len(postVerify.Records))
+	}
+	for _, col := range []string{
+		"household_entity", "household_entity_revision",
+		"estate_instrument", "estate_instrument_revision",
+		"ownership_edge", "ownership_edge_revision",
+	} {
+		if postVerify.Records[col] != 0 {
+			db.Close()
+			t.Fatalf("initial %s count = %d, want 0", col, postVerify.Records[col])
+		}
+	}
+
+	// Verify STRICT, CHECK (revision > 0), CHECK (json_valid(envelope_json)), and no ON DELETE CASCADE on all 6 tables.
+	pairs := []struct {
+		curTable string
+		revTable string
+		keyCol   string
+	}{
+		{"household_entity", "household_entity_revision", "id"},
+		{"estate_instrument", "estate_instrument_revision", "id"},
+		{"ownership_edge", "ownership_edge_revision", "asset_ref"},
+	}
+	for _, p := range pairs {
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision, envelope_json) VALUES('bad', 0, '{}')`, p.curTable, p.keyCol)); err == nil {
+			t.Fatalf("%s accepted revision=0", p.curTable)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision, envelope_json) VALUES('bad', 1, 'not-json')`, p.curTable, p.keyCol)); err == nil {
+			t.Fatalf("%s accepted invalid JSON", p.curTable)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision, envelope_json) VALUES('bad', 'bad-int', '{}')`, p.curTable, p.keyCol)); err == nil {
+			t.Fatalf("%s violated STRICT integer check", p.curTable)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000000', 0, '{}')`, p.revTable, p.keyCol)); err == nil {
+			t.Fatalf("%s accepted revision=0", p.revTable)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 1, 'not-json')`, p.revTable, p.keyCol)); err == nil {
+			t.Fatalf("%s accepted invalid JSON", p.revTable)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 'bad-int', '{}')`, p.revTable, p.keyCol)); err == nil {
+			t.Fatalf("%s violated STRICT integer check", p.revTable)
+		}
+
+		// Insert paired current + revision rows and verify DELETE on current does NOT cascade-delete revision.
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision, envelope_json) VALUES('keep-hist', 1, '{}')`, p.curTable, p.keyCol)); err != nil {
+			t.Fatalf("insert %s: %v", p.curTable, err)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s(%s, revision_key, revision, envelope_json) VALUES('keep-hist', '00000000000000000001', 1, '{}')`, p.revTable, p.keyCol)); err != nil {
+			t.Fatalf("insert %s: %v", p.revTable, err)
+		}
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s='keep-hist'`, p.curTable, p.keyCol)); err != nil {
+			t.Fatalf("delete %s: %v", p.curTable, err)
+		}
+		var remaining int
+		if err := db.QueryRowContext(ctx, fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s='keep-hist'`, p.revTable, p.keyCol)).Scan(&remaining); err != nil || remaining != 1 {
+			t.Fatalf("deleting %s cascaded to %s (remaining=%d, err=%v)", p.curTable, p.revTable, remaining, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifyReaderC1OwnershipIntegrityAndDivergence(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+
+	t.Run("clean active, updated, tombstoned, percent-encoded IDs, and future v2 pass with 0 issues", func(t *testing.T) {
+		for _, backend := range []string{"memory", "sqlite"} {
+			t.Run(backend, func(t *testing.T) {
+				var st household.Store
+				var err error
+				if backend == "memory" {
+					st = memory.New()
+				} else {
+					requireSQLite(t)
+					st, err = OpenStore(ctx, filepath.Join(t.TempDir(), "c1-clean.sqlite"))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				defer st.Close()
+
+				if err := st.Update(ctx, func(w household.Writer) error {
+					// Entity with characters requiring canonical AssetRef percent-encoding ("A:B 1" -> "entity:A%3AB%201").
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "A:B 1", 1, "2026-03-01", t1,
+						`{"id":"A:B 1","kind":"person","displayName":"Alex Rivera"}`); err != nil {
+						return err
+					}
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "ren", 1, "2026-03-01", t1,
+						`{"id":"ren","kind":"person","displayName":"Ren Rivera"}`); err != nil {
+						return err
+					}
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "kit", 1, "2026-03-01", t1,
+						`{"id":"kit","kind":"person","displayName":"Kit Rivera"}`); err != nil {
+						return err
+					}
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "elm-trust", 1, "2026-03-01", t1,
+						`{"id":"elm-trust","kind":"trust","displayName":"Elm Trust"}`); err != nil {
+						return err
+					}
+					// Update elm-trust to rev 2.
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "elm-trust", 2, "2026-03-02", t2,
+						`{"id":"elm-trust","kind":"trust","displayName":"Elm Revocable Living Trust"}`); err != nil {
+						return err
+					}
+					// Tombstoned entity absent from current.
+					if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "archived-person", 1, "2026-03-01", t1,
+						`{"id":"archived-person","kind":"person","displayName":"Archived"}`); err != nil {
+						return err
+					}
+					if err := TombstoneDual(w, DualWriteRequest{
+						CurrentCollection:  "v1/householdentity",
+						RevisionCollection: "v1/householdentityrev",
+						EntityParts:        []string{"archived-person"},
+						SchemaVersion:      1,
+						Revision:           2,
+						EffectiveAt:        "2026-03-02",
+						RecordedAt:         t2,
+					}); err != nil {
+						return err
+					}
+					// Future schemaVersion=2 envelope structurally valid in both current and revision.
+					v2Env := `{"schemaVersion":2,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"future-ent","v2Only":true}}`
+					if err := w.Put(K("householdentity", "future-ent"), makeC1RowBytes(t, 1, v2Env)); err != nil {
+						return err
+					}
+					if err := w.Put(K("householdentityrev", "future-ent", FormatRevisionKey(1)), makeC1RowBytes(t, 1, v2Env)); err != nil {
+						return err
+					}
+					// Estate instrument referencing percent-encoded entity and guardian ward.
+					if err := writeC1Dual(t, w, "v1/estateinstrument", "v1/estateinstrumentrev", "will-alex", 1, "2026-03-01", t1,
+						`{"id":"will-alex","kind":"will","subjectRefs":["entity:A%3AB%201"],"appointments":[{"role":"executor","entityRef":"entity:ren","priority":1},{"role":"guardian","entityRef":"entity:ren","priority":1,"wardRef":"entity:kit"}]}`); err != nil {
+						return err
+					}
+					// Ownership edge with exact 3333+3333+3334 bps beneficiary split and percent-encoded asset/entity refs.
+					return writeC1Dual(t, w, "v1/ownershipedge", "v1/ownershipedgerev", "account:A%3AB%201", 1, "2026-03-01", t1,
+						`{"assetRef":"account:A%3AB%201","currentTitling":{"kind":"joint","holderRefs":["entity:A%3AB%201","entity:ren"]},"targetTitling":{"kind":"trust","holderRefs":["entity:elm-trust"]},"fundingStatus":"pending","owners":[{"entityRef":"entity:A%3AB%201","bps":5000},{"entityRef":"entity:ren","bps":5000}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:A%3AB%201","bps":3333},{"entityRef":"entity:ren","bps":3333},{"entityRef":"entity:kit","bps":3334}]}}`)
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := st.View(ctx, func(r household.Reader) error {
+					_, issues, err := VerifyReader(r, Version)
+					if err != nil {
+						return err
+					}
+					if len(issues) != 0 {
+						return fmt.Errorf("expected 0 issues for clean C1 records, got %+v", issues)
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	})
+
+	t.Run("detects C1 current/history divergence with exact locations", func(t *testing.T) {
+		mem := memory.New()
+		defer mem.Close()
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			// 1. Current row missing matching revision entry (0 revisions in history).
+			eNoHist := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-no-hist","kind":"person","displayName":"No History"}}`
+			if err := w.Put(K("householdentity", "e-no-hist"), makeC1RowBytes(t, 1, eNoHist)); err != nil {
+				return err
+			}
+
+			// 2. Current row trailing latest active revision (current=rev 1, history=rev 1 + rev 2 active).
+			eTrail1 := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-trailing","kind":"person","displayName":"Old"}}`
+			eTrail2 := `{"schemaVersion":1,"revision":"2","status":"active","effectiveAt":"2026-03-02","recordedAt":"2026-03-02T12:00:00Z","payload":{"id":"e-trailing","kind":"person","displayName":"New"}}`
+			if err := w.Put(K("householdentity", "e-trailing"), makeC1RowBytes(t, 1, eTrail1)); err != nil {
+				return err
+			}
+			if err := w.Put(K("householdentityrev", "e-trailing", FormatRevisionKey(1)), makeC1RowBytes(t, 1, eTrail1)); err != nil {
+				return err
+			}
+			if err := w.Put(K("householdentityrev", "e-trailing", FormatRevisionKey(2)), makeC1RowBytes(t, 2, eTrail2)); err != nil {
+				return err
+			}
+
+			// 3. Tombstoned latest revision still present in current.
+			eTomb1 := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-still-here","kind":"person","displayName":"Still Here"}}`
+			eTomb2 := `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-03-02","recordedAt":"2026-03-02T12:00:00Z","payload":null}`
+			if err := w.Put(K("householdentity", "e-still-here"), makeC1RowBytes(t, 1, eTomb1)); err != nil {
+				return err
+			}
+			if err := w.Put(K("householdentityrev", "e-still-here", FormatRevisionKey(1)), makeC1RowBytes(t, 1, eTomb1)); err != nil {
+				return err
+			}
+			if err := w.Put(K("householdentityrev", "e-still-here", FormatRevisionKey(2)), makeC1RowBytes(t, 2, eTomb2)); err != nil {
+				return err
+			}
+
+			// 4. Active latest revision missing from current.
+			eGhost1 := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-ghost","kind":"person","displayName":"Ghost"}}`
+			if err := w.Put(K("householdentityrev", "e-ghost", FormatRevisionKey(1)), makeC1RowBytes(t, 1, eGhost1)); err != nil {
+				return err
+			}
+
+			// 5. Current envelope_json tampered relative to matching revision entry at same rev.
+			eTamperCur := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-tamper","kind":"person","displayName":"Tampered"}}`
+			eTamperRev := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":{"id":"e-tamper","kind":"person","displayName":"Original"}}`
+			if err := w.Put(K("householdentity", "e-tamper"), makeC1RowBytes(t, 1, eTamperCur)); err != nil {
+				return err
+			}
+			if err := w.Put(K("householdentityrev", "e-tamper", FormatRevisionKey(1)), makeC1RowBytes(t, 1, eTamperRev)); err != nil {
+				return err
+			}
+
+			// 6. Current row itself marked tombstoned.
+			eCurTomb := `{"schemaVersion":1,"revision":"1","status":"tombstoned","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":null}`
+			if err := w.Put(K("householdentity", "e-cur-tomb"), makeC1RowBytes(t, 1, eCurTomb)); err != nil {
+				return err
+			}
+			return w.Put(K("householdentityrev", "e-cur-tomb", FormatRevisionKey(1)), makeC1RowBytes(t, 1, eCurTomb))
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var got []IntegrityIssue
+		if err := mem.View(ctx, func(r household.Reader) error {
+			var err error
+			_, got, err = VerifyReader(r, Version)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		want := []struct {
+			collection string
+			key        string
+			code       string
+			field      string
+			target     string
+			targetKey  string
+		}{
+			{"household_entity", "e-cur-tomb", "tombstone_current_mismatch", "envelope_json", "", ""},
+			{"household_entity", "e-no-hist", "orphan_reference", "revision", "household_entity_revision", "e-no-hist/00000000000000000001"},
+			{"household_entity", "e-tamper", "invalid_json", "envelope_json", "household_entity_revision", "e-tamper/00000000000000000001"},
+			{"household_entity", "e-trailing", "invalid_key", "revision", "household_entity_revision", "e-trailing/00000000000000000002"},
+			{"household_entity_revision", "e-cur-tomb/00000000000000000001", "tombstone_current_mismatch", "", "household_entity", "e-cur-tomb"},
+			{"household_entity_revision", "e-ghost/00000000000000000001", "orphan_reference", "", "household_entity", "e-ghost"},
+			{"household_entity_revision", "e-still-here/00000000000000000002", "tombstone_current_mismatch", "", "household_entity", "e-still-here"},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %d divergence issues, want %d:\ngot=%+v", len(got), len(want), got)
+		}
+		for i, w := range want {
+			g := got[i]
+			if g.Collection != w.collection || formatTargetKey(g.Key) != w.key || g.Code != w.code || g.Field != w.field || g.Target != w.target || g.TargetKey != w.targetKey {
+				t.Fatalf("issue[%d] = %+v, want %+v", i, g, w)
+			}
+		}
+	})
+
+	t.Run("detects dangling C1 entity refs and corrupt persisted bps shares with exact locations", func(t *testing.T) {
+		mem := memory.New()
+		defer mem.Close()
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			// Active entity "alex" only; "missing-*" and tombstoned "gone" are NOT active.
+			if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "alex", 1, "2026-03-01", t1,
+				`{"id":"alex","kind":"person","displayName":"Alex"}`); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/householdentity", "v1/householdentityrev", "gone", 1, "2026-03-01", t1,
+				`{"id":"gone","kind":"person","displayName":"Gone"}`); err != nil {
+				return err
+			}
+			if err := TombstoneDual(w, DualWriteRequest{
+				CurrentCollection:  "v1/householdentity",
+				RevisionCollection: "v1/householdentityrev",
+				EntityParts:        []string{"gone"},
+				SchemaVersion:      1,
+				Revision:           2,
+				EffectiveAt:        "2026-03-02",
+				RecordedAt:         t2,
+			}); err != nil {
+				return err
+			}
+
+			// Instrument with dangling subjectRef, appointment entityRef (tombstoned), and guardian wardRef.
+			if err := writeC1Dual(t, w, "v1/estateinstrument", "v1/estateinstrumentrev", "inst-bad-refs", 1, "2026-03-01", t1,
+				`{"id":"inst-bad-refs","kind":"will","subjectRefs":["entity:missing-subj"],"appointments":[{"role":"guardian","entityRef":"entity:gone","priority":1,"wardRef":"entity:missing-ward"}]}`); err != nil {
+				return err
+			}
+
+			// Ownership edge with corrupt owners sum (9999 bps), corrupt primary bps (0), and dangling contingent entityRef.
+			if err := writeC1Dual(t, w, "v1/ownershipedge", "v1/ownershipedgerev", "account:bad-bps-1", 1, "2026-03-01", t1,
+				`{"assetRef":"account:bad-bps-1","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":9999}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:alex","bps":0}],"contingent":[{"entityRef":"entity:missing-ben","bps":10000}]}}`); err != nil {
+				return err
+			}
+
+			// Ownership edge with fractional bps (5000.5) and sum 10001 on primary.
+			if err := writeC1Dual(t, w, "v1/ownershipedge", "v1/ownershipedgerev", "account:bad-bps-2", 1, "2026-03-01", t1,
+				`{"assetRef":"account:bad-bps-2","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":5000.5}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:alex","bps":10001}]}}`); err != nil {
+				return err
+			}
+
+			// Ownership edge with populated primary while applicability is not_applicable and empty owners.
+			if err := writeC1Dual(t, w, "v1/ownershipedge", "v1/ownershipedgerev", "policy:bad-bps-3", 1, "2026-03-01", t1,
+				`{"assetRef":"policy:bad-bps-3","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[],"beneficiaries":{"applicability":"not_applicable","primary":[{"entityRef":"entity:alex","bps":10000}]}}`); err != nil {
+				return err
+			}
+
+			// Estate instrument with invalid kind.
+			if err := writeC1Dual(t, w, "v1/estateinstrument", "v1/estateinstrumentrev", "inst-bad-kind", 1, "2026-03-01", t1,
+				`{"id":"inst-bad-kind","kind":"unknown_instrument","subjectRefs":["entity:alex"],"appointments":[]}`); err != nil {
+				return err
+			}
+
+			// Tombstoned-only ownership_edge_revision with non-canonical asset_ref key.
+			badRevEnv := `{"schemaVersion":1,"revision":"1","status":"tombstoned","effectiveAt":"2026-03-01","recordedAt":"2026-03-01T12:00:00Z","payload":null}`
+			return w.Put(K("ownershipedgerev", "bogus:bad key", FormatRevisionKey(1)), makeC1RowBytes(t, 1, badRevEnv))
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var got []IntegrityIssue
+		if err := mem.View(ctx, func(r household.Reader) error {
+			var err error
+			_, got, err = VerifyReader(r, Version)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		hasIssue := func(collection, key, code, field, target, targetKey string) bool {
+			for _, g := range got {
+				if g.Collection == collection && formatTargetKey(g.Key) == key && g.Code == code && g.Field == field && g.Target == target && g.TargetKey == targetKey {
+					return true
+				}
+			}
+			return false
+		}
+		required := []struct {
+			collection, key, code, field, target, targetKey string
+		}{
+			{"estate_instrument", "inst-bad-kind", "invalid_json", "kind", "", ""},
+			{"estate_instrument", "inst-bad-refs", "orphan_reference", "subjectRefs[0]", "household_entity", "missing-subj"},
+			{"estate_instrument", "inst-bad-refs", "orphan_reference", "appointments[0].entityRef", "household_entity", "gone"},
+			{"estate_instrument", "inst-bad-refs", "orphan_reference", "appointments[0].wardRef", "household_entity", "missing-ward"},
+			{"ownership_edge", "account:bad-bps-1", "invalid_json", "owners", "", ""},
+			{"ownership_edge", "account:bad-bps-1", "invalid_json", "beneficiaries.primary[0].bps", "", ""},
+			{"ownership_edge", "account:bad-bps-1", "orphan_reference", "beneficiaries.contingent[0].entityRef", "household_entity", "missing-ben"},
+			{"ownership_edge", "account:bad-bps-2", "invalid_json", "owners[0].bps", "", ""},
+			{"ownership_edge", "account:bad-bps-2", "invalid_json", "beneficiaries.primary[0].bps", "", ""},
+			{"ownership_edge", "policy:bad-bps-3", "invalid_json", "owners", "", ""},
+			{"ownership_edge", "policy:bad-bps-3", "invalid_json", "beneficiaries.primary", "", ""},
+			{"ownership_edge_revision", "account:bad-bps-1/00000000000000000001", "invalid_json", "owners", "", ""},
+			{"ownership_edge_revision", "account:bad-bps-2/00000000000000000001", "invalid_json", "owners[0].bps", "", ""},
+			{"ownership_edge_revision", "bogus:bad key/00000000000000000001", "invalid_key", "", "", ""},
+		}
+		for _, want := range required {
+			if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
+				t.Fatalf("missing expected issue %+v\nall got issues: %+v", want, got)
+			}
+		}
+	})
 }

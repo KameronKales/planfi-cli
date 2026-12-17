@@ -54,6 +54,9 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `quotes` | Saved dated security price observations | `ops list-quotes` |
 | `currency` | Reporting currency setting, FX rates, and native-currency budget records | `ops household-currency-report` |
 | `reference` | Bundled/imported market history and reference data | Re-run projections or backtests that depend on saved history |
+| `householdEntities` | Versioned household entities (`person`, `trust`, `llc`, `estate`) and revision history | Reload household entity records when ownership state changes |
+| `estateInstruments` | Versioned estate instruments (trusts, wills, POAs) and revision history | Reload estate instrument records when ownership state changes |
+| `ownershipEdges` | Versioned asset ownership titling, shares, and beneficiary designations and revision history | Reload ownership edge records and re-run ownership audits |
 
 ## Recover from `revision_conflict` across domains
 
