@@ -1,0 +1,1113 @@
+{
+  "groups": [
+    {
+      "id": "document-provenance-freshness",
+      "kind": "household_policy",
+      "edition": "PlanFi C2 document provenance and freshness check policy (v1)",
+      "scope": "Verify ops check-documents across inclusive expiry boundaries (policy:home current on 2026-06-30, expired on 2026-07-01, current after verified renewal), unverified-to-verified deed transitions without filesystem I/O, Ren 2025 Form 1040 missing vs 2024 1040, financial vs medical POA scoping, household-wide empty linkedRefs non-matching, unknown_target detection, and explicit separation of unsupported legal/tax-deadline/filesystem checks from insufficient evidence.",
+      "authority": [
+        "PlanFi capability #773 and slice #803 (C2 Document Provenance Registry, Trusted Advisor Contacts, and Queryable Audit Trail)",
+        "docs/operations.md#documents-advisors-and-audit-log",
+        "docs/storage.md#c2-document-references-and-advisor-contacts-schema-v15"
+      ],
+      "assumptions": "Synthetic Rivera household with active person entities alex and ren, primary residence property:home ($550,000.00), declared policy:home homeowners declarations effective 2026-06-01 expiring 2026-06-30 (verifiedAt 2026-06-01T12:00:00Z), unverified property:home deed pointing to nonexistent local URI file:///nonexistent/vault/home-deed.pdf, verified financial POA for entity:alex, verified 2024 Form 1040 for entity:ren, and a household-wide deed with linkedRefs:[].",
+      "units": "Gregorian YYYY-MM-DD civil dates for asOf/effectiveDate/expiresOn, UTC RFC3339 timestamps for verifiedAt, canonical C1 AssetRef strings, 64-character lowercase hex SHA-256 digests, and 4-digit integer taxYear values.",
+      "derivation": "Status precedence per requirement is current (unexpired and verifiedAt <= end of asOf UTC day) > unverified (unexpired without attestation) > expired (expiresOn < asOf; expiresOn is inclusive) > missing, while unresolved native targets yield unknown_target with documentIds:[]. On 2026-06-30, policy:home is current (inclusive expiry), property:home deed is unverified (household-wide empty linkedRefs does not satisfy scoped requirement), entity:alex financial POA is current, entity:alex medical POA is missing, and entity:ren 2025 Form 1040 is missing (2024 1040 does not match). On 2026-07-01, policy:home transitions to expired. Renewing policy:home through 2027-06-30 (verifiedAt 2026-07-01T09:00:00Z), verifying property:home deed (verifiedAt 2026-07-01T09:05:00Z, still without touching local disk), and adding verified alex medical POA and ren 2025 Form 1040 yields complete=true with all five checks current.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "ren",
+              "kind": "person",
+              "displayName": "Ren Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "home",
+              "name": "Elm Street Home",
+              "kind": "primary_residence",
+              "owner": "Alex & Ren",
+              "purchaseDate": "2020-05-01",
+              "purchasePrice": {"currency": "USD", "amount": "550000.00"},
+              "primaryResidenceStartDate": "2020-05-01",
+              "primaryResidenceEndDate": "2026-06-01"
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "policy-home-2026",
+              "kind": "policy_dec",
+              "title": "Homeowners Policy Declarations",
+              "uri": "file:///nonexistent/vault/home-policy-2026.pdf",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "effectiveDate": "2026-06-01",
+              "expiresOn": "2026-06-30",
+              "verifiedAt": "2026-06-01T12:00:00Z",
+              "linkedRefs": ["policy:home"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "home-deed-2026",
+              "kind": "deed",
+              "title": "Elm Street Home Recorded Deed",
+              "uri": "file:///nonexistent/vault/home-deed.pdf",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "effectiveDate": "2026-06-01",
+              "linkedRefs": ["property:home"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "household-wide-deed",
+              "kind": "deed",
+              "title": "Unscoped Household Deed Copy",
+              "uri": "file:///nonexistent/vault/unscoped-deed.pdf",
+              "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-06-01T10:00:00Z",
+              "linkedRefs": []
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "alex-fin-poa",
+              "kind": "poa",
+              "title": "Alex Financial Power of Attorney",
+              "uri": "file:///nonexistent/vault/alex-fin-poa.pdf",
+              "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-06-01T12:30:00Z",
+              "poaType": "financial",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2025-04-10",
+            "actorEntityId": "ren",
+            "payload": {
+              "id": "ren-2024-1040",
+              "kind": "1040",
+              "title": "Ren 2024 Federal Form 1040",
+              "uri": "file:///nonexistent/vault/ren-2024-1040.pdf",
+              "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+              "effectiveDate": "2025-04-10",
+              "verifiedAt": "2025-04-10T15:00:00Z",
+              "taxYear": 2024,
+              "linkedRefs": ["entity:ren"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "check-documents"],
+      "input": {
+        "asOf": "2026-06-30",
+        "requirements": [
+          {"kind": "policy_dec", "linkedRef": "policy:home"},
+          {"kind": "deed", "linkedRef": "property:home"},
+          {"kind": "poa", "linkedRef": "entity:alex", "poaType": "financial"},
+          {"kind": "poa", "linkedRef": "entity:alex", "poaType": "medical"},
+          {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025}
+        ]
+      },
+      "cases": [
+        {
+          "id": "june-30-inclusive-expiry-poa-scope-and-missing-2025-1040",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/complete": false,
+            "/checks": [
+              {
+                "requirement": {"kind": "policy_dec", "linkedRef": "policy:home"},
+                "status": "current",
+                "documentIds": ["policy-home-2026"]
+              },
+              {
+                "requirement": {"kind": "deed", "linkedRef": "property:home"},
+                "status": "unverified",
+                "documentIds": ["home-deed-2026"]
+              },
+              {
+                "requirement": {"kind": "poa", "linkedRef": "entity:alex", "poaType": "financial"},
+                "status": "current",
+                "documentIds": ["alex-fin-poa"]
+              },
+              {
+                "requirement": {"kind": "poa", "linkedRef": "entity:alex", "poaType": "medical"},
+                "status": "missing",
+                "documentIds": []
+              },
+              {
+                "requirement": {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025},
+                "status": "missing",
+                "documentIds": []
+              }
+            ]
+          }
+        },
+        {
+          "id": "july-1-policy-expires-past-inclusive-boundary",
+          "changes": {
+            "/asOf": "2026-07-01",
+            "/requirements": [
+              {"kind": "policy_dec", "linkedRef": "policy:home"},
+              {"kind": "deed", "linkedRef": "property:home"}
+            ]
+          },
+          "expected": {
+            "/asOf": "2026-07-01",
+            "/complete": false,
+            "/checks": [
+              {
+                "requirement": {"kind": "policy_dec", "linkedRef": "policy:home"},
+                "status": "expired",
+                "documentIds": ["policy-home-2026"]
+              },
+              {
+                "requirement": {"kind": "deed", "linkedRef": "property:home"},
+                "status": "unverified",
+                "documentIds": ["home-deed-2026"]
+              }
+            ]
+          }
+        },
+        {
+          "id": "verified-renewal-and-deed-complete-without-filesystem-io",
+          "setup": [
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "expectedRevision": "1",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "policy-home-2026",
+                  "kind": "policy_dec",
+                  "title": "Homeowners Policy Declarations Renewed",
+                  "uri": "file:///nonexistent/vault/home-policy-2027.pdf",
+                  "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+                  "effectiveDate": "2026-07-01",
+                  "expiresOn": "2027-06-30",
+                  "verifiedAt": "2026-07-01T09:00:00Z",
+                  "linkedRefs": ["policy:home"]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "expectedRevision": "1",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "home-deed-2026",
+                  "kind": "deed",
+                  "title": "Elm Street Home Recorded Deed",
+                  "uri": "file:///nonexistent/vault/home-deed.pdf",
+                  "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+                  "effectiveDate": "2026-06-01",
+                  "verifiedAt": "2026-07-01T09:05:00Z",
+                  "linkedRefs": ["property:home"]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "alex-med-poa",
+                  "kind": "poa",
+                  "title": "Alex Medical Power of Attorney",
+                  "uri": "file:///nonexistent/vault/alex-med-poa.pdf",
+                  "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+                  "effectiveDate": "2026-07-01",
+                  "verifiedAt": "2026-07-01T09:10:00Z",
+                  "poaType": "medical",
+                  "linkedRefs": ["entity:alex"]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-04-15",
+                "actorEntityId": "ren",
+                "payload": {
+                  "id": "ren-2025-1040",
+                  "kind": "1040",
+                  "title": "Ren 2025 Federal Form 1040",
+                  "uri": "file:///nonexistent/vault/ren-2025-1040.pdf",
+                  "sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+                  "effectiveDate": "2026-04-15",
+                  "verifiedAt": "2026-04-15T18:00:00Z",
+                  "taxYear": 2025,
+                  "linkedRefs": ["entity:ren"]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-07-01"
+          },
+          "expected": {
+            "/asOf": "2026-07-01",
+            "/complete": true,
+            "/checks": [
+              {
+                "requirement": {"kind": "policy_dec", "linkedRef": "policy:home"},
+                "status": "current",
+                "documentIds": ["policy-home-2026"]
+              },
+              {
+                "requirement": {"kind": "deed", "linkedRef": "property:home"},
+                "status": "current",
+                "documentIds": ["home-deed-2026"]
+              },
+              {
+                "requirement": {"kind": "poa", "linkedRef": "entity:alex", "poaType": "financial"},
+                "status": "current",
+                "documentIds": ["alex-fin-poa"]
+              },
+              {
+                "requirement": {"kind": "poa", "linkedRef": "entity:alex", "poaType": "medical"},
+                "status": "current",
+                "documentIds": ["alex-med-poa"]
+              },
+              {
+                "requirement": {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025},
+                "status": "current",
+                "documentIds": ["ren-2025-1040"]
+              }
+            ]
+          }
+        },
+        {
+          "id": "unverified-deed-and-missing-1040-insufficient-evidence",
+          "missing_input": "property:home deed omits verifiedAt and Ren's 2025 Form 1040 is unrecorded; check-documents withholds complete=true and reports explicit unverified and missing statuses.",
+          "changes": {
+            "/requirements": [
+              {"kind": "deed", "linkedRef": "property:home"},
+              {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025}
+            ]
+          },
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/complete": false,
+            "/checks": [
+              {
+                "requirement": {"kind": "deed", "linkedRef": "property:home"},
+                "status": "unverified",
+                "documentIds": ["home-deed-2026"]
+              },
+              {
+                "requirement": {"kind": "1040", "linkedRef": "entity:ren", "taxYear": 2025},
+                "status": "missing",
+                "documentIds": []
+              }
+            ]
+          }
+        },
+        {
+          "id": "unknown-target-property-insufficient-evidence",
+          "missing_input": "Target property:missing is absent from the household registry; check-documents reports unknown_target with documentIds=[] and complete=false.",
+          "changes": {
+            "/requirements": [
+              {"kind": "deed", "linkedRef": "property:missing"}
+            ]
+          },
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/complete": false,
+            "/checks": [
+              {
+                "requirement": {"kind": "deed", "linkedRef": "property:missing"},
+                "status": "unknown_target",
+                "documentIds": []
+              }
+            ]
+          }
+        },
+        {
+          "id": "legal-validity-and-execution-certification",
+          "unsupported": "Certifying legal validity, notarization, witness signatures, recording stamps, or state-specific enforceability of trusts, wills, powers of attorney, or property deeds is outside deterministic metadata freshness checks.",
+          "expected_behavior": "check-documents evaluates only recorded document metadata (kind, canonical linkedRefs, poaType, taxYear, effectiveDate, expiresOn, and verifiedAt) against asOf and never renders legal validity determinations."
+        },
+        {
+          "id": "statutory-tax-filing-deadline-determination",
+          "unsupported": "Determining statutory IRS or state Form 1040 filing deadlines, automatic extensions, disaster postponements, or timely-filing compliance is outside check-documents.",
+          "expected_behavior": "check-documents matches recorded 1040 taxYear metadata and verification/expiry dates against the caller-supplied asOf checklist date without computing statutory filing deadlines."
+        },
+        {
+          "id": "local-filesystem-hash-and-blob-storage",
+          "unsupported": "Reading local files from disk, recomputing SHA-256 hashes from filesystem bytes, OCR PDF parsing, or storing binary PDF blobs inside SQLite/PostgreSQL is outside C2 document provenance.",
+          "expected_behavior": "save-document-ref validates portable file:/// URIs and 64-char lowercase hex SHA-256 strings purely as metadata, and check-documents performs zero filesystem or network I/O."
+        }
+      ]
+    },
+    {
+      "id": "document-provenance-budget-non-interference",
+      "kind": "household_policy",
+      "edition": "PlanFi C2 Budget opening-cash non-interference policy (v1)",
+      "scope": "Verify C2 document, advisor, check-documents, audit-log, and archive operations never alter Budget opening or closing cash across non-round $10.07, known $0.00, and omitted/unknown opening cash.",
+      "authority": [
+        "PlanFi capability #773 AC-1/AC-4 and slice #803",
+        "docs/operations.md#money-and-missing-balances",
+        "docs/storage.md#c2-document-references-and-advisor-contacts-schema-v15"
+      ],
+      "assumptions": "Fresh temporary SQLite household for June 2026 with zero scheduled Budget entries, varying only the Budget opening cash observation ($10.07, known $0.00, or omitted) before executing C2 save/check/audit/archive operations.",
+      "units": "Exact USD cents formatted as decimal strings; known vs unknown Balance status.",
+      "derivation": "C2 writes reside exclusively in schema-15 dual tables (document_ref, document_ref_revision, advisor_contact, advisor_contact_revision) and never touch Budget plan or cash_balance tables. With zero Budget entries, opening and closing cash on 2026-06 remain exactly $10.07 (projected), known $0.00 (projected), or unknown depending solely on the Budget cash observation.",
+      "command": ["ops", "budget-month"],
+      "input": {
+        "month": "2026-06"
+      },
+      "cases": [
+        {
+          "id": "opening-cash-10-07-unchanged-after-c2-lifecycle",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-01",
+                "amount": {"currency": "USD", "amount": "10.07"}
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "policy-home-2026",
+                  "kind": "policy_dec",
+                  "title": "Homeowners Policy Declarations",
+                  "uri": "file:///demo/home-policy-2026.pdf",
+                  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "effectiveDate": "2026-06-01",
+                  "expiresOn": "2026-06-30",
+                  "verifiedAt": "2026-06-01T12:00:00Z",
+                  "linkedRefs": ["policy:home"]
+                }
+              }
+            },
+            {
+              "operation": "save-advisor-contact",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "sourceDocId": "policy-home-2026",
+                "payload": {
+                  "id": "broker-sam",
+                  "role": "insurance",
+                  "name": "Sam Lee",
+                  "firm": "Example Coverage Group",
+                  "email": "sam@example.invalid",
+                  "linkedRefs": ["doc:policy-home-2026", "policy:home"]
+                }
+              }
+            },
+            {
+              "operation": "check-documents",
+              "input": {
+                "asOf": "2026-06-30",
+                "requirements": [
+                  {"kind": "policy_dec", "linkedRef": "policy:home"}
+                ]
+              }
+            },
+            {
+              "operation": "audit-log",
+              "input": {
+                "sourceDocId": "policy-home-2026"
+              }
+            },
+            {
+              "operation": "archive-advisor-contact",
+              "input": {
+                "id": "broker-sam",
+                "effectiveAt": "2026-06-15",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-06",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "10.07"}},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "10.07"}},
+            "/closingSource": "projected"
+          }
+        },
+        {
+          "id": "opening-cash-known-zero-unchanged-after-c2-writes",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-01",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "policy-home-2026",
+                  "kind": "policy_dec",
+                  "title": "Homeowners Policy Declarations",
+                  "uri": "file:///demo/home-policy-2026.pdf",
+                  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "effectiveDate": "2026-06-01",
+                  "verifiedAt": "2026-06-01T12:00:00Z",
+                  "linkedRefs": ["policy:home"]
+                }
+              }
+            },
+            {
+              "operation": "save-advisor-contact",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "cpa-pat",
+                  "role": "cpa",
+                  "name": "Pat Chen",
+                  "linkedRefs": ["doc:policy-home-2026"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-06",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/closingSource": "projected"
+          }
+        },
+        {
+          "id": "omitted-opening-cash-stays-unknown-after-c2-writes",
+          "missing_input": "Opening cash is omitted in Budget while C2 documents and advisors are recorded; budget-month preserves unknown opening and closing cash instead of coercing to $0.00.",
+          "setup": [
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "policy-home-2026",
+                  "kind": "policy_dec",
+                  "title": "Homeowners Policy Declarations",
+                  "uri": "file:///demo/home-policy-2026.pdf",
+                  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "effectiveDate": "2026-06-01",
+                  "verifiedAt": "2026-06-01T12:00:00Z",
+                  "linkedRefs": ["policy:home"]
+                }
+              }
+            },
+            {
+              "operation": "save-advisor-contact",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "cpa-pat",
+                  "role": "cpa",
+                  "name": "Pat Chen",
+                  "linkedRefs": ["doc:policy-home-2026"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-06",
+            "/opening": {"status": "unknown"},
+            "/closing": {"status": "unknown"},
+            "/closingSource": "unknown"
+          }
+        }
+      ]
+    },
+    {
+      "id": "document-provenance-audit-log",
+      "kind": "household_policy",
+      "edition": "PlanFi C2 cross-domain immutable audit-log policy (v1)",
+      "scope": "Verify ops audit-log across cross-domain limit-1 cursor pagination, tombstone retention, sourceDocId traceability without payload/URI/PII leaks, backdated effectiveAt vs half-open [recordedFrom, recordedUntil) filtering, failed-write immutability, cursor filter-mismatch rejection, and non-envelope Budget exclusion.",
+      "authority": [
+        "PlanFi capability #773 AC-2/AC-4 and slice #803",
+        "docs/operations.md#documents-advisors-and-audit-log",
+        "docs/storage.md#c2-document-references-and-advisor-contacts-schema-v15"
+      ],
+      "assumptions": "Synthetic household with document-ref/home-deed-2026 created at revision 1 (no actorEntityId), advisor-contact/cpa-pat created at revision 1 (actorEntityId alex, sourceDocId home-deed-2026), advisor-contact/cpa-pat archived at revision 2 (tombstoned, actorEntityId alex, sourceDocId home-deed-2026), and document-ref/home-deed-2026 verified at revision 2 (actorEntityId alex). Budget opening cash ($10.07) is also set to verify non-envelope collections do not fabricate audit entries.",
+      "units": "Canonical string revisions (\"1\", \"2\", ...), Gregorian YYYY-MM-DD effectiveAt dates, UTC RFC3339Nano recordedAt instants, and opaque filter-bound pagination cursors.",
+      "derivation": "AuditLog sorts ascending by (recordedAt, domain, keyParts, numeric revision). For actorEntityId=\"alex\", the three cross-domain revisions order deterministically as: page 1 advisor-contact/cpa-pat rev 1 (active, sourceDocId home-deed-2026), page 2 advisor-contact/cpa-pat rev 2 (tombstoned, sourceDocId home-deed-2026), page 3 document-ref/home-deed-2026 rev 2 (active) with nextCursor omitted. Filtering by [recordedFrom, recordedUntil) evaluates recordedAt rather than effectiveAt, so a backdated effectiveAt=\"2020-06-01\" record is excluded by [2020-01-01T00:00:00Z, 2020-12-31T00:00:00Z), included when recordedFrom equals its recordedAt, and excluded when recordedUntil equals its recordedAt. Rejected writes (invalid https:// URI and stale expectedRevision) append zero revisions.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {"currency": "USD", "amount": "10.07"}
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "home-deed-2026",
+              "kind": "deed",
+              "title": "Elm Street Home Recorded Deed",
+              "uri": "file:///nonexistent/vault/home-deed.pdf",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "effectiveDate": "2026-06-01",
+              "linkedRefs": []
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "sourceDocId": "home-deed-2026",
+            "payload": {
+              "id": "cpa-pat",
+              "role": "cpa",
+              "name": "Pat Chen",
+              "firm": "Example Tax Advisory",
+              "email": "pat@example.invalid",
+              "phone": "555-0100",
+              "notes": "Private advisor notes excluded from audit-log.",
+              "linkedRefs": ["doc:home-deed-2026"]
+            }
+          }
+        },
+        {
+          "operation": "archive-advisor-contact",
+          "input": {
+            "id": "cpa-pat",
+            "effectiveAt": "2026-06-15",
+            "expectedRevision": "1",
+            "actorEntityId": "alex",
+            "sourceDocId": "home-deed-2026"
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-07-01",
+            "expectedRevision": "1",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "home-deed-2026",
+              "kind": "deed",
+              "title": "Elm Street Home Recorded Deed",
+              "uri": "file:///nonexistent/vault/home-deed.pdf",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-07-01T09:05:00Z",
+              "linkedRefs": []
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-log"],
+      "input": {
+        "actorEntityId": "alex",
+        "sourceDocId": "home-deed-2026",
+        "limit": 1
+      },
+      "cases": [
+        {
+          "id": "limit-1-pagination-page-1-active-advisor",
+          "omit": ["/sourceDocId"],
+          "changes": {},
+          "expected": {
+            "/coveredDomains": [
+              "advisor-contact",
+              "document-ref",
+              "equity-grant",
+              "estate-instrument",
+              "household-currency-record",
+              "household-entity",
+              "hsa-receipt",
+              "ownership-edge",
+              "quote",
+              "real-estate-property",
+              "scenario"
+            ],
+            "/entries": [
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2026-06-01",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              }
+            ]
+          },
+          "absent": [
+            "/entries/0/payload",
+            "/entries/0/email",
+            "/entries/0/phone",
+            "/entries/0/notes"
+          ]
+        },
+        {
+          "id": "limit-1-pagination-page-2-tombstoned-advisor",
+          "omit": ["/sourceDocId"],
+          "setup": [
+            {
+              "operation": "audit-log",
+              "input": {
+                "actorEntityId": "alex",
+                "limit": 1
+              }
+            }
+          ],
+          "changes": {},
+          "fromPrevious": {
+            "after": "/nextCursor"
+          },
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "2",
+                "status": "tombstoned",
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              }
+            ]
+          }
+        },
+        {
+          "id": "limit-1-pagination-page-3-terminal-document-ref",
+          "omit": ["/sourceDocId"],
+          "setup": [
+            {
+              "operation": "audit-log",
+              "input": {
+                "actorEntityId": "alex",
+                "limit": 1
+              }
+            },
+            {
+              "operation": "audit-log",
+              "input": {
+                "actorEntityId": "alex",
+                "limit": 1
+              },
+              "fromPrevious": {
+                "after": "/nextCursor"
+              }
+            }
+          ],
+          "changes": {},
+          "fromPrevious": {
+            "after": "/nextCursor"
+          },
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "document-ref", "keyParts": ["home-deed-2026"]},
+                "revision": "2",
+                "status": "active",
+                "effectiveAt": "2026-07-01",
+                "actorEntityId": "alex"
+              }
+            ]
+          },
+          "absent": [
+            "/nextCursor",
+            "/entries/0/payload",
+            "/entries/0/uri"
+          ]
+        },
+        {
+          "id": "source-doc-filter-retains-active-and-tombstoned-revisions",
+          "omit": ["/actorEntityId", "/limit"],
+          "changes": {},
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2026-06-01",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              },
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "2",
+                "status": "tombstoned",
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              }
+            ]
+          },
+          "absent": [
+            "/nextCursor",
+            "/entries/0/payload",
+            "/entries/0/email",
+            "/entries/0/phone",
+            "/entries/0/notes"
+          ]
+        },
+        {
+          "id": "unfiltered-audit-retains-missing-actor-and-excludes-budget",
+          "omit": ["/actorEntityId", "/sourceDocId", "/limit"],
+          "changes": {},
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "document-ref", "keyParts": ["home-deed-2026"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2026-06-01"
+              },
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2026-06-01",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              },
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "2",
+                "status": "tombstoned",
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              },
+              {
+                "targetRef": {"domain": "document-ref", "keyParts": ["home-deed-2026"]},
+                "revision": "2",
+                "status": "active",
+                "effectiveAt": "2026-07-01",
+                "actorEntityId": "alex"
+              }
+            ]
+          },
+          "absent": [
+            "/nextCursor",
+            "/entries/0/actorEntityId"
+          ]
+        },
+        {
+          "id": "failed-writes-append-zero-audit-revisions",
+          "omit": ["/sourceDocId", "/limit"],
+          "setup": [
+            {
+              "operation": "save-document-ref",
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/uri"
+              },
+              "input": {
+                "effectiveAt": "2026-07-02",
+                "expectedRevision": "2",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "home-deed-2026",
+                  "kind": "deed",
+                  "title": "Rejected Remote URI",
+                  "uri": "https://example.invalid/home-deed.pdf",
+                  "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+                  "effectiveDate": "2026-06-01",
+                  "linkedRefs": []
+                }
+              }
+            },
+            {
+              "operation": "archive-document-ref",
+              "expect_error": {
+                "/code": "revision_conflict"
+              },
+              "input": {
+                "id": "home-deed-2026",
+                "effectiveAt": "2026-07-02",
+                "expectedRevision": "1",
+                "actorEntityId": "alex"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2026-06-01",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              },
+              {
+                "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-pat"]},
+                "revision": "2",
+                "status": "tombstoned",
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "sourceDocId": "home-deed-2026"
+              },
+              {
+                "targetRef": {"domain": "document-ref", "keyParts": ["home-deed-2026"]},
+                "revision": "2",
+                "status": "active",
+                "effectiveAt": "2026-07-01",
+                "actorEntityId": "alex"
+              }
+            ]
+          },
+          "absent": [
+            "/nextCursor"
+          ]
+        },
+        {
+          "id": "cursor-filter-mismatch-fails-closed",
+          "expect_error": true,
+          "omit": ["/sourceDocId"],
+          "setup": [
+            {
+              "operation": "audit-log",
+              "input": {
+                "actorEntityId": "alex",
+                "limit": 1
+              }
+            }
+          ],
+          "changes": {
+            "/actorEntityId": "ren"
+          },
+          "fromPrevious": {
+            "after": "/nextCursor"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/after"
+          }
+        }
+      ]
+    },
+    {
+      "id": "document-provenance-audit-log-recorded-window",
+      "kind": "household_policy",
+      "edition": "PlanFi C2 backdated effectiveAt vs recordedAt audit-log filter policy (v1)",
+      "scope": "Verify ops audit-log filters [recordedFrom, recordedUntil) strictly on recordedAt (not backdated effectiveAt), treats recordedFrom inclusively, treats recordedUntil exclusively, and filters conjunctively by sourceDocId.",
+      "authority": [
+        "PlanFi capability #773 AC-2 and slice #803",
+        "docs/operations.md#documents-advisors-and-audit-log"
+      ],
+      "assumptions": "Single backdated document-ref/backdated-deed with effectiveAt 2020-06-01 and sourceDocId closing-binder-2020 saved at current wall-clock UTC recordedAt.",
+      "units": "Gregorian YYYY-MM-DD effectiveAt and UTC RFC3339Nano recordedAt instants in half-open [recordedFrom, recordedUntil).",
+      "derivation": "Saving document-ref/backdated-deed records effectiveAt=\"2020-06-01\" at wall-clock recordedAt T. Querying recordedFrom=\"2020-01-01T00:00:00Z\" and recordedUntil=\"2020-12-31T00:00:00Z\" returns entries=[] because T is outside 2020 even though effectiveAt is 2020-06-01. Querying recordedFrom=T returns [rev 1] (inclusive lower bound), and querying recordedUntil=T returns entries=[] (exclusive upper bound).",
+      "setup": [
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2020-06-01",
+            "actorEntityId": "alex",
+            "sourceDocId": "closing-binder-2020",
+            "payload": {
+              "id": "backdated-deed",
+              "kind": "deed",
+              "title": "Backdated 2020 Closing Deed",
+              "uri": "file:///nonexistent/vault/deed-2020.pdf",
+              "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+              "effectiveDate": "2020-06-01",
+              "linkedRefs": []
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-log"],
+      "input": {
+        "targetRef": {"domain": "document-ref", "keyParts": ["backdated-deed"]},
+        "sourceDocId": "closing-binder-2020",
+        "recordedFrom": "2020-01-01T00:00:00Z",
+        "recordedUntil": "2020-12-31T00:00:00Z"
+      },
+      "cases": [
+        {
+          "id": "backdated-effective-at-excluded-by-2020-recorded-window",
+          "changes": {},
+          "expected": {
+            "/entries": []
+          },
+          "absent": [
+            "/nextCursor"
+          ]
+        },
+        {
+          "id": "backdated-effective-at-included-at-recorded-from-lower-bound",
+          "omit": ["/recordedFrom", "/recordedUntil"],
+          "changes": {},
+          "fromPrevious": {
+            "recordedFrom": "/recordedAt"
+          },
+          "expected": {
+            "/entries": [
+              {
+                "targetRef": {"domain": "document-ref", "keyParts": ["backdated-deed"]},
+                "revision": "1",
+                "status": "active",
+                "effectiveAt": "2020-06-01",
+                "actorEntityId": "alex",
+                "sourceDocId": "closing-binder-2020"
+              }
+            ]
+          }
+        },
+        {
+          "id": "recorded-until-exclusive-upper-bound",
+          "omit": ["/recordedFrom", "/recordedUntil"],
+          "changes": {},
+          "fromPrevious": {
+            "recordedUntil": "/recordedAt"
+          },
+          "expected": {
+            "/entries": []
+          },
+          "absent": [
+            "/nextCursor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document-provenance-uri-boundary",
+      "kind": "household_policy",
+      "edition": "PlanFi C2 portable local URI and SHA-256 metadata boundary policy (v1)",
+      "scope": "Verify ops save-document-ref accepts portable absolute file:/// URIs with 64-char lowercase hex SHA-256 digests and fails closed with invalid_input and RFC 6901 JSON Pointers on remote https:// URIs, path traversal segments, uppercase SHA-256 digests, and expiresOn before effectiveDate.",
+      "authority": [
+        "PlanFi capability #773 AC-1 and slice #803",
+        "docs/operations.md#documents-advisors-and-audit-log",
+        "docs/storage.md#c2-document-references-and-advisor-contacts-schema-v15"
+      ],
+      "assumptions": "Fresh temporary SQLite household receiving one DocumentRef write request with no filesystem access.",
+      "units": "Portable file:/// URI strings, 64-char lowercase hex SHA-256 strings, and Gregorian YYYY-MM-DD dates.",
+      "derivation": "Valid portable file:///demo/home-deed.pdf with 64 lowercase hex chars persists at revision \"1\". Remote scheme https:// and traversal segment .. fail at /payload/uri; uppercase hex fails at /payload/sha256; expiresOn earlier than effectiveDate fails at /payload/expiresOn.",
+      "command": ["ops", "save-document-ref"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "id": "home-deed-2026",
+          "kind": "deed",
+          "title": "Elm Street Home Recorded Deed",
+          "uri": "file:///demo/home-deed.pdf",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "effectiveDate": "2026-06-01",
+          "expiresOn": "2027-06-01",
+          "linkedRefs": []
+        }
+      },
+      "cases": [
+        {
+          "id": "portable-file-uri-and-sha256-accepted",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/revision": "1",
+            "/status": "active",
+            "/effectiveAt": "2026-06-01",
+            "/payload/id": "home-deed-2026",
+            "/payload/uri": "file:///demo/home-deed.pdf",
+            "/payload/sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        {
+          "id": "remote-https-uri-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/uri": "https://example.invalid/home-deed.pdf"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/uri"
+          }
+        },
+        {
+          "id": "path-traversal-file-uri-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/uri": "file:///demo/../secret.pdf"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/uri"
+          }
+        },
+        {
+          "id": "uppercase-sha256-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/sha256"
+          }
+        },
+        {
+          "id": "expiry-before-effective-date-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/expiresOn": "2026-05-31"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/expiresOn"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add the C2 document provenance, trusted advisor contacts, freshness check, and cross-domain audit-log decision conformance suite (`examples/financial-cases/groups/document-provenance-audit.json`), embedded runnable offline temporary-household walkthrough (`docs/walkthroughs/document-provenance.md`), `docs/operations.md` and `docs/storage.md` documentation covering C2 schema v15 compatibility, portable local `file:///` URI / SHA-256 metadata boundaries, and non-legal/non-tax-deadline limits, and `release-files.txt` manifest verification for capability `#773`.
+
+Calculation impact: Zero historical replay delta (`$0.00`) on existing forecasts, saved receipts, household reviews, Budget opening/closing cash (`$10.07`, known `$0.00`, and unknown), or prior conformance groups. This slice adds conformance coverage (inclusive expiry `2026-06-30` -> `2026-07-01` expired -> verified renewal, unverified-to-verified deed without filesystem I/O, missing 2025 Form 1040 vs. 2024, financial vs. medical POA scoping, Budget cash non-interference, cross-domain `audit-log` limit-1 pagination, tombstones, backdated `effectiveAt` vs. `[recordedFrom, recordedUntil)` filtering, failed-write immutability, local URI/SHA-256 boundary checks, and explicit `unsupported` vs. `insufficient_input` separation), offline docs/walkthroughs, and release-manifest registration for the strictly additive C2 capability. Companion website walkthrough updates in `holdequity/planfi-app` will be tracked in a linked follow-up issue once the CLI PR is opened.
