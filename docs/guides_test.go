@@ -211,6 +211,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(ownership, true) missing household-ownership")
 	}
 
+	exDocuments, err := Search("provenance", true)
+	if err != nil {
+		t.Fatalf("Search(provenance, true): %v", err)
+	}
+	if !hasTopic(exDocuments, "document-provenance") {
+		t.Fatalf("Search(provenance, true) missing document-provenance")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)

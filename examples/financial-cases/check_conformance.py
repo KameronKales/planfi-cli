@@ -96,10 +96,19 @@ def check(binary, work, group, case):
                 raise ValueError("Setup expected error mismatch: " + "; ".join(step_failures))
         if not expect_err:
             previous = step_res
+    for field, pointer in case.get("fromPrevious", {}).items():
+        request[field] = lookup(previous, keys(pointer))
     result = run_request(binary, work, group["command"], request, expect_error=bool(case.get("expect_error")))
     if not case["expected"]:
         raise ValueError("A supported case requires at least one expected result")
-    return check_expectations(case["expected"], result)
+    failures = check_expectations(case["expected"], result)
+    for pointer in case.get("absent", []):
+        try:
+            actual = lookup(result, keys(pointer))
+        except (IndexError, KeyError, TypeError):
+            continue
+        failures.append(f"{pointer}: expected field to be absent, got {actual!r}")
+    return failures
 
 
 def run(binary, suite, work):
