@@ -1,0 +1,993 @@
+{
+  "id": "check-paycheck-pace-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), IRS Rev. Proc. 2025-32, IRS Notice 2025-67, IRS Rev. Proc. 2025-19, SECURE 2.0 Act §§109 & 603, Pub. L. 119-21 §70103, Treas. Reg. §31.3402(g)-1(a)(7), and IRC §§223, 401(a)(17), 402(g), 414(v), 415(c), 1411, 3101(b)(2), 3102(f), and 6654.",
+  "scope": "Mid-year U.S. W-2 paycheck federal tax withholding drift, IRC §6654 safe harbor (including MFS $75,000 110% threshold and Section 31 withholding-only < $1,000 exception), Form W-4 Step 4(c) extra withholding, IRC §402(g)/§414(v)/§401(a)(17)/§415(c) 401(k) deferral pacing, non-true-up employer match forfeiture, 2026 SECURE 2.0 §109 super catch-up and §603 mandatory Roth catch-up above $150,000 prior-year employer FICA wages, IRC §223 / Form 8889 pro-rated and MFJ shared family HSA caps, Additional Medicare Tax (0.9%) drift and refundable credit, NIIT (3.8%), and fail-closed unsupported tax treatments.",
+  "authority": [
+    "IRS Rev. Proc. 2025-32 §2.06/§2.15/§2.29/§4.01 (2026 federal ordinary/LTCG tax brackets and standard/aged deductions), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "IRS Notice 2025-67 (2026 401(k) elective deferral $24,500, age-50+ catch-up $8,000, SECURE 2.0 §109 age 60-63 super catch-up $11,250, SECURE 2.0 §603 Roth catch-up prior-year FICA wage threshold $150,000, IRC §401(a)(17) $360,000 compensation cap, IRC §415(c) $72,000 annual additions), https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "SECURE 2.0 Act of 2022 (Pub. L. 117-328, Div. T) §§109 & 603 / IRC §414(v)(2)(E) & §414(v)(7) (age 60-63 super catch-up and mandatory Roth catch-up for prior-year FICA wages > $150,000), https://www.congress.gov/bill/117th-congress/house-bill/2617",
+    "IRS Rev. Proc. 2025-19 §2.01 & IRC §223(b)(2), (b)(3), (b)(5) & Form 8889 (2026 HSA limits: $4,400 self-only, $8,750 family, $1,000 age-55+ catch-up, monthly proration, and MFJ shared family cap with separate catch-ups), https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
+    "IRC §3101(b)(2) & §3102(f) & Form 8959 (0.9% Additional Medicare Tax thresholds: $200,000 single/HoH, $250,000 MFJ, $125,000 MFS; $200,000 per-employer withholding threshold and refundable overpayment credit), https://www.law.cornell.edu/uscode/text/26/3101",
+    "IRC §6654(d)(1)(B), (d)(1)(C)(i) & (e)(1) & Form 2210 (90% current-year, 100%/110% prior-year above $150,000 / $75,000 MFS AGI, and Section 31 withholding-only < $1,000 exception), https://www.law.cornell.edu/uscode/text/26/6654",
+    "IRC §1411 (3.8% Net Investment Income Tax above $200,000 single / $250,000 MFJ MAGI), https://www.law.cornell.edu/uscode/text/26/1411",
+    "Pub. L. 119-21 §70103 / IRC §151(d)(5)(C) (2025-2028 $6,000 enhanced senior deduction per eligible age-65+ filer with 6% MAGI phaseout above $75,000 single / $150,000 MFJ), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "Treas. Reg. §31.3402(g)-1(a)(7) & IRS Pub. 15 (22% flat supplemental wage withholding up to $1,000,000; 37% above $1,000,000), https://www.irs.gov/pub/irs-pdf/p15.pdf"
+  ],
+  "assumptions": "Synthetic 2026 U.S. W-2 households evaluated strictly in exact integer cents with half-away-from-zero tax/rate rounding, whole-cent floor for recommended 401(k)/HSA per-paycheck deferrals, and whole-cent ceiling for Form W-4 Step 4(c) extra withholding.",
+  "units": "Nominal USD formatted to exact cents; match rates in integer basis points; pay periods and ages in integers.",
+  "derivation": "Case A (Single age 38, 10 rem x $5,000, YTD gross $75,000 -> $125,000 annual, YTD WH $6,000 + 10x$400 = $10,000, priorYear filed $11,500 tax / $110,000 AGI, 401(k) YTD $18,500 + $1,500/pay, 100% up to 4% match hasTrueUp=false, HSA self_only 10 mo YTD emp $2,000 + er $500 + $100/pay): 401(k) caps at $24,500 on pay period 4 -> 4 periods x $200 = $800 remaining match vs 10 x $200 = $2,000 even-pace match -> $1,200.00 forfeited match, rec $600.00/pay (rem 0). HSA pro-rated cap floor($4,400*10/12) = $3,666.66, projected $3,500.00 ($166.66 unfilled), rec floor($1,166.66/10) = $116.66 (rem 6c). Taxable W-2 $125,000 - $24,500 - $3,000 = $97,500, std $16,100 -> $81,400 taxable -> $12,620.00 tax, $2,620.00 balance due; 90% = $11,358.00 < 100% prior $11,500.00 -> shortfall $1,358.00, W-4 Step 4(c) $135.80 safe harbor / $262.00 zero balance. Control A2 (hasTrueUp=true): forfeited match drops to $0.00; tax, safe harbor, and HSA remain identical. Case B (MFJ 2 earners: spouse-a age 56 8x$7,500.07 + $120k = $180,000.56, HSA family 12 mo YTD $3k emp/$1k er + $200/pay; spouse-b age 52 8x$7,500 + $120k = $180,000.00, HSA family 12 mo YTD $2.5k emp/$500 er + $250/pay; each WH $18k + 8x$1.2k = $27.6k; priorYear $58k tax / $320k AGI): 50/50 family HSA share $4,375 each; spouse-a cap $5,375 (+$1k catch-up) vs $5,600 proj -> $225.00 excess, $4,375 allowed emp ded, rec $171.87 (rem 4c); spouse-b cap $4,375 vs $5,000 proj -> $625.00 excess, $3,875 allowed emp ded, rec $171.87 (rem 4c). Medicare wages $175,625.56 + $176,125.00 = $351,750.56; employer AddMed WH $0 (each <$200k), MFJ AddMed 0.9% * $101,750.56 = $915.76. Ordinary taxable $351,750.56 - $32,200 = $319,550.56 -> ord tax $61,888.13 + $915.76 = $62,803.89 total, WH $55,200 -> balance due $7,603.89. 90% = $56,523.50 < 110% prior $63,800 -> shortfall $1,323.50, recommended earner spouse-a (higher gross by $0.56), W-4 $165.44 safe harbor / $950.49 zero balance. Case C (Single age 61 super catch-up $11,250, 6x$8,000 + $144k = $192,000, 401(k) YTD $22k + $2,291.67/pay -> $35,750): C1 prior FICA $150,000.01 -> mandatory Roth catch-up reclassifies $11,250, taxable W-2 $167,500, taxable $151,400 -> $28,934.00 tax; C2 prior FICA $150,000.00 -> pre-tax $35,750, taxable W-2 $156,250, taxable $140,150 -> $26,234.00 tax (exact $2,700.00 = 24% * $11,250 delta); C3 prior FICA $150,000.01 + planOffersRoth=false -> effectiveCatchupLimit $0, cap $24,500, tax $28,934.00 + warning mandatory_roth_catchup_plan_lacks_roth. Case D (Single age 40 mid-year job change: current 10x$6k + $60k YTD + $30k bonus auto 22% WH $6,600, WH $9k + 10x$900, 401(k) $8k + 10x$1k; prior $110k gross, $12k 401(k), $18k WH): combined 401(k) $30,000 -> $5,500.00 excess, remaining IRS room $4,500.00, rec $450.00/pay; combined gross $260,000, excluded 401(k) capped at $24,500 -> W-2 $235,500, taxable $219,400 -> ord tax $46,664.00 + AddMed 0.9% * $60,000 = $540.00 (employer WH $0) = $47,204.00; WH $42,600 >= 90% ($42,483.60) -> safeHarborMet=true (surplus $116.40), balance due $4,604.00, W-4 zero balance $460.40. Case E1/E2 (MFS age 42, $100k gross, $11,200 WH, priorYear $11k tax): taxable $83,900 -> $13,170.00 tax, 90% = $11,853.00; E1 prior AGI $75,000.01 -> 110% = $12,100 -> binding current_year_90, unmet, shortfall $653.00; E2 prior AGI $75,000.00 -> 100% = $11,000 -> binding prior_year_100, met, surplus $200.00. Case E3 (Single $56,100 gross -> $40k taxable -> $4,552.00 tax): WH $3,552.01 -> tax - WH = $999.99 < $1,000 -> met via below_1000_threshold ($0 shortfall); WH $3,552.00 -> tax - WH = $1,000.00 -> unmet, shortfall $0.01; adding $500 estimated tax still fails below_1000_threshold ($0.01 shortfall) because IRC §6654(e)(1) counts Section 31 withholding only. Case F (MFJ single earner age 65, spouseAge 65, remainingPayPeriods 0, YTD gross $240k, WH $38k, otherOrd $10k, LTCG $40k, otherNII $10k): AGI $290k -> std+aged $35,500, OBBBA senior $0 (phased out >$250k), ord taxable $214,500 -> ord tax $36,676.00, LTCG $6,000.00, NIIT 3.8% * $40,000 = $1,520.00, AddMed liability $0 ($240k <= $250k), employer AddMed WH 0.9% * $40k = $360.00 (refundable credit, net drift -$360.00), total tax $44,196.00, total WH $38,360.00, balance due $5,836.00, 90% = $39,776.40 -> shortfall $1,416.40, warning no_remaining_pay_periods_for_withholding. Unsupported check: requiredTaxTreatments=['state_tax'] fails closed with status='unsupported' and pointer '/requiredTaxTreatments/0'.",
+  "command": [
+    "ops",
+    "check-paycheck-pace"
+  ],
+  "input": {
+    "taxYear": 2026,
+    "filingStatus": "single",
+    "spouseAge": 65,
+    "earners": [
+      {
+        "id": "primary",
+        "age": 38,
+        "remainingPayPeriods": 10,
+        "grossPerPaycheck": {
+          "currency": "USD",
+          "amount": "5000.00"
+        },
+        "ytdGross": {
+          "currency": "USD",
+          "amount": "75000.00"
+        },
+        "ytdFederalWithholding": {
+          "currency": "USD",
+          "amount": "6000.00"
+        },
+        "currentFederalWithholdingPerPaycheck": {
+          "currency": "USD",
+          "amount": "400.00"
+        },
+        "k401": {
+          "ytdPreTaxDeferral": {
+            "currency": "USD",
+            "amount": "18500.00"
+          },
+          "currentPreTaxPerPaycheck": {
+            "currency": "USD",
+            "amount": "1500.00"
+          },
+          "employerMatch": {
+            "tiers": [
+              {
+                "matchRateBps": 10000,
+                "upToGrossPctBps": 400
+              }
+            ],
+            "hasTrueUp": false
+          }
+        },
+        "hsa": {
+          "coverage": "self_only",
+          "eligibleMonths": 10,
+          "ytdEmployee": {
+            "currency": "USD",
+            "amount": "2000.00"
+          },
+          "ytdEmployer": {
+            "currency": "USD",
+            "amount": "500.00"
+          },
+          "currentEmployeePerPaycheck": {
+            "currency": "USD",
+            "amount": "100.00"
+          }
+        }
+      }
+    ],
+    "otherOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "longTermCapitalGains": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "otherNetInvestmentIncome": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "estimatedTaxPaymentsMade": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "priorYear": {
+      "returnFiled": true,
+      "totalTax": {
+        "currency": "USD",
+        "amount": "11500.00"
+      },
+      "agi": {
+        "currency": "USD",
+        "amount": "110000.00"
+      }
+    },
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "case-a-early-401k-capout-hsa-proration-and-w4-safeharbor",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/taxYear": 2026,
+        "/filingStatus": "single",
+        "/rulesVersion": "2026.7",
+        "/federalTax/projectedGrossW2Wages/amount": "125000.00",
+        "/federalTax/projectedTaxableW2Wages/amount": "97500.00",
+        "/federalTax/projectedMedicareWages/amount": "122000.00",
+        "/federalTax/projectedAgi/amount": "97500.00",
+        "/federalTax/deductionMethod": "standard",
+        "/federalTax/standardPlusAgedDeduction/amount": "16100.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "81400.00",
+        "/federalTax/ordinaryIncomeTax/amount": "12620.00",
+        "/federalTax/projectedTotalFederalTax/amount": "12620.00",
+        "/federalTax/projectedTotalWithholding/amount": "10000.00",
+        "/federalTax/projectedBalanceDue/amount": "2620.00",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/currentYear90Target/amount": "11358.00",
+        "/safeHarbor/priorYearTarget/amount": "11500.00",
+        "/safeHarbor/priorYearPctBps": 10000,
+        "/safeHarbor/requiredAnnualPayment/amount": "11358.00",
+        "/safeHarbor/safeHarborShortfall/amount": "1358.00",
+        "/safeHarbor/recommendedW4AdjustmentEarnerId": "primary",
+        "/earners/0/recommendedW4AdjustmentEarner": true,
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "135.80",
+        "/earners/0/w4Step4cExtraPerPaycheckForZeroBalance/amount": "262.00",
+        "/earners/0/k401/totalElectiveLimit/amount": "24500.00",
+        "/earners/0/k401/irsCapOutPayPeriod": 4,
+        "/earners/0/k401/projectedRemainingEmployerMatch/amount": "800.00",
+        "/earners/0/k401/projectedForfeitedEmployerMatch/amount": "1200.00",
+        "/earners/0/k401/recommendedPerPaycheckToHitCap/amount": "600.00",
+        "/earners/0/k401/recommendedPerPaycheckRemainderCents": 0,
+        "/earners/0/k401/minimumPerPaycheckForFullMatch/amount": "200.00",
+        "/earners/0/hsa/effectiveCoverage": "self_only",
+        "/earners/0/hsa/effectiveMonths": 10,
+        "/earners/0/hsa/totalLimit/amount": "3666.66",
+        "/earners/0/hsa/projectedTotalContributions/amount": "3500.00",
+        "/earners/0/hsa/projectedUnfilledRoom/amount": "166.66",
+        "/earners/0/hsa/recommendedEmployeePerPaycheck/amount": "116.66",
+        "/earners/0/hsa/recommendedEmployeeRemainderCents": 6,
+        "/warnings/0/code": "early_401k_cap_out_match_forfeiture",
+        "/warnings/0/earnerId": "primary",
+        "/unsupportedElections": []
+      }
+    },
+    {
+      "id": "case-a2-true-up-control-zero-forfeiture",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners/0/k401/employerMatch/hasTrueUp": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTotalFederalTax/amount": "12620.00",
+        "/federalTax/projectedBalanceDue/amount": "2620.00",
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/safeHarborShortfall/amount": "1358.00",
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "135.80",
+        "/earners/0/w4Step4cExtraPerPaycheckForZeroBalance/amount": "262.00",
+        "/earners/0/k401/irsCapOutPayPeriod": 4,
+        "/earners/0/k401/projectedRemainingEmployerMatch/amount": "800.00",
+        "/earners/0/k401/projectedForfeitedEmployerMatch/amount": "0.00",
+        "/earners/0/hsa/totalLimit/amount": "3666.66",
+        "/earners/0/hsa/recommendedEmployeePerPaycheck/amount": "116.66",
+        "/earners/0/hsa/recommendedEmployeeRemainderCents": 6,
+        "/warnings": []
+      }
+    },
+    {
+      "id": "case-b-mfj-nonround-addmed-drift-and-shared-family-hsa",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "married_joint",
+        "/earners": [
+          {
+            "id": "spouse-a",
+            "age": 56,
+            "remainingPayPeriods": 8,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "7500.07"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "120000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "18000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "1200.00"
+            },
+            "hsa": {
+              "coverage": "family",
+              "eligibleMonths": 12,
+              "ytdEmployee": {
+                "currency": "USD",
+                "amount": "3000.00"
+              },
+              "ytdEmployer": {
+                "currency": "USD",
+                "amount": "1000.00"
+              },
+              "currentEmployeePerPaycheck": {
+                "currency": "USD",
+                "amount": "200.00"
+              }
+            }
+          },
+          {
+            "id": "spouse-b",
+            "age": 52,
+            "remainingPayPeriods": 8,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "7500.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "120000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "18000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "1200.00"
+            },
+            "hsa": {
+              "coverage": "family",
+              "eligibleMonths": 12,
+              "ytdEmployee": {
+                "currency": "USD",
+                "amount": "2500.00"
+              },
+              "ytdEmployer": {
+                "currency": "USD",
+                "amount": "500.00"
+              },
+              "currentEmployeePerPaycheck": {
+                "currency": "USD",
+                "amount": "250.00"
+              }
+            }
+          }
+        ],
+        "/priorYear": {
+          "returnFiled": true,
+          "totalTax": {
+            "currency": "USD",
+            "amount": "58000.00"
+          },
+          "agi": {
+            "currency": "USD",
+            "amount": "320000.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedGrossW2Wages/amount": "360000.56",
+        "/federalTax/projectedTaxableW2Wages/amount": "351750.56",
+        "/federalTax/projectedMedicareWages/amount": "351750.56",
+        "/federalTax/standardPlusAgedDeduction/amount": "32200.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "319550.56",
+        "/federalTax/ordinaryIncomeTax/amount": "61888.13",
+        "/federalTax/additionalMedicareTax/amount": "915.76",
+        "/federalTax/projectedTotalFederalTax/amount": "62803.89",
+        "/federalTax/projectedIncomeTaxWithholding/amount": "55200.00",
+        "/federalTax/projectedAdditionalMedicareWithholding/amount": "0.00",
+        "/federalTax/projectedBalanceDue/amount": "7603.89",
+        "/federalTax/netAdditionalMedicareDrift/amount": "915.76",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/currentYear90Target/amount": "56523.50",
+        "/safeHarbor/priorYearTarget/amount": "63800.00",
+        "/safeHarbor/priorYearPctBps": 11000,
+        "/safeHarbor/safeHarborShortfall/amount": "1323.50",
+        "/safeHarbor/recommendedW4AdjustmentEarnerId": "spouse-a",
+        "/earners/0/id": "spouse-a",
+        "/earners/0/projectedMedicareWages/amount": "175625.56",
+        "/earners/0/recommendedW4AdjustmentEarner": true,
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "165.44",
+        "/earners/0/w4Step4cExtraPerPaycheckForZeroBalance/amount": "950.49",
+        "/earners/0/hsa/baseLimit/amount": "4375.00",
+        "/earners/0/hsa/catchupLimit/amount": "1000.00",
+        "/earners/0/hsa/totalLimit/amount": "5375.00",
+        "/earners/0/hsa/projectedTotalContributions/amount": "5600.00",
+        "/earners/0/hsa/allowedEmployeeDeduction/amount": "4375.00",
+        "/earners/0/hsa/projectedExcessContribution/amount": "225.00",
+        "/earners/0/hsa/recommendedEmployeePerPaycheck/amount": "171.87",
+        "/earners/0/hsa/recommendedEmployeeRemainderCents": 4,
+        "/earners/1/id": "spouse-b",
+        "/earners/1/projectedMedicareWages/amount": "176125.00",
+        "/earners/1/recommendedW4AdjustmentEarner": false,
+        "/earners/1/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "0.00",
+        "/earners/1/w4Step4cExtraPerPaycheckForZeroBalance/amount": "0.00",
+        "/earners/1/hsa/baseLimit/amount": "4375.00",
+        "/earners/1/hsa/catchupLimit/amount": "0.00",
+        "/earners/1/hsa/totalLimit/amount": "4375.00",
+        "/earners/1/hsa/projectedTotalContributions/amount": "5000.00",
+        "/earners/1/hsa/allowedEmployeeDeduction/amount": "3875.00",
+        "/earners/1/hsa/projectedExcessContribution/amount": "625.00",
+        "/earners/1/hsa/recommendedEmployeePerPaycheck/amount": "171.87",
+        "/earners/1/hsa/recommendedEmployeeRemainderCents": 4,
+        "/householdHsa/sharedFamilyCapApplied": true,
+        "/householdHsa/combinedLimit/amount": "9750.00",
+        "/householdHsa/combinedProjectedContributions/amount": "10600.00",
+        "/householdHsa/combinedExcessContributions/amount": "850.00"
+      }
+    },
+    {
+      "id": "case-c1-secure20-section603-mandatory-roth-super-catchup",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 61,
+            "remainingPayPeriods": 6,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "8000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "144000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "k401": {
+              "ytdPreTaxDeferral": {
+                "currency": "USD",
+                "amount": "22000.00"
+              },
+              "currentPreTaxPerPaycheck": {
+                "currency": "USD",
+                "amount": "2291.67"
+              },
+              "priorYearEmployerFicaWages": {
+                "currency": "USD",
+                "amount": "150000.01"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTaxableW2Wages/amount": "167500.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "151400.00",
+        "/federalTax/projectedTotalFederalTax/amount": "28934.00",
+        "/earners/0/k401/baseLimit/amount": "24500.00",
+        "/earners/0/k401/catchupLimit/amount": "11250.00",
+        "/earners/0/k401/effectiveCatchupLimit/amount": "11250.00",
+        "/earners/0/k401/totalElectiveLimit/amount": "35750.00",
+        "/earners/0/k401/mandatoryRothCatchup": true,
+        "/earners/0/k401/reclassifiedToRothCatchup/amount": "11250.00",
+        "/earners/0/k401/projectedCombinedPreTaxDeferrals/amount": "24500.00",
+        "/earners/0/k401/projectedCombinedRothDeferrals/amount": "11250.00",
+        "/warnings/0/code": "mandatory_roth_catchup_reclassification"
+      }
+    },
+    {
+      "id": "case-c2-secure20-section603-threshold-boundary-pretax-control",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 61,
+            "remainingPayPeriods": 6,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "8000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "144000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "k401": {
+              "ytdPreTaxDeferral": {
+                "currency": "USD",
+                "amount": "22000.00"
+              },
+              "currentPreTaxPerPaycheck": {
+                "currency": "USD",
+                "amount": "2291.67"
+              },
+              "priorYearEmployerFicaWages": {
+                "currency": "USD",
+                "amount": "150000.00"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTaxableW2Wages/amount": "156250.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "140150.00",
+        "/federalTax/projectedTotalFederalTax/amount": "26234.00",
+        "/earners/0/k401/totalElectiveLimit/amount": "35750.00",
+        "/earners/0/k401/mandatoryRothCatchup": false,
+        "/earners/0/k401/reclassifiedToRothCatchup/amount": "0.00",
+        "/earners/0/k401/projectedCombinedPreTaxDeferrals/amount": "35750.00",
+        "/earners/0/k401/projectedCombinedRothDeferrals/amount": "0.00",
+        "/warnings": []
+      }
+    },
+    {
+      "id": "case-c3-secure20-section603-plan-lacks-roth-cap-drop",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 61,
+            "remainingPayPeriods": 6,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "8000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "144000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "20000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "k401": {
+              "ytdPreTaxDeferral": {
+                "currency": "USD",
+                "amount": "22000.00"
+              },
+              "currentPreTaxPerPaycheck": {
+                "currency": "USD",
+                "amount": "2291.67"
+              },
+              "priorYearEmployerFicaWages": {
+                "currency": "USD",
+                "amount": "150000.01"
+              },
+              "planOffersRoth": false
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTaxableW2Wages/amount": "167500.00",
+        "/federalTax/projectedTotalFederalTax/amount": "28934.00",
+        "/earners/0/k401/baseLimit/amount": "24500.00",
+        "/earners/0/k401/catchupLimit/amount": "11250.00",
+        "/earners/0/k401/effectiveCatchupLimit/amount": "0.00",
+        "/earners/0/k401/totalElectiveLimit/amount": "24500.00",
+        "/earners/0/k401/mandatoryRothCatchup": true,
+        "/earners/0/k401/projectedCombinedDeferrals/amount": "24500.00",
+        "/warnings/0/code": "mandatory_roth_catchup_plan_lacks_roth"
+      }
+    },
+    {
+      "id": "case-d-midyear-job-change-402g-excess-supplemental-and-addmed",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 40,
+            "remainingPayPeriods": 10,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "60000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "9000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "900.00"
+            },
+            "expectedSupplementalPay": {
+              "currency": "USD",
+              "amount": "30000.00"
+            },
+            "k401": {
+              "ytdPreTaxDeferral": {
+                "currency": "USD",
+                "amount": "8000.00"
+              },
+              "currentPreTaxPerPaycheck": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            },
+            "priorEmployer": {
+              "ytdGross": {
+                "currency": "USD",
+                "amount": "110000.00"
+              },
+              "ytdPreTax401k": {
+                "currency": "USD",
+                "amount": "12000.00"
+              },
+              "ytdFederalWithholding": {
+                "currency": "USD",
+                "amount": "18000.00"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedGrossW2Wages/amount": "260000.00",
+        "/federalTax/projectedTaxableW2Wages/amount": "235500.00",
+        "/federalTax/projectedMedicareWages/amount": "260000.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "219400.00",
+        "/federalTax/ordinaryIncomeTax/amount": "46664.00",
+        "/federalTax/additionalMedicareTax/amount": "540.00",
+        "/federalTax/projectedTotalFederalTax/amount": "47204.00",
+        "/federalTax/projectedIncomeTaxWithholding/amount": "42600.00",
+        "/federalTax/projectedAdditionalMedicareWithholding/amount": "0.00",
+        "/federalTax/projectedTotalWithholding/amount": "42600.00",
+        "/federalTax/projectedBalanceDue/amount": "4604.00",
+        "/federalTax/netAdditionalMedicareDrift/amount": "540.00",
+        "/safeHarbor/safeHarborMet": true,
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/currentYear90Target/amount": "42483.60",
+        "/safeHarbor/safeHarborShortfall/amount": "0.00",
+        "/safeHarbor/safeHarborSurplus/amount": "116.40",
+        "/earners/0/projectedSupplementalWithholding/amount": "6600.00",
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "0.00",
+        "/earners/0/w4Step4cExtraPerPaycheckForZeroBalance/amount": "460.40",
+        "/earners/0/k401/projectedCombinedDeferrals/amount": "30000.00",
+        "/earners/0/k401/projectedExcessDeferral/amount": "5500.00",
+        "/earners/0/k401/remainingIrsRoom/amount": "4500.00",
+        "/earners/0/k401/recommendedPerPaycheckToHitCap/amount": "450.00",
+        "/warnings/0/code": "projected_402g_excess_deferral"
+      }
+    },
+    {
+      "id": "case-e1-mfs-75000-01-high-income-110pct-boundary",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "married_separate",
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 42,
+            "remainingPayPeriods": 10,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "4000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "60000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "7200.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "400.00"
+            }
+          }
+        ],
+        "/priorYear": {
+          "returnFiled": true,
+          "totalTax": {
+            "currency": "USD",
+            "amount": "11000.00"
+          },
+          "agi": {
+            "currency": "USD",
+            "amount": "75000.01"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/ordinaryTaxableIncome/amount": "83900.00",
+        "/federalTax/projectedTotalFederalTax/amount": "13170.00",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/currentYear90Target/amount": "11853.00",
+        "/safeHarbor/priorYearHighIncomeThreshold/amount": "75000.00",
+        "/safeHarbor/priorYearPctBps": 11000,
+        "/safeHarbor/priorYearTarget/amount": "12100.00",
+        "/safeHarbor/safeHarborShortfall/amount": "653.00",
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "65.30"
+      }
+    },
+    {
+      "id": "case-e2-mfs-75000-00-prior-year-100pct-control",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "married_separate",
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 42,
+            "remainingPayPeriods": 10,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "4000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "60000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "7200.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "400.00"
+            }
+          }
+        ],
+        "/priorYear": {
+          "returnFiled": true,
+          "totalTax": {
+            "currency": "USD",
+            "amount": "11000.00"
+          },
+          "agi": {
+            "currency": "USD",
+            "amount": "75000.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTotalFederalTax/amount": "13170.00",
+        "/safeHarbor/safeHarborMet": true,
+        "/safeHarbor/bindingMethod": "prior_year_100",
+        "/safeHarbor/priorYearHighIncomeThreshold/amount": "75000.00",
+        "/safeHarbor/priorYearPctBps": 10000,
+        "/safeHarbor/priorYearTarget/amount": "11000.00",
+        "/safeHarbor/safeHarborShortfall/amount": "0.00",
+        "/safeHarbor/safeHarborSurplus/amount": "200.00"
+      }
+    },
+    {
+      "id": "case-e3-below-1000-threshold-met-999-99",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 35,
+            "remainingPayPeriods": 1,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "56100.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "3552.01"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/ordinaryTaxableIncome/amount": "40000.00",
+        "/federalTax/projectedTotalFederalTax/amount": "4552.00",
+        "/safeHarbor/safeHarborMet": true,
+        "/safeHarbor/bindingMethod": "below_1000_threshold",
+        "/safeHarbor/taxMinusWithholding/amount": "999.99",
+        "/safeHarbor/safeHarborShortfall/amount": "0.00",
+        "/safeHarbor/extraWithholdingNeededForSafeHarbor/amount": "0.00"
+      }
+    },
+    {
+      "id": "case-e3-below-1000-threshold-unmet-1000-00-one-cent-gap",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 35,
+            "remainingPayPeriods": 1,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "56100.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "3552.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTotalFederalTax/amount": "4552.00",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "below_1000_threshold",
+        "/safeHarbor/taxMinusWithholding/amount": "1000.00",
+        "/safeHarbor/safeHarborShortfall/amount": "0.01",
+        "/safeHarbor/extraWithholdingNeededForSafeHarbor/amount": "0.01",
+        "/earners/0/w4Step4cExtraPerPaycheckForSafeHarbor/amount": "0.01"
+      }
+    },
+    {
+      "id": "case-e3-estimated-tax-excluded-from-below-1000-rule",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 35,
+            "remainingPayPeriods": 1,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "56100.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "3552.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "/estimatedTaxPaymentsMade/amount": "500.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedTotalFederalTax/amount": "4552.00",
+        "/federalTax/estimatedTaxPaymentsMade/amount": "500.00",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "below_1000_threshold",
+        "/safeHarbor/taxMinusWithholding/amount": "1000.00",
+        "/safeHarbor/safeHarborShortfall/amount": "0.01",
+        "/safeHarbor/extraWithholdingNeededForSafeHarbor/amount": "0.01"
+      }
+    },
+    {
+      "id": "case-f-mfj-seniors-ltcg-niit-refundable-addmed-and-year-end",
+      "omit": [
+        "/estimatedTaxPaymentsMade",
+        "/priorYear",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "married_joint",
+        "/spouseAge": 65,
+        "/otherOrdinaryIncome/amount": "10000.00",
+        "/longTermCapitalGains/amount": "40000.00",
+        "/otherNetInvestmentIncome/amount": "10000.00",
+        "/earners": [
+          {
+            "id": "primary",
+            "age": 65,
+            "remainingPayPeriods": 0,
+            "grossPerPaycheck": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "ytdGross": {
+              "currency": "USD",
+              "amount": "240000.00"
+            },
+            "ytdFederalWithholding": {
+              "currency": "USD",
+              "amount": "38000.00"
+            },
+            "currentFederalWithholdingPerPaycheck": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/federalTax/projectedAgi/amount": "290000.00",
+        "/federalTax/deductionMethod": "standard",
+        "/federalTax/standardPlusAgedDeduction/amount": "35500.00",
+        "/federalTax/seniorEnhancedDeduction/amount": "0.00",
+        "/federalTax/totalDeductionApplied/amount": "35500.00",
+        "/federalTax/ordinaryTaxableIncome/amount": "214500.00",
+        "/federalTax/ltcgTaxableIncome/amount": "40000.00",
+        "/federalTax/ordinaryIncomeTax/amount": "36676.00",
+        "/federalTax/ltcgTax/amount": "6000.00",
+        "/federalTax/niitTax/amount": "1520.00",
+        "/federalTax/additionalMedicareTax/amount": "0.00",
+        "/federalTax/projectedTotalFederalTax/amount": "44196.00",
+        "/federalTax/projectedIncomeTaxWithholding/amount": "38000.00",
+        "/federalTax/projectedAdditionalMedicareWithholding/amount": "360.00",
+        "/federalTax/projectedTotalWithholding/amount": "38360.00",
+        "/federalTax/projectedBalanceDue/amount": "5836.00",
+        "/federalTax/netAdditionalMedicareDrift/amount": "-360.00",
+        "/safeHarbor/safeHarborMet": false,
+        "/safeHarbor/bindingMethod": "current_year_90",
+        "/safeHarbor/currentYear90Target/amount": "39776.40",
+        "/safeHarbor/safeHarborShortfall/amount": "1416.40",
+        "/safeHarbor/recommendedW4AdjustmentEarnerId": "",
+        "/earners/0/recommendedW4AdjustmentEarner": false,
+        "/warnings/0/code": "no_remaining_pay_periods_for_withholding"
+      }
+    },
+    {
+      "id": "unsupported-state-tax-treatment",
+      "omit": [
+        "/spouseAge",
+        "/otherOrdinaryIncome",
+        "/longTermCapitalGains",
+        "/otherNetInvestmentIncome",
+        "/estimatedTaxPaymentsMade"
+      ],
+      "changes": {
+        "/requiredTaxTreatments": [
+          "state_tax"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/taxYear": 2026,
+        "/filingStatus": "single",
+        "/rulesVersion": "2026.7",
+        "/warnings": [],
+        "/unsupportedElections/0/code": "state_tax",
+        "/unsupportedElections/0/pointer": "/requiredTaxTreatments/0"
+      }
+    }
+  ]
+}

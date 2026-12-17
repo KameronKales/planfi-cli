@@ -599,3 +599,76 @@ EOF
 ```
 
 On this synthetic household, `opportunities[]` returns six urgency-ranked items: (1) `cash_calendar:breach:2026-06-20` (`$99.99` overdraft gap, rank 1), (2) `rmd_qcd:rmd:2026:juniper-ira` (`$10,000.00` RMD due `2026-12-31`, rank 2), (3) `bill_variance:missing:gym:2026-06-10` (`$49.99` past-due bill, rank 3), (4) `tax_loss_harvesting:lot:taxable-main:lot-clean` (`$500.00` clean `VTI` loss, rank 4) ahead of (5) `tax_loss_harvesting:lot:taxable-main:lot-wash` (`$1,000.00` `QQQ` loss flagged with `ira_permanent_disallowance_risk`, rank 4), and (6) `debt_payoff:avalanche` (`$15,171.06` lifetime nominal interest savings, rank 5). Meanwhile `mortgage_refinance` reports `status: "ready"`, `opportunityCount: 0`, and `headlineMetric: -$8,719.06` because extending the loan from 240 to 360 months at `5.95%` with `$8,000.00` upfront costs lowers monthly payments yet reduces 36-month net worth. [Household review summary](review.md#read-the-result)
+
+## Check mid-year paycheck tax withholding and 401(k)/HSA pace
+
+Run `planfi ops sample check-paycheck-pace | planfi --json ops check-paycheck-pace` or call `planning.CheckPaycheckPace(ctx, req)` to check mid-year U.S. W-2 federal withholding drift, IRC §6654 safe harbor, Form W-4 Step 4(c) per-paycheck adjustments, 401(k) deferral and employer-match cap-out pacing, and IRC §223 HSA contribution pacing completely offline without opening or creating `--db` (`domain: "forecast"`, `householdAccess: "read"`).
+
+Supply `filingStatus` (`single`, `married_joint`, `married_separate`, or `head_of_household`), `earners[]` (1 earner for single/MFS/HoH, 1–2 earners for `married_joint`, each with unique nonblank `id`, `age`, `remainingPayPeriods` in `0..53`, `grossPerPaycheck`, `ytdGross`, `ytdFederalWithholding`, and `currentFederalWithholdingPerPaycheck`), and optional `taxYear` (defaults to `2026`). Per-earner optional inputs cover supplemental pay/withholding (`ytdSupplementalPay`, `expectedSupplementalPay`, `expectedSupplementalWithholding`), pre-tax Section 125 deductions (`ytdPreTaxSection125`, `preTaxSection125PerPaycheck`), `k401` (pre-tax/Roth YTD & per-paycheck elections, `priorYearEmployerFicaWages`, `planOffersRoth`, and tiered `employerMatch` with `hasTrueUp`), `hsa` (`coverage`, `eligibleMonths`, `lastMonthRule`, employee/employer YTD & per-paycheck amounts), and `priorEmployer` mid-year job-change totals. Household-level optional inputs cover `spouseAge` (single-earner MFJ senior deduction), `primarySpouseHsaFamilyShare`, other income/deductions/credits/estimated payments, `priorYear` (`returnFiled`, `totalTax`, `agi`), and fail-closed `requiredTaxTreatments[]`.
+
+Each `complete` response returns `rulesVersion: "2026.7"`, `federalTax` (projected W-2 taxable wages, Medicare wages, AGI, standard/aged/OBBBA senior/itemized deductions with IRC §68 reduction, ordinary/LTCG/NIIT/Additional Medicare taxes, creditable income & employer Additional Medicare withholding, balance due, and signed `netAdditionalMedicareDrift`), `safeHarbor` (`safeHarborMet`, `bindingMethod`, 90% current-year and 100%/110% prior-year targets including the MFS `$75,000.00` high-income threshold, Section 31 withholding-only `taxMinusWithholding`, exact shortfall/surplus, and `recommendedW4AdjustmentEarnerId`), per-earner `earners[]` (exact-ceiling `w4Step4cExtraPerPaycheckForSafeHarbor` and `w4Step4cExtraPerPaycheckForZeroBalance`, plus `k401` and `hsa` exact-floor pace recommendations and remainder cents), optional `householdHsa`, deterministically sorted `warnings[]`, `assumptions[]`, and all six always-disclosed `exclusions[]` (`state_tax`, `amt`, `self_employment_tax`, `foreign_earned_income`, `non_calendar_payroll_year`, `hsa_mid_year_coverage_change`).
+
+Declared `requiredTaxTreatments[]` fail closed with `ok: true`, `status: "unsupported"`, omitted numeric summaries, and structured `unsupportedElections[]` carrying exact RFC 6901 pointers. Structural or domain violations (unknown fields, unsupported `taxYear`, negative USD, invalid `filingStatus`, duplicate earner IDs, `spouseAge` on non-MFJ or 2-earner requests, or `primarySpouseHsaFamilyShare` above the shared cap) exit `1` with `invalid_input` and an exact `error.pointer`.
+
+```sh
+planfi --json ops schema -compact check-paycheck-pace
+planfi ops sample check-paycheck-pace | planfi --json ops check-paycheck-pace
+```
+
+On the bundled single-earner sample (age `38`, `10` remaining paychecks × `$5,000.00`, `$75,000.00` YTD gross, `$6,000.00` YTD + `$400.00`/paycheck withholding, prior-year `$11,500.00` tax / `$110,000.00` AGI, 401(k) `$18,500.00` YTD + `$1,500.00`/paycheck with 100% match up to 4% and `hasTrueUp: false`, self-only HSA for `10` months with `$2,000.00` employee / `$500.00` employer YTD and `$100.00`/paycheck):
+
+- **401(k) pace:** Caps at `$24,500.00` on remaining pay period `4` (`irsCapOutPayPeriod: 4`), earning `$800.00` remaining match instead of `$2,000.00` at an even `$600.00`/paycheck pace — flagging **`projectedForfeitedEmployerMatch: "1200.00"`** (`early_401k_cap_out_match_forfeiture`). Flipping `hasTrueUp` to `true` drops forfeited match to `$0.00` while leaving tax, safe harbor, and HSA identical.
+- **HSA pace:** Pro-rated 10-month cap is `$3,666.66` (`floor($4,400 × 10 / 12)`), leaving `$166.66` unfilled room at `$3,500.00` projected (`recommendedEmployeePerPaycheck: "116.66"`, `recommendedEmployeeRemainderCents: 6`).
+- **Federal tax & W-4 Step 4(c):** Taxable income `$81,400.00` → `$12,620.00` federal tax vs. `$10,000.00` projected withholding (`$2,620.00` balance due). Binding safe harbor is 90% current year (`$11,358.00` < 100% prior year `$11,500.00`), leaving a `$1,358.00` shortfall: **`$135.80`/paycheck** for safe harbor or **`$262.00`/paycheck** for `$0.00` balance due.
+
+Check a two-earner married-joint couple with non-round pay (`$7,500.07`/paycheck), shared family HSA (`$8,750.00` split `$4,375.00` each + separate `$1,000.00` age-55+ catch-up on `spouse-a`), and `$915.76` Additional Medicare Tax drift directly via stdin:
+
+```sh
+planfi --json ops check-paycheck-pace <<'EOF'
+{
+  "taxYear": 2026,
+  "filingStatus": "married_joint",
+  "earners": [
+    {
+      "id": "spouse-a",
+      "age": 56,
+      "remainingPayPeriods": 8,
+      "grossPerPaycheck": {"currency": "USD", "amount": "7500.07"},
+      "ytdGross": {"currency": "USD", "amount": "120000.00"},
+      "ytdFederalWithholding": {"currency": "USD", "amount": "18000.00"},
+      "currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "1200.00"},
+      "hsa": {
+        "coverage": "family",
+        "eligibleMonths": 12,
+        "ytdEmployee": {"currency": "USD", "amount": "3000.00"},
+        "ytdEmployer": {"currency": "USD", "amount": "1000.00"},
+        "currentEmployeePerPaycheck": {"currency": "USD", "amount": "200.00"}
+      }
+    },
+    {
+      "id": "spouse-b",
+      "age": 52,
+      "remainingPayPeriods": 8,
+      "grossPerPaycheck": {"currency": "USD", "amount": "7500.00"},
+      "ytdGross": {"currency": "USD", "amount": "120000.00"},
+      "ytdFederalWithholding": {"currency": "USD", "amount": "18000.00"},
+      "currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "1200.00"},
+      "hsa": {
+        "coverage": "family",
+        "eligibleMonths": 12,
+        "ytdEmployee": {"currency": "USD", "amount": "2500.00"},
+        "ytdEmployer": {"currency": "USD", "amount": "500.00"},
+        "currentEmployeePerPaycheck": {"currency": "USD", "amount": "250.00"}
+      }
+    }
+  ],
+  "priorYear": {
+    "returnFiled": true,
+    "totalTax": {"currency": "USD", "amount": "58000.00"},
+    "agi": {"currency": "USD", "amount": "320000.00"}
+  }
+}
+EOF
+```
+
+Because each spouse earns under `$200,000.00` individually, employers withhold `$0.00` Additional Medicare Tax even though combined Medicare wages (`$351,750.56`) exceed the `$250,000.00` MFJ threshold by `$101,750.56` (`$915.76` liability). Total federal tax is `$62,803.89` (`$61,888.13` ordinary + `$915.76` Additional Medicare) against `$55,200.00` withholding (`$7,603.89` balance due, `$1,323.50` safe-harbor shortfall against 90% `$56,523.50`), recommending `spouse-a` add `$165.44`/paycheck for safe harbor or `$950.49`/paycheck for `$0.00` balance due while cutting both spouses' HSA payroll contributions to `$171.87`/paycheck (`4` cents remainder) to eliminate `$225.00` and `$625.00` projected HSA excesses. Run `./planfi guide example check-paycheck-pace` for additional SECURE 2.0 §603, mid-year job-change, and year-end examples. [Paycheck pacing statutory rules](invest-roth-workplace.md#check-mid-year-401k-hsa-and-federal-withholding-pace) · [CLI walkthrough](walkthroughs/check-paycheck-pace.md)

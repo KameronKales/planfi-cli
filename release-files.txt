@@ -1198,6 +1198,8 @@ planning/paycheck_pace_hsa_test.go
 cli/ops_paycheck_pace.go
 cli/ops_paycheck_pace_schema.go
 cli/ops_paycheck_pace_test.go
+docs/walkthroughs/check-paycheck-pace.md
+examples/financial-cases/groups/check-paycheck-pace.json
 planning/asset_ref.go
 planning/asset_ref_test.go
 planning/ownership_types.go
