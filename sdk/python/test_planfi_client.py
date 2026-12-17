@@ -260,12 +260,15 @@ def main() -> None:
                 assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, op_name  # type: ignore[attr-defined]
                 assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, op_name  # type: ignore[attr-defined]
 
-        # 4b. Generate bundled Python TypedDict declarations via `-all` and `-domain quotes`.
+        # 4b. Generate bundled Python TypedDict declarations via `-all`, `-domain quotes`, and `-domain ownership`.
         full_catalog = {op["name"] for op in client.catalog()}
         quotes_catalog = {op["name"] for op in client.catalog(domain="quotes")}
+        ownership_catalog = {op["name"] for op in client.catalog(domain="ownership")}
+        assert len(ownership_catalog) == 13, ownership_catalog
         for label, extra_args, expected_names in [
             ("all.py", ["-all"], full_catalog),
             ("quotes.py", ["-domain", "quotes"], quotes_catalog),
+            ("ownership.py", ["-domain", "ownership"], ownership_catalog),
         ]:
             proc = subprocess.run(
                 [str(binary), "--db", str(unused_db), "ops", "python", *extra_args],
@@ -289,8 +292,11 @@ def main() -> None:
             }.issubset(ns), label
             assert ns["ErrorDetail"].__required_keys__ == frozenset({"code", "message"}), label  # type: ignore[attr-defined]
             assert ns["ErrorDetail"].__optional_keys__ == frozenset({"path", "pointer", "source", "line", "column"}), label  # type: ignore[attr-defined]
-            assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), label  # type: ignore[attr-defined]
-            assert ns["ListQuotesRequest"].__required_keys__ == frozenset(), label  # type: ignore[attr-defined]
+            if label != "ownership.py":
+                assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), label  # type: ignore[attr-defined]
+                assert ns["ListQuotesRequest"].__required_keys__ == frozenset(), label  # type: ignore[attr-defined]
+            else:
+                assert {"SaveOwnershipEdgeRequest", "AuditOwnershipResult"}.issubset(ns), label
             op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
             assert set(op_hints.keys()) == expected_names, (label, set(op_hints.keys()) ^ expected_names)
             assert ns["OperationMap"].__required_keys__ == frozenset(expected_names), label  # type: ignore[attr-defined]
@@ -306,6 +312,156 @@ def main() -> None:
             else:
                 assert "Plan" not in ns and "CurrencyAmount" not in ns, label
         assert not unused_db.exists(), "ops python must not create household database"
+
+        # 5. Ownership CRUD, audit, and error-envelope parity on synthetic household fixture.
+        own_db = Path(work) / "ownership-test.sqlite"
+        own_client = PlanFiClient(binary=binary, db=own_db)
+        own_client.call("save-real-estate-property", {
+            "property": {
+                "id": "home",
+                "name": "Elm Street Home",
+                "kind": "primary_residence",
+                "owner": "Alex & Ren",
+                "purchaseDate": "2020-05-01",
+                "purchasePrice": usd("550000.00"),
+                "primaryResidenceStartDate": "2020-05-01",
+                "primaryResidenceEndDate": "2026-06-01",
+            }
+        })
+        for ent in [
+            {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+            {"id": "ren", "kind": "person", "displayName": "Ren Rivera"},
+            {"id": "jo", "kind": "person", "displayName": "Jo Rivera"},
+            {"id": "elm", "kind": "trust", "displayName": "Elm Family Revocable Trust"},
+        ]:
+            saved_ent = own_client.call("save-household-entity", {"effectiveAt": "2026-06-01", "payload": ent})
+            assert saved_ent["revision"] == "1" and saved_ent["status"] == "active", saved_ent
+
+        listed_ents = own_client.call("list-household-entities", {})
+        assert [e["payload"]["id"] for e in listed_ents] == ["alex", "elm", "jo", "ren"]
+        got_alex = own_client.call("get-household-entity", {"id": "alex"})
+        assert got_alex["payload"]["displayName"] == "Alex Rivera"
+
+        inst = own_client.call("save-estate-instrument", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "elm-trust",
+                "kind": "revocable_trust",
+                "subjectRefs": ["entity:elm"],
+                "appointments": [
+                    {"role": "grantor", "entityRef": "entity:alex", "priority": 1},
+                    {"role": "grantor", "entityRef": "entity:ren", "priority": 1},
+                    {"role": "trustee", "entityRef": "entity:alex", "priority": 1},
+                    {"role": "trustee", "entityRef": "entity:ren", "priority": 1},
+                    {"role": "successor_trustee", "entityRef": "entity:jo", "priority": 2},
+                ],
+            },
+        })
+        assert inst["revision"] == "1"
+        assert own_client.call("get-estate-instrument", {"id": "elm-trust"})["payload"]["id"] == "elm-trust"
+        assert len(own_client.call("list-estate-instruments", {})) == 1
+
+        edge1 = own_client.call("save-ownership-edge", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "assetRef": "property:home",
+                "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                "fundingStatus": "pending",
+                "owners": [{"entityRef": "entity:alex", "bps": 5000}, {"entityRef": "entity:ren", "bps": 5000}],
+                "beneficiaries": {"applicability": "not_applicable"},
+                "transferEvidence": "survivorship",
+                "verifiedAsOf": "2026-06-01",
+            },
+        })
+        assert edge1["revision"] == "1"
+        assert own_client.call("get-ownership-edge", {"assetRef": "property:home"})["revision"] == "1"
+        assert len(own_client.call("list-ownership-edges", {})) == 1
+
+        audit1 = own_client.call("audit-ownership", {})
+        assert audit1 == {
+            "complete": True,
+            "assetsReviewed": 1,
+            "findings": [{"ref": "property:home", "code": "pending_trust_retitling", "path": "/currentTitling"}],
+        }, audit1
+
+        edge2 = own_client.call("save-ownership-edge", {
+            "effectiveAt": "2026-06-02",
+            "expectedRevision": "1",
+            "payload": {
+                "assetRef": "property:home",
+                "currentTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                "fundingStatus": "funded",
+                "owners": [{"entityRef": "entity:elm", "bps": 10000}],
+                "beneficiaries": {"applicability": "not_applicable"},
+                "transferEvidence": "none",
+                "verifiedAsOf": "2026-06-02",
+            },
+        })
+        assert edge2["revision"] == "2"
+        audit2 = own_client.call("audit-ownership", {})
+        assert audit2 == {"complete": True, "assetsReviewed": 1, "findings": []}, audit2
+
+        # Error paths: already_exists, not_found, revision_conflict, invalid_input with JSON Pointer.
+        try:
+            own_client.call("save-household-entity", {
+                "effectiveAt": "2026-06-02",
+                "payload": {"id": "alex", "kind": "person", "displayName": "Dup"},
+            })
+            raise AssertionError("expected already_exists")
+        except PlanFiError as err:
+            assert err.code == "already_exists", err.code
+
+        try:
+            own_client.call("get-ownership-edge", {"assetRef": "policy:missing"})
+            raise AssertionError("expected not_found")
+        except PlanFiError as err:
+            assert err.code == "not_found", err.code
+
+        try:
+            own_client.call("archive-ownership-edge", {
+                "assetRef": "property:home",
+                "effectiveAt": "2026-06-03",
+                "expectedRevision": "1",
+            })
+            raise AssertionError("expected revision_conflict")
+        except PlanFiError as err:
+            assert err.code == "revision_conflict", err.code
+
+        try:
+            own_client.call("save-ownership-edge", {
+                "effectiveAt": "2026-06-02",
+                "payload": {
+                    "assetRef": "policy:bad-bps",
+                    "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                    "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                    "fundingStatus": "intentionally_outside",
+                    "owners": [{"entityRef": "entity:alex", "bps": 9999}],
+                },
+            })
+            raise AssertionError("expected invalid_input")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/owners", (err.code, err.pointer)
+
+        archived_edge = own_client.call("archive-ownership-edge", {
+            "assetRef": "property:home",
+            "effectiveAt": "2026-06-03",
+            "expectedRevision": "2",
+        })
+        assert archived_edge["status"] == "tombstoned" and archived_edge["revision"] == "3"
+        archived_inst = own_client.call("archive-estate-instrument", {
+            "id": "elm-trust",
+            "effectiveAt": "2026-06-03",
+            "expectedRevision": "1",
+        })
+        assert archived_inst["status"] == "tombstoned" and archived_inst["revision"] == "2"
+        archived_ent = own_client.call("archive-household-entity", {
+            "id": "jo",
+            "effectiveAt": "2026-06-03",
+            "expectedRevision": "1",
+        })
+        assert archived_ent["status"] == "tombstoned" and archived_ent["revision"] == "2"
 
         print("PASS Python SDK end-to-end integration")
 

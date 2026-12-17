@@ -1822,3 +1822,266 @@ func TestMCPGuideInvalidInputsAndDBIsolation(t *testing.T) {
 		t.Fatalf("expected %s not to exist after static MCP discovery calls, stat err=%v", missingDB, err)
 	}
 }
+
+func TestMCPOwnershipDiscoveryAndWriteControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-ownership.sqlite")
+
+	// Seed a synthetic household with Alex, Ren, Elm Trust, Elm Trust instrument,
+	// property:home, and a pending ownership edge.
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	for _, ent := range []planning.HouseholdEntity{
+		{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+		{ID: "ren", Kind: planning.HouseholdEntityPerson, DisplayName: "Ren Rivera"},
+		{ID: "jo", Kind: planning.HouseholdEntityPerson, DisplayName: "Jo Rivera"},
+		{ID: "elm", Kind: planning.HouseholdEntityTrust, DisplayName: "Elm Family Revocable Trust"},
+	} {
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{Payload: ent, EffectiveAt: "2026-06-01"}); err != nil {
+			t.Fatalf("seed entity %s: %v", ent.ID, err)
+		}
+	}
+	if _, err := h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.EstateInstrument{
+			ID:          "elm-trust",
+			Kind:        planning.EstateInstrumentRevocableTrust,
+			SubjectRefs: []planning.AssetRef{"entity:elm"},
+			Appointments: []planning.EstateAppointment{
+				{Role: planning.EstateRoleGrantor, EntityRef: "entity:alex", Priority: 1},
+				{Role: planning.EstateRoleTrustee, EntityRef: "entity:alex", Priority: 1},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("seed instrument: %v", err)
+	}
+	if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Property: planning.RealEstateProperty{
+			ID:                        "home",
+			Name:                      "Elm Street Home",
+			Kind:                      "primary_residence",
+			Owner:                     "Alex & Ren",
+			PurchaseDate:              "2020-05-01",
+			PurchasePrice:             planning.USDFromCents(550000_00),
+			PrimaryResidenceStartDate: "2020-05-01",
+			PrimaryResidenceEndDate:   "2026-06-01",
+		},
+	}); err != nil {
+		t.Fatalf("seed property: %v", err)
+	}
+	if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.OwnershipEdge{
+			AssetRef:         "property:home",
+			CurrentTitling:   planning.OwnershipTitle{Kind: planning.OwnershipTitleJoint, HolderRefs: []planning.AssetRef{"entity:alex", "entity:ren"}},
+			TargetTitling:    planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}},
+			FundingStatus:    planning.OwnershipFundingPending,
+			Owners:           []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 5000}, {EntityRef: "entity:ren", Bps: 5000}},
+			Beneficiaries:    planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+			TransferEvidence: planning.TransferEvidenceSurvivorship,
+			VerifiedAsOf:     "2026-06-01",
+		},
+	}); err != nil {
+		t.Fatalf("seed edge: %v", err)
+	}
+	initialState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("initial state summary: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	initialBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read initial db bytes: %v", err)
+	}
+
+	// 1. Read-only MCP session (default, without --allow-writes):
+	//    - Discovery (catalog/schema/sample) exposes ownership domain accurately.
+	//    - All 7 read ops succeed.
+	//    - All 6 write ops fail closed with write_not_permitted and create zero revisions.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"ownership"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"ownership","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"audit-ownership","includeExample":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"save-ownership-edge"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-household-entities"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-entity","request":{"id":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-estate-instruments"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-estate-instrument","request":{"id":"elm-trust"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-ownership-edges"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-ownership-edge","request":{"assetRef":"property:home"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-ownership"}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":{"effectiveAt":"2026-06-02","payload":{"id":"sam","kind":"person","displayName":"Sam"}}}}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-entity","request":{"id":"jo","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-estate-instrument","request":{"effectiveAt":"2026-06-02","payload":{"id":"poa-1","kind":"fin_poa","subjectRefs":["entity:alex"],"appointments":[]}}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-estate-instrument","request":{"id":"elm-trust","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-ownership-edge","request":{"effectiveAt":"2026-06-02","payload":{"assetRef":"policy:p1","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}]}}}}}`,
+		`{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-ownership-edge","request":{"assetRef":"property:home","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 18 {
+		t.Fatalf("read-only session got %d responses, want 18", len(roResps))
+	}
+
+	// Catalog read-only default: 7 read ops; with includeWriteOps: 13 ops.
+	roCatRes, roCat := decodeCallToolResult(t, roResps[1])
+	if roCatRes.IsError || roCat["count"] != float64(7) {
+		t.Fatalf("read-only ownership catalog = isError:%v %+v, want count=7", roCatRes.IsError, roCat)
+	}
+	allCatRes, allCat := decodeCallToolResult(t, roResps[2])
+	if allCatRes.IsError || allCat["count"] != float64(13) {
+		t.Fatalf("includeWriteOps ownership catalog = isError:%v %+v, want count=13", allCatRes.IsError, allCat)
+	}
+	for _, rawOp := range allCat["operations"].([]any) {
+		op := rawOp.(map[string]any)
+		wantPermitted := op["householdAccess"] == "read"
+		if op["permitted"] != wantPermitted {
+			t.Fatalf("op %v permitted=%v, want %v", op["name"], op["permitted"], wantPermitted)
+		}
+	}
+
+	schemaRes, schemaObj := decodeCallToolResult(t, roResps[3])
+	if schemaRes.IsError || schemaObj["name"] != "audit-ownership" || schemaObj["permitted"] != true {
+		t.Fatalf("planfi_ops_schema(audit-ownership) = isError:%v %+v", schemaRes.IsError, schemaObj)
+	}
+	sampleRes, sampleObj := decodeCallToolResult(t, roResps[4])
+	if sampleRes.IsError || sampleObj["name"] != "save-ownership-edge" || sampleObj["permitted"] != false {
+		t.Fatalf("planfi_ops_sample(save-ownership-edge) = isError:%v %+v", sampleRes.IsError, sampleObj)
+	}
+
+	// All 7 read ops succeed (indices 5..11).
+	for idx := 5; idx <= 11; idx++ {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if callRes.IsError {
+			t.Fatalf("read op response[%d] failed: %+v", idx, obj)
+		}
+	}
+	_, auditObj := decodeCallToolResult(t, roResps[11])
+	auditResult := auditObj["result"].(map[string]any)
+	if auditResult["complete"] != true || auditResult["assetsReviewed"] != float64(1) {
+		t.Fatalf("MCP audit-ownership result = %+v", auditResult)
+	}
+
+	// All 6 write ops fail closed with write_not_permitted (indices 12..17).
+	for idx := 12; idx <= 17; idx++ {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" {
+			t.Fatalf("write op response[%d] = isError:%v %+v, want write_not_permitted", idx, callRes.IsError, obj)
+		}
+	}
+
+	// Verify DB bytes and state digest are completely unchanged after read-only session.
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(initialBytes, afterROBytes) {
+		t.Fatal("read-only MCP ownership session modified SQLite file bytes")
+	}
+
+	// 2. Write-enabled MCP session (--allow-writes):
+	//    - Valid write succeeds (replace home edge pending -> funded).
+	//    - Rejected invalid mutations (9999 bps, stale expectedRevision, duplicate entity)
+	//      return structured errors with JSON Pointers and create ZERO revisions.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"ownership"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-ownership-edge","request":{"effectiveAt":"2026-06-02","expectedRevision":"1","payload":{"assetRef":"property:home","currentTitling":{"kind":"trust","holderRefs":["entity:elm"]},"targetTitling":{"kind":"trust","holderRefs":["entity:elm"]},"fundingStatus":"funded","owners":[{"entityRef":"entity:elm","bps":10000}],"beneficiaries":{"applicability":"not_applicable"},"transferEvidence":"none","verifiedAsOf":"2026-06-02"}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-ownership"}}}`,
+	)
+	if len(rwResps) != 4 {
+		t.Fatalf("write session got %d responses, want 4", len(rwResps))
+	}
+	rwCatRes, rwCat := decodeCallToolResult(t, rwResps[1])
+	if rwCatRes.IsError || rwCat["count"] != float64(13) {
+		t.Fatalf("write-enabled ownership catalog = isError:%v %+v, want count=13", rwCatRes.IsError, rwCat)
+	}
+	saveRes, saveObj := decodeCallToolResult(t, rwResps[2])
+	if saveRes.IsError {
+		t.Fatalf("MCP save-ownership-edge failed: %+v", saveObj)
+	}
+	if saveObj["result"].(map[string]any)["revision"] != "2" {
+		t.Fatalf("expected revision 2 after deed update, got %+v", saveObj)
+	}
+	postAuditRes, postAuditObj := decodeCallToolResult(t, rwResps[3])
+	if postAuditRes.IsError {
+		t.Fatalf("post-update audit-ownership failed: %+v", postAuditObj)
+	}
+	if len(postAuditObj["result"].(map[string]any)["findings"].([]any)) != 0 {
+		t.Fatalf("expected 0 findings after funding trust, got %+v", postAuditObj)
+	}
+
+	// Capture state after valid write, then attempt invalid mutations and verify zero revisions created.
+	hCheck, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateBeforeInvalid, err := hCheck.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateBeforeInvalid.Digest == initialState.Digest {
+		t.Fatal("expected state digest to advance after valid write")
+	}
+	if err := hCheck.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	errResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-ownership-edge","request":{"effectiveAt":"2026-06-03","payload":{"assetRef":"policy:bad","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":9999}]}}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-ownership-edge","request":{"effectiveAt":"2026-06-03","expectedRevision":"1","payload":{"assetRef":"property:home","currentTitling":{"kind":"trust","holderRefs":["entity:elm"]},"targetTitling":{"kind":"trust","holderRefs":["entity:elm"]},"fundingStatus":"funded","owners":[{"entityRef":"entity:elm","bps":10000}]}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":{"effectiveAt":"2026-06-03","payload":{"id":"alex","kind":"person","displayName":"Dup Alex"}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-entity","request":{"id":"alex","effectiveAt":"2026-06-03","expectedRevision":"1"}}}}`,
+	)
+	if len(errResps) != 5 {
+		t.Fatalf("error session got %d responses, want 5", len(errResps))
+	}
+	wantErrs := []struct {
+		idx     int
+		code    string
+		pointer string
+	}{
+		{1, "invalid_input", "/payload/owners"},
+		{2, "revision_conflict", ""},
+		{3, "already_exists", ""},
+		{4, "invalid_input", "/id"},
+	}
+	for _, tc := range wantErrs {
+		callRes, obj := decodeCallToolResult(t, errResps[tc.idx])
+		if !callRes.IsError || obj["code"] != tc.code {
+			t.Fatalf("invalid mutation[%d] = isError:%v %+v, want code=%s", tc.idx, callRes.IsError, obj, tc.code)
+		}
+		if tc.pointer != "" && obj["pointer"] != tc.pointer {
+			t.Fatalf("invalid mutation[%d] pointer = %v, want %s", tc.idx, obj["pointer"], tc.pointer)
+		}
+	}
+
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	stateAfterInvalid, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateAfterInvalid.Digest != stateBeforeInvalid.Digest {
+		t.Fatalf("rejected MCP mutations changed HouseholdState digest: before=%s after=%s", stateBeforeInvalid.Digest, stateAfterInvalid.Digest)
+	}
+	// Verify history contains exactly 2 revisions for property:home (no revision 3 from rejected writes).
+	edgeEnv, err := hAfter.GetOwnershipEdge(ctx, "property:home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edgeEnv.Revision != "2" {
+		t.Fatalf("property:home revision = %s after rejected mutations, want 2", edgeEnv.Revision)
+	}
+}

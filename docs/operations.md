@@ -393,6 +393,24 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `save-exchange-rates` | `rates` | `h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{…})` | `SaveExchangeRatesResult` with `saved`, `unchanged` |
 | `set-reporting-currency` | `currency` (optional `expectedCurrency`) | `h.SetReportingCurrency(ctx, planning.ReportingCurrency{…})` | `ReportingCurrency` with `currency` |
 
+### Ownership and Estate
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `archive-estate-instrument` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveEstateInstrument(ctx, planning.ArchiveEstateInstrumentRequest{…})` | Tombstoned `VersionedEnvelope[EstateInstrument]` with incremented `revision` |
+| `archive-household-entity` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{…})` | Tombstoned `VersionedEnvelope[HouseholdEntity]` with incremented `revision` |
+| `archive-ownership-edge` | `assetRef`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveOwnershipEdge(ctx, planning.ArchiveOwnershipEdgeRequest{…})` | Tombstoned `VersionedEnvelope[OwnershipEdge]` with incremented `revision` |
+| `audit-ownership` | `{}` | `h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})` | `OwnershipAuditResult` with `complete`, `assetsReviewed`, and deterministically ordered `findings` |
+| `get-estate-instrument` | `id` | `h.GetEstateInstrument(ctx, id)` | Active `VersionedEnvelope[EstateInstrument]` |
+| `get-household-entity` | `id` | `h.GetHouseholdEntity(ctx, id)` | Active `VersionedEnvelope[HouseholdEntity]` |
+| `get-ownership-edge` | `assetRef` | `h.GetOwnershipEdge(ctx, assetRef)` | Active `VersionedEnvelope[OwnershipEdge]` |
+| `list-estate-instruments` | `{}` | `h.ListEstateInstruments(ctx)` | Array of active `VersionedEnvelope[EstateInstrument]` ordered by ascending `id` |
+| `list-household-entities` | `{}` | `h.ListHouseholdEntities(ctx)` | Array of active `VersionedEnvelope[HouseholdEntity]` ordered by ascending `id` |
+| `list-ownership-edges` | `{}` | `h.ListOwnershipEdges(ctx)` | Array of active `VersionedEnvelope[OwnershipEdge]` ordered by ascending canonical `assetRef` |
+| `save-estate-instrument` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{…})` | Active `VersionedEnvelope[EstateInstrument]` |
+| `save-household-entity` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{…})` | Active `VersionedEnvelope[HouseholdEntity]` |
+| `save-ownership-edge` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{…})` | Active `VersionedEnvelope[OwnershipEdge]` |
+
 Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
 
 For applications upgrading from an earlier release candidate, see the [upgrade guide](upgrading.md).

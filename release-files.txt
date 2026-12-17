@@ -96,6 +96,9 @@ cli/ops_bank_transfer_pair.go
 cli/ops_bank_transfer_pair_test.go
 cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_schema.go
+cli/ops_ownership.go
+cli/ops_ownership_schema.go
+cli/ops_ownership_test.go
 cli/ops_python.go
 cli/ops_python_test.go
 cli/ops_quotes.go
@@ -155,6 +158,7 @@ cmd/planfi/main.go
 cmd/planfi/mode_test.go
 cmd/planfi/mcp_test.go
 cmd/planfi/operations_test.go
+cmd/planfi/ownership_test.go
 cmd/planfi/posting_test.go
 cmd/planfi/provider_contract_test.go
 cmd/planfi/purchase_test.go
