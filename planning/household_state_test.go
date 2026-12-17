@@ -54,6 +54,8 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"householdEntities": s.HouseholdEntities,
 		"estateInstruments": s.EstateInstruments,
 		"ownershipEdges":    s.OwnershipEdges,
+		"documents":         s.Documents,
+		"advisors":          s.Advisors,
 	}
 }
 
@@ -1071,6 +1073,301 @@ func TestHouseholdStateSummaryC1OwnershipDomainsAndFailedWrites(t *testing.T) {
 				memFinal = state
 			} else if !reflect.DeepEqual(memFinal, state) {
 				t.Fatalf("memory vs sqlite C1 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
+type scanCountingStore struct {
+	household.Store
+	mu    sync.Mutex
+	scans map[string]int
+}
+
+func (s *scanCountingStore) recordScan(collection string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scans == nil {
+		s.scans = map[string]int{}
+	}
+	s.scans[collection]++
+}
+
+func (s *scanCountingStore) count(collection string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scans[collection]
+}
+
+func (s *scanCountingStore) View(ctx context.Context, fn func(household.Reader) error) error {
+	return s.Store.View(ctx, func(r household.Reader) error {
+		return fn(scanCountingReader{Reader: r, store: s})
+	})
+}
+
+type scanCountingReader struct {
+	household.Reader
+	store *scanCountingStore
+}
+
+func (r scanCountingReader) Scan(collection string, opts household.ScanOptions) ([]household.Record, error) {
+	r.store.recordScan(collection)
+	return r.Reader.Scan(collection, opts)
+}
+
+func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 5, 3, 12, 0, 0, 0, time.UTC)
+	sha1 := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	sha2 := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+	writeC2 := func(t *testing.T, st household.Store, curCol, revCol, key string, rev int64, eff string, recorded time.Time, payload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   eff,
+			RecordedAt:    recorded.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(payload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        eff,
+				RecordedAt:         recorded,
+				Payload:            json.RawMessage(payload),
+			})
+		})
+	}
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c2-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports 0 documents/advisors and non-empty deterministic digests.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Documents.Count != 0 || state.Advisors.Count != 0 ||
+				state.Documents.Digest == "" || state.Advisors.Digest == "" {
+				t.Fatalf("unexpected empty C2 state: %+v", state)
+			}
+
+			// 2. Legacy pre-C2 HouseholdState JSON token (lacking documents/advisors fields, pre-C2 digest)
+			// yields a deterministic valid delta and upgrades the caller's token.
+			stateJSON, err := json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var legacyMap map[string]any
+			if err := json.Unmarshal(stateJSON, &legacyMap); err != nil {
+				t.Fatal(err)
+			}
+			delete(legacyMap, "documents")
+			delete(legacyMap, "advisors")
+			legacyMap["digest"] = "0000000000000000000000000000000000000000000000000000000000000000"
+			legacyRaw, err := json.Marshal(legacyMap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var legacyToken planning.HouseholdState
+			if err := json.Unmarshal(legacyRaw, &legacyToken); err != nil {
+				t.Fatal(err)
+			}
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || !slices.Equal(legacyDelta.ChangedDomains, []string{"advisors", "documents"}) {
+				t.Fatalf("legacy pre-C2 token delta = (resync=%v, domains=%v), want (false, [advisors documents])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("legacy pre-C2 token returned mismatched current state")
+			}
+			// Repeat poll with upgraded token yields no changes.
+			noopDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyDelta.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if noopDelta.FullResyncRequired || len(noopDelta.ChangedDomains) != 0 {
+				t.Fatalf("repeat poll after legacy token upgrade = (resync=%v, domains=%v), want (false, [])",
+					noopDelta.FullResyncRequired, noopDelta.ChangedDomains)
+			}
+
+			// Legacy token with stale/missing budget cursor produces fullResyncRequired=true.
+			staleLegacy := legacyToken
+			staleLegacy.BudgetCursor = 99
+			staleRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &staleLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !staleRes.FullResyncRequired || len(staleRes.ChangedDomains) != 0 {
+				t.Fatalf("stale legacy token = (resync=%v, domains=%v), want (true, [])",
+					staleRes.FullResyncRequired, staleRes.ChangedDomains)
+			}
+
+			// 3. Mutating documentref + documentrefrev advances ONLY documents, and Count reflects current rows only (1, not 2).
+			if err := writeC2(t, rawStore, "v1/documentref", "v1/documentrefrev", "deed-a", 1, "2026-05-01", t1,
+				`{"id":"deed-a","kind":"deed","title":"Demo home deed","uri":"file:///demo/home-deed.pdf","sha256":"`+sha1+`","effectiveDate":"2026-05-01","linkedRefs":["property:home"]}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "documents", state, next)
+			if next.Documents.Count != 1 {
+				t.Fatalf("documents count = %d, want 1 (current rows only)", next.Documents.Count)
+			}
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired || !slices.Equal(delta.ChangedDomains, []string{"documents"}) {
+				t.Fatalf("StateChanges after doc rev 1 = (resync=%v, domains=%v), want (false, [documents])", delta.FullResyncRequired, delta.ChangedDomains)
+			}
+			state = next
+
+			// 4. Superseding deed-a to rev 2 advances documents digest while keeping current Count=1.
+			if err := writeC2(t, rawStore, "v1/documentref", "v1/documentrefrev", "deed-a", 2, "2026-05-02", t2,
+				`{"id":"deed-a","kind":"deed","title":"Demo home deed v2","uri":"file:///demo/home-deed.pdf","sha256":"`+sha2+`","effectiveDate":"2026-05-01","verifiedAt":"2026-05-02T12:00:00Z","linkedRefs":["property:home"]}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "documents", state, next)
+			if next.Documents.Count != 1 {
+				t.Fatalf("documents count after rev 2 = %d, want 1 (current rows only)", next.Documents.Count)
+			}
+			state = next
+
+			// 5. Failed write (revision conflict) leaves HouseholdState unchanged.
+			if err := writeC2(t, rawStore, "v1/documentref", "v1/documentrefrev", "deed-a", 2, "2026-05-03", t3,
+				`{"id":"deed-a","kind":"deed","title":"Conflict","uri":"file:///demo/home-deed.pdf","sha256":"`+sha2+`","effectiveDate":"2026-05-01","linkedRefs":[]}`); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate rev 2, got %v", err)
+			}
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterConflict) {
+				t.Fatalf("failed C2 write mutated HouseholdState")
+			}
+
+			// 6. Mutating advisorcontact + advisorcontactrev advances ONLY advisors with current Count=1.
+			if err := writeC2(t, rawStore, "v1/advisorcontact", "v1/advisorcontactrev", "pat", 1, "2026-05-01", t1,
+				`{"id":"pat","role":"estate_attorney","name":"Pat Lee","firm":"River Law","linkedRefs":["doc:deed-a"]}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "advisors", state, next)
+			if next.Advisors.Count != 1 {
+				t.Fatalf("advisors count = %d, want 1 (current rows only)", next.Advisors.Count)
+			}
+			delta, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired || !slices.Equal(delta.ChangedDomains, []string{"advisors"}) {
+				t.Fatalf("StateChanges after advisor rev 1 = (resync=%v, domains=%v), want (false, [advisors])", delta.FullResyncRequired, delta.ChangedDomains)
+			}
+			state = next
+
+			// 7. Tombstoning deed-a removes it from current state (Count=0) while preserving 3 revisions in documentrefrev.
+			if err := rawStore.Update(ctx, func(w household.Writer) error {
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/documentref",
+					RevisionCollection: "v1/documentrefrev",
+					EntityParts:        []string{"deed-a"},
+					SchemaVersion:      1,
+					Revision:           3,
+					EffectiveAt:        "2026-05-03",
+					RecordedAt:         t3,
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "documents", state, next)
+			if next.Documents.Count != 0 {
+				t.Fatalf("documents count after tombstone = %d, want 0", next.Documents.Count)
+			}
+			state = next
+
+			// 8. Legacy pre-C2 token combined with a budget mutation produces valid incremental delta for all changed domains.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"advisors", "budget", "documents"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined legacy pre-C2 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [advisors budget documents], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 9. Prove current-state reads NEVER scan C2 revision history collections.
+			if n := spy.count("v1/documentrefrev"); n != 0 {
+				t.Fatalf("StateSummary/StateChanges scanned v1/documentrefrev %d times, want 0", n)
+			}
+			if n := spy.count("v1/advisorcontactrev"); n != 0 {
+				t.Fatalf("StateSummary/StateChanges scanned v1/advisorcontactrev %d times, want 0", n)
+			}
+			if spy.count("v1/documentref") == 0 || spy.count("v1/advisorcontact") == 0 {
+				t.Fatalf("expected current-state C2 scans to run: doc=%d adv=%d",
+					spy.count("v1/documentref"), spy.count("v1/advisorcontact"))
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C2 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

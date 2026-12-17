@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -523,8 +524,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != 14 || len(srcVerify.Records) != 33 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v14, 33 cols)", srcVerify.SchemaVersion, len(srcVerify.Records))
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 37 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 37 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -534,8 +535,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != 14 || len(expReceipt.Records) != 33 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v14, 33 cols)", expReceipt.SchemaVersion, len(expReceipt.Records))
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 37 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 37 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -607,6 +608,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 		"householdentity": true, "householdentityrev": true,
 		"estateinstrument": true, "estateinstrumentrev": true,
 		"ownershipedge": true, "ownershipedgerev": true,
+		"documentref": true, "documentrefrev": true,
+		"advisorcontact": true, "advisorcontactrev": true,
 	}
 	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
 	for _, sc := range legacySnap.Collections {
@@ -678,6 +681,257 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 		dst, _ := registerMemoryStore(t)
 		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
 			t.Fatal("expected snapshot with 9999 bps share sum to be rejected")
+		}
+	})
+}
+
+func dumpC2Collections(t *testing.T, ctx context.Context, st household.Store) []revisionDumpEntry {
+	t.Helper()
+	c2Cols := []string{
+		"documentref", "documentrefrev",
+		"advisorcontact", "advisorcontactrev",
+	}
+	var out []revisionDumpEntry
+	if err := st.View(ctx, func(r household.Reader) error {
+		for _, col := range c2Cols {
+			rows, err := Scan(r, col)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				var rec RevisionRecord
+				if err := json.Unmarshal(row.Value, &rec); err != nil {
+					return err
+				}
+				out = append(out, revisionDumpEntry{
+					Collection: col,
+					Parts:      cloneStrings(row.Parts),
+					Revision:   rec.Revision,
+					Envelope:   rec.Envelope,
+				})
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("dumpC2Collections: %v", err)
+	}
+	return out
+}
+
+func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
+	sha1 := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	sha2 := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		// Active document with superseded revision history and historical link to archived property.
+		if err := writeC1Dual(t, w, "v1/documentref", "v1/documentrefrev", "deed-a", 1, "2026-05-01", t1,
+			fmt.Sprintf(`{"id":"deed-a","kind":"deed","title":"Demo home deed","uri":"file:///demo/home-deed.pdf","sha256":%q,"effectiveDate":"2026-05-01","linkedRefs":["property:home"]}`, sha1)); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/documentref", "v1/documentrefrev", "deed-a", 2, "2026-05-02", t2,
+			fmt.Sprintf(`{"id":"deed-a","kind":"deed","title":"Demo home deed verified","uri":"file:///demo/home-deed.pdf","sha256":%q,"effectiveDate":"2026-05-01","verifiedAt":"2026-05-02T12:00:00Z","linkedRefs":["property:home"]}`, sha2)); err != nil {
+			return err
+		}
+		// Archived (tombstoned) document_ref.
+		if err := writeC1Dual(t, w, "v1/documentref", "v1/documentrefrev", "old-policy", 1, "2026-05-01", t1,
+			fmt.Sprintf(`{"id":"old-policy","kind":"policy_dec","title":"Old Policy","uri":"file:///demo/policy.pdf","sha256":%q,"effectiveDate":"2026-05-01","linkedRefs":["policy:umbrella"]}`, sha1)); err != nil {
+			return err
+		}
+		if err := TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/documentref",
+			RevisionCollection: "v1/documentrefrev",
+			EntityParts:        []string{"old-policy"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-05-02",
+			RecordedAt:         t2,
+		}); err != nil {
+			return err
+		}
+		// Active advisor linked to both active doc:deed-a and archived doc:old-policy.
+		if err := writeC1Dual(t, w, "v1/advisorcontact", "v1/advisorcontactrev", "pat", 1, "2026-05-01", t1,
+			`{"id":"pat","role":"estate_attorney","name":"Pat Lee","firm":"River Law","linkedRefs":["doc:deed-a","doc:old-policy"]}`); err != nil {
+			return err
+		}
+		// Archived (tombstoned) advisor_contact.
+		if err := writeC1Dual(t, w, "v1/advisorcontact", "v1/advisorcontactrev", "old-broker", 1, "2026-05-01", t1,
+			`{"id":"old-broker","role":"insurance","name":"Former Broker","linkedRefs":[]}`); err != nil {
+			return err
+		}
+		return TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/advisorcontact",
+			RevisionCollection: "v1/advisorcontactrev",
+			EntityParts:        []string{"old-broker"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-05-02",
+			RecordedAt:         t2,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srcVerify, err := VerifyStore(ctx, srcTarget)
+	if err != nil {
+		t.Fatalf("VerifyStore(src): %v", err)
+	}
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 37 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 37 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	}
+	srcDump := dumpC2Collections(t, ctx, srcMem)
+
+	// 1. ExportSnapshot -> ImportSnapshot into Memory preserves identical C2 active, superseded, and tombstoned rows.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 37 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 37 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	}
+
+	memSnapDst, memSnapStore := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot(memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpC2Collections(t, ctx, memSnapStore), srcDump) {
+		t.Fatalf("C2 snapshot round-trip into memory diverged")
+	}
+
+	// 2. storage.Copy Memory -> Memory preserves identical C2 rows.
+	memCopyDst, memCopyStore := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy(memory->memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpC2Collections(t, ctx, memCopyStore), srcDump) {
+		t.Fatalf("C2 Copy(memory->memory) diverged")
+	}
+
+	if sqliteEnabled {
+		// 3. Copy Memory -> SQLite -> Snapshot -> SQLite -> Memory parity.
+		sqlCopyPath := filepath.Join(t.TempDir(), "c2-copy.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyPath); err != nil {
+			t.Fatalf("Copy(memory->sqlite): %v", err)
+		}
+		ver, err := Verify(ctx, sqlCopyPath)
+		if err != nil {
+			t.Fatalf("Verify(sqlCopy): %v", err)
+		}
+		if ver.Records["document_ref"] != 1 || ver.Records["document_ref_revision"] != 4 ||
+			ver.Records["advisor_contact"] != 1 || ver.Records["advisor_contact_revision"] != 3 {
+			t.Fatalf("Verify(sqlCopy) unexpected C2 counts: %+v", ver.Records)
+		}
+		sqlCopySt, err := OpenStore(ctx, sqlCopyPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlCopyDump := dumpC2Collections(t, ctx, sqlCopySt)
+		sqlCopySt.Close()
+		if !reflect.DeepEqual(sqlCopyDump, srcDump) {
+			t.Fatalf("C2 Copy(memory->sqlite) diverged")
+		}
+
+		sqlSnapDst := filepath.Join(t.TempDir(), "c2-snap.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot(sqlite): %v", err)
+		}
+		sqlSt, err := OpenStore(ctx, sqlSnapDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDump := dumpC2Collections(t, ctx, sqlSt)
+		sqlSt.Close()
+		if !reflect.DeepEqual(sqlDump, srcDump) {
+			t.Fatalf("C2 snapshot round-trip into sqlite diverged")
+		}
+	}
+
+	// 4. Legacy pre-C2 (schema_version=14) snapshot omitting all 4 C2 collections imports cleanly as empty.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 14
+	c2Set := map[string]bool{
+		"documentref": true, "documentrefrev": true,
+		"advisorcontact": true, "advisorcontactrev": true,
+	}
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if !c2Set[sc.Name] {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v15 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil {
+		t.Fatalf("VerifyStore after pre-v15 import: %v", err)
+	} else {
+		for _, col := range []string{"document_ref", "document_ref_revision", "advisor_contact", "advisor_contact_revision"} {
+			if ver.Records[col] != 0 {
+				t.Fatalf("pre-v15 snapshot import populated %s = %d, want 0", col, ver.Records[col])
+			}
+		}
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v15.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v15 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil ||
+			ver.Records["document_ref"] != 0 || ver.Records["document_ref_revision"] != 0 ||
+			ver.Records["advisor_contact"] != 0 || ver.Records["advisor_contact_revision"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v15 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 5. Snapshot import rejects C2 divergence (missing companion revision collection) and invalid URI payloads.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejects snapshot with C2 current collection missing companion revision collection", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "documentrefrev" {
+				continue
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot missing documentrefrev to be rejected")
+		}
+	})
+	t.Run("rejects snapshot with non-file URI in document_ref", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "documentref" || sc.Name == "documentrefrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`file:///demo/home-deed.pdf`), []byte(`https://example.com/deed.pdf`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with https URI in document_ref to be rejected")
 		}
 	})
 }

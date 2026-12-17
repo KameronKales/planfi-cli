@@ -57,6 +57,8 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `householdEntities` | Versioned household entities (`person`, `trust`, `llc`, `estate`) and revision history | Reload household entity records when ownership state changes |
 | `estateInstruments` | Versioned estate instruments (trusts, wills, POAs) and revision history | Reload estate instrument records when ownership state changes |
 | `ownershipEdges` | Versioned asset ownership titling, shares, and beneficiary designations and revision history | Reload ownership edge records and re-run ownership audits |
+| `documents` | Active versioned `DocumentRef` metadata records (current state only; revision history is not scanned on current-state reads) | Reload document provenance records and re-run document freshness checks |
+| `advisors` | Active versioned `AdvisorContact` records (current state only; revision history is not scanned on current-state reads) | Reload trusted advisor contact records |
 
 ## Recover from `revision_conflict` across domains
 
