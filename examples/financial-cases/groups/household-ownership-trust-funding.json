@@ -1,0 +1,1174 @@
+{
+  "groups": [
+    {
+      "id": "household-ownership-trust-funding",
+      "kind": "household_policy",
+      "edition": "PlanFi C1 household ownership, trust-funding, and beneficiary audit policy (v1)",
+      "scope": "Verify ops audit-ownership across joint revocable trust funding (pending to funded deed update), retirement and HSA beneficiary checks across known $0.00 / unknown / $10.07 balances, non-trust probate screening clearing on pod_tod, retirement trust-target warnings, incomplete/unverified households, failed-write immutability, and explicit unsupported vs insufficient-input boundaries.",
+      "authority": [
+        "PlanFi capability #772 and slice #796 (C1 Household Entities, Estate Instruments, Titling, Beneficiaries, and Trust-Funding Audit)",
+        "docs/operations.md#ownership-and-estate",
+        "docs/storage.md#c1-ownership-schema-v14-compatibility-evidence-gaps-and-non-legal-limits"
+      ],
+      "assumptions": "Synthetic Rivera household with entities alex, ren, kit (minor), jo, and elm (Elm Family Revocable Trust), joint revocable trust elm-trust (co-grantors and co-trustees alex and ren at priority 1, successor trustee jo at priority 2), will alex-will (executor ren, guardian jo for ward kit), and five active native assets: property:home ($550,000.00 primary residence), account:ira-1007 ($10.07 Roth IRA), account:hsa-zero ($0.00 known-zero HSA), account:401k-unk (unknown-balance 401(k)), and account:broker-solo ($25,000.00 individual brokerage).",
+      "units": "Ownership and beneficiary shares in exact integer basis points summing strictly to 10000 bps per populated group; USD account/property amounts in exact whole cents; Gregorian YYYY-MM-DD civil dates.",
+      "derivation": "Five active native assets are ordered canonically: account:401k-unk, account:broker-solo, account:hsa-zero, account:ira-1007, property:home. Before funding, property:home (joint -> trust, pending, survivorship) emits pending_trust_retitling (and no probate finding due to survivorship); account:broker-solo (individual, transferEvidence none) emits potential_probate_review; and all three individual retirement/HSA accounts ($10.07 Roth IRA with 3333+3333+3334 contingent split, known $0.00 HSA, and unknown-balance 401(k)) emit individual_designation_recorded. Retitling property:home to trust (funded, expectedRevision 1 -> 2) clears pending_trust_retitling and setting account:broker-solo transferEvidence to pod_tod clears potential_probate_review. Subsequent rejected writes (10001 bps primary split and stale expectedRevision 1) fail closed without mutating the funded audit result. Omitting an edge emits missing_ownership_edge (complete=false); omitting verifiedAsOf, designated beneficiary tiers, or transferEvidence emits unverified_title, missing_primary, missing_contingent, and transfer_evidence_unknown (complete=false). Targeting a trust on a retirement account emits review_account_titling at /targetTitling and suppresses pending_trust_retitling.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "ren",
+              "kind": "person",
+              "displayName": "Ren Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "kit",
+              "kind": "person",
+              "displayName": "Kit Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "jo",
+              "kind": "person",
+              "displayName": "Jo Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "elm",
+              "kind": "trust",
+              "displayName": "Elm Family Revocable Trust"
+            }
+          }
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "elm-trust",
+              "kind": "revocable_trust",
+              "subjectRefs": ["entity:elm"],
+              "appointments": [
+                {"role": "grantor", "entityRef": "entity:alex", "priority": 1},
+                {"role": "grantor", "entityRef": "entity:ren", "priority": 1},
+                {"role": "trustee", "entityRef": "entity:alex", "priority": 1},
+                {"role": "trustee", "entityRef": "entity:ren", "priority": 1},
+                {"role": "successor_trustee", "entityRef": "entity:jo", "priority": 2}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "alex-will",
+              "kind": "will",
+              "subjectRefs": ["entity:alex"],
+              "appointments": [
+                {"role": "executor", "entityRef": "entity:ren", "priority": 1},
+                {"role": "guardian", "entityRef": "entity:jo", "priority": 1, "wardRef": "entity:kit"}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "home",
+              "name": "Elm Street Home",
+              "kind": "primary_residence",
+              "owner": "Alex & Ren",
+              "purchaseDate": "2020-05-01",
+              "purchasePrice": {"currency": "USD", "amount": "550000.00"},
+              "primaryResidenceStartDate": "2020-05-01",
+              "primaryResidenceEndDate": "2026-06-01"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "ira-1007",
+              "name": "Alex Roth IRA",
+              "owners": ["Alex"],
+              "institution": "Example Custodian",
+              "kind": "roth-ira",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "10.07"}}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "hsa-zero",
+              "name": "Ren Family HSA",
+              "owners": ["Ren"],
+              "institution": "Example Custodian",
+              "kind": "hsa",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "401k-unk",
+              "name": "Ren 401(k)",
+              "owners": ["Ren"],
+              "institution": "Example Custodian",
+              "kind": "401k",
+              "asOf": "2026-06-01",
+              "balance": {"status": "unknown"}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker-solo",
+              "name": "Alex Individual Brokerage",
+              "owners": ["Alex"],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "25000.00"}}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-ownership"],
+      "input": {},
+      "cases": [
+        {
+          "id": "pending-deed-retirement-hsa-and-probate",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [
+                    {"entityRef": "entity:alex", "bps": 5000},
+                    {"entityRef": "entity:ren", "bps": 5000}
+                  ],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "survivorship",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:ren", "bps": 10000}],
+                    "contingent": [
+                      {"entityRef": "entity:elm", "bps": 3333},
+                      {"entityRef": "entity:jo", "bps": 3333},
+                      {"entityRef": "entity:kit", "bps": 3334}
+                    ]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:broker-solo", "code": "potential_probate_review", "path": "/transferEvidence"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "property:home", "code": "pending_trust_retitling", "path": "/currentTitling"}
+            ]
+          }
+        },
+        {
+          "id": "funded-deed-and-pod-tod-clear-findings",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [
+                    {"entityRef": "entity:alex", "bps": 5000},
+                    {"entityRef": "entity:ren", "bps": 5000}
+                  ],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "survivorship",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "funded",
+                  "owners": [{"entityRef": "entity:elm", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-02"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:ren", "bps": 10000}],
+                    "contingent": [
+                      {"entityRef": "entity:elm", "bps": 3333},
+                      {"entityRef": "entity:jo", "bps": 3333},
+                      {"entityRef": "entity:kit", "bps": 3334}
+                    ]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-02"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "individual_designation_recorded", "path": "/beneficiaries"}
+            ]
+          }
+        },
+        {
+          "id": "failed-write-immutability",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [
+                    {"entityRef": "entity:alex", "bps": 5000},
+                    {"entityRef": "entity:ren", "bps": 5000}
+                  ],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "survivorship",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "funded",
+                  "owners": [{"entityRef": "entity:elm", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-02"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:ren", "bps": 10000}],
+                    "contingent": [
+                      {"entityRef": "entity:elm", "bps": 3333},
+                      {"entityRef": "entity:jo", "bps": 3333},
+                      {"entityRef": "entity:kit", "bps": 3334}
+                    ]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-03",
+                "expectedRevision": "1",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [
+                      {"entityRef": "entity:ren", "bps": 3333},
+                      {"entityRef": "entity:kit", "bps": 3333},
+                      {"entityRef": "entity:jo", "bps": 3335}
+                    ]
+                  },
+                  "verifiedAsOf": "2026-06-03"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/beneficiaries/primary"
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-03",
+                "expectedRevision": "1",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [
+                    {"entityRef": "entity:alex", "bps": 5000},
+                    {"entityRef": "entity:ren", "bps": 5000}
+                  ],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "survivorship",
+                  "verifiedAsOf": "2026-06-03"
+                }
+              },
+              "expect_error": {
+                "/code": "revision_conflict"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "individual_designation_recorded", "path": "/beneficiaries"}
+            ]
+          }
+        },
+        {
+          "id": "retirement-trust-target-flags-review-account-titling",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "funded",
+                  "owners": [{"entityRef": "entity:elm", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:ren", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "review_account_titling", "path": "/targetTitling"}
+            ]
+          }
+        },
+        {
+          "id": "missing-ownership-edge-incomplete",
+          "missing_input": "No ownership edge is recorded for property:home; audit-ownership marks complete=false and emits missing_ownership_edge.",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:ren", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "property:home", "code": "missing_ownership_edge", "path": ""}
+            ]
+          }
+        },
+        {
+          "id": "unverified-title-and-missing-beneficiaries-incomplete",
+          "missing_input": "Title verification date on property:home, beneficiary tiers on account:ira-1007, and transferEvidence on account:broker-solo are omitted; audit-ownership withholds complete=true and emits explicit evidence-gap findings.",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "property:home",
+                  "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                  "targetTitling": {"kind": "trust", "holderRefs": ["entity:elm"]},
+                  "fundingStatus": "pending",
+                  "owners": [
+                    {"entityRef": "entity:alex", "bps": 5000},
+                    {"entityRef": "entity:ren", "bps": 5000}
+                  ],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "survivorship"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:ira-1007",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "designated"},
+                  "transferEvidence": "none",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:hsa-zero",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:401k-unk",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:ren"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:ren", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:alex", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:kit", "bps": 10000}]
+                  },
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "account:broker-solo",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 5,
+            "/findings": [
+              {"ref": "account:401k-unk", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:broker-solo", "code": "transfer_evidence_unknown", "path": "/transferEvidence"},
+              {"ref": "account:hsa-zero", "code": "individual_designation_recorded", "path": "/beneficiaries"},
+              {"ref": "account:ira-1007", "code": "missing_contingent", "path": "/beneficiaries/contingent"},
+              {"ref": "account:ira-1007", "code": "missing_primary", "path": "/beneficiaries/primary"},
+              {"ref": "account:ira-1007", "code": "potential_probate_review", "path": "/transferEvidence"},
+              {"ref": "property:home", "code": "pending_trust_retitling", "path": "/currentTitling"},
+              {"ref": "property:home", "code": "unverified_title", "path": "/verifiedAsOf"}
+            ]
+          }
+        },
+        {
+          "id": "state-specific-probate-determination",
+          "unsupported": "State-specific probate statutes (such as small-estate affidavit thresholds, community-property survivorship defaults, spousal elective shares, or state TOD deed availability) are outside deterministic household-evidence screening.",
+          "expected_behavior": "audit-ownership screens only recorded trust titling, non-estate primary beneficiary designations, and explicit household transferEvidence (survivorship, pod_tod, none, unknown) and never renders legal probate conclusions."
+        },
+        {
+          "id": "legal-document-drafting-and-validity",
+          "unsupported": "Drafting, executing, notarizing, or certifying the legal validity of wills, revocable trusts, deeds, beneficiary forms, or powers of attorney is outside PlanFi.",
+          "expected_behavior": "EstateInstrument and OwnershipEdge store structured household reference records and appointments only; legal drafting and validity determinations require licensed estate counsel."
+        }
+      ]
+    },
+    {
+      "id": "household-ownership-empty-household",
+      "kind": "household_policy",
+      "edition": "PlanFi C1 empty-household ownership audit policy (v1)",
+      "scope": "Verify ops audit-ownership marks an empty household with zero native assets and zero ownership edges as incomplete (complete=false, assetsReviewed=0, findings=[]).",
+      "authority": [
+        "PlanFi capability #772 and slice #796",
+        "docs/operations.md#ownership-and-estate"
+      ],
+      "assumptions": "Initialized household store with one person entity (alex) and zero active accounts, properties, grants, or ownership edges.",
+      "units": "Integer asset count and empty JSON findings array.",
+      "derivation": "With zero active native assets and zero active ownership edges in the household store, audit-ownership cannot certify complete household titling coverage and returns complete=false, assetsReviewed=0, findings=[].",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-ownership"],
+      "input": {},
+      "cases": [
+        {
+          "id": "empty-household-incomplete",
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 0,
+            "/findings": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-ownership-basis-points",
+      "kind": "household_policy",
+      "edition": "PlanFi C1 exact basis-point share validation policy (v1)",
+      "scope": "Verify ops save-ownership-edge accepts an exact 3333+3333+3334=10000 bps split and fails closed with invalid_input and RFC 6901 JSON Pointers on 9999 bps and 10001 bps totals across owners, primary beneficiaries, and contingent beneficiaries.",
+      "authority": [
+        "PlanFi capability #772 AC-2 and slice #796",
+        "docs/operations.md#ownership-and-estate"
+      ],
+      "assumptions": "Synthetic household with active person entities alex, ren, kit, and jo, and declared life insurance policy policy:term-1m.",
+      "units": "Exact integer basis points in [1, 10000] summing strictly to 10000 bps per populated group.",
+      "derivation": "3333 + 3333 + 3334 = 10000 bps is exact 100.00% and persists at revision 1. 3333 + 3333 + 3333 = 9999 bps and 3333 + 3333 + 3335 = 10001 bps fail closed with invalid_input at /payload/beneficiaries/primary; 5000 + 4999 = 9999 bps fails closed at /payload/owners; 5001 + 5000 = 10001 bps fails closed at /payload/beneficiaries/contingent.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "kit", "kind": "person", "displayName": "Kit Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "jo", "kind": "person", "displayName": "Jo Rivera"}}
+        }
+      ],
+      "command": ["ops", "save-ownership-edge"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "assetRef": "policy:term-1m",
+          "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+          "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+          "fundingStatus": "intentionally_outside",
+          "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+          "beneficiaries": {
+            "applicability": "designated",
+            "primary": [
+              {"entityRef": "entity:ren", "bps": 3333},
+              {"entityRef": "entity:kit", "bps": 3333},
+              {"entityRef": "entity:jo", "bps": 3334}
+            ],
+            "contingent": [
+              {"entityRef": "entity:kit", "bps": 5000},
+              {"entityRef": "entity:jo", "bps": 5000}
+            ]
+          },
+          "verifiedAsOf": "2026-06-01"
+        }
+      },
+      "cases": [
+        {
+          "id": "exact-3333-3333-3334-primary-split",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/revision": "1",
+            "/status": "active",
+            "/payload/assetRef": "policy:term-1m",
+            "/payload/beneficiaries/primary": [
+              {"entityRef": "entity:ren", "bps": 3333},
+              {"entityRef": "entity:kit", "bps": 3333},
+              {"entityRef": "entity:jo", "bps": 3334}
+            ]
+          }
+        },
+        {
+          "id": "fail-closed-9999-bps-primary-split",
+          "expect_error": true,
+          "changes": {
+            "/payload/beneficiaries/primary/2/bps": 3333
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/beneficiaries/primary"
+          }
+        },
+        {
+          "id": "fail-closed-10001-bps-primary-split",
+          "expect_error": true,
+          "changes": {
+            "/payload/beneficiaries/primary/2/bps": 3335
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/beneficiaries/primary"
+          }
+        },
+        {
+          "id": "fail-closed-9999-bps-owner-split",
+          "expect_error": true,
+          "changes": {
+            "/payload/currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+            "/payload/targetTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+            "/payload/owners": [
+              {"entityRef": "entity:alex", "bps": 5000},
+              {"entityRef": "entity:ren", "bps": 4999}
+            ]
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/owners"
+          }
+        },
+        {
+          "id": "fail-closed-10001-bps-contingent-split",
+          "expect_error": true,
+          "changes": {
+            "/payload/beneficiaries/contingent/0/bps": 5001
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/beneficiaries/contingent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-ownership-minor-guardianship",
+      "kind": "household_policy",
+      "edition": "PlanFi C1 will guardianship appointment policy (v1)",
+      "scope": "Verify ops save-estate-instrument records a will appointing a minor child guardian with explicit wardRef (Jo appointed guardian for Kit) alongside executor appointment, and fails closed when guardian wardRef is omitted or points to the guardian themselves.",
+      "authority": [
+        "PlanFi capability #772 AC-1 and slice #796",
+        "docs/operations.md#ownership-and-estate"
+      ],
+      "assumptions": "Synthetic household with active person entities alex (testator), ren (executor), kit (minor ward), and jo (guardian).",
+      "units": "Canonical entity:<id> references and positive integer appointment priorities (>= 1).",
+      "derivation": "A will instrument accepts executor and guardian roles. Guardian appointments require a distinct person wardRef (entity:kit) and reject missing or self-referential wardRef at /payload/appointments/1/wardRef.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "kit", "kind": "person", "displayName": "Kit Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-06-01", "payload": {"id": "jo", "kind": "person", "displayName": "Jo Rivera"}}
+        }
+      ],
+      "command": ["ops", "save-estate-instrument"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "id": "alex-will",
+          "kind": "will",
+          "subjectRefs": ["entity:alex"],
+          "appointments": [
+            {"role": "executor", "entityRef": "entity:ren", "priority": 1},
+            {"role": "guardian", "entityRef": "entity:jo", "priority": 1, "wardRef": "entity:kit"}
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "will-appoints-guardian-for-minor-kit",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/revision": "1",
+            "/status": "active",
+            "/payload/id": "alex-will",
+            "/payload/kind": "will",
+            "/payload/subjectRefs": ["entity:alex"],
+            "/payload/appointments": [
+              {"role": "executor", "entityRef": "entity:ren", "priority": 1},
+              {"role": "guardian", "entityRef": "entity:jo", "priority": 1, "wardRef": "entity:kit"}
+            ]
+          }
+        },
+        {
+          "id": "guardian-without-ward-ref-fails-closed",
+          "expect_error": true,
+          "omit": ["/payload/appointments/1/wardRef"],
+          "changes": {},
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/appointments/1/wardRef"
+          }
+        },
+        {
+          "id": "guardian-self-appointment-fails-closed",
+          "expect_error": true,
+          "changes": {
+            "/payload/appointments/1/wardRef": "entity:jo"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/appointments/1/wardRef"
+          }
+        }
+      ]
+    }
+  ]
+}
