@@ -2085,3 +2085,287 @@ func TestMCPOwnershipDiscoveryAndWriteControls(t *testing.T) {
 		t.Fatalf("property:home revision = %s after rejected mutations, want 2", edgeEnv.Revision)
 	}
 }
+
+func TestMCPDocumentsDiscoveryAndWriteControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-documents.sqlite")
+
+	sha1 := strings.Repeat("a", 64)
+	sha2 := strings.Repeat("b", 64)
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Property: planning.RealEstateProperty{
+			ID:                        "home",
+			Name:                      "Elm Street Home",
+			Kind:                      "primary_residence",
+			Owner:                     "Alex & Ren",
+			PurchaseDate:              "2020-05-01",
+			PurchasePrice:             planning.USDFromCents(550000_00),
+			PrimaryResidenceStartDate: "2020-05-01",
+			PrimaryResidenceEndDate:   "2026-06-01",
+		},
+	}); err != nil {
+		t.Fatalf("seed property: %v", err)
+	}
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-06-01",
+		Payload:     planning.HouseholdEntity{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+	}); err != nil {
+		t.Fatalf("seed entity: %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt:   "2026-06-01",
+		ActorEntityID: "alex",
+		Payload: planning.DocumentRef{
+			ID:            "home-deed-2026",
+			Kind:          planning.DocumentKindDeed,
+			Title:         "Elm Street Home Recorded Deed",
+			URI:           "file:///demo/home-deed.pdf",
+			SHA256:        sha1,
+			EffectiveDate: "2026-06-01",
+			VerifiedAt:    "2026-06-01T15:00:00Z",
+			LinkedRefs:    []planning.AssetRef{"property:home"},
+		},
+	}); err != nil {
+		t.Fatalf("seed doc: %v", err)
+	}
+	if _, err := h.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{
+		EffectiveAt:   "2026-06-01",
+		ActorEntityID: "alex",
+		SourceDocID:   "home-deed-2026",
+		Payload: planning.AdvisorContact{
+			ID:         "cpa-pat",
+			Role:       planning.AdvisorRoleCPA,
+			Name:       "Pat Chen",
+			Firm:       "Example Tax Advisory",
+			Email:      "pat@example.invalid",
+			Phone:      "555-0100",
+			LinkedRefs: []planning.AssetRef{"doc:home-deed-2026", "property:home"},
+		},
+	}); err != nil {
+		t.Fatalf("seed advisor: %v", err)
+	}
+	initialState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("initial state summary: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	initialBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read initial db bytes: %v", err)
+	}
+
+	// 1. Default read-only MCP session (without --allow-writes):
+	//    - Discovery exposes 6 read ops by default and 10 ops with includeWriteOps:true.
+	//    - Discovery/samples omit sensitive private details.
+	//    - All 6 read ops succeed; check-documents & audit-log omit URIs and advisor PII.
+	//    - All 4 write ops fail closed with write_not_permitted leaving DB bytes identical.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"documents"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"documents","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"check-documents","includeExample":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"audit-log","includeExample":true}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"save-document-ref"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"save-advisor-contact"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-document-ref","request":{"id":"home-deed-2026"}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-document-refs","request":{"linkedRef":"property:home"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-advisor-contact","request":{"id":"cpa-pat"}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-advisor-contacts","request":{"role":"cpa"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"check-documents","request":{"asOf":"2026-06-15","requirements":[{"kind":"deed","linkedRef":"property:home"}]}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"sourceDocId":"home-deed-2026"}}}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":{"effectiveAt":"2026-06-02","payload":{"id":"blocked-doc","kind":"policy_dec","title":"Blocked","uri":"file:///demo/blocked.pdf","sha256":"`+sha2+`","effectiveDate":"2026-06-02","linkedRefs":["policy:home"]}}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-document-ref","request":{"id":"home-deed-2026","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-advisor-contact","request":{"effectiveAt":"2026-06-02","payload":{"id":"blocked-adv","role":"insurance","name":"Blocked","linkedRefs":[]}}}}}`,
+		`{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-advisor-contact","request":{"id":"cpa-pat","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 17 {
+		t.Fatalf("read-only session got %d responses, want 17", len(roResps))
+	}
+
+	roCatRes, roCat := decodeCallToolResult(t, roResps[1])
+	if roCatRes.IsError || roCat["count"] != float64(6) {
+		t.Fatalf("read-only documents catalog = isError:%v %+v, want count=6", roCatRes.IsError, roCat)
+	}
+	allCatRes, allCat := decodeCallToolResult(t, roResps[2])
+	if allCatRes.IsError || allCat["count"] != float64(10) {
+		t.Fatalf("includeWriteOps documents catalog = isError:%v %+v, want count=10", allCatRes.IsError, allCat)
+	}
+	for _, rawOp := range allCat["operations"].([]any) {
+		op := rawOp.(map[string]any)
+		wantPermitted := op["householdAccess"] == "read"
+		if op["permitted"] != wantPermitted {
+			t.Fatalf("op %v permitted=%v, want %v", op["name"], op["permitted"], wantPermitted)
+		}
+	}
+
+	// Verify discovery responses (indices 3..6) succeed and omit sensitive private details.
+	for idx := 3; idx <= 6; idx++ {
+		res, obj := decodeCallToolResult(t, roResps[idx])
+		if res.IsError {
+			t.Fatalf("discovery response[%d] failed: %+v", idx, obj)
+		}
+		text := res.Content[0].Text
+		for _, forbidden := range []string{"/Users/", "/home/", `C:\Users\`, "@gmail.com"} {
+			if strings.Contains(text, forbidden) {
+				t.Fatalf("discovery response[%d] leaked %q: %s", idx, forbidden, text)
+			}
+		}
+	}
+	_, sampleDocObj := decodeCallToolResult(t, roResps[5])
+	if sampleDocObj["name"] != "save-document-ref" || sampleDocObj["permitted"] != false {
+		t.Fatalf("planfi_ops_sample(save-document-ref) = %+v", sampleDocObj)
+	}
+	_, sampleAdvObj := decodeCallToolResult(t, roResps[6])
+	if sampleAdvObj["name"] != "save-advisor-contact" || sampleAdvObj["permitted"] != false {
+		t.Fatalf("planfi_ops_sample(save-advisor-contact) = %+v", sampleAdvObj)
+	}
+
+	// All 6 read ops succeed (indices 7..12).
+	for idx := 7; idx <= 12; idx++ {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if callRes.IsError {
+			t.Fatalf("read op response[%d] failed: %+v", idx, obj)
+		}
+	}
+	checkCall, checkObj := decodeCallToolResult(t, roResps[11])
+	checkResult := checkObj["result"].(map[string]any)
+	if checkResult["complete"] != true || checkResult["asOf"] != "2026-06-15" {
+		t.Fatalf("MCP check-documents result = %+v", checkResult)
+	}
+	auditCall, auditObj := decodeCallToolResult(t, roResps[12])
+	auditResult := auditObj["result"].(map[string]any)
+	if len(auditResult["entries"].([]any)) != 1 || len(auditResult["coveredDomains"].([]any)) != 11 {
+		t.Fatalf("MCP audit-log result = %+v", auditResult)
+	}
+	for _, txt := range []string{checkCall.Content[0].Text, auditCall.Content[0].Text} {
+		for _, secret := range []string{"file:///", "pat@example.invalid", "555-0100"} {
+			if strings.Contains(txt, secret) {
+				t.Fatalf("MCP read-only summary leaked %q: %s", secret, txt)
+			}
+		}
+	}
+
+	// All 4 write ops fail closed with write_not_permitted (indices 13..16).
+	for idx := 13; idx <= 16; idx++ {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" {
+			t.Fatalf("write op response[%d] = isError:%v %+v, want write_not_permitted", idx, callRes.IsError, obj)
+		}
+	}
+
+	// Verify DB bytes are byte-for-byte identical after default read-only session.
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(initialBytes, afterROBytes) {
+		t.Fatal("read-only MCP documents session modified SQLite file bytes")
+	}
+
+	// 2. Write-enabled MCP session (--allow-writes):
+	//    - Valid save-document-ref and save-advisor-contact succeed.
+	//    - Rejected invalid mutations return structured errors with zero revisions appended.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"documents"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":{"effectiveAt":"2026-06-02","actorEntityId":"alex","payload":{"id":"policy-home-2026","kind":"policy_dec","title":"Homeowners Policy Dec","uri":"file:///demo/home-policy.pdf","sha256":"`+sha2+`","effectiveDate":"2026-06-01","expiresOn":"2026-06-30","verifiedAt":"2026-06-02T10:00:00Z","linkedRefs":["policy:home"]}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-advisor-contact","request":{"effectiveAt":"2026-06-02","actorEntityId":"alex","sourceDocId":"policy-home-2026","payload":{"id":"broker-sam","role":"insurance","name":"Sam Lee","firm":"Example Insurance Brokers","linkedRefs":["doc:policy-home-2026","policy:home"]}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"check-documents","request":{"asOf":"2026-06-30","requirements":[{"kind":"policy_dec","linkedRef":"policy:home"},{"kind":"deed","linkedRef":"property:home"}]}}}}`,
+	)
+	if len(rwResps) != 5 {
+		t.Fatalf("write session got %d responses, want 5", len(rwResps))
+	}
+	rwCatRes, rwCat := decodeCallToolResult(t, rwResps[1])
+	if rwCatRes.IsError || rwCat["count"] != float64(10) {
+		t.Fatalf("write-enabled documents catalog = isError:%v %+v, want count=10", rwCatRes.IsError, rwCat)
+	}
+	saveDocRes, saveDocObj := decodeCallToolResult(t, rwResps[2])
+	if saveDocRes.IsError || saveDocObj["result"].(map[string]any)["revision"] != "1" {
+		t.Fatalf("MCP save-document-ref failed: %+v", saveDocObj)
+	}
+	saveAdvRes, saveAdvObj := decodeCallToolResult(t, rwResps[3])
+	if saveAdvRes.IsError || saveAdvObj["result"].(map[string]any)["revision"] != "1" {
+		t.Fatalf("MCP save-advisor-contact failed: %+v", saveAdvObj)
+	}
+	postCheckRes, postCheckObj := decodeCallToolResult(t, rwResps[4])
+	if postCheckRes.IsError || postCheckObj["result"].(map[string]any)["complete"] != true {
+		t.Fatalf("post-write check-documents failed: %+v", postCheckObj)
+	}
+
+	hCheck, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateBeforeInvalid, err := hCheck.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditBeforeInvalid, err := hCheck.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateBeforeInvalid.Digest == initialState.Digest {
+		t.Fatal("expected state digest to advance after valid MCP writes")
+	}
+	if err := hCheck.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	errResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":{"effectiveAt":"2026-06-03","payload":{"id":"bad-uri","kind":"deed","title":"Bad","uri":"https://example.invalid/bad.pdf","sha256":"`+sha1+`","effectiveDate":"2026-06-03","linkedRefs":[]}}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":{"effectiveAt":"2026-06-03","expectedRevision":"9","payload":{"id":"policy-home-2026","kind":"policy_dec","title":"Stale","uri":"file:///demo/home-policy.pdf","sha256":"`+sha2+`","effectiveDate":"2026-06-01","linkedRefs":["policy:home"]}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-advisor-contact","request":{"effectiveAt":"2026-06-03","payload":{"id":"cpa-pat","role":"cpa","name":"Dup","linkedRefs":[]}}}}}`,
+	)
+	if len(errResps) != 4 {
+		t.Fatalf("error session got %d responses, want 4", len(errResps))
+	}
+	for _, tc := range []struct {
+		idx     int
+		code    string
+		pointer string
+	}{
+		{1, "invalid_input", "/payload/uri"},
+		{2, "revision_conflict", ""},
+		{3, "already_exists", ""},
+	} {
+		callRes, obj := decodeCallToolResult(t, errResps[tc.idx])
+		if !callRes.IsError || obj["code"] != tc.code {
+			t.Fatalf("invalid mutation[%d] = isError:%v %+v, want code=%s", tc.idx, callRes.IsError, obj, tc.code)
+		}
+		if tc.pointer != "" && obj["pointer"] != tc.pointer {
+			t.Fatalf("invalid mutation[%d] pointer = %v, want %s", tc.idx, obj["pointer"], tc.pointer)
+		}
+	}
+
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	stateAfterInvalid, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateAfterInvalid.Digest != stateBeforeInvalid.Digest {
+		t.Fatalf("rejected MCP document mutations changed HouseholdState digest: before=%s after=%s", stateBeforeInvalid.Digest, stateAfterInvalid.Digest)
+	}
+	auditAfterInvalid, err := hAfter.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(auditAfterInvalid.Entries) != len(auditBeforeInvalid.Entries) {
+		t.Fatalf("rejected MCP document mutations appended revisions: before=%d after=%d", len(auditBeforeInvalid.Entries), len(auditAfterInvalid.Entries))
+	}
+}

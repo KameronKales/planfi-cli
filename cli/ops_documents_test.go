@@ -1,0 +1,365 @@
+package cli_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/google/jsonschema-go/jsonschema"
+)
+
+func init() {
+	registerOperationContractSuite("documents", runDocumentsOperationContracts)
+}
+
+func runDocumentsOperationContracts(h *contractHarness) {
+	t := h.t
+	type object = contractObject
+
+	// Seed prerequisite native property so all 10 published document, advisor,
+	// freshness, and audit-log samples execute cleanly in dependency order.
+	h.run("save-real-estate-property", object{
+		"property": object{
+			"id":                        "home",
+			"name":                      "Elm Street Home",
+			"kind":                      "primary_residence",
+			"owner":                     "Alex & Ren",
+			"purchaseDate":              "2020-05-01",
+			"purchasePrice":             object{"currency": "USD", "amount": "550000.00"},
+			"primaryResidenceStartDate": "2020-05-01",
+			"primaryResidenceEndDate":   "2026-06-01",
+		},
+	})
+
+	// DocumentRef CRUD reads/writes using published samples.
+	h.run("save-document-ref", h.examples["save-document-ref"])
+	h.run("get-document-ref", h.examples["get-document-ref"])
+	h.run("list-document-refs", h.examples["list-document-refs"])
+
+	// AdvisorContact CRUD reads/writes using published samples.
+	h.run("save-advisor-contact", h.examples["save-advisor-contact"])
+	h.run("get-advisor-contact", h.examples["get-advisor-contact"])
+	h.run("list-advisor-contacts", h.examples["list-advisor-contacts"])
+
+	// CheckDocuments using published sample.
+	checkRes := h.run("check-documents", h.examples["check-documents"]).(object)
+	if checkRes["complete"] != true || checkRes["asOf"] != "2026-06-15" {
+		t.Fatalf("unexpected check-documents result: %+v", checkRes)
+	}
+	checks := checkRes["checks"].([]any)
+	if len(checks) != 1 {
+		t.Fatalf("expected 1 check row, got %+v", checks)
+	}
+	row0 := checks[0].(object)
+	if row0["status"] != "current" {
+		t.Fatalf("unexpected check-documents row: %+v", row0)
+	}
+
+	// AuditLog using published sample.
+	auditRes := h.run("audit-log", h.examples["audit-log"]).(object)
+	entries := auditRes["entries"].([]any)
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 audit-log entry, got %+v", entries)
+	}
+	covered := auditRes["coveredDomains"].([]any)
+	if len(covered) != 11 {
+		t.Fatalf("expected 11 coveredDomains, got %+v", covered)
+	}
+
+	// Archive advisor contact and document ref using published samples.
+	h.run("archive-advisor-contact", h.examples["archive-advisor-contact"])
+	h.run("archive-document-ref", h.examples["archive-document-ref"])
+}
+
+func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+
+	wantAccess := map[string]string{
+		"save-document-ref":       "write",
+		"get-document-ref":        "read",
+		"list-document-refs":      "read",
+		"archive-document-ref":    "write",
+		"save-advisor-contact":    "write",
+		"get-advisor-contact":     "read",
+		"list-advisor-contacts":   "read",
+		"archive-advisor-contact": "write",
+		"check-documents":         "read",
+		"audit-log":               "read",
+	}
+
+	var catalog []struct {
+		Name            string `json:"name"`
+		Domain          string `json:"domain"`
+		HouseholdAccess string `json:"householdAccess"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-domain", "documents"), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog) != len(wantAccess) {
+		t.Fatalf("documents catalog count = %d, want %d: %+v", len(catalog), len(wantAccess), catalog)
+	}
+	for _, entry := range catalog {
+		if entry.Domain != "documents" {
+			t.Errorf("catalog entry %q domain = %q, want documents", entry.Name, entry.Domain)
+		}
+		if want, ok := wantAccess[entry.Name]; !ok || entry.HouseholdAccess != want {
+			t.Errorf("catalog entry %q householdAccess = %q, want %q", entry.Name, entry.HouseholdAccess, want)
+		}
+	}
+
+	// Verify all 10 published samples are privacy-safe synthetic records.
+	for opName := range wantAccess {
+		rawSample := string(mustCommand(t, cfg, "", "", "ops", "sample", opName))
+		for _, forbidden := range []string{"/Users/", "/home/", `C:\Users\`, "https://", "http://", "@gmail.com"} {
+			if strings.Contains(rawSample, forbidden) {
+				t.Errorf("sample %q contains forbidden private pattern %q: %s", opName, forbidden, rawSample)
+			}
+		}
+	}
+
+	loadSchema := func(name string) (*jsonschema.Resolved, *jsonschema.Resolved) {
+		t.Helper()
+		var spec struct {
+			RequestSchema jsonschema.Schema `json:"requestSchema"`
+			ResultSchema  jsonschema.Schema `json:"resultSchema"`
+		}
+		if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", name), &spec); err != nil {
+			t.Fatalf("schema %s: %v", name, err)
+		}
+		req, err := spec.RequestSchema.Resolve(nil)
+		if err != nil {
+			t.Fatalf("resolve requestSchema %s: %v", name, err)
+		}
+		res, err := spec.ResultSchema.Resolve(nil)
+		if err != nil {
+			t.Fatalf("resolve resultSchema %s: %v", name, err)
+		}
+		return req, res
+	}
+
+	type object = map[string]any
+	saveDocReq, _ := loadSchema("save-document-ref")
+	saveAdvReq, _ := loadSchema("save-advisor-contact")
+	checkDocsReq, checkDocsRes := loadSchema("check-documents")
+	auditLogReq, _ := loadSchema("audit-log")
+	archiveDocReq, _ := loadSchema("archive-document-ref")
+
+	validSHA := strings.Repeat("a", 64)
+	baseDocPayload := func() object {
+		return object{
+			"id":            "doc-1",
+			"kind":          "deed",
+			"title":         "Home Deed",
+			"uri":           "file:///demo/home-deed.pdf",
+			"sha256":        validSHA,
+			"effectiveDate": "2026-06-01",
+			"linkedRefs":    []any{"property:home"},
+		}
+	}
+
+	invalidByOp := []struct {
+		name   string
+		schema *jsonschema.Resolved
+		body   object
+	}{
+		{"doc unknown field", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": baseDocPayload(), "extra": true}},
+		{"doc attachment blob field", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}, "contentBase64": "AAAA"}}},
+		{"doc https uri", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "https://example.invalid/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc remote file authority", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file://server/share/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc UNC path", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:////server/share/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc uppercase sha256", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": strings.Repeat("A", 64), "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc short sha256", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": "abcd", "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc 1040 missing taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "t1", "kind": "1040", "title": "Return", "uri": "file:///demo/1040.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc deed with taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2025, "linkedRefs": []any{}}}},
+		{"doc poa missing poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "p1", "kind": "poa", "title": "POA", "uri": "file:///demo/poa.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc deed with poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "poaType": "financial", "linkedRefs": []any{}}}},
+		{"doc verifiedAt non-UTC offset", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "verifiedAt": "2026-06-01T15:00:00-04:00", "linkedRefs": []any{}}}},
+		{"archive doc missing expectedRevision", archiveDocReq, object{"id": "doc-1", "effectiveAt": "2026-06-15"}},
+		{"advisor bad role", saveAdvReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "adv-1", "role": "realtor", "name": "Pat", "linkedRefs": []any{}}}},
+		{"advisor notes too long", saveAdvReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "adv-1", "role": "cpa", "name": "Pat", "notes": strings.Repeat("x", 4097), "linkedRefs": []any{}}}},
+		{"check-documents empty requirements", checkDocsReq, object{"asOf": "2026-06-15", "requirements": []any{}}},
+		{"check-documents non-core kind w2", checkDocsReq, object{"asOf": "2026-06-15", "requirements": []any{object{"kind": "w2", "linkedRef": "entity:alex"}}}},
+		{"check-documents 1040 missing taxYear", checkDocsReq, object{"asOf": "2026-06-15", "requirements": []any{object{"kind": "1040", "linkedRef": "entity:alex"}}}},
+		{"check-documents poa missing poaType", checkDocsReq, object{"asOf": "2026-06-15", "requirements": []any{object{"kind": "poa", "linkedRef": "entity:alex"}}}},
+		{"check-documents result missing with docId", checkDocsRes, object{"asOf": "2026-06-15", "complete": false, "checks": []any{object{"requirement": object{"kind": "deed", "linkedRef": "property:home"}, "status": "missing", "documentIds": []any{"home-deed"}}}}},
+		{"audit-log unknown domain", auditLogReq, object{"targetRef": object{"domain": "not-a-domain", "keyParts": []any{"id1"}}}},
+		{"audit-log empty keyParts", auditLogReq, object{"targetRef": object{"domain": "document-ref", "keyParts": []any{}}}},
+		{"audit-log limit 0", auditLogReq, object{"limit": 0}},
+		{"audit-log limit 201", auditLogReq, object{"limit": 201}},
+		{"audit-log bad recordedFrom", auditLogReq, object{"recordedFrom": "2026-06-01"}},
+	}
+	for _, tc := range invalidByOp {
+		if err := tc.schema.Validate(tc.body); err == nil {
+			t.Errorf("schema unexpectedly accepted invalid case %q: %+v", tc.name, tc.body)
+		}
+	}
+
+	// Read-only DB isolation: calling all 6 read ops on a nonexistent DB must not create the file.
+	missingDB := filepath.Join(t.TempDir(), "never-created.sqlite")
+	for _, tc := range []struct {
+		op   string
+		body string
+	}{
+		{"get-document-ref", `{"id":"home-deed-2026"}`},
+		{"list-document-refs", `{}`},
+		{"get-advisor-contact", `{"id":"cpa-pat"}`},
+		{"list-advisor-contacts", `{}`},
+		{"check-documents", `{"asOf":"2026-06-15","requirements":[{"kind":"deed","linkedRef":"property:home"}]}`},
+		{"audit-log", `{}`},
+	} {
+		r, err := command(t, cfg, missingDB, tc.body, "ops", tc.op)
+		if err == nil || r.Error == nil {
+			t.Fatalf("%s on missing DB unexpectedly succeeded: %+v", tc.op, r)
+		}
+		if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+			t.Fatalf("%s created missing DB file: %v", tc.op, statErr)
+		}
+	}
+
+	// Live JSON CLI error envelopes: already_exists, not_found, revision_conflict, invalid_input + JSON Pointers.
+	db := filepath.Join(t.TempDir(), "documents-errors.sqlite")
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"policy-home-2026",
+			"kind":"policy_dec",
+			"title":"Homeowners Policy Dec",
+			"uri":"file:///demo/home-policy.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-06-01",
+			"expiresOn":"2026-06-30",
+			"linkedRefs":["policy:home"]
+		}
+	}`, "ops", "save-document-ref")
+
+	// Duplicate create -> already_exists.
+	r, err := command(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"policy-home-2026",
+			"kind":"policy_dec",
+			"title":"Dup Policy",
+			"uri":"file:///demo/home-policy.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-06-01",
+			"linkedRefs":["policy:home"]
+		}
+	}`, "ops", "save-document-ref")
+	if err == nil || r.Error == nil || r.Error.Code != "already_exists" {
+		t.Fatalf("duplicate save-document-ref = %+v, %v; want already_exists", r, err)
+	}
+
+	// Missing get -> not_found.
+	r, err = command(t, cfg, db, `{"id":"missing-doc"}`, "ops", "get-document-ref")
+	if err == nil || r.Error == nil || r.Error.Code != "not_found" {
+		t.Fatalf("missing get-document-ref = %+v, %v; want not_found", r, err)
+	}
+
+	// Stale replace -> revision_conflict.
+	r, err = command(t, cfg, db, `{
+		"effectiveAt":"2026-06-02",
+		"expectedRevision":"99",
+		"payload":{
+			"id":"policy-home-2026",
+			"kind":"policy_dec",
+			"title":"Updated Policy",
+			"uri":"file:///demo/home-policy.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-06-01",
+			"linkedRefs":["policy:home"]
+		}
+	}`, "ops", "save-document-ref")
+	if err == nil || r.Error == nil || r.Error.Code != "revision_conflict" {
+		t.Fatalf("stale save-document-ref = %+v, %v; want revision_conflict", r, err)
+	}
+
+	// Traversal URI -> invalid_input at /payload/uri.
+	r, err = command(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"bad-uri",
+			"kind":"deed",
+			"title":"Bad URI",
+			"uri":"file:///demo/../secret.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-06-01",
+			"linkedRefs":[]
+		}
+	}`, "ops", "save-document-ref")
+	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Pointer != "/payload/uri" {
+		t.Fatalf("traversal URI = %+v, %v; want invalid_input at /payload/uri", r, err)
+	}
+
+	// Malformed audit-log cursor -> invalid_input at /after.
+	r, err = command(t, cfg, db, `{"after":"not-valid-base64!!!"}`, "ops", "audit-log")
+	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Pointer != "/after" {
+		t.Fatalf("malformed audit-log cursor = %+v, %v; want invalid_input at /after", r, err)
+	}
+
+	// Non-core requirement in check-documents -> invalid_input at /requirements/0/kind.
+	r, err = command(t, cfg, db, `{"asOf":"2026-06-15","requirements":[{"kind":"w2","linkedRef":"entity:alex"}]}`, "ops", "check-documents")
+	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Pointer != "/requirements/0/kind" {
+		t.Fatalf("non-core check-documents = %+v, %v; want invalid_input at /requirements/0/kind", r, err)
+	}
+}
+
+func TestDocumentsOperationsSDKCodegen(t *testing.T) {
+	cfg := cli.Config{}
+
+	var tsOut bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"ops", "typescript", "-domain", "documents"}, strings.NewReader(""), &tsOut); err != nil {
+		t.Fatalf("ops typescript -domain documents: %v", err)
+	}
+	tsCode := tsOut.String()
+	for _, want := range []string{
+		"export interface OperationMap {",
+		`"save-document-ref"`,
+		`"get-document-ref"`,
+		`"list-document-refs"`,
+		`"archive-document-ref"`,
+		`"save-advisor-contact"`,
+		`"get-advisor-contact"`,
+		`"list-advisor-contacts"`,
+		`"archive-advisor-contact"`,
+		`"check-documents"`,
+		`"audit-log"`,
+		`"unknown_target"`,
+		`"estate_attorney"`,
+	} {
+		if !strings.Contains(tsCode, want) {
+			t.Errorf("TypeScript documents domain bundle missing %q", want)
+		}
+	}
+
+	var pyOut bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"ops", "python", "-domain", "documents"}, strings.NewReader(""), &pyOut); err != nil {
+		t.Fatalf("ops python -domain documents: %v", err)
+	}
+	pyCode := pyOut.String()
+	for _, want := range []string{
+		"OperationMap",
+		`"save-document-ref"`,
+		`"get-document-ref"`,
+		`"list-document-refs"`,
+		`"archive-document-ref"`,
+		`"save-advisor-contact"`,
+		`"get-advisor-contact"`,
+		`"list-advisor-contacts"`,
+		`"archive-advisor-contact"`,
+		`"check-documents"`,
+		`"audit-log"`,
+		"CheckDocumentsResult",
+		"AuditLogResult",
+		"SaveDocumentRefRequest",
+		"SaveAdvisorContactRequest",
+	} {
+		if !strings.Contains(pyCode, want) {
+			t.Errorf("Python documents domain bundle missing %q", want)
+		}
+	}
+}

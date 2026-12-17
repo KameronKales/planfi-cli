@@ -420,6 +420,21 @@ Run `./planfi guide example household-ownership` (or read the [worked offline wa
 - **Trust funding, retirement/HSA titling, and probate screening:** Non-retirement assets with `fundingStatus: "pending"` emit `pending_trust_retitling` until retitled to `funded`. Retirement and HSA accounts (`401k`, `traditional-ira`, `roth-ira`, `hsa`) emit `review_account_titling` if titled to or targeting a trust (suppressing `pending_trust_retitling`), and emit `individual_designation_recorded` when verified individual with designated primary and contingent beneficiaries. Non-trust assets lacking a non-estate primary beneficiary emit `potential_probate_review` when `transferEvidence` is `"none"` and clear when `"survivorship"` or `"pod_tod"` is recorded.
 - **Non-legal audit limits:** PlanFi stores household-supplied ownership facts and runs deterministic evidence screening only. It does not draft or validate legal instruments, store binary PDFs in SQLite, or render state-specific probate advice; consult licensed estate counsel for legal determinations. See [C1 storage schema v14 compatibility](storage.md#c1-ownership-schema-v14-compatibility-evidence-gaps-and-non-legal-limits) for persistence and backup guarantees.
 
+### Documents, Advisors, and Audit Log
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `archive-advisor-contact` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveAdvisorContact(ctx, planning.ArchiveAdvisorContactRequest{…})` | Tombstoned `VersionedEnvelope[AdvisorContact]` with incremented `revision` |
+| `archive-document-ref` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveDocumentRef(ctx, planning.ArchiveDocumentRefRequest{…})` | Tombstoned `VersionedEnvelope[DocumentRef]` with incremented `revision` |
+| `audit-log` | Optional `targetRef`, `actorEntityId`, `sourceDocId`, `recordedFrom`, `recordedUntil`, `limit`, `after` | `h.AuditLog(ctx, planning.AuditLogRequest{…})` | `AuditLogResult` with metadata-only `entries`, `coveredDomains`, and optional `nextCursor` |
+| `check-documents` | `asOf`, `requirements` | `h.CheckDocuments(ctx, planning.CheckDocumentsRequest{…})` | `CheckDocumentsResult` with `asOf`, `complete`, and ordered `checks` |
+| `get-advisor-contact` | `id` | `h.GetAdvisorContact(ctx, planning.GetAdvisorContactRequest{…})` | Active `VersionedEnvelope[AdvisorContact]` |
+| `get-document-ref` | `id` | `h.GetDocumentRef(ctx, planning.GetDocumentRefRequest{…})` | Active `VersionedEnvelope[DocumentRef]` |
+| `list-advisor-contacts` | Optional `role`, `linkedRef` | `h.ListAdvisorContacts(ctx, planning.ListAdvisorContactsRequest{…})` | Array of active `VersionedEnvelope[AdvisorContact]` ordered by ascending `id` |
+| `list-document-refs` | Optional `linkedRef` | `h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{…})` | Array of active `VersionedEnvelope[DocumentRef]` ordered by ascending `id` |
+| `save-advisor-contact` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{…})` | Active `VersionedEnvelope[AdvisorContact]` |
+| `save-document-ref` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{…})` | Active `VersionedEnvelope[DocumentRef]` |
+
 Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
 
 For applications upgrading from an earlier release candidate, see the [upgrade guide](upgrading.md).
