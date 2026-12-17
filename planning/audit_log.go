@@ -1,0 +1,548 @@
+package planning
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+)
+
+const (
+	auditLogCursorVersion = 1
+	auditLogScanBatchSize = 128
+)
+
+// AuditLogDomainSpec describes one registered C0-format revision source
+// covered by AuditLog, including its stable public domain identifier and
+// ordered entity key-part layout.
+type AuditLogDomainSpec struct {
+	Domain       string
+	KeyPartNames []string
+}
+
+type auditLogSource struct {
+	domain             string
+	revisionCollection string
+	keyPartNames       []string
+	targetVersion      int
+}
+
+// auditLogSources is the authoritative static registry of every C0-format
+// revision collection landed across C0 (#771), C1 (#772), and C2 (#773),
+// ordered canonically by public domain ID. Non-envelope collections are
+// intentionally excluded without fabricating history.
+var auditLogSources = []auditLogSource{
+	{
+		domain:             "advisor-contact",
+		revisionCollection: advisorContactRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      documentSchemaVersion,
+	},
+	{
+		domain:             "document-ref",
+		revisionCollection: documentRefRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      documentSchemaVersion,
+	},
+	{
+		domain:             "equity-grant",
+		revisionCollection: equityGrantRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "estate-instrument",
+		revisionCollection: estateInstrumentRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      ownershipSchemaVersion,
+	},
+	{
+		domain:             "household-currency-record",
+		revisionCollection: currencyRevisionCollection,
+		keyPartNames:       []string{"kind", "id"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "household-entity",
+		revisionCollection: householdEntityRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      ownershipSchemaVersion,
+	},
+	{
+		domain:             "hsa-receipt",
+		revisionCollection: hsaReceiptRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "ownership-edge",
+		revisionCollection: ownershipEdgeRevisionCollection,
+		keyPartNames:       []string{"assetRef"},
+		targetVersion:      ownershipSchemaVersion,
+	},
+	{
+		domain:             "quote",
+		revisionCollection: quoteRevisionCollection,
+		keyPartNames:       []string{"symbol"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "real-estate-property",
+		revisionCollection: realEstateRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "scenario",
+		revisionCollection: scenarioRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
+	},
+}
+
+var auditLogSourceByDomain = func() map[string]auditLogSource {
+	m := make(map[string]auditLogSource, len(auditLogSources))
+	for _, src := range auditLogSources {
+		m[src.domain] = src
+	}
+	return m
+}()
+
+// AuditLogCoveredDomains returns the deterministic sorted list of all public
+// domain identifiers enumerated by AuditLog.
+func AuditLogCoveredDomains() []string {
+	out := make([]string, len(auditLogSources))
+	for i, src := range auditLogSources {
+		out[i] = src.domain
+	}
+	return out
+}
+
+// AuditLogDomains returns the registered public domain specifications and key
+// part layouts in deterministic ascending domain order.
+func AuditLogDomains() []AuditLogDomainSpec {
+	out := make([]AuditLogDomainSpec, len(auditLogSources))
+	for i, src := range auditLogSources {
+		out[i] = AuditLogDomainSpec{
+			Domain:       src.domain,
+			KeyPartNames: slices.Clone(src.keyPartNames),
+		}
+	}
+	return out
+}
+
+type preparedAuditLogQuery struct {
+	sources    []auditLogSource
+	targetRef  *AuditLogTargetRef
+	actorID    string
+	sourceDoc  string
+	hasFrom    bool
+	fromTime   time.Time
+	hasUntil   bool
+	untilTime  time.Time
+	limit      int
+	filterHash string
+	hasAfter   bool
+	afterEntry AuditLogEntry
+}
+
+func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
+	if err := req.Validate(); err != nil {
+		return preparedAuditLogQuery{}, err
+	}
+
+	q := preparedAuditLogQuery{
+		sources:   auditLogSources,
+		actorID:   req.ActorEntityID,
+		sourceDoc: req.SourceDocID,
+		limit:     req.EffectiveLimit(),
+	}
+
+	if req.TargetRef != nil {
+		src, ok := auditLogSourceByDomain[req.TargetRef.Domain]
+		if !ok {
+			return preparedAuditLogQuery{}, contractjson.At(
+				"targetRef",
+				contractjson.At("domain", fmt.Errorf("unknown audit log domain %q", req.TargetRef.Domain)),
+			)
+		}
+		if len(req.TargetRef.KeyParts) != len(src.keyPartNames) {
+			return preparedAuditLogQuery{}, contractjson.At(
+				"targetRef",
+				contractjson.At("keyParts", fmt.Errorf(
+					"domain %q requires %d key part(s), got %d",
+					src.domain,
+					len(src.keyPartNames),
+					len(req.TargetRef.KeyParts),
+				)),
+			)
+		}
+		targetCopy := AuditLogTargetRef{
+			Domain:   req.TargetRef.Domain,
+			KeyParts: slices.Clone(req.TargetRef.KeyParts),
+		}
+		q.targetRef = &targetCopy
+		q.sources = []auditLogSource{src}
+	}
+
+	if req.RecordedFrom != "" {
+		t, err := storage.ValidateRecordedAt(req.RecordedFrom)
+		if err != nil {
+			return preparedAuditLogQuery{}, contractjson.At("recordedFrom", err)
+		}
+		q.hasFrom = true
+		q.fromTime = t
+	}
+	if req.RecordedUntil != "" {
+		t, err := storage.ValidateRecordedAt(req.RecordedUntil)
+		if err != nil {
+			return preparedAuditLogQuery{}, contractjson.At("recordedUntil", err)
+		}
+		q.hasUntil = true
+		q.untilTime = t
+	}
+
+	q.filterHash = computeAuditLogFilterHash(q)
+
+	if req.After != "" {
+		afterEntry, err := decodeAuditLogCursor(req.After, q.filterHash, q.targetRef)
+		if err != nil {
+			return preparedAuditLogQuery{}, err
+		}
+		q.hasAfter = true
+		q.afterEntry = afterEntry
+	}
+
+	return q, nil
+}
+
+func computeAuditLogFilterHash(q preparedAuditLogQuery) string {
+	h := sha256.New()
+	writePart := func(label, val string) {
+		fmt.Fprintf(h, "%s:%d:%s\x00", label, len(val), val)
+	}
+	writePart("schema", "planfi-audit-log-cursor-v1")
+	if q.targetRef == nil {
+		writePart("target", "none")
+	} else {
+		writePart("target", "set")
+		writePart("domain", q.targetRef.Domain)
+		writePart("keyCount", strconv.Itoa(len(q.targetRef.KeyParts)))
+		for _, part := range q.targetRef.KeyParts {
+			writePart("keyPart", part)
+		}
+	}
+	writePart("actor", q.actorID)
+	writePart("source", q.sourceDoc)
+	if q.hasFrom {
+		writePart("from", q.fromTime.UTC().Format(time.RFC3339Nano))
+	} else {
+		writePart("from", "")
+	}
+	if q.hasUntil {
+		writePart("until", q.untilTime.UTC().Format(time.RFC3339Nano))
+	} else {
+		writePart("until", "")
+	}
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+type auditLogCursorPayload struct {
+	Version    int      `json:"v"`
+	FilterHash string   `json:"f"`
+	RecordedAt string   `json:"t"`
+	Domain     string   `json:"d"`
+	KeyParts   []string `json:"k"`
+	Revision   int64    `json:"r"`
+}
+
+func encodeAuditLogCursor(entry AuditLogEntry, filterHash string) (string, error) {
+	recUTC, err := storage.ValidateRecordedAt(entry.RecordedAt)
+	if err != nil {
+		return "", fmt.Errorf("encode audit log cursor timestamp: %w", err)
+	}
+	rev, err := storage.ParseCanonicalRevision(entry.Revision.String())
+	if err != nil {
+		return "", fmt.Errorf("encode audit log cursor revision: %w", err)
+	}
+	raw, err := json.Marshal(auditLogCursorPayload{
+		Version:    auditLogCursorVersion,
+		FilterHash: filterHash,
+		RecordedAt: recUTC.Format(time.RFC3339Nano),
+		Domain:     entry.TargetRef.Domain,
+		KeyParts:   entry.TargetRef.KeyParts,
+		Revision:   rev,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode audit log cursor: %w", err)
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(raw)
+	if len(encoded) > MaxDocumentURIBytes {
+		return "", fmt.Errorf("encoded audit log cursor exceeds %d bytes", MaxDocumentURIBytes)
+	}
+	return encoded, nil
+}
+
+func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditLogTargetRef) (AuditLogEntry, error) {
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	if err != nil {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
+	}
+	var wire struct {
+		Version    *int     `json:"v"`
+		FilterHash *string  `json:"f"`
+		RecordedAt *string  `json:"t"`
+		Domain     *string  `json:"d"`
+		KeyParts   []string `json:"k"`
+		Revision   *int64   `json:"r"`
+	}
+	if err := contractjson.Object(decoded, &wire); err != nil {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
+	}
+	if wire.Version == nil || wire.FilterHash == nil || wire.RecordedAt == nil || wire.Domain == nil || wire.Revision == nil {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
+	}
+	if *wire.Version != auditLogCursorVersion {
+		return AuditLogEntry{}, contractjson.At("after", fmt.Errorf("unsupported audit log cursor version %d", *wire.Version))
+	}
+	if *wire.FilterHash == "" {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
+	}
+	if *wire.Revision < 1 {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor revision"))
+	}
+	recUTC, err := storage.ValidateRecordedAt(*wire.RecordedAt)
+	if err != nil {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor timestamp"))
+	}
+	ref := AuditLogTargetRef{
+		Domain:   *wire.Domain,
+		KeyParts: slices.Clone(wire.KeyParts),
+	}
+	if err := ref.Validate(); err != nil {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor target"))
+	}
+	src, ok := auditLogSourceByDomain[ref.Domain]
+	if !ok || len(ref.KeyParts) != len(src.keyPartNames) {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor target"))
+	}
+	if *wire.FilterHash != expectedFilterHash {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("audit log cursor does not match query filters"))
+	}
+	if targetFilter != nil && (ref.Domain != targetFilter.Domain || !slices.Equal(ref.KeyParts, targetFilter.KeyParts)) {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("audit log cursor does not match query filters"))
+	}
+	return AuditLogEntry{
+		TargetRef:  ref,
+		Revision:   RevisionFromInt64(*wire.Revision),
+		RecordedAt: recUTC.Format(time.RFC3339Nano),
+	}, nil
+}
+
+func walkAuditRevisionCollection(
+	ctx context.Context,
+	tx household.Reader,
+	collection string,
+	prefix []string,
+	visit func(household.Record) error,
+) error {
+	opts := household.ScanOptions{
+		Prefix: slices.Clone(prefix),
+		Limit:  auditLogScanBatchSize,
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rows, err := tx.Scan(collection, opts)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if err := visit(row); err != nil {
+				return err
+			}
+		}
+		if len(rows) < opts.Limit {
+			return nil
+		}
+		opts.After = rows[len(rows)-1].Parts
+	}
+}
+
+func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry, time.Time, error) {
+	wantParts := len(src.keyPartNames) + 1
+	if len(row.Parts) != wantParts {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+			"audit log %s %v has %d key parts, want %d",
+			src.domain,
+			row.Parts,
+			len(row.Parts),
+			wantParts,
+		)
+	}
+	entityParts := slices.Clone(row.Parts[:len(src.keyPartNames)])
+	revKeyPart := row.Parts[len(src.keyPartNames)]
+	keyRev, err := storage.ParseRevisionKey(revKeyPart)
+	if err != nil {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+	}
+
+	var rec storage.RevisionRecord
+	if err := json.Unmarshal(row.Value, &rec); err != nil {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: decode revision record: %w", src.domain, row.Parts, err)
+	}
+	if rec.Revision != keyRev {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+			"audit log %s %v: revision mismatch key=%d record=%d",
+			src.domain,
+			row.Parts,
+			keyRev,
+			rec.Revision,
+		)
+	}
+
+	env, err := DecodeVersioned[json.RawMessage]([]byte(rec.Envelope), src.targetVersion, nil)
+	if err != nil {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+	}
+	envRev, err := storage.ParseCanonicalRevision(env.Revision.String())
+	if err != nil {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+	}
+	if envRev != keyRev {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+			"audit log %s %v: envelope revision mismatch key=%d envelope=%d",
+			src.domain,
+			row.Parts,
+			keyRev,
+			envRev,
+		)
+	}
+	recordedUTC, err := storage.ValidateRecordedAt(env.RecordedAt)
+	if err != nil {
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+	}
+
+	// Strictly metadata-only projection: payload bytes, URIs, and advisor contact
+	// fields are intentionally never retained in AuditLogEntry.
+	entry := AuditLogEntry{
+		TargetRef: AuditLogTargetRef{
+			Domain:   src.domain,
+			KeyParts: entityParts,
+		},
+		Revision:      env.Revision,
+		Status:        env.Status,
+		EffectiveAt:   env.EffectiveAt,
+		RecordedAt:    env.RecordedAt,
+		ActorEntityID: env.ActorEntityID,
+		SourceDocID:   env.SourceDocID,
+		ProposalID:    env.ProposalID,
+	}
+	if err := entry.Validate(); err != nil {
+		// Do not wrap contractjson.ErrInvalidInput: stored metadata corruption
+		// is a storage integrity failure, not a caller invalid_input error.
+		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: invalid entry metadata: %v", src.domain, row.Parts, err)
+	}
+	return entry, recordedUTC, nil
+}
+
+func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Time) bool {
+	if q.targetRef != nil {
+		if entry.TargetRef.Domain != q.targetRef.Domain || !slices.Equal(entry.TargetRef.KeyParts, q.targetRef.KeyParts) {
+			return false
+		}
+	}
+	if q.actorID != "" && entry.ActorEntityID != q.actorID {
+		return false
+	}
+	if q.sourceDoc != "" && entry.SourceDocID != q.sourceDoc {
+		return false
+	}
+	if q.hasFrom && recordedUTC.Before(q.fromTime) {
+		return false
+	}
+	if q.hasUntil && !recordedUTC.Before(q.untilTime) {
+		return false
+	}
+	if q.hasAfter && CompareAuditLogEntry(entry, q.afterEntry) <= 0 {
+		return false
+	}
+	return true
+}
+
+// AuditLog deterministically queries immutable C0 revision envelopes across
+// every registered C0, C1, and C2 household domain inside one read-only
+// snapshot transaction.
+//
+// Results apply all supplied filters conjunctively (verbatim targetRef,
+// actorEntityId, sourceDocId, and half-open recordedAt in
+// [recordedFrom, recordedUntil)), include active, superseded, and tombstoned
+// revisions with absent provenance omitted cleanly, sort ascending by
+// (recordedAt, domain, keyParts byte order, numeric revision), emit strictly
+// metadata-only entries (zero payload PII, local URIs, or contact details),
+// paginate losslessly via an opaque filter-bound exclusive cursor (default
+// limit 50, range 1..200), always populate deterministic coveredDomains even
+// on zero matches, and fail closed without returning partial results on any
+// corrupt or unsupported schema-version envelope in the queried history.
+func (h *Household) AuditLog(ctx context.Context, req AuditLogRequest) (AuditLogResult, error) {
+	query, err := prepareAuditLogQuery(req)
+	if err != nil {
+		return AuditLogResult{}, err
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (AuditLogResult, error) {
+		return auditLogTx(ctx, tx, query)
+	})
+}
+
+func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLogQuery) (AuditLogResult, error) {
+	matches := make([]AuditLogEntry, 0)
+	var prefix []string
+	if query.targetRef != nil {
+		prefix = query.targetRef.KeyParts
+	}
+
+	for _, src := range query.sources {
+		err := walkAuditRevisionCollection(ctx, tx, src.revisionCollection, prefix, func(row household.Record) error {
+			entry, recordedUTC, err := decodeAuditLogRow(src, row)
+			if err != nil {
+				return err
+			}
+			if query.matches(entry, recordedUTC) {
+				matches = append(matches, entry)
+			}
+			return nil
+		})
+		if err != nil {
+			return AuditLogResult{}, err
+		}
+	}
+
+	slices.SortFunc(matches, CompareAuditLogEntry)
+
+	var nextCursor string
+	if len(matches) > query.limit {
+		page := matches[:query.limit]
+		cursor, err := encodeAuditLogCursor(page[len(page)-1], query.filterHash)
+		if err != nil {
+			return AuditLogResult{}, err
+		}
+		matches = page
+		nextCursor = cursor
+	}
+
+	return AuditLogResult{
+		Entries:        matches,
+		CoveredDomains: AuditLogCoveredDomains(),
+		NextCursor:     nextCursor,
+	}, nil
+}

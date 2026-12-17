@@ -1,0 +1,1176 @@
+package planning_test
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func openAuditLogTestHousehold(t *testing.T, backend string) (*planning.Household, household.Store, string) {
+	t.Helper()
+	ctx := t.Context()
+	switch backend {
+	case "memory":
+		st := memory.New()
+		h, err := planning.WithStore(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+		return h, st, ""
+	case "sqlite":
+		requireSQLite(t)
+		path := filepath.Join(t.TempDir(), "audit-log.sqlite")
+		st, err := storage.OpenStore(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := planning.WithStore(st)
+		if err != nil {
+			_ = st.Close()
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+		return h, st, path
+	default:
+		t.Fatalf("unknown backend %q", backend)
+		return nil, nil, ""
+	}
+}
+
+func seedRawAuditRevision(
+	t *testing.T,
+	st household.Store,
+	revCollection string,
+	entityParts []string,
+	rev int64,
+	status storage.EnvelopeStatus,
+	effectiveAt string,
+	recordedAt string,
+	actorEntityID string,
+	sourceDocID string,
+	proposalID string,
+	payload json.RawMessage,
+) {
+	t.Helper()
+	envJSON, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: 1,
+		Revision:      planning.RevisionFromInt64(rev).String(),
+		Status:        status,
+		EffectiveAt:   effectiveAt,
+		RecordedAt:    recordedAt,
+		ActorEntityID: actorEntityID,
+		SourceDocID:   sourceDocID,
+		ProposalID:    proposalID,
+		Payload:       payload,
+	})
+	if err != nil {
+		t.Fatalf("EncodeEnvelope(%s %v rev %d): %v", revCollection, entityParts, rev, err)
+	}
+	recBytes, err := json.Marshal(storage.RevisionRecord{
+		Revision: rev,
+		Envelope: string(envJSON),
+	})
+	if err != nil {
+		t.Fatalf("marshal RevisionRecord: %v", err)
+	}
+	parts := append(slices.Clone(entityParts), storage.FormatRevisionKey(rev))
+	if err := st.Update(t.Context(), func(tx household.Writer) error {
+		return tx.Put(household.Key{Collection: revCollection, Parts: parts}, recBytes)
+	}); err != nil {
+		t.Fatalf("Put(%s %v): %v", revCollection, parts, err)
+	}
+}
+
+func fileSHA256Hex(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", path, err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func assertAuditInvalidPointer(t *testing.T, err error, wantPtr string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected invalid_input error at %q, got nil", wantPtr)
+	}
+	if !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput, got %v", err)
+	}
+	gotPtr, ok := planning.InputPointer(err)
+	if !ok || gotPtr != wantPtr {
+		t.Fatalf("error JSON Pointer = (%q, %v), want (%q, true); err=%v", gotPtr, ok, wantPtr, err)
+	}
+}
+
+func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
+	wantDomains := []string{
+		"advisor-contact",
+		"document-ref",
+		"equity-grant",
+		"estate-instrument",
+		"household-currency-record",
+		"household-entity",
+		"hsa-receipt",
+		"ownership-edge",
+		"quote",
+		"real-estate-property",
+		"scenario",
+	}
+
+	gotDomains := planning.AuditLogCoveredDomains()
+	if !reflect.DeepEqual(gotDomains, wantDomains) {
+		t.Fatalf("AuditLogCoveredDomains() = %v, want %v", gotDomains, wantDomains)
+	}
+	// Mutating returned slice must not mutate registry state.
+	gotDomains[0] = "mutated"
+	if planning.AuditLogCoveredDomains()[0] != "advisor-contact" {
+		t.Fatalf("AuditLogCoveredDomains() returned shared backing slice")
+	}
+
+	specs := planning.AuditLogDomains()
+	if len(specs) != len(wantDomains) {
+		t.Fatalf("len(AuditLogDomains()) = %d, want %d", len(specs), len(wantDomains))
+	}
+	specMap := make(map[string][]string, len(specs))
+	for _, spec := range specs {
+		specMap[spec.Domain] = spec.KeyPartNames
+	}
+	if !reflect.DeepEqual(specMap["household-currency-record"], []string{"kind", "id"}) {
+		t.Fatalf("household-currency-record key parts = %v, want [kind id]", specMap["household-currency-record"])
+	}
+	if !reflect.DeepEqual(specMap["ownership-edge"], []string{"assetRef"}) {
+		t.Fatalf("ownership-edge key parts = %v, want [assetRef]", specMap["ownership-edge"])
+	}
+	if !reflect.DeepEqual(specMap["quote"], []string{"symbol"}) {
+		t.Fatalf("quote key parts = %v, want [symbol]", specMap["quote"])
+	}
+
+	// Non-envelope collections (Budget, InvestmentAccount) must NOT fabricate audit rows.
+	h, _, _ := openAuditLogTestHousehold(t, "memory")
+	ctx := t.Context()
+
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(1007), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "ira-1",
+			Name:        "Ren IRA",
+			Owners:      []string{"Ren"},
+			Institution: "Example Brokerage",
+			Kind:        "traditional-ira",
+			AsOf:        "2026-05-01",
+			Balance:     planning.KnownBalance(planning.USDFromCents(5000000)),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+
+	res, err := h.AuditLog(ctx, planning.AuditLogRequest{})
+	if err != nil {
+		t.Fatalf("AuditLog(empty): %v", err)
+	}
+	if res.Entries == nil || len(res.Entries) != 0 {
+		t.Fatalf("Entries = %#v, want non-nil empty slice", res.Entries)
+	}
+	if !reflect.DeepEqual(res.CoveredDomains, wantDomains) {
+		t.Fatalf("CoveredDomains = %v, want %v", res.CoveredDomains, wantDomains)
+	}
+	if res.NextCursor != "" {
+		t.Fatalf("NextCursor = %q, want empty", res.NextCursor)
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"entries":[]`) {
+		t.Fatalf("expected non-null empty entries array in JSON, got %s", raw)
+	}
+	if strings.Contains(string(raw), `"nextCursor"`) {
+		t.Fatalf("expected nextCursor omitted on empty result, got %s", raw)
+	}
+}
+
+func TestAuditLogAC2SeededFixturePaginationBoundariesAndRedaction(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, dbPath := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			// AC-2 seeded fixture:
+			// - Two+ domains sharing raw ID "home" (advisor-contact, document-ref, real-estate-property)
+			// - Two+ revisions of one target (document-ref/home rev 1, rev 2, and rev 10 for numeric revision order)
+			// - One tombstone (advisor-contact/home rev 2 tombstoned)
+			// - One row with missing actor (real-estate-property/home rev 1)
+			// - Backdated correction effective June 1 (2026-06-01) recorded July 1 (2026-07-01T12:00:00Z)
+			// - Equal recordedAt timestamps for deterministic tie-breaking across domain, keyParts, and numeric revision
+			const (
+				tTie1  = "2026-06-15T10:00:00Z"
+				tRev2  = "2026-06-20T09:30:00Z"
+				tJuly1 = "2026-07-01T12:00:00Z"
+				tJuly2 = "2026-07-02T00:00:00Z"
+			)
+
+			// Seed sensitive payload fields that MUST NEVER appear in AuditLog output or cursors.
+			secretURI := "file:///private/vault/home-deed-secret.pdf"
+			secretEmail := "pat-secret-cpa@example.test"
+			secretPhone := "555-0199-SECRET"
+			secretNotes := "CONFIDENTIAL_ADVISOR_NOTE_DO_NOT_LEAK"
+
+			// 1. advisor-contact/home rev 1 @ tTie1 (active)
+			seedRawAuditRevision(t, st, "v1/advisorcontactrev", []string{"home"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-15", tTie1,
+				"ren", "deed-a", "prop-1",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","role":"estate_attorney","name":"Pat Counsel","firm":"North Law","email":%q,"phone":%q,"notes":%q,"linkedRefs":[]}`, secretEmail, secretPhone, secretNotes)),
+			)
+			// 2. document-ref/home rev 1 @ tTie1 (active, superseded by rev 2)
+			seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"home"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-15", tTie1,
+				"ren", "deed-a", "prop-2",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","kind":"deed","title":"Secret Deed Title","uri":%q,"sha256":%q,"effectiveDate":"2026-06-15","linkedRefs":[]}`, secretURI, testDocSHA1)),
+			)
+			// 3. real-estate-property/home rev 1 @ tTie1 (active, MISSING actor & source)
+			seedRawAuditRevision(t, st, "v1/realestate_rev", []string{"home"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-15", tTie1,
+				"", "", "",
+				json.RawMessage(`{"id":"home","name":"Secret Residence Name","kind":"primary_residence","purchaseDate":"2020-05-01","purchasePrice":"600000.00"}`),
+			)
+			// 4. document-ref/home rev 2 @ tRev2 (active)
+			seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"home"}, 2,
+				storage.EnvelopeStatusActive, "2026-06-20", tRev2,
+				"sam", "deed-a", "",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","kind":"deed","title":"Updated Deed","uri":%q,"sha256":%q,"effectiveDate":"2026-06-20","linkedRefs":[]}`, secretURI, testDocSHA2)),
+			)
+			// 5. document-ref/home rev 10 @ tRev2 (numeric rev 10 > rev 2 on equal recordedAt!)
+			seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"home"}, 10,
+				storage.EnvelopeStatusActive, "2026-06-20", tRev2,
+				"sam", "deed-a", "",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","kind":"deed","title":"Rev 10 Deed","uri":%q,"sha256":%q,"effectiveDate":"2026-06-20","linkedRefs":[]}`, secretURI, testDocSHA3)),
+			)
+			// 6. advisor-contact/home rev 2 @ tJuly1 (TOMBSTONED, backdated effectiveAt 2026-06-01, recorded July 1!)
+			seedRawAuditRevision(t, st, "v1/advisorcontactrev", []string{"home"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-06-01", tJuly1,
+				"ren", "deed-a", "prop-tombstone",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","role":"estate_attorney","name":"Pat Counsel","email":%q,"linkedRefs":[]}`, secretEmail)),
+			)
+			// 7. household-currency-record/[posting, p-1] rev 1 @ tJuly1 (composite key, equal recordedAt to #6)
+			seedRawAuditRevision(t, st, "v1/currency_rev", []string{"posting", "p-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-01", tJuly1,
+				"ren", "stmt-eur-1", "",
+				json.RawMessage(`{"id":"p-1","date":"2026-06-01","account":"eur-1","kind":"expense","amount":{"currency":"EUR","amount":"123.45"}}`),
+			)
+			// 8. household-currency-record/[posting, p-2] rev 1 @ tJuly1 (keyParts byte-order tie-break after p-1)
+			seedRawAuditRevision(t, st, "v1/currency_rev", []string{"posting", "p-2"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-01", tJuly1,
+				"ren", "stmt-eur-1", "",
+				json.RawMessage(`{"id":"p-2","date":"2026-06-01","account":"eur-1","kind":"expense","amount":{"currency":"EUR","amount":"67.89"}}`),
+			)
+			// 9. document-ref/home rev 11 @ tJuly2 (upper boundary test: at tJuly2)
+			seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"home"}, 11,
+				storage.EnvelopeStatusActive, "2026-07-02", tJuly2,
+				"ren", "deed-b", "",
+				json.RawMessage(fmt.Sprintf(`{"id":"home","kind":"deed","title":"July 2 Deed","uri":%q,"sha256":%q,"effectiveDate":"2026-07-02","linkedRefs":[]}`, secretURI, testDocSHA3)),
+			)
+
+			// Capture pre-read state, counts, and SQLite bytes to verify zero mutation.
+			stateBefore, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("StateSummary(before): %v", err)
+			}
+			docRevCountBefore := countCollectionRows(t, st, "v1/documentrefrev")
+			advRevCountBefore := countCollectionRows(t, st, "v1/advisorcontactrev")
+			var bytesBefore string
+			if dbPath != "" {
+				bytesBefore = fileSHA256Hex(t, dbPath)
+			}
+
+			// Expected canonical ascending order: (recordedAt, domain, keyParts, numeric revision).
+			type wantTuple struct {
+				domain        string
+				keyParts      []string
+				rev           string
+				status        planning.EnvelopeStatus
+				effectiveAt   string
+				recordedAt    string
+				actorEntityID string
+				sourceDocID   string
+				proposalID    string
+			}
+			wantAll := []wantTuple{
+				{"advisor-contact", []string{"home"}, "1", planning.EnvelopeStatusActive, "2026-06-15", tTie1, "ren", "deed-a", "prop-1"},
+				{"document-ref", []string{"home"}, "1", planning.EnvelopeStatusActive, "2026-06-15", tTie1, "ren", "deed-a", "prop-2"},
+				{"real-estate-property", []string{"home"}, "1", planning.EnvelopeStatusActive, "2026-06-15", tTie1, "", "", ""},
+				{"document-ref", []string{"home"}, "2", planning.EnvelopeStatusActive, "2026-06-20", tRev2, "sam", "deed-a", ""},
+				{"document-ref", []string{"home"}, "10", planning.EnvelopeStatusActive, "2026-06-20", tRev2, "sam", "deed-a", ""},
+				{"advisor-contact", []string{"home"}, "2", planning.EnvelopeStatusTombstoned, "2026-06-01", tJuly1, "ren", "deed-a", "prop-tombstone"},
+				{"household-currency-record", []string{"posting", "p-1"}, "1", planning.EnvelopeStatusActive, "2026-06-01", tJuly1, "ren", "stmt-eur-1", ""},
+				{"household-currency-record", []string{"posting", "p-2"}, "1", planning.EnvelopeStatusActive, "2026-06-01", tJuly1, "ren", "stmt-eur-1", ""},
+				{"document-ref", []string{"home"}, "11", planning.EnvelopeStatusActive, "2026-07-02", tJuly2, "ren", "deed-b", ""},
+			}
+
+			assertEntries := func(t *testing.T, got []planning.AuditLogEntry, want []wantTuple) {
+				t.Helper()
+				if len(got) != len(want) {
+					t.Fatalf("len(entries) = %d, want %d\ngot: %+v", len(got), len(want), got)
+				}
+				for i, w := range want {
+					g := got[i]
+					if g.TargetRef.Domain != w.domain ||
+						!slices.Equal(g.TargetRef.KeyParts, w.keyParts) ||
+						g.Revision.String() != w.rev ||
+						g.Status != w.status ||
+						g.EffectiveAt != w.effectiveAt ||
+						g.RecordedAt != w.recordedAt ||
+						g.ActorEntityID != w.actorEntityID ||
+						g.SourceDocID != w.sourceDocID ||
+						g.ProposalID != w.proposalID {
+						t.Fatalf("entry[%d] = %+v, want %+v", i, g, w)
+					}
+				}
+			}
+
+			// Full default-limit query.
+			full, err := h.AuditLog(ctx, planning.AuditLogRequest{})
+			if err != nil {
+				t.Fatalf("AuditLog(all): %v", err)
+			}
+			if err := full.Validate(); err != nil {
+				t.Fatalf("full.Validate(): %v", err)
+			}
+			assertEntries(t, full.Entries, wantAll)
+			if full.NextCursor != "" {
+				t.Fatalf("full.NextCursor = %q, want empty", full.NextCursor)
+			}
+			if !reflect.DeepEqual(full.CoveredDomains, planning.AuditLogCoveredDomains()) {
+				t.Fatalf("CoveredDomains mismatch: %v", full.CoveredDomains)
+			}
+
+			// Verify absent provenance omitted cleanly in JSON for the missing-actor row.
+			missingActorJSON, err := json.Marshal(full.Entries[2])
+			if err != nil {
+				t.Fatalf("marshal missing-actor entry: %v", err)
+			}
+			for _, field := range []string{"actorEntityId", "sourceDocId", "proposalId"} {
+				if strings.Contains(string(missingActorJSON), field) {
+					t.Fatalf("expected %q omitted from missing-actor JSON, got %s", field, missingActorJSON)
+				}
+			}
+
+			// Verify strict metadata-only redaction across full JSON output.
+			fullJSON, err := json.Marshal(full)
+			if err != nil {
+				t.Fatalf("marshal full result: %v", err)
+			}
+			for _, forbidden := range []string{
+				secretURI, secretEmail, secretPhone, secretNotes,
+				testDocSHA1, testDocSHA2, testDocSHA3,
+				"Secret Deed Title", "Secret Residence Name", "600000.00", "123.45",
+			} {
+				if strings.Contains(string(fullJSON), forbidden) {
+					t.Fatalf("AuditLog JSON leaked forbidden payload/PII string %q", forbidden)
+				}
+			}
+
+			// Lossless limit=1 pagination across the entire fixture.
+			var paged []planning.AuditLogEntry
+			var cursor string
+			for step := 0; step < len(wantAll)+2; step++ {
+				page, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					Limit: 1,
+					After: cursor,
+				})
+				if err != nil {
+					t.Fatalf("limit=1 page %d failed: %v", step, err)
+				}
+				if !reflect.DeepEqual(page.CoveredDomains, planning.AuditLogCoveredDomains()) {
+					t.Fatalf("page %d CoveredDomains mismatch", step)
+				}
+				if len(page.Entries) != 1 {
+					t.Fatalf("page %d len(Entries) = %d, want 1", step, len(page.Entries))
+				}
+				paged = append(paged, page.Entries[0])
+				if page.NextCursor == "" {
+					if step != len(wantAll)-1 {
+						t.Fatalf("pagination ended early at step %d, want %d", step, len(wantAll)-1)
+					}
+					break
+				}
+				// Cursor itself must never leak payload/PII.
+				rawCur, err := base64.RawURLEncoding.DecodeString(page.NextCursor)
+				if err != nil {
+					t.Fatalf("cursor not valid base64url: %v", err)
+				}
+				for _, forbidden := range []string{secretURI, secretEmail, secretPhone, secretNotes} {
+					if strings.Contains(string(rawCur), forbidden) {
+						t.Fatalf("cursor leaked forbidden string %q", forbidden)
+					}
+				}
+				cursor = page.NextCursor
+			}
+			if !reflect.DeepEqual(paged, full.Entries) {
+				t.Fatalf("limit=1 pagination mismatch:\ngot:  %+v\nwant: %+v", paged, full.Entries)
+			}
+
+			// Changing limit between pages with the same filter works cleanly.
+			p1, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 2})
+			if err != nil || len(p1.Entries) != 2 || p1.NextCursor == "" {
+				t.Fatalf("p1(limit=2) failed: len=%d next=%q err=%v", len(p1.Entries), p1.NextCursor, err)
+			}
+			p2, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 4, After: p1.NextCursor})
+			if err != nil || len(p2.Entries) != 4 || p2.NextCursor == "" {
+				t.Fatalf("p2(limit=4) failed: len=%d next=%q err=%v", len(p2.Entries), p2.NextCursor, err)
+			}
+			if !reflect.DeepEqual(append(p1.Entries, p2.Entries...), full.Entries[:6]) {
+				t.Fatalf("variable-limit pages mismatch")
+			}
+
+			// Exact page-boundary limit (len(matches) == limit) returns empty NextCursor.
+			exactPage, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: len(wantAll)})
+			if err != nil {
+				t.Fatalf("AuditLog(exact limit=%d): %v", len(wantAll), err)
+			}
+			if len(exactPage.Entries) != len(wantAll) || exactPage.NextCursor != "" {
+				t.Fatalf("exact boundary limit=%d: len=%d nextCursor=%q, want len=%d empty nextCursor", len(wantAll), len(exactPage.Entries), exactPage.NextCursor, len(wantAll))
+			}
+
+			// Half-open [recordedFrom, recordedUntil) interval:
+			// [2026-07-01T12:00:00Z, 2026-07-02T00:00:00Z)
+			// - includes lower bound tJuly1 (including backdated 2026-06-01 tombstone & currency records!)
+			// - excludes upper bound tJuly2
+			julyRange, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				RecordedFrom:  tJuly1,
+				RecordedUntil: tJuly2,
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(julyRange): %v", err)
+			}
+			assertEntries(t, julyRange.Entries, wantAll[5:8])
+
+			// Equivalent timezone offset for upper bound still excludes tJuly2.
+			julyOffsetRange, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				RecordedFrom:  "2026-07-01T08:00:00-04:00", // == tJuly1
+				RecordedUntil: "2026-07-01T20:00:00-04:00", // == tJuly2
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(julyOffsetRange): %v", err)
+			}
+			if !reflect.DeepEqual(julyOffsetRange.Entries, julyRange.Entries) {
+				t.Fatalf("timezone-equivalent bounds produced different results")
+			}
+
+			// Backdated correction (effectiveAt 2026-06-01, recordedAt 2026-07-01T12:00:00Z)
+			// is NOT returned by a June recordedAt window.
+			juneRange, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				RecordedFrom:  "2026-06-01T00:00:00Z",
+				RecordedUntil: "2026-07-01T00:00:00Z",
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(juneRange): %v", err)
+			}
+			assertEntries(t, juneRange.Entries, wantAll[0:5])
+
+			// Locator-only query (echoing TargetRef verbatim separates domains sharing raw ID "home").
+			docTarget := full.Entries[1].TargetRef
+			docOnly, err := h.AuditLog(ctx, planning.AuditLogRequest{TargetRef: &docTarget})
+			if err != nil {
+				t.Fatalf("AuditLog(docTarget): %v", err)
+			}
+			assertEntries(t, docOnly.Entries, []wantTuple{wantAll[1], wantAll[3], wantAll[4], wantAll[8]})
+
+			// Composite-key currency locator round-trip.
+			curTarget := full.Entries[6].TargetRef
+			curOnly, err := h.AuditLog(ctx, planning.AuditLogRequest{TargetRef: &curTarget})
+			if err != nil {
+				t.Fatalf("AuditLog(curTarget): %v", err)
+			}
+			assertEntries(t, curOnly.Entries, []wantTuple{wantAll[6]})
+
+			// Conjunctive actor + source query (ren + deed-a) includes active + tombstoned across domains.
+			actorSource, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				ActorEntityID: "ren",
+				SourceDocID:   "deed-a",
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(actor+source): %v", err)
+			}
+			assertEntries(t, actorSource.Entries, []wantTuple{wantAll[0], wantAll[1], wantAll[5]})
+
+			// Zero-match conjunctive query returns entries:[] and full coveredDomains.
+			noMatch, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				ActorEntityID: "ren",
+				SourceDocID:   "nonexistent-doc",
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(noMatch): %v", err)
+			}
+			if noMatch.Entries == nil || len(noMatch.Entries) != 0 {
+				t.Fatalf("noMatch.Entries = %#v, want non-nil empty slice", noMatch.Entries)
+			}
+			if !reflect.DeepEqual(noMatch.CoveredDomains, planning.AuditLogCoveredDomains()) {
+				t.Fatalf("noMatch.CoveredDomains mismatch")
+			}
+			if noMatch.NextCursor != "" {
+				t.Fatalf("noMatch.NextCursor = %q, want empty", noMatch.NextCursor)
+			}
+
+			// Verify AuditLog succeeds on a read-only household wrapper.
+			roH, err := planning.WithReadOnlyStore(st)
+			if err != nil {
+				t.Fatalf("WithReadOnlyStore: %v", err)
+			}
+			roRes, err := roH.AuditLog(ctx, planning.AuditLogRequest{})
+			if err != nil {
+				t.Fatalf("ReadOnly AuditLog: %v", err)
+			}
+			if !reflect.DeepEqual(roRes, full) {
+				t.Fatalf("ReadOnly AuditLog result differed from writable store read")
+			}
+
+			// Verify zero mutation to store counts, digests, and SQLite file bytes.
+			stateAfter, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("StateSummary(after): %v", err)
+			}
+			if !reflect.DeepEqual(stateAfter, stateBefore) {
+				t.Fatalf("HouseholdState mutated by AuditLog:\nbefore=%+v\nafter=%+v", stateBefore, stateAfter)
+			}
+			if countCollectionRows(t, st, "v1/documentrefrev") != docRevCountBefore ||
+				countCollectionRows(t, st, "v1/advisorcontactrev") != advRevCountBefore {
+				t.Fatalf("revision collection counts mutated by AuditLog")
+			}
+			if dbPath != "" {
+				if bytesAfter := fileSHA256Hex(t, dbPath); bytesAfter != bytesBefore {
+					t.Fatalf("SQLite file bytes mutated by AuditLog: before=%s after=%s", bytesBefore, bytesAfter)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
+	planBytes, err := os.ReadFile(filepath.Join("..", "examples", "plan.json"))
+	if err != nil {
+		t.Fatalf("read examples/plan.json: %v", err)
+	}
+	var samplePlan planning.Plan
+	if err := json.Unmarshal(planBytes, &samplePlan); err != nil {
+		t.Fatalf("unmarshal examples/plan.json: %v", err)
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, _, _ := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			// 1. quote
+			vtiPrice, err := planning.ParseUnitPrice("250.25")
+			if err != nil {
+				t.Fatalf("ParseUnitPrice: %v", err)
+			}
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+				Symbol: "VTI",
+				Price:  vtiPrice,
+				AsOf:   time.Date(2026, 5, 1, 16, 0, 0, 0, time.UTC),
+				Source: "synthetic",
+			}}); err != nil {
+				t.Fatalf("SaveQuotes: %v", err)
+			}
+
+			// 2. scenario
+			if _, err := h.CreateScenario(ctx, "base", samplePlan); err != nil {
+				t.Fatalf("CreateScenario: %v", err)
+			}
+
+			// 3. equity-grant
+			shares100, err := planning.ParseShareQuantity("100")
+			if err != nil {
+				t.Fatalf("ParseShareQuantity: %v", err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID:          "rsu-1",
+					Kind:        "rsu",
+					Symbol:      "ACME",
+					Owner:       "Ren Rivera",
+					GrantDate:   "2025-01-15",
+					TotalShares: shares100,
+					VestingSchedule: []planning.EquityVestTranche{
+						{ID: "t1", VestDate: "2026-01-15", Shares: shares100},
+					},
+				},
+			}); err != nil {
+				t.Fatalf("SaveEquityGrant: %v", err)
+			}
+
+			// 4. real-estate-property
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID:                        "home",
+					Name:                      "Primary Residence",
+					Kind:                      "primary_residence",
+					Owner:                     "Ren Rivera",
+					PurchaseDate:              "2020-05-01",
+					PurchasePrice:             planning.USDFromCents(60000000),
+					PrimaryResidenceStartDate: "2020-05-01",
+					PrimaryResidenceEndDate:   "2026-05-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveRealEstateProperty: %v", err)
+			}
+
+			// 5. hsa-receipt (requires an active HSA investment account)
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "hsa-1",
+					Name:        "Ren HSA",
+					Owners:      []string{"Ren Rivera"},
+					Institution: "Example HSA",
+					Kind:        "hsa",
+					OpenedOn:    "2024-01-01",
+					AsOf:        "2026-04-01",
+					Balance:     planning.KnownBalance(planning.USDFromCents(500000)),
+				},
+			}); err != nil {
+				t.Fatalf("SaveInvestmentAccount(hsa-1): %v", err)
+			}
+			if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+				Receipt: planning.HSAReceipt{
+					ID:           "rx-1",
+					HSAAccountID: "hsa-1",
+					ServiceDate:  "2026-04-10",
+					Provider:     "Clinic",
+					Amount:       planning.USDFromCents(12550),
+				},
+			}); err != nil {
+				t.Fatalf("SaveHSAReceipt: %v", err)
+			}
+
+			// 6. household-currency-record (composite key [kind, id])
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatalf("SetReportingCurrency: %v", err)
+			}
+			if _, err := h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{
+				Accounts: []planning.CurrencyAccount{{
+					ID:      "eur-chk",
+					Date:    "2026-05-01",
+					Opening: planning.CurrencyAmount{Currency: "EUR", Amount: "1500.25"},
+				}},
+			}); err != nil {
+				t.Fatalf("SaveCurrencyBudgetRecords: %v", err)
+			}
+
+			// 7. household-entity
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload: planning.HouseholdEntity{
+					ID:          "ren",
+					Kind:        planning.HouseholdEntityPerson,
+					DisplayName: "Ren Rivera",
+				},
+				EffectiveAt: "2026-05-01",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity: %v", err)
+			}
+
+			// 8. estate-instrument
+			if _, err := h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{
+				Payload: planning.EstateInstrument{
+					ID:          "will-ren",
+					Kind:        planning.EstateInstrumentWill,
+					SubjectRefs: []planning.AssetRef{"entity:ren"},
+				},
+				EffectiveAt: "2026-05-01",
+			}); err != nil {
+				t.Fatalf("SaveEstateInstrument: %v", err)
+			}
+
+			// 9. ownership-edge
+			indTitle := planning.OwnershipTitle{
+				Kind:       planning.OwnershipTitleIndividual,
+				HolderRefs: []planning.AssetRef{"entity:ren"},
+			}
+			if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:         "property:home",
+					CurrentTitling:   indTitle,
+					TargetTitling:    indTitle,
+					FundingStatus:    planning.OwnershipFundingIntentionallyOutside,
+					Owners:           []planning.OwnershipShare{{EntityRef: "entity:ren", Bps: 10000}},
+					Beneficiaries:    planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+					TransferEvidence: planning.TransferEvidenceNone,
+					VerifiedAsOf:     "2026-05-01",
+				},
+				EffectiveAt: "2026-05-01",
+			}); err != nil {
+				t.Fatalf("SaveOwnershipEdge: %v", err)
+			}
+
+			// 10. document-ref (create + archive to verify both active and tombstone)
+			docEnv, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload: planning.DocumentRef{
+					ID:            "deed-a",
+					Kind:          planning.DocumentKindDeed,
+					Title:         "Home Deed",
+					URI:           "file:///demo/home-deed.pdf",
+					SHA256:        testDocSHA1,
+					EffectiveDate: "2026-05-01",
+					LinkedRefs:    []planning.AssetRef{"property:home"},
+				},
+				EffectiveAt:   "2026-05-01",
+				ActorEntityID: "ren",
+			})
+			if err != nil {
+				t.Fatalf("SaveDocumentRef: %v", err)
+			}
+			if _, err := h.ArchiveDocumentRef(ctx, planning.ArchiveDocumentRefRequest{
+				ID:               "deed-a",
+				EffectiveAt:      "2026-05-02",
+				ExpectedRevision: docEnv.Revision,
+				ActorEntityID:    "ren",
+			}); err != nil {
+				t.Fatalf("ArchiveDocumentRef: %v", err)
+			}
+
+			// 11. advisor-contact
+			if _, err := h.SaveAdvisorContact(ctx, planning.SaveAdvisorContactRequest{
+				Payload: planning.AdvisorContact{
+					ID:         "pat",
+					Role:       planning.AdvisorRoleEstateAttorney,
+					Name:       "Pat Counsel",
+					LinkedRefs: []planning.AssetRef{"entity:ren"},
+				},
+				EffectiveAt:   "2026-05-01",
+				ActorEntityID: "ren",
+			}); err != nil {
+				t.Fatalf("SaveAdvisorContact: %v", err)
+			}
+
+			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(all 11 domains): %v", err)
+			}
+			if err := res.Validate(); err != nil {
+				t.Fatalf("res.Validate(): %v", err)
+			}
+
+			seenDomains := map[string]int{}
+			for _, e := range res.Entries {
+				seenDomains[e.TargetRef.Domain]++
+			}
+			for _, dom := range planning.AuditLogCoveredDomains() {
+				if seenDomains[dom] == 0 {
+					t.Fatalf("covered domain %q had 0 audit log entries; seen=%v", dom, seenDomains)
+				}
+			}
+
+			// Verify verbatim targetRef echo round-trip for every entry (including composite keys!).
+			seenTargets := map[string]bool{}
+			for _, e := range res.Entries {
+				key := e.TargetRef.Domain + ":" + strings.Join(e.TargetRef.KeyParts, "\x1f")
+				if seenTargets[key] {
+					continue
+				}
+				seenTargets[key] = true
+				ref := e.TargetRef
+				sub, err := h.AuditLog(ctx, planning.AuditLogRequest{TargetRef: &ref})
+				if err != nil {
+					t.Fatalf("echo TargetRef %+v failed: %v", ref, err)
+				}
+				if len(sub.Entries) == 0 {
+					t.Fatalf("echo TargetRef %+v returned 0 entries", ref)
+				}
+				for _, se := range sub.Entries {
+					if se.TargetRef.Domain != ref.Domain || !slices.Equal(se.TargetRef.KeyParts, ref.KeyParts) {
+						t.Fatalf("echo TargetRef %+v returned mismatched entry %+v", ref, se.TargetRef)
+					}
+				}
+			}
+
+			// Explicitly verify composite key ["settings", "reporting"] and ["account", "eur-chk"].
+			for _, kp := range [][]string{{"settings", "reporting"}, {"account", "eur-chk"}} {
+				sub, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					TargetRef: &planning.AuditLogTargetRef{
+						Domain:   "household-currency-record",
+						KeyParts: kp,
+					},
+				})
+				if err != nil {
+					t.Fatalf("composite currency TargetRef %v failed: %v", kp, err)
+				}
+				if len(sub.Entries) != 1 || !slices.Equal(sub.Entries[0].TargetRef.KeyParts, kp) {
+					t.Fatalf("composite currency TargetRef %v got %+v", kp, sub.Entries)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditLogValidationDefaultLimitsAndCursorChecks(t *testing.T) {
+	h, st, _ := openAuditLogTestHousehold(t, "memory")
+	ctx := t.Context()
+
+	// Seed 135 revisions (> auditLogScanBatchSize=128) to exercise multi-batch
+	// collection scanning, default limit 50 (50+50+35), and max limit 200.
+	baseTime := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := 1; i <= 135; i++ {
+		seedRawAuditRevision(t, st, "v1/documentrefrev", []string{fmt.Sprintf("doc-%03d", i)}, 1,
+			storage.EnvelopeStatusActive, "2026-06-01", baseTime.Add(time.Duration(i)*time.Minute).Format(time.RFC3339),
+			"ren", "src-1", "",
+			json.RawMessage(fmt.Sprintf(`{"id":"doc-%03d"}`, i)),
+		)
+	}
+
+	// Default limit (50) -> 50 + 50 + 35 across 3 pages.
+	p1, err := h.AuditLog(ctx, planning.AuditLogRequest{})
+	if err != nil {
+		t.Fatalf("AuditLog default limit page 1: %v", err)
+	}
+	if len(p1.Entries) != 50 || p1.NextCursor == "" {
+		t.Fatalf("default limit page 1 = len %d nextCursor=%q, want 50 + non-empty", len(p1.Entries), p1.NextCursor)
+	}
+	p2, err := h.AuditLog(ctx, planning.AuditLogRequest{After: p1.NextCursor})
+	if err != nil {
+		t.Fatalf("AuditLog default limit page 2: %v", err)
+	}
+	if len(p2.Entries) != 50 || p2.NextCursor == "" {
+		t.Fatalf("default limit page 2 = len %d nextCursor=%q, want 50 + non-empty", len(p2.Entries), p2.NextCursor)
+	}
+	p3, err := h.AuditLog(ctx, planning.AuditLogRequest{After: p2.NextCursor})
+	if err != nil {
+		t.Fatalf("AuditLog default limit page 3: %v", err)
+	}
+	if len(p3.Entries) != 35 || p3.NextCursor != "" {
+		t.Fatalf("default limit page 3 = len %d nextCursor=%q, want 35 + empty", len(p3.Entries), p3.NextCursor)
+	}
+
+	// Max limit 200 returns all 135 rows with empty nextCursor.
+	all200, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
+	if err != nil {
+		t.Fatalf("AuditLog limit=200: %v", err)
+	}
+	if len(all200.Entries) != 135 || all200.NextCursor != "" {
+		t.Fatalf("limit=200 = len %d nextCursor=%q, want 135 + empty", len(all200.Entries), all200.NextCursor)
+	}
+	joined := append(append(slices.Clone(p1.Entries), p2.Entries...), p3.Entries...)
+	if !reflect.DeepEqual(joined, all200.Entries) {
+		t.Fatalf("default-limit pages did not equal limit=200 full set")
+	}
+
+	// Validation errors with invalid_input + RFC 6901 JSON Pointer.
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "budget", KeyParts: []string{"item-1"}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/domain")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "unknown-domain", KeyParts: []string{"x"}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/domain")
+
+	// Wrong keyParts arity.
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "document-ref", KeyParts: []string{"a", "b"}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "household-currency-record", KeyParts: []string{"posting"}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "household-currency-record", KeyParts: []string{"posting", "p1", "extra"}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		TargetRef: &planning.AuditLogTargetRef{Domain: "document-ref", KeyParts: []string{}},
+	})
+	assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+
+	// Empty and reversed recordedAt intervals.
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		RecordedFrom:  "2026-07-01T00:00:00Z",
+		RecordedUntil: "2026-07-01T00:00:00Z",
+	})
+	assertAuditInvalidPointer(t, err, "/recordedUntil")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		RecordedFrom:  "2026-07-01T02:00:00+02:00",
+		RecordedUntil: "2026-07-01T00:00:00Z",
+	})
+	assertAuditInvalidPointer(t, err, "/recordedUntil")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		RecordedFrom:  "2026-07-02T00:00:00Z",
+		RecordedUntil: "2026-07-01T00:00:00Z",
+	})
+	assertAuditInvalidPointer(t, err, "/recordedUntil")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{RecordedFrom: "2026-07-01"})
+	assertAuditInvalidPointer(t, err, "/recordedFrom")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{RecordedUntil: "not-a-timestamp"})
+	assertAuditInvalidPointer(t, err, "/recordedUntil")
+
+	// Invalid limits.
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{Limit: -1})
+	assertAuditInvalidPointer(t, err, "/limit")
+
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{Limit: 201})
+	assertAuditInvalidPointer(t, err, "/limit")
+
+	// Malformed cursors.
+	malformedCursors := []string{
+		"not!valid!base64",
+		base64.RawURLEncoding.EncodeToString([]byte("not-json")),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":2,"f":"abc","t":"2026-06-01T00:00:00Z","d":"document-ref","k":["doc-001"],"r":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"abc","t":"2026-06-01T00:00:00Z","d":"unknown","k":["doc-001"],"r":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"abc","t":"2026-06-01T00:00:00Z","d":"document-ref","k":["a","b"],"r":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"abc","t":"2026-06-01T00:00:00Z","d":"document-ref","k":["doc-001"],"r":0}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"abc","t":"bad-time","d":"document-ref","k":["doc-001"],"r":1}`)),
+		base64.RawURLEncoding.EncodeToString([]byte(`{"v":1,"f":"abc","t":"2026-06-01T00:00:00Z","d":"document-ref","k":["doc-001"],"r":1,"extra":true}`)),
+	}
+	for i, bad := range malformedCursors {
+		_, err = h.AuditLog(ctx, planning.AuditLogRequest{After: bad})
+		assertAuditInvalidPointer(t, err, "/after")
+		_ = i
+	}
+
+	// Filter-mismatched cursors: cursor from unfiltered query rejected when any filter changes.
+	validCursor := p1.NextCursor
+	mismatchedReqs := []planning.AuditLogRequest{
+		{ActorEntityID: "ren", After: validCursor},
+		{SourceDocID: "src-1", After: validCursor},
+		{RecordedFrom: "2026-06-01T00:00:00Z", After: validCursor},
+		{RecordedUntil: "2026-06-02T00:00:00Z", After: validCursor},
+		{TargetRef: &planning.AuditLogTargetRef{Domain: "document-ref", KeyParts: []string{"doc-001"}}, After: validCursor},
+	}
+	for _, req := range mismatchedReqs {
+		_, err = h.AuditLog(ctx, req)
+		assertAuditInvalidPointer(t, err, "/after")
+	}
+
+	// Cursor from filtered query rejected when filter is removed or altered.
+	filteredPage, err := h.AuditLog(ctx, planning.AuditLogRequest{
+		ActorEntityID: "ren",
+		Limit:         1,
+	})
+	if err != nil || filteredPage.NextCursor == "" {
+		t.Fatalf("filteredPage failed: next=%q err=%v", filteredPage.NextCursor, err)
+	}
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{After: filteredPage.NextCursor})
+	assertAuditInvalidPointer(t, err, "/after")
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{ActorEntityID: "sam", After: filteredPage.NextCursor})
+	assertAuditInvalidPointer(t, err, "/after")
+}
+
+func TestAuditLogFailClosedOnCorruptAndUnsupportedEnvelopes(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Run("unsupported_schema_version_fails_closed", func(t *testing.T) {
+				h, st, _ := openAuditLogTestHousehold(t, backend)
+				ctx := t.Context()
+
+				// Seed a healthy earlier revision and an unsupported future-version revision.
+				seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"good-doc"}, 1,
+					storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T10:00:00Z",
+					"ren", "", "", json.RawMessage(`{"id":"good-doc"}`),
+				)
+				futureEnv := `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","payload":{"secret":"SHOULD_NOT_LEAK_IN_ERROR"}}`
+				recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: futureEnv})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := st.Update(ctx, func(tx household.Writer) error {
+					return tx.Put(household.Key{
+						Collection: "v1/currency_rev",
+						Parts:      []string{"posting", "future-row", storage.FormatRevisionKey(1)},
+					}, recBytes)
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				// Unfiltered query (even with limit=1 and a narrow filter excluding the future row's date) MUST fail closed!
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					Limit:         1,
+					RecordedFrom:  "2026-05-01T00:00:00Z",
+					RecordedUntil: "2026-05-02T00:00:00Z",
+				})
+				if !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+					t.Fatalf("expected ErrUnsupportedSchemaVersion, got err=%v res=%+v", err, res)
+				}
+				if errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("unsupported schema version must not be classified as ErrInvalidInput: %v", err)
+				}
+				if len(res.Entries) != 0 || res.NextCursor != "" {
+					t.Fatalf("expected zero partial result on failure, got %+v", res)
+				}
+				if strings.Contains(err.Error(), "SHOULD_NOT_LEAK_IN_ERROR") {
+					t.Fatalf("error message leaked payload secret: %v", err)
+				}
+
+				// Querying the unrelated healthy target directly succeeds because the corrupt row is outside that queried target.
+				healthyOnly, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					TargetRef: &planning.AuditLogTargetRef{Domain: "document-ref", KeyParts: []string{"good-doc"}},
+				})
+				if err != nil {
+					t.Fatalf("targeted query on healthy record failed: %v", err)
+				}
+				if len(healthyOnly.Entries) != 1 || healthyOnly.Entries[0].TargetRef.KeyParts[0] != "good-doc" {
+					t.Fatalf("unexpected healthyOnly result: %+v", healthyOnly)
+				}
+
+				// Querying the future-version target directly fails closed.
+				_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+					TargetRef: &planning.AuditLogTargetRef{Domain: "household-currency-record", KeyParts: []string{"posting", "future-row"}},
+				})
+				if !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+					t.Fatalf("targeted query on future row expected ErrUnsupportedSchemaVersion, got %v", err)
+				}
+			})
+
+			t.Run("corrupt_envelope_json_and_revision_mismatch_fail_closed", func(t *testing.T) {
+				cases := []struct {
+					name       string
+					revKey     int64
+					recRev     int64
+					rawEnvJSON string
+				}{
+					{
+						name:       "missing_envelope_fields",
+						revKey:     1,
+						recRev:     1,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"1","status":"active"}`,
+					},
+					{
+						name:       "active_null_payload",
+						revKey:     1,
+						recRev:     1,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","payload":null}`,
+					},
+					{
+						name:       "record_revision_mismatch",
+						revKey:     2,
+						recRev:     1,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"2","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","payload":{"id":"bad"}}`,
+					},
+					{
+						name:       "envelope_revision_mismatch",
+						revKey:     2,
+						recRev:     2,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","payload":{"id":"bad"}}`,
+					},
+					{
+						name:       "unknown_envelope_field",
+						revKey:     1,
+						recRev:     1,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","extra":"boom","payload":{"id":"bad"}}`,
+					},
+					{
+						name:       "corrupt_whitespace_actor_metadata",
+						revKey:     1,
+						recRev:     1,
+						rawEnvJSON: `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T10:00:00Z","actorEntityId":" ren ","payload":{"id":"bad"}}`,
+					},
+				}
+
+				for _, tc := range cases {
+					t.Run(tc.name, func(t *testing.T) {
+						h, st, _ := openAuditLogTestHousehold(t, backend)
+						ctx := t.Context()
+
+						seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"healthy"}, 1,
+							storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T10:00:00Z",
+							"ren", "", "", json.RawMessage(`{"id":"healthy"}`),
+						)
+						recBytes, err := json.Marshal(storage.RevisionRecord{
+							Revision: tc.recRev,
+							Envelope: tc.rawEnvJSON,
+						})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := st.Update(ctx, func(tx household.Writer) error {
+							return tx.Put(household.Key{
+								Collection: "v1/advisorcontactrev",
+								Parts:      []string{"bad", storage.FormatRevisionKey(tc.revKey)},
+							}, recBytes)
+						}); err != nil {
+							t.Fatal(err)
+						}
+
+						res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 1})
+						if err == nil {
+							t.Fatalf("expected fail-closed error for %s, got result %+v", tc.name, res)
+						}
+						if errors.Is(err, planning.ErrInvalidInput) {
+							t.Fatalf("stored corruption (%s) must not be classified as ErrInvalidInput: %v", tc.name, err)
+						}
+						if _, hasPtr := planning.InputPointer(err); hasPtr {
+							t.Fatalf("stored corruption (%s) must not expose a caller InputPointer: %v", tc.name, err)
+						}
+						if len(res.Entries) != 0 || res.NextCursor != "" {
+							t.Fatalf("expected zero partial result on error, got %+v", res)
+						}
+					})
+				}
+			})
+
+			if backend == "memory" {
+				t.Run("corrupt_non_json_and_bad_revision_key_fail_closed", func(t *testing.T) {
+					// Corrupt non-JSON envelope string.
+					h1, st1, _ := openAuditLogTestHousehold(t, "memory")
+					ctx := t.Context()
+					seedRawAuditRevision(t, st1, "v1/documentrefrev", []string{"ok"}, 1,
+						storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T10:00:00Z",
+						"ren", "", "", json.RawMessage(`{"id":"ok"}`),
+					)
+					badBytes, _ := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: "{not-valid-json"})
+					if err := st1.Update(ctx, func(tx household.Writer) error {
+						return tx.Put(household.Key{Collection: "v1/advisorcontactrev", Parts: []string{"bad", storage.FormatRevisionKey(1)}}, badBytes)
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if res, err := h1.AuditLog(ctx, planning.AuditLogRequest{Limit: 1}); err == nil || len(res.Entries) != 0 {
+						t.Fatalf("expected fail-closed error on non-JSON envelope, got res=%+v err=%v", res, err)
+					}
+
+					// Malformed non-20-digit revision key.
+					h2, st2, _ := openAuditLogTestHousehold(t, "memory")
+					validEnv, _ := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+						SchemaVersion: 1, Revision: "1", Status: storage.EnvelopeStatusActive,
+						EffectiveAt: "2026-05-01", RecordedAt: "2026-05-01T10:00:00Z", Payload: json.RawMessage(`{"id":"bad"}`),
+					})
+					recBytes, _ := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: string(validEnv)})
+					if err := st2.Update(ctx, func(tx household.Writer) error {
+						return tx.Put(household.Key{Collection: "v1/advisorcontactrev", Parts: []string{"bad", "not-20-digits"}}, recBytes)
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if res, err := h2.AuditLog(ctx, planning.AuditLogRequest{}); err == nil || len(res.Entries) != 0 {
+						t.Fatalf("expected fail-closed error on malformed revision key, got res=%+v err=%v", res, err)
+					}
+				})
+			}
+		})
+	}
+}
