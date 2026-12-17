@@ -18,7 +18,7 @@ Load context in this priority order before expanding further:
 5. Relevant tests and independent reference calculations.
 6. Previous review findings on the PR, if applicable.
 
-Avoid broad unrelated repository traversal or redundant full-repo test runs when targeted package tests, conformance cases, and green CI evidence suffice. Always expand your investigation when you suspect a cross-cutting correctness, schema, storage, or financial defect—never skip checking a suspected defect to save tokens.
+Avoid broad unrelated repository traversal or redundant full-repo test runs when targeted package tests, conformance cases, and green CI evidence suffice. Specifically, when GitHub Actions `Contributor checks` (`check-go-coverage`, `check-go-race`, `check-conformance`, `check-policy-release`) is already green on the exact PR head SHA, **do NOT re-run `go build`, `go test ./...`, TS/Python SDK e2e suites, `package-release.py`, or `check-schema-codegen.py` locally**—spend review tokens inspecting the diff, acceptance criteria, edge cases, and targeted reproduction tests only when you suspect a defect. Always expand your investigation when you suspect a cross-cutting correctness, schema, storage, or financial defect—never skip checking a suspected defect to save tokens.
 
 ## Review checklist
 
