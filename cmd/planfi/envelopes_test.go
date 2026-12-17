@@ -23,6 +23,9 @@ func TestEnvelopeOwnershipAndRollover(t *testing.T) {
 				h, err = planning.WithStore(memory.New())
 			case "sqlite":
 				h, err = planning.Open(ctx, db)
+				if err != nil && strings.Contains(err.Error(), "this build omits SQLite") {
+					t.Skip("SQLite disabled under planfi_nosqlite build tag")
+				}
 			case "postgres":
 				h, err = planning.Open(ctx, disposablePostgres(t))
 			}

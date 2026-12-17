@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add transactional versioned `OwnershipEdge` CRUD (`SaveOwnershipEdge`, `GetOwnershipEdge`, `ListOwnershipEdges`, `ArchiveOwnershipEdge`) and request contracts (`SaveOwnershipEdgeRequest`, `ArchiveOwnershipEdgeRequest`) on `(*planning.Household)` over `v1/ownershipedge` and `v1/ownershipedgerev` using C0 `VersionedEnvelope[T]`, `storage.WriteDual`, and `storage.TombstoneDual`, enforcing active native target resolution (`account:`, `property:`, `grant:`), household-declared external assets (`policy:`, `other:`) and unresolved `doc:` provenance without URI dereferencing or legacy owner inference, active `HouseholdEntity` link and entity-kind validation, cross-domain `ArchiveHouseholdEntity` and entity kind-change protection against active `OwnershipEdge` references, reserved archived `assetRef` keys, single-winner optimistic revision concurrency, fail-closed future schema versions, and full AC-1 pre-C1 3-backend parity tests (`Memory`, `SQLite`, `PostgreSQL`, `storage.Copy`, `HouseholdSnapshot/v1`, `verify-household`, and `HouseholdState`) (slice 4 of capability `#772`, `#792`).
+
+Calculation impact: None. Adds pure household ownership edge persistence and cross-domain archival integrity checks with zero changes to investment forecast, tax, withdrawal, or budget calculation formulas; all existing decision conformance cases, negative controls, and peer benchmarks remain unchanged.

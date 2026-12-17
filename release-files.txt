@@ -1228,6 +1228,8 @@ planning/ownership_entities.go
 planning/ownership_entities_test.go
 planning/ownership_instruments.go
 planning/ownership_instruments_test.go
+planning/ownership_edges.go
+planning/ownership_edges_test.go
 planning/document_uri.go
 planning/document_types.go
 planning/audit_log_types.go
