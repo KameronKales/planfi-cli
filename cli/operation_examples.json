@@ -109,6 +109,79 @@
   "category-spending": {
     "month": "2024-01"
   },
+  "check-paycheck-pace": {
+    "earners": [
+      {
+        "age": 38,
+        "currentFederalWithholdingPerPaycheck": {
+          "amount": "400.00",
+          "currency": "USD"
+        },
+        "grossPerPaycheck": {
+          "amount": "5000.00",
+          "currency": "USD"
+        },
+        "hsa": {
+          "coverage": "self_only",
+          "currentEmployeePerPaycheck": {
+            "amount": "100.00",
+            "currency": "USD"
+          },
+          "eligibleMonths": 10,
+          "ytdEmployee": {
+            "amount": "2000.00",
+            "currency": "USD"
+          },
+          "ytdEmployer": {
+            "amount": "500.00",
+            "currency": "USD"
+          }
+        },
+        "id": "primary",
+        "k401": {
+          "currentPreTaxPerPaycheck": {
+            "amount": "1500.00",
+            "currency": "USD"
+          },
+          "employerMatch": {
+            "hasTrueUp": false,
+            "tiers": [
+              {
+                "matchRateBps": 10000,
+                "upToGrossPctBps": 400
+              }
+            ]
+          },
+          "ytdPreTaxDeferral": {
+            "amount": "18500.00",
+            "currency": "USD"
+          }
+        },
+        "remainingPayPeriods": 10,
+        "ytdFederalWithholding": {
+          "amount": "6000.00",
+          "currency": "USD"
+        },
+        "ytdGross": {
+          "amount": "75000.00",
+          "currency": "USD"
+        }
+      }
+    ],
+    "filingStatus": "single",
+    "priorYear": {
+      "agi": {
+        "amount": "110000.00",
+        "currency": "USD"
+      },
+      "returnFiled": true,
+      "totalTax": {
+        "amount": "11500.00",
+        "currency": "USD"
+      }
+    },
+    "taxYear": 2026
+  },
   "compare-529-funding": {
     "annualReturnBps": 1000,
     "asOf": "2025-07-01",
