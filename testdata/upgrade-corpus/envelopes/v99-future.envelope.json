@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 99,
+  "revision": "1",
+  "status": "active",
+  "effectiveAt": "2026-03-01",
+  "recordedAt": "2026-03-01T08:00:00Z",
+  "actorEntityId": "alder-future-engine",
+  "payload": {
+    "id": "alder-envelope-future-1",
+    "amount": "987.65",
+    "futureField": "unsupported-schema-v99"
+  }
+}

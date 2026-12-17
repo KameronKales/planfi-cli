@@ -22,12 +22,15 @@ import (
 	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
 var updateUpgradeCorpus = flag.Bool("update-upgrade-corpus", false, "regenerate golden fixtures under testdata/upgrade-corpus/")
+var updateSchema13Corpus = flag.Bool("update-schema13-corpus", false, "regenerate only the v0.1.0-schema13 golden fixture without modifying frozen pre-v13 binaries")
 
 type upgradeCorpusManifest struct {
 	SnapshotID                    string                         `json:"snapshotId"`
@@ -1109,6 +1112,9 @@ func TestUpgradeCorpus(t *testing.T) {
 	if *updateUpgradeCorpus {
 		regenerateUpgradeCorpus(t)
 	}
+	if *updateSchema13Corpus {
+		buildV010Schema13Fixture(t, t.Context(), filepath.Join(upgradeCorpusRoot(), "v0.1.0-schema13"))
+	}
 
 	root := upgradeCorpusRoot()
 	beforeHashes := snapshotDirHashes(t, root)
@@ -1132,6 +1138,11 @@ func TestUpgradeCorpus(t *testing.T) {
 		"v6-pre-inventory/manifest.json",
 		"v0.1.0-schema12/household.sqlite",
 		"v0.1.0-schema12/manifest.json",
+		"v0.1.0-schema13/household.sqlite",
+		"v0.1.0-schema13/manifest.json",
+		"envelopes/v1-active.envelope.json",
+		"envelopes/v1-tombstoned.envelope.json",
+		"envelopes/v99-future.envelope.json",
 		"receipts/v6-scenario.receipt.json",
 		"receipts/v7-inventory.receipt.json",
 		"receipts/retired-v4-legacy-revision.receipt.json",
@@ -1153,6 +1164,12 @@ func TestUpgradeCorpus(t *testing.T) {
 	})
 	t.Run("v0.1.0-schema12", func(t *testing.T) {
 		verifyV010Schema12Snapshot(t, root)
+	})
+	t.Run("v0.1.0-schema13", func(t *testing.T) {
+		verifyV010Schema13Snapshot(t, root)
+	})
+	t.Run("envelopes", func(t *testing.T) {
+		verifyUpgradeCorpusEnvelopes(t, root)
 	})
 	t.Run("receipts", func(t *testing.T) {
 		verifyUpgradeCorpusReceipts(t, root)
@@ -1396,27 +1413,104 @@ func verifyV010Schema12Snapshot(t *testing.T, root string) {
 	copyFixtureFile(t, filepath.Join(root, "v0.1.0-schema12", "household.sqlite"), workDB)
 	verifyPreUpgradeReadOnly(t, workDB, 12)
 
+	// Pre-upgrade read-only AsOf fallback over untouched schema-12 database must not mutate bytes.
+	preAsOfSHA := fileSHA256(t, workDB)
+	roH, err := planning.OpenReadOnly(ctx, workDB)
+	if err != nil {
+		t.Fatalf("planning.OpenReadOnly v0.1.0-schema12 copy: %v", err)
+	}
+	verifyUpgradedV12AsOfReplay(t, ctx, "pre-upgrade-ro-v12", roH)
+	if err := roH.Close(); err != nil {
+		t.Fatalf("close read-only v12 household: %v", err)
+	}
+	if afterAsOfSHA := fileSHA256(t, workDB); afterAsOfSHA != preAsOfSHA {
+		t.Fatalf("pre-upgrade OpenReadOnly AsOf mutated v12 copy: before=%s after=%s", preAsOfSHA, afterAsOfSHA)
+	}
+
 	h, err := planning.Open(ctx, workDB)
 	if err != nil {
 		t.Fatalf("planning.Open v0.1.0-schema12 copy: %v", err)
 	}
 	defer h.Close()
 
+	verifyAlderHouseholdParity(t, "v0.1.0-schema12", workDB, h, c, manifest)
+	verifyUpgradedV12AsOfReplay(t, ctx, "upgraded-v12-to-v13", h)
+}
+
+func verifyUpgradedV12AsOfReplay(t *testing.T, ctx context.Context, label string, h *planning.Household) {
+	t.Helper()
+	// 2025-12-31: equity grant (2025-02-15), backfilled scenarios (1970-01-01), reporting currency USD (1970-01-01);
+	// real estate (2026-01-01), HSA receipt (2026-01-20), and SYNTH-US quote (2026-01-31) are not yet effective.
+	snap2025, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2025-12-31"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2025-12-31): %v", label, err)
+	}
+	if snap2025.ReportingCurrency != "USD" || len(snap2025.EquityGrants) != 1 ||
+		len(snap2025.Scenarios) != 3 || len(snap2025.RealEstateProperties) != 0 ||
+		len(snap2025.HSAReceipts) != 0 || len(snap2025.Quotes) != 0 {
+		t.Fatalf("%s snap2025 mismatch: currency=%q grants=%d scenarios=%d props=%d hsa=%d quotes=%d",
+			label, snap2025.ReportingCurrency, len(snap2025.EquityGrants), len(snap2025.Scenarios),
+			len(snap2025.RealEstateProperties), len(snap2025.HSAReceipts), len(snap2025.Quotes))
+	}
+
+	// 2026-01-19: property effective (2026-01-01), HSA receipt (2026-01-20) still absent.
+	snapJan19, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2026-01-19"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-01-19): %v", label, err)
+	}
+	if len(snapJan19.RealEstateProperties) != 1 || snapJan19.RealEstateProperties[0].Property.ID != "alder-primary" ||
+		len(snapJan19.HSAReceipts) != 0 || len(snapJan19.Quotes) != 0 {
+		t.Fatalf("%s snapJan19 mismatch: props=%d hsa=%d quotes=%d",
+			label, len(snapJan19.RealEstateProperties), len(snapJan19.HSAReceipts), len(snapJan19.Quotes))
+	}
+
+	// 2026-01-20: HSA receipt becomes effective ($418.75 unreimbursed); quote (2026-01-31) still absent.
+	snapJan20, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2026-01-20"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-01-20): %v", label, err)
+	}
+	if len(snapJan20.HSAReceipts) != 1 || snapJan20.HSAReceipts[0].UnreimbursedAmount.String() != "418.75" || len(snapJan20.Quotes) != 0 {
+		t.Fatalf("%s snapJan20 mismatch: hsa=%+v quotes=%d", label, snapJan20.HSAReceipts, len(snapJan20.Quotes))
+	}
+
+	// 2026-01-31 with RecordedCutoff at deterministic backfill sentinel 1970-01-01T00:00:00Z:
+	// all 6 backfilled domains must be visible with exact values.
+	cutoff := storage.BackfillRecordedTime
+	snapJan31, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{
+		EffectiveDate:  "2026-01-31",
+		RecordedCutoff: &cutoff,
+	})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-01-31, sentinel cutoff): %v", label, err)
+	}
+	if snapJan31.ReportingCurrency != "USD" ||
+		len(snapJan31.Quotes) != 1 || snapJan31.Quotes[0].Price.String() != "294.75" ||
+		len(snapJan31.Scenarios) != 3 ||
+		len(snapJan31.EquityGrants) != 1 || snapJan31.EquityGrants[0].Grant.TotalShares.String() != "125.5" ||
+		len(snapJan31.RealEstateProperties) != 1 || snapJan31.RealEstateProperties[0].Property.PurchasePrice.String() != "465000.00" ||
+		len(snapJan31.HSAReceipts) != 1 || snapJan31.HSAReceipts[0].UnreimbursedAmount.String() != "418.75" {
+		t.Fatalf("%s snapJan31 mismatch: %+v", label, snapJan31)
+	}
+}
+
+func verifyAlderHouseholdParity(t *testing.T, label, workDB string, h *planning.Household, c cliTest, manifest upgradeCorpusManifest) {
+	t.Helper()
+	ctx := t.Context()
 	t.Setenv("PLANFI_DB", workDB)
 
 	// 0. Verify household integrity in Go and CLI.
 	goVer, err := h.Verify(ctx)
 	if err != nil {
-		t.Fatalf("Go Verify: %v", err)
+		t.Fatalf("%s Go Verify: %v", label, err)
 	}
-	assertVerifyMatchesManifest(t, "v0.1.0-schema12 Go Verify", goVer, manifest.ExpectedVerify)
+	assertVerifyMatchesManifest(t, label+" Go Verify", goVer, manifest.ExpectedVerify)
 
 	cliVerRaw := operationResult(t, c, `{}`, "ops", "verify-household")
 	var cliVer planning.HouseholdVerification
 	if err := json.Unmarshal(cliVerRaw, &cliVer); err != nil {
 		t.Fatalf("decode CLI verify-household: %v", err)
 	}
-	assertVerifyMatchesManifest(t, "v0.1.0-schema12 CLI verify-household", cliVer, manifest.ExpectedVerify)
+	assertVerifyMatchesManifest(t, label+" CLI verify-household", cliVer, manifest.ExpectedVerify)
 
 	// 1. Budget exact-cent parity (opening cash & revision, base month, bill-override month) across Go and CLI.
 	want := manifest.ExpectedTotals
@@ -1723,6 +1817,999 @@ func verifyV010Schema12Snapshot(t *testing.T, root string) {
 	}
 	if goCurr.Currency != want.ReportingCurrency || cliCurr.Currency != want.ReportingCurrency {
 		t.Fatalf("reporting currency Go=%q CLI=%q, want %q", goCurr.Currency, cliCurr.Currency, want.ReportingCurrency)
+	}
+}
+
+func buildV010Schema13Fixture(t *testing.T, ctx context.Context, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
+	}
+	dbPath := filepath.Join(dir, "household.sqlite")
+	_ = os.Remove(dbPath)
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open v0.1.0-schema13 db: %v", err)
+	}
+
+	// 1. Budget: opening cash $6,342.19, recurring income $8,412.37, bills $2,145.83 + $187.46, plus 2026-02 bill override.
+	cashRev, err := h.SetOpeningCash(ctx, "2026-01-01", mustParseUSD(t, "6342.19"), "")
+	if err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "alder-salary",
+		Name:      "Alder Household Salary",
+		Kind:      planning.Income,
+		Frequency: planning.Monthly,
+		StartDate: "2026-01-01",
+		Amount:    mustParseUSD(t, "8412.37"),
+	}, ""); err != nil {
+		t.Fatalf("SaveEntry salary: %v", err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "alder-housing",
+		Name:      "Alder Housing Reserve",
+		Kind:      planning.Expense,
+		Frequency: planning.Monthly,
+		StartDate: "2026-01-05",
+		Amount:    mustParseUSD(t, "2145.83"),
+	}, ""); err != nil {
+		t.Fatalf("SaveEntry housing: %v", err)
+	}
+	utilRev, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "alder-utilities",
+		Name:      "Alder Municipal Utilities",
+		Kind:      planning.Expense,
+		Frequency: planning.Monthly,
+		StartDate: "2026-01-12",
+		Amount:    mustParseUSD(t, "187.46"),
+	}, "")
+	if err != nil {
+		t.Fatalf("SaveEntry utilities: %v", err)
+	}
+	overrideAmt := mustParseUSD(t, "212.95")
+	if _, err := h.SetBillOverride(ctx, planning.BillOverrideRequest{
+		ID:       "alder-utilities",
+		Month:    "2026-02",
+		Amount:   &overrideAmt,
+		Revision: utilRev,
+	}); err != nil {
+		t.Fatalf("SetBillOverride: %v", err)
+	}
+
+	// 2. Bank postings: merchant rule, manual checking postings, card CSV posting, finished reconciliation.
+	if _, err := h.SaveMerchantRule(ctx, planning.MerchantRule{
+		ID:            "alder-grocer-rule",
+		Destination:   "checking",
+		PayeeContains: "Alder Corner Market",
+		Category:      "groceries",
+	}); err != nil {
+		t.Fatalf("SaveMerchantRule: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "alder-grocery-1",
+		Destination: "checking",
+		Date:        "2026-01-14",
+		Payee:       "Alder Corner Market",
+		Amount:      mustParseUSD(t, "-143.27"),
+		Category:    "groceries",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting grocery: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "alder-travel-exp",
+		Destination: "checking",
+		Date:        "2026-01-16",
+		Payee:       "Synthetic Regional Rail",
+		Amount:      mustParseUSD(t, "-289.54"),
+		Category:    "travel",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting travel exp: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "alder-travel-repay",
+		Destination: "checking",
+		Date:        "2026-01-22",
+		Payee:       "Alder Employer Reimbursement",
+		Amount:      mustParseUSD(t, "100.00"),
+		Category:    "travel",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting travel repay: %v", err)
+	}
+	mortPmtPosting, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "alder-mortgage-pmt-1",
+		Destination: "checking",
+		Date:        "2026-01-25",
+		Payee:       "Alder Home Servicer",
+		Amount:      mustParseUSD(t, "-2487.63"),
+	})
+	if err != nil {
+		t.Fatalf("SaveManualPosting mortgage payment: %v", err)
+	}
+
+	cardCSV := "Date,Payee,Ref,Amount\n2026-01-18,Alder Corner Market,ALDER-CARD-01,-56.73\n"
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "alder-card",
+		BankID:      "999999999",
+		AccountID:   "ALDER-CARD-0001",
+		Statement:   cardCSV,
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType:     "credit-card",
+			Currency:        "USD",
+			DateFormat:      "YYYY-MM-DD",
+			DateColumn:      "Date",
+			PayeeColumn:     "Payee",
+			ReferenceColumn: "Ref",
+			AmountColumn:    "Amount",
+		},
+	}); err != nil {
+		t.Fatalf("ImportBankStatement alder-card: %v", err)
+	}
+
+	reconClose := mustParseUSD(t, "3521.75")
+	if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+		Destination: "checking",
+		Date:        "2026-01-31",
+		Opening: &planning.DatedCash{
+			Date:   "2026-01-01",
+			Amount: mustParseUSD(t, "6342.19"),
+		},
+		BankClose: &reconClose,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation: %v", err)
+	}
+
+	// 3. Brokerage lots & inventory.
+	taxableDetail, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "alder-taxable",
+			Name:        "Alder Taxable Brokerage",
+			Owners:      []string{"Morgan"},
+			Institution: "Synthetic Brokerage",
+			Kind:        "brokerage",
+			AsOf:        "2026-01-01",
+			Balance:     planning.KnownBalance(mustParseUSD(t, "11234.56")),
+			Holdings: []planning.InvestmentHolding{{
+				Name:       "Settled Cash",
+				AssetClass: planning.RebalancingHoldingsAssetClassKindCash,
+				Value:      mustParseUSD(t, "11234.56"),
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveInvestmentAccount alder-taxable: %v", err)
+	}
+	taxableDetail, err = h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{
+		Account:  "alder-taxable",
+		Revision: taxableDetail.Revision,
+		Trade: planning.BrokerageTrade{
+			ID:         "alder-buy-synth-1",
+			Date:       "2026-01-15",
+			Side:       "buy",
+			Symbol:     "SYNTH-US",
+			Shares:     35,
+			Price:      mustParseUSD(t, "286.12"),
+			Commission: mustParseUSD(t, "0.00"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("PostBrokerageTrade: %v", err)
+	}
+	taxableDetail, err = h.PostBrokerageDividend(ctx, planning.PostBrokerageDividendRequest{
+		Account:  "alder-taxable",
+		Revision: taxableDetail.Revision,
+		Dividend: planning.BrokerageDividend{
+			ID:           "alder-div-synth-1",
+			Date:         "2026-01-31",
+			Symbol:       "SYNTH-US",
+			Amount:       mustParseUSD(t, "14.20"),
+			TaxCharacter: "qualified",
+		},
+	})
+	if err != nil {
+		t.Fatalf("PostBrokerageDividend: %v", err)
+	}
+
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "alder-hsa",
+			Name:        "Alder Family HSA",
+			Owners:      []string{"Morgan"},
+			Institution: "Synthetic HSA",
+			Kind:        "hsa",
+			OpenedOn:    "2021-01-01",
+			AsOf:        "2026-01-31",
+			Balance:     planning.KnownBalance(mustParseUSD(t, "8765.43")),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount alder-hsa: %v", err)
+	}
+	if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+		ID:        "alder-hsa-contrib-2026",
+		Date:      "2026-01-15",
+		ToAccount: "alder-hsa",
+		Amount:    mustParseUSD(t, "358.33"),
+	}); err != nil {
+		t.Fatalf("SaveInvestmentFlow: %v", err)
+	}
+
+	// 4. Scenarios (5 revision rows across 3 scenarios) & multi-revision quotes (2 revision rows for SYNTH-US).
+	samplePlanBytes, err := os.ReadFile(filepath.Join("..", "..", "examples", "plan.json"))
+	if err != nil {
+		t.Fatalf("read examples/plan.json: %v", err)
+	}
+	var samplePlan planning.Plan
+	if err := json.Unmarshal(samplePlanBytes, &samplePlan); err != nil {
+		t.Fatalf("decode examples/plan.json: %v", err)
+	}
+	if _, err := h.CreateScenario(ctx, "base", samplePlan); err != nil {
+		t.Fatalf("CreateScenario base: %v", err)
+	}
+	linkedInfo, err := h.ForkScenario(ctx, "base", "budget-linked", "1")
+	if err != nil {
+		t.Fatalf("ForkScenario budget-linked: %v", err)
+	}
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+		Scenario: "budget-linked",
+		Action:   "link",
+		Month:    "2026-01",
+		Revision: linkedInfo.Revision,
+	}); err != nil {
+		t.Fatalf("UseBudgetCash budget-linked: %v", err)
+	}
+	draftInfo, err := h.ForkScenario(ctx, "base", "prior-draft", "1")
+	if err != nil {
+		t.Fatalf("ForkScenario prior-draft: %v", err)
+	}
+	if _, err := h.ArchiveScenario(ctx, "prior-draft", draftInfo.Revision); err != nil {
+		t.Fatalf("ArchiveScenario prior-draft: %v", err)
+	}
+
+	quotePrice1, err := planning.ParseUnitPrice("284.35")
+	if err != nil {
+		t.Fatalf("ParseUnitPrice rev 1: %v", err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "SYNTH-US",
+		Price:  quotePrice1,
+		AsOf:   time.Date(2025, 12, 31, 20, 0, 0, 0, time.UTC),
+		Source: "synthetic-corpus",
+	}}); err != nil {
+		t.Fatalf("SaveQuotes rev 1: %v", err)
+	}
+	quotePrice2, err := planning.ParseUnitPrice("294.75")
+	if err != nil {
+		t.Fatalf("ParseUnitPrice rev 2: %v", err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "SYNTH-US",
+		Price:  quotePrice2,
+		AsOf:   time.Date(2026, 1, 31, 20, 0, 0, 0, time.UTC),
+		Source: "synthetic-corpus",
+	}}); err != nil {
+		t.Fatalf("SaveQuotes rev 2: %v", err)
+	}
+
+	// 5. Loans.
+	mortAPR := 0.06125
+	mortTerm := 360
+	openEscrow := mustParseUSD(t, "1250.00")
+	minPmt := mustParseUSD(t, "2087.18")
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:                 "alder-mortgage",
+		Date:               "2026-01-01",
+		Principal:          mustParseUSD(t, "312450.75"),
+		OpeningEscrow:      &openEscrow,
+		DefaultAPR:         &mortAPR,
+		DefaultMinPayment:  &minPmt,
+		OriginalTermMonths: &mortTerm,
+	}); err != nil {
+		t.Fatalf("SaveLenderLoan: %v", err)
+	}
+	pmtEscrow := mustParseUSD(t, "400.45")
+	if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+		LoanID:      "alder-mortgage",
+		Principal:   mustParseUSD(t, "492.38"),
+		Interest:    mustParseUSD(t, "1594.80"),
+		Escrow:      &pmtEscrow,
+		Destination: "checking",
+		FITID:       "alder-mortgage-pmt-1",
+		Revision:    mortPmtPosting.Revision,
+	}); err != nil {
+		t.Fatalf("RecordLoanPayment: %v", err)
+	}
+	if _, err := h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{
+		LoanID:   "alder-mortgage",
+		ID:       "alder-tax-disb-1",
+		Date:     "2026-01-28",
+		Category: "property-tax",
+		Amount:   mustParseUSD(t, "812.35"),
+	}); err != nil {
+		t.Fatalf("RecordEscrowDisbursement: %v", err)
+	}
+
+	// 6. Equity grants: rev 1 (125.5 shares) -> rev 2 (130.5 shares).
+	totalShares1, err := planning.ParseShareQuantity("125.5")
+	if err != nil {
+		t.Fatalf("ParseShareQuantity: %v", err)
+	}
+	t1Shares, err := planning.ParseShareQuantity("62.75")
+	if err != nil {
+		t.Fatalf("ParseShareQuantity: %v", err)
+	}
+	t2Shares1, err := planning.ParseShareQuantity("62.75")
+	if err != nil {
+		t.Fatalf("ParseShareQuantity: %v", err)
+	}
+	grantRec, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+		Grant: planning.EquityGrant{
+			ID:          "alder-rsu-2025",
+			Kind:        "rsu",
+			Symbol:      "SYNTH-US",
+			Owner:       "Morgan",
+			Employer:    "Alder Synthetic Labs",
+			GrantDate:   "2025-02-15",
+			TotalShares: totalShares1,
+			VestingSchedule: []planning.EquityVestTranche{
+				{ID: "tranche-1", VestDate: "2026-02-15", Shares: t1Shares},
+				{ID: "tranche-2", VestDate: "2027-02-15", Shares: t2Shares1},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveEquityGrant rev 1: %v", err)
+	}
+	totalShares2, err := planning.ParseShareQuantity("130.5")
+	if err != nil {
+		t.Fatalf("ParseShareQuantity rev 2: %v", err)
+	}
+	t2Shares2, err := planning.ParseShareQuantity("67.75")
+	if err != nil {
+		t.Fatalf("ParseShareQuantity rev 2 tranche: %v", err)
+	}
+	grantRec, err = h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+		Revision: grantRec.Revision,
+		Grant: planning.EquityGrant{
+			ID:          "alder-rsu-2025",
+			Kind:        "rsu",
+			Symbol:      "SYNTH-US",
+			Owner:       "Morgan",
+			Employer:    "Alder Synthetic Labs",
+			GrantDate:   "2025-02-15",
+			TotalShares: totalShares2,
+			VestingSchedule: []planning.EquityVestTranche{
+				{ID: "tranche-1", VestDate: "2026-02-15", Shares: t1Shares},
+				{ID: "tranche-2", VestDate: "2027-02-15", Shares: t2Shares2},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveEquityGrant rev 2: %v", err)
+	}
+
+	// 7. HSA receipts: rev 1 ($418.75 unreimbursed) -> rev 2 ($118.75 partial reimbursement on 2026-02-15 -> $300.00 unreimbursed).
+	hsaRec, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+		Receipt: planning.HSAReceipt{
+			ID:           "alder-hsa-dental",
+			HSAAccountID: "alder-hsa",
+			ServiceDate:  "2026-01-20",
+			Provider:     "Alder Synthetic Dental",
+			Amount:       mustParseUSD(t, "418.75"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveHSAReceipt rev 1: %v", err)
+	}
+	hsaRec, err = h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+		Revision: hsaRec.Revision,
+		Receipt: planning.HSAReceipt{
+			ID:               "alder-hsa-dental",
+			HSAAccountID:     "alder-hsa",
+			ServiceDate:      "2026-01-20",
+			Provider:         "Alder Synthetic Dental",
+			Amount:           mustParseUSD(t, "418.75"),
+			ReimbursedAmount: mustParseUSD(t, "118.75"),
+			ReimbursedOn:     "2026-02-15",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveHSAReceipt rev 2: %v", err)
+	}
+
+	// 8. Real estate: rev 1 ($36,115.00 improvements -> $512,350.25 basis) -> rev 2 ($41,115.00 -> $517,350.25 basis).
+	reRec, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Property: planning.RealEstateProperty{
+			ID:                        "alder-primary",
+			Name:                      "Alder Primary Residence",
+			Kind:                      "primary_residence",
+			Owner:                     "Morgan",
+			PurchaseDate:              "2026-01-01",
+			PurchasePrice:             mustParseUSD(t, "465000.00"),
+			ClosingCosts:              mustParseUSD(t, "11235.25"),
+			CapitalImprovements:       mustParseUSD(t, "36115.00"),
+			PrimaryResidenceStartDate: "2026-01-01",
+			PrimaryResidenceEndDate:   "2026-01-31",
+			LenderLoanID:              "alder-mortgage",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveRealEstateProperty rev 1: %v", err)
+	}
+	reRec, err = h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Revision: reRec.Revision,
+		Property: planning.RealEstateProperty{
+			ID:                        "alder-primary",
+			Name:                      "Alder Primary Residence",
+			Kind:                      "primary_residence",
+			Owner:                     "Morgan",
+			PurchaseDate:              "2026-01-01",
+			PurchasePrice:             mustParseUSD(t, "465000.00"),
+			ClosingCosts:              mustParseUSD(t, "11235.25"),
+			CapitalImprovements:       mustParseUSD(t, "41115.00"),
+			PrimaryResidenceStartDate: "2026-01-01",
+			PrimaryResidenceEndDate:   "2026-02-15",
+			LenderLoanID:              "alder-mortgage",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveRealEstateProperty rev 2: %v", err)
+	}
+
+	// 9. Reimbursements.
+	if _, err := h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{
+		Claim: planning.ReimbursementClaim{
+			ID:    "alder-travel-claim",
+			Payer: "Alder Synthetic Labs",
+			Expense: planning.ClaimPosting{
+				Destination: "checking",
+				FITID:       "alder-travel-exp",
+			},
+			ClaimedAmount: mustParseUSD(t, "289.54"),
+			Repayments: []planning.ReimbursementPayment{{
+				Posting: planning.ClaimPosting{
+					Destination: "checking",
+					FITID:       "alder-travel-repay",
+				},
+				Amount: mustParseUSD(t, "100.00"),
+			}},
+		},
+	}); err != nil {
+		t.Fatalf("SaveReimbursementClaim: %v", err)
+	}
+
+	// 10. Currency records: reporting CAD (rev 1) -> USD (rev 2) + EUR/USD FX rate (1.0845).
+	if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "CAD"}); err != nil {
+		t.Fatalf("SetReportingCurrency rev 1: %v", err)
+	}
+	if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "USD"}); err != nil {
+		t.Fatalf("SetReportingCurrency rev 2: %v", err)
+	}
+	if _, err := h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{
+		Rates: []planning.StatementQuote{{
+			BaseCurrency:  "EUR",
+			QuoteCurrency: "USD",
+			Rate:          "1.0845",
+			Date:          "2026-01-31",
+			Source:        "synthetic-corpus",
+		}},
+	}); err != nil {
+		t.Fatalf("SaveExchangeRates: %v", err)
+	}
+
+	// Capture live v6 and v7 forecasts and domain totals before stabilizing timestamps.
+	v6Receipt, err := h.ForecastWithReceipt(ctx, "base", 12)
+	if err != nil {
+		t.Fatalf("ForecastWithReceipt v6: %v", err)
+	}
+	v7Receipt, err := h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{
+		Scenario:          "budget-linked",
+		AccountIDs:        []string{"alder-taxable"},
+		ExpectedRevisions: map[string]planning.Revision{"alder-taxable": taxableDetail.Revision},
+		Months:            12,
+	})
+	if err != nil {
+		t.Fatalf("ForecastWithAccountsReceipt v7: %v", err)
+	}
+	bmJan, err := h.MonthlyBudget(ctx, "2026-01")
+	if err != nil {
+		t.Fatalf("MonthlyBudget(2026-01): %v", err)
+	}
+	bmFeb, err := h.MonthlyBudget(ctx, "2026-02")
+	if err != nil {
+		t.Fatalf("MonthlyBudget(2026-02): %v", err)
+	}
+	janOpen, _ := bmJan.Opening.Value()
+	janClose, _ := bmJan.Closing.Value()
+	febClose, _ := bmFeb.Closing.Value()
+
+	journal, err := h.ExportBankJournal(ctx, planning.BankJournalRequest{
+		Destination: "checking",
+		Opening: &planning.DatedCash{
+			Date:   "2026-01-01",
+			Amount: mustParseUSD(t, "6342.19"),
+		},
+		Through:   "2026-01-31",
+		BankClose: &reconClose,
+	})
+	if err != nil {
+		t.Fatalf("ExportBankJournal: %v", err)
+	}
+	recons, err := h.BankReconciliations(ctx, "checking")
+	if err != nil {
+		t.Fatalf("BankReconciliations: %v", err)
+	}
+	inv, err := h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{})
+	if err != nil {
+		t.Fatalf("InvestmentAccounts: %v", err)
+	}
+	var taxableCash planning.USD
+	var totalCostBasisCents int64
+	for _, acct := range inv.Accounts {
+		for _, holding := range acct.Account.Holdings {
+			if acct.Account.ID == "alder-taxable" && holding.AssetClass == planning.RebalancingHoldingsAssetClassKindCash {
+				taxableCash = holding.Value
+			}
+			if holding.CostBasis != nil {
+				totalCostBasisCents += holding.CostBasis.Cents()
+			}
+		}
+	}
+	loanReg, err := h.LoanRegister(ctx, planning.LoanRegisterRequest{
+		LoanID: "alder-mortgage",
+		Date:   "2026-01-31",
+	})
+	if err != nil {
+		t.Fatalf("LoanRegister: %v", err)
+	}
+	claimsReport, err := h.ReimbursementClaims(ctx, planning.ReimbursementClaimsRequest{
+		Date: "2026-01-31",
+	})
+	if err != nil {
+		t.Fatalf("ReimbursementClaims: %v", err)
+	}
+
+	if err := h.Close(); err != nil {
+		t.Fatalf("close v0.1.0-schema13 db: %v", err)
+	}
+
+	// Stabilize wall-clock timestamps across plan_history and all 6 schema-13 revision tables
+	// so bi-temporal AsOf replay assertions remain deterministic across any host clock.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("reopen v0.1.0-schema13 sqlite: %v", err)
+	}
+	stabilizeSQL := `
+UPDATE history_start SET since_ms = 1767225600000 WHERE singleton = 1;
+UPDATE plan_history SET at_ms = 1767225600500;
+UPDATE quote_observation SET envelope_json = json_set(envelope_json, '$.recordedAt', '2025-12-31T20:05:00Z') WHERE symbol = 'SYNTH-US' AND revision = 1;
+UPDATE quote_observation SET envelope_json = json_set(envelope_json, '$.recordedAt', '2026-01-31T20:05:00Z') WHERE symbol = 'SYNTH-US' AND revision = 2;
+UPDATE scenario_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-01', '$.recordedAt', '2026-01-01T12:00:00Z') WHERE scenario_id = 'base' AND revision = 1;
+UPDATE scenario_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-01', '$.recordedAt', '2026-01-01T12:05:00Z') WHERE scenario_id = 'budget-linked' AND revision = 1;
+UPDATE scenario_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-15', '$.recordedAt', '2026-01-15T12:00:00Z') WHERE scenario_id = 'budget-linked' AND revision = 2;
+UPDATE scenario_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-01', '$.recordedAt', '2026-01-01T12:10:00Z') WHERE scenario_id = 'prior-draft' AND revision = 1;
+UPDATE scenario_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-02-01', '$.recordedAt', '2026-02-01T12:00:00Z') WHERE scenario_id = 'prior-draft' AND revision = 2;
+UPDATE equity_grant_revision SET envelope_json = json_set(envelope_json, '$.recordedAt', '2025-02-15T12:00:00Z') WHERE grant_id = 'alder-rsu-2025' AND revision = 1;
+UPDATE equity_grant_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-02-15', '$.recordedAt', '2026-02-15T12:00:00Z') WHERE grant_id = 'alder-rsu-2025' AND revision = 2;
+UPDATE hsa_receipt_revision SET envelope_json = json_set(envelope_json, '$.recordedAt', '2026-01-20T12:00:00Z') WHERE receipt_id = 'alder-hsa-dental' AND revision = 1;
+UPDATE hsa_receipt_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-02-15', '$.recordedAt', '2026-02-15T12:00:00Z') WHERE receipt_id = 'alder-hsa-dental' AND revision = 2;
+UPDATE real_estate_property_revision SET envelope_json = json_set(envelope_json, '$.recordedAt', '2026-01-01T12:00:00Z') WHERE property_id = 'alder-primary' AND revision = 1;
+UPDATE real_estate_property_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-02-15', '$.recordedAt', '2026-02-15T12:00:00Z') WHERE property_id = 'alder-primary' AND revision = 2;
+UPDATE household_currency_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-01', '$.recordedAt', '2026-01-01T12:00:00Z') WHERE kind = 'settings' AND revision = 1;
+UPDATE household_currency_revision SET envelope_json = json_set(envelope_json, '$.effectiveAt', '2026-01-31', '$.recordedAt', '2026-01-31T12:00:00Z') WHERE kind = 'settings' AND revision = 2;
+UPDATE household_currency_revision SET envelope_json = json_set(envelope_json, '$.recordedAt', '2026-01-31T20:00:00Z') WHERE kind = 'rate' AND revision = 1;
+`
+	if _, err := rawDB.Exec(stabilizeSQL); err != nil {
+		rawDB.Close()
+		t.Fatalf("stabilize schema-13 timestamps: %v", err)
+	}
+	var minSeq int64
+	if err := rawDB.QueryRow("SELECT min(seq) FROM plan_history").Scan(&minSeq); err != nil {
+		rawDB.Close()
+		t.Fatalf("read min plan_history seq: %v", err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatalf("close raw v0.1.0-schema13 db: %v", err)
+	}
+	compactSQLiteFixture(t, dbPath)
+
+	// Re-verify post-stabilization to populate manifest accurately.
+	if _, err := storage.Verify(ctx, dbPath); err != nil {
+		t.Fatalf("storage.Verify stabilized v0.1.0-schema13: %v", err)
+	}
+	roCheck, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("planning.OpenReadOnly stabilized v0.1.0-schema13: %v", err)
+	}
+	ver, err := roCheck.Verify(ctx)
+	if closeErr := roCheck.Close(); closeErr != nil {
+		t.Fatalf("close stabilized check household: %v", closeErr)
+	}
+	if err != nil || !ver.Valid || len(ver.Issues) != 0 {
+		t.Fatalf("planning.Verify stabilized v0.1.0-schema13: %+v (%v)", ver, err)
+	}
+
+	adjustedBasis := planning.USDFromCents(
+		reRec.Property.PurchasePrice.Cents() + reRec.Property.ClosingCosts.Cents() + reRec.Property.CapitalImprovements.Cents(),
+	)
+
+	manifest := upgradeCorpusManifest{
+		SnapshotID:                    "v0.1.0-schema13",
+		CapturedAtVersion:             engine.Version(),
+		InitialSchemaVersion:          storage.Version,
+		ExpectedUpgradedSchemaVersion: storage.Version,
+		ExpectedVerify: upgradeCorpusExpectedVerify{
+			Valid:         ver.Valid,
+			SchemaVersion: ver.SchemaVersion,
+			Records:       ver.Records,
+			IssueCount:    len(ver.Issues),
+		},
+		ExpectedTotals: upgradeCorpusExpectedTotals{
+			CashBalance:                "6342.19",
+			CashRevision:               cashRev.String(),
+			MinPlanHistorySeq:          minSeq,
+			HistoryStartSinceMs:        1767225600000,
+			BudgetMonth:                "2026-01",
+			BudgetMonthOpeningCash:     janOpen.String(),
+			BudgetMonthIncome:          bmJan.Income.String(),
+			BudgetMonthExpenses:        bmJan.Expenses.String(),
+			BudgetMonthEndingCash:      janClose.String(),
+			OverrideMonth:              "2026-02",
+			OverrideMonthExpenses:      bmFeb.Expenses.String(),
+			OverrideMonthEndingCash:    febClose.String(),
+			BankJournalPostingCount:    journal.PostingCount,
+			BankReconciliationCount:    len(recons),
+			BankReconciliationClose:    reconClose.String(),
+			MerchantRuleCount:          1,
+			BrokerageAccountCount:      len(inv.Accounts),
+			BrokerageTotalValuation:    inv.KnownBalanceTotal.String(),
+			BrokerageTotalCostBasis:    planning.USDFromCents(totalCostBasisCents).String(),
+			BrokerageTaxableCash:       taxableCash.String(),
+			LoanID:                     "alder-mortgage",
+			LoanRemainingPrincipal:     loanReg.RemainingDebt.String(),
+			LoanEscrowBalance:          loanReg.Escrow.Balance.String(),
+			EquityGrantID:              grantRec.Grant.ID,
+			EquityGrantRevision:        grantRec.Revision.String(),
+			EquityGrantTotalShares:     grantRec.Grant.TotalShares.String(),
+			HSAReceiptID:               hsaRec.Receipt.ID,
+			HSAReceiptRevision:         hsaRec.Revision.String(),
+			HSAUnreimbursedTotal:       hsaRec.UnreimbursedAmount.String(),
+			RealEstatePropertyID:       reRec.Property.ID,
+			RealEstatePropertyRevision: reRec.Revision.String(),
+			RealEstatePurchasePrice:    reRec.Property.PurchasePrice.String(),
+			RealEstateAdjustedBasis:    adjustedBasis.String(),
+			ReimbursementClaimID:       "alder-travel-claim",
+			ReimbursementOutstanding:   claimsReport.ReviewedOutstanding.String(),
+			ActiveScenarioCount:        2,
+			ArchivedScenarioCount:      1,
+			ArchivedScenarioID:         "prior-draft",
+			BaseScenarioRevision:       "1",
+			QuoteSymbol:                "SYNTH-US",
+			QuotePrice:                 "294.75",
+			ReportingCurrency:          "USD",
+			FXPair:                     "EUR/USD",
+			FXRate:                     "1.0845",
+		},
+		ExpectedForecasts: &upgradeCorpusExpectedForecast{
+			V6: upgradeCorpusForecastPin{
+				ReceiptFile:      "v6-scenario.receipt.json",
+				Scenario:         v6Receipt.Scenario,
+				ScenarioRevision: v6Receipt.ScenarioRevision.String(),
+				Months:           v6Receipt.Months,
+				RowCount:         len(v6Receipt.Rows),
+				OpeningNetWorth:  v6Receipt.Rows[0].NetWorth.String(),
+				ClosingNetWorth:  v6Receipt.Rows[len(v6Receipt.Rows)-1].NetWorth.String(),
+				OpeningCash:      v6Receipt.Rows[0].Cash.String(),
+				ClosingCash:      v6Receipt.Rows[len(v6Receipt.Rows)-1].Cash.String(),
+			},
+			V7: upgradeCorpusForecastPin{
+				ReceiptFile:      "v7-inventory.receipt.json",
+				Scenario:         v7Receipt.Scenario,
+				ScenarioRevision: v7Receipt.ScenarioRevision.String(),
+				AccountIDs:       []string{"alder-taxable"},
+				Months:           v7Receipt.Months,
+				RowCount:         len(v7Receipt.Rows),
+				OpeningNetWorth:  v7Receipt.Rows[0].NetWorth.String(),
+				ClosingNetWorth:  v7Receipt.Rows[len(v7Receipt.Rows)-1].NetWorth.String(),
+				OpeningCash:      v7Receipt.Rows[0].Cash.String(),
+				ClosingCash:      v7Receipt.Rows[len(v7Receipt.Rows)-1].Cash.String(),
+			},
+		},
+	}
+	writeJSONLF(t, filepath.Join(dir, "manifest.json"), manifest)
+}
+
+func verifyV010Schema13Snapshot(t *testing.T, root string) {
+	ctx := t.Context()
+	c := isolatedCLI(t)
+	manifest := loadManifest(t, filepath.Join(root, "v0.1.0-schema13", "manifest.json"))
+	if manifest.InitialSchemaVersion != 13 || manifest.ExpectedUpgradedSchemaVersion != storage.Version {
+		t.Fatalf("unexpected v0.1.0-schema13 manifest versions: %+v", manifest)
+	}
+	if manifest.ExpectedForecasts == nil {
+		t.Fatalf("v0.1.0-schema13 manifest missing expectedForecasts")
+	}
+
+	workDB := filepath.Join(t.TempDir(), "v0.1.0-schema13.sqlite")
+	copyFixtureFile(t, filepath.Join(root, "v0.1.0-schema13", "household.sqlite"), workDB)
+	verifyPreUpgradeReadOnly(t, workDB, 13)
+
+	// Read-only AsOf replay over frozen schema-13 database must not mutate file bytes.
+	preAsOfSHA := fileSHA256(t, workDB)
+	roH, err := planning.OpenReadOnly(ctx, workDB)
+	if err != nil {
+		t.Fatalf("planning.OpenReadOnly v0.1.0-schema13 copy: %v", err)
+	}
+	verifySchema13AsOfReplay(t, ctx, "ro-v13", roH)
+	if err := roH.Close(); err != nil {
+		t.Fatalf("close read-only v13 household: %v", err)
+	}
+	if afterAsOfSHA := fileSHA256(t, workDB); afterAsOfSHA != preAsOfSHA {
+		t.Fatalf("OpenReadOnly AsOf mutated v13 copy: before=%s after=%s", preAsOfSHA, afterAsOfSHA)
+	}
+
+	h, err := planning.Open(ctx, workDB)
+	if err != nil {
+		t.Fatalf("planning.Open v0.1.0-schema13 copy: %v", err)
+	}
+	defer h.Close()
+
+	verifyAlderHouseholdParity(t, "v0.1.0-schema13", workDB, h, c, manifest)
+	verifySchema13AsOfReplay(t, ctx, "rw-v13", h)
+
+	// Verify 0-cent forecast continuity on pinned v6 and v7 receipts against native schema-13 DB.
+	v6Live, err := h.ForecastWithReceipt(ctx, manifest.ExpectedForecasts.V6.Scenario, manifest.ExpectedForecasts.V6.Months)
+	if err != nil {
+		t.Fatalf("v13 ForecastWithReceipt v6: %v", err)
+	}
+	taxableAcct, err := h.InvestmentAccount(ctx, "alder-taxable")
+	if err != nil {
+		t.Fatalf("v13 InvestmentAccount alder-taxable: %v", err)
+	}
+	v7Live, err := h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{
+		Scenario:          manifest.ExpectedForecasts.V7.Scenario,
+		AccountIDs:        manifest.ExpectedForecasts.V7.AccountIDs,
+		ExpectedRevisions: map[string]planning.Revision{"alder-taxable": taxableAcct.Revision},
+		Months:            manifest.ExpectedForecasts.V7.Months,
+	})
+	if err != nil {
+		t.Fatalf("v13 ForecastWithAccountsReceipt v7: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		pin  upgradeCorpusForecastPin
+		live planning.ForecastReceipt
+	}{
+		{"v6", manifest.ExpectedForecasts.V6, v6Live},
+		{"v7", manifest.ExpectedForecasts.V7, v7Live},
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, "receipts", tc.pin.ReceiptFile))
+		if err != nil {
+			t.Fatalf("read pinned receipt %s: %v", tc.pin.ReceiptFile, err)
+		}
+		var pinned struct {
+			Rows []planning.MonthBalance `json:"rows"`
+		}
+		if err := json.Unmarshal(raw, &pinned); err != nil {
+			t.Fatalf("decode pinned receipt %s: %v", tc.pin.ReceiptFile, err)
+		}
+		pinnedJSON, _ := json.Marshal(pinned.Rows)
+		liveJSON, _ := json.Marshal(tc.live.Rows)
+		if !bytes.Equal(pinnedJSON, liveJSON) {
+			t.Fatalf("v0.1.0-schema13 %s forecast diverged from pinned %s", tc.name, tc.pin.ReceiptFile)
+		}
+	}
+}
+
+func verifySchema13AsOfReplay(t *testing.T, ctx context.Context, label string, h *planning.Household) {
+	t.Helper()
+
+	// 1. 2025-12-31: rev 1 quote ($284.35), rev 1 equity grant (125.5 shares); scenarios/property/HSA not yet effective.
+	snap2025, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2025-12-31"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2025-12-31): %v", label, err)
+	}
+	if len(snap2025.Quotes) != 1 || snap2025.Quotes[0].Price.String() != "284.35" ||
+		len(snap2025.EquityGrants) != 1 || snap2025.EquityGrants[0].Grant.TotalShares.String() != "125.5" ||
+		len(snap2025.Scenarios) != 0 || len(snap2025.RealEstateProperties) != 0 || len(snap2025.HSAReceipts) != 0 {
+		t.Fatalf("%s snap2025 mismatch: quotes=%+v grants=%+v scenarios=%d props=%d hsa=%d",
+			label, snap2025.Quotes, snap2025.EquityGrants, len(snap2025.Scenarios), len(snap2025.RealEstateProperties), len(snap2025.HSAReceipts))
+	}
+
+	// 1b. 2026-01-15: reporting currency was CAD (rev 1) before switching to USD on 2026-01-31 (rev 2).
+	currJan15, err := h.ReportingCurrencyAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2026-01-15"})
+	if err != nil || currJan15 != "CAD" {
+		t.Fatalf("%s ReportingCurrencyAsOf(2026-01-15) = (%q, %v), want CAD", label, currJan15, err)
+	}
+
+	// 2. 2026-01-31: rev 2 quote ($294.75), rev 1 HSA ($418.75 unreimbursed), rev 1 property ($512,350.25 basis),
+	// rev 1 equity grant (125.5 shares), prior-draft still active (archived on 2026-02-01).
+	snapJan31, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2026-01-31"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-01-31): %v", label, err)
+	}
+	if snapJan31.ReportingCurrency != "USD" ||
+		len(snapJan31.Quotes) != 1 || snapJan31.Quotes[0].Price.String() != "294.75" ||
+		len(snapJan31.EquityGrants) != 1 || snapJan31.EquityGrants[0].Revision != "1" || snapJan31.EquityGrants[0].Grant.TotalShares.String() != "125.5" ||
+		len(snapJan31.HSAReceipts) != 1 || snapJan31.HSAReceipts[0].Revision != "1" || snapJan31.HSAReceipts[0].UnreimbursedAmount.String() != "418.75" ||
+		len(snapJan31.RealEstateProperties) != 1 || snapJan31.RealEstateProperties[0].Revision != "1" ||
+		snapJan31.RealEstateProperties[0].Property.CapitalImprovements.String() != "36115.00" ||
+		len(snapJan31.Scenarios) != 3 {
+		t.Fatalf("%s snapJan31 mismatch: %+v", label, snapJan31)
+	}
+	draftJan31, err := h.ScenarioAsOf(ctx, "prior-draft", planning.AsOfQuery{EffectiveDate: "2026-01-31"})
+	if err != nil || draftJan31.Archived || draftJan31.Revision != "1" {
+		t.Fatalf("%s prior-draft @ 2026-01-31 = (rev=%s archived=%v err=%v), want rev=1 archived=false",
+			label, draftJan31.Revision, draftJan31.Archived, err)
+	}
+
+	// 3. 2026-02-15: rev 2 updates visible across HSA ($300.00 unreimbursed), property ($41,115.00 improvements -> $517,350.25 basis),
+	// equity grant (130.5 shares), and prior-draft archived (rev 2).
+	snapFeb15, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{EffectiveDate: "2026-02-15"})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-02-15): %v", label, err)
+	}
+	if len(snapFeb15.EquityGrants) != 1 || snapFeb15.EquityGrants[0].Revision != "2" || snapFeb15.EquityGrants[0].Grant.TotalShares.String() != "130.5" ||
+		len(snapFeb15.HSAReceipts) != 1 || snapFeb15.HSAReceipts[0].Revision != "2" || snapFeb15.HSAReceipts[0].UnreimbursedAmount.String() != "300.00" ||
+		len(snapFeb15.RealEstateProperties) != 1 || snapFeb15.RealEstateProperties[0].Revision != "2" ||
+		snapFeb15.RealEstateProperties[0].Property.CapitalImprovements.String() != "41115.00" {
+		t.Fatalf("%s snapFeb15 mismatch: %+v", label, snapFeb15)
+	}
+	draftFeb15, err := h.ScenarioAsOf(ctx, "prior-draft", planning.AsOfQuery{EffectiveDate: "2026-02-15"})
+	if err != nil || !draftFeb15.Archived || draftFeb15.Revision != "2" {
+		t.Fatalf("%s prior-draft @ 2026-02-15 = (rev=%s archived=%v err=%v), want rev=2 archived=true",
+			label, draftFeb15.Revision, draftFeb15.Archived, err)
+	}
+
+	// 4. Knowledge cutoff: EffectiveDate 2026-02-15 with RecordedCutoff 2026-02-01T23:59:59Z
+	// includes prior-draft archive (recorded 2026-02-01T12:00:00Z) while excluding 2026-02-15 rev 2 edits.
+	cutoff := time.Date(2026, 2, 1, 23, 59, 59, 0, time.UTC)
+	snapCutoff, err := h.HouseholdSnapshotAsOf(ctx, planning.AsOfQuery{
+		EffectiveDate:  "2026-02-15",
+		RecordedCutoff: &cutoff,
+	})
+	if err != nil {
+		t.Fatalf("%s HouseholdSnapshotAsOf(2026-02-15, cutoff 2026-02-01): %v", label, err)
+	}
+	if len(snapCutoff.EquityGrants) != 1 || snapCutoff.EquityGrants[0].Revision != "1" || snapCutoff.EquityGrants[0].Grant.TotalShares.String() != "125.5" ||
+		len(snapCutoff.HSAReceipts) != 1 || snapCutoff.HSAReceipts[0].Revision != "1" || snapCutoff.HSAReceipts[0].UnreimbursedAmount.String() != "418.75" ||
+		len(snapCutoff.RealEstateProperties) != 1 || snapCutoff.RealEstateProperties[0].Revision != "1" ||
+		snapCutoff.RealEstateProperties[0].Property.CapitalImprovements.String() != "36115.00" {
+		t.Fatalf("%s snapCutoff mismatch: %+v", label, snapCutoff)
+	}
+	draftCutoff, err := h.ScenarioAsOf(ctx, "prior-draft", planning.AsOfQuery{
+		EffectiveDate:  "2026-02-15",
+		RecordedCutoff: &cutoff,
+	})
+	if err != nil || !draftCutoff.Archived || draftCutoff.Revision != "2" {
+		t.Fatalf("%s prior-draft @ cutoff = (rev=%s archived=%v err=%v), want rev=2 archived=true",
+			label, draftCutoff.Revision, draftCutoff.Archived, err)
+	}
+}
+
+func verifyUpgradeCorpusEnvelopes(t *testing.T, root string) {
+	ctx := t.Context()
+	dir := filepath.Join(root, "envelopes")
+
+	readStrict := func(name string) []byte {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(data, []byte("\r\n")) {
+			t.Fatalf("envelope fixture %s must be UTF-8 without BOM and LF line endings", name)
+		}
+		return data
+	}
+
+	type v1Payload struct {
+		ID     string `json:"id"`
+		Amount string `json:"amount"`
+	}
+	type v2Payload struct {
+		ID         string `json:"id"`
+		Amount     string `json:"amount"`
+		BasisCents int64  `json:"basisCents"`
+	}
+
+	activeRaw := readStrict("v1-active.envelope.json")
+	tombRaw := readStrict("v1-tombstoned.envelope.json")
+	futureRaw := readStrict("v99-future.envelope.json")
+
+	upcasters := map[int]planning.UpcasterFunc{
+		1: func(raw json.RawMessage) (json.RawMessage, error) {
+			var v1 v1Payload
+			if err := json.Unmarshal(raw, &v1); err != nil {
+				return nil, err
+			}
+			usd, err := planning.ParseUSD(v1.Amount)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(v2Payload{
+				ID:         v1.ID,
+				Amount:     v1.Amount,
+				BasisCents: usd.Cents(),
+			})
+		},
+	}
+
+	// 1. Active v1 -> v2 pure upcaster determinism via public planning.DecodeVersioned.
+	pass1, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("planning.DecodeVersioned v1-active pass 1: %v", err)
+	}
+	pass2, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("planning.DecodeVersioned v1-active pass 2: %v", err)
+	}
+	if pass1.SchemaVersion != 2 || pass1.Revision != "1" || pass1.Status != planning.EnvelopeStatusActive ||
+		pass1.Payload.BasisCents != 12345 || pass1 != pass2 {
+		t.Fatalf("unexpected planning upcasted v1-active: pass1=%+v pass2=%+v", pass1, pass2)
+	}
+	if _, err := planning.DecodeVersioned[v2Payload](activeRaw, 2, nil); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+		t.Fatalf("missing upcaster err = %v, want planning.ErrUnsupportedSchemaVersion", err)
+	}
+
+	// 2. Tombstoned v1 envelope via public planning.DecodeVersioned.
+	tomb, err := planning.DecodeVersioned[v2Payload](tombRaw, 2, upcasters)
+	if err != nil {
+		t.Fatalf("planning.DecodeVersioned v1-tombstoned: %v", err)
+	}
+	if tomb.SchemaVersion != 2 || tomb.Revision != "2" || tomb.Status != planning.EnvelopeStatusTombstoned ||
+		tomb.Payload != (v2Payload{}) {
+		t.Fatalf("unexpected planning tombstoned envelope: %+v", tomb)
+	}
+
+	// 3. Future v99 envelope fails closed in DecodeVersioned, ReadAsOf, and ScanAsOf.
+	if _, err := planning.DecodeVersioned[v2Payload](futureRaw, 2, upcasters); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+		t.Fatalf("v99 DecodeVersioned err = %v, want planning.ErrUnsupportedSchemaVersion", err)
+	}
+
+	st := memory.New()
+	defer st.Close()
+	if err := st.Update(ctx, func(tx household.Writer) error {
+		putRev := func(entity string, rev int64, rawEnv []byte) error {
+			recBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(rawEnv)})
+			if err != nil {
+				return err
+			}
+			return tx.Put(household.Key{
+				Collection: "v1/corpus_rev",
+				Parts:      []string{entity, storage.FormatRevisionKey(rev)},
+			}, recBytes)
+		}
+		if err := putRev("item-1", 1, activeRaw); err != nil {
+			return err
+		}
+		if err := putRev("item-1", 2, tombRaw); err != nil {
+			return err
+		}
+		return putRev("item-future", 1, futureRaw)
+	}); err != nil {
+		t.Fatalf("seed memory corpus_rev: %v", err)
+	}
+
+	if err := st.View(ctx, func(r household.Reader) error {
+		got, err := planning.ReadAsOf[v2Payload](r, "v1/corpus_rev", []string{"item-1"}, planning.AsOfQuery{EffectiveDate: "2026-01-31"}, 2, upcasters)
+		if err != nil || got.SchemaVersion != 2 || got.Payload.BasisCents != 12345 {
+			t.Fatalf("planning.ReadAsOf active item-1 = (%+v, %v)", got, err)
+		}
+		if _, err := planning.ReadAsOf[v2Payload](r, "v1/corpus_rev", []string{"item-1"}, planning.AsOfQuery{EffectiveDate: "2026-02-01"}, 2, upcasters); !errors.Is(err, household.ErrNotFound) {
+			t.Fatalf("planning.ReadAsOf tombstoned item-1 err = %v, want ErrNotFound", err)
+		}
+		if _, err := planning.ReadAsOf[v2Payload](r, "v1/corpus_rev", []string{"item-future"}, planning.AsOfQuery{EffectiveDate: "2026-03-15"}, 2, upcasters); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+			t.Fatalf("planning.ReadAsOf v99 err = %v, want ErrUnsupportedSchemaVersion", err)
+		}
+		if _, err := planning.ScanAsOf[v2Payload](r, "v1/corpus_rev", nil, planning.AsOfQuery{EffectiveDate: "2026-03-15"}, 2, upcasters); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+			t.Fatalf("planning.ScanAsOf v99 err = %v, want ErrUnsupportedSchemaVersion", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
