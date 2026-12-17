@@ -132,6 +132,9 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	if since.Accounts != now.Accounts {
 		changed = append(changed, "accounts")
 	}
+	if since.Advisors != now.Advisors {
+		changed = append(changed, "advisors")
+	}
 	if since.Bank != now.Bank {
 		changed = append(changed, "bank")
 	}
@@ -140,6 +143,9 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	}
 	if since.Currency != now.Currency {
 		changed = append(changed, "currency")
+	}
+	if since.Documents != now.Documents {
+		changed = append(changed, "documents")
 	}
 	if since.Envelopes != now.Envelopes {
 		changed = append(changed, "envelopes")

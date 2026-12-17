@@ -91,6 +91,10 @@ var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
 	"estateinstrumentrev": {{field: "envelope_json"}},
 	"ownershipedge":       {{field: "envelope_json"}},
 	"ownershipedgerev":    {{field: "envelope_json"}},
+	"documentref":         {{field: "envelope_json"}},
+	"documentrefrev":      {{field: "envelope_json"}},
+	"advisorcontact":      {{field: "envelope_json"}},
+	"advisorcontactrev":   {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -462,11 +466,15 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"householdentity":  {},
 		"estateinstrument": {},
 		"ownershipedge":    {},
+		"documentref":      {},
+		"advisorcontact":   {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
 		"estateinstrument": {},
 		"ownershipedge":    {},
+		"documentref":      {},
+		"advisorcontact":   {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -574,9 +582,18 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 							envDigest: revInfo.envDigest,
 							parts:     rec.Parts,
 						}
-						if c.name == "ownershipedgerev" && revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
-							if edgeIssues := validateOwnershipEdgePayload(c.receipt, rec.Parts, eParts[0], revInfo.rawPayload, nil); len(edgeIssues) > 0 {
-								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, edgeIssues[0].Message)
+						if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+							var revPayloadIssues []IntegrityIssue
+							switch c.name {
+							case "ownershipedgerev":
+								revPayloadIssues = validateOwnershipEdgePayload(c.receipt, rec.Parts, eParts[0], revInfo.rawPayload, nil)
+							case "documentrefrev":
+								revPayloadIssues = validateDocumentRefPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "advisorcontactrev":
+								revPayloadIssues = validateAdvisorContactPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							}
+							if len(revPayloadIssues) > 0 {
+								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)
 							}
 						}
 					}
@@ -594,7 +611,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {

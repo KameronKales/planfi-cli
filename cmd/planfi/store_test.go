@@ -196,7 +196,9 @@ func TestHouseholdBackends(t *testing.T) {
 					got.Reviews.Count != want.Reviews.Count ||
 					got.HouseholdEntities != want.HouseholdEntities ||
 					got.EstateInstruments != want.EstateInstruments ||
-					got.OwnershipEdges != want.OwnershipEdges {
+					got.OwnershipEdges != want.OwnershipEdges ||
+					got.Documents != want.Documents ||
+					got.Advisors != want.Advisors {
 					t.Fatalf("StateSummary backend %s diverged from baseline:\ngot:  %+v\nwant: %+v", backend, got, want)
 				}
 			}
@@ -3130,6 +3132,8 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"household_entity", "household_entity_revision",
 		"estate_instrument", "estate_instrument_revision",
 		"ownership_edge", "ownership_edge_revision",
+		"document_ref", "document_ref_revision",
+		"advisor_contact", "advisor_contact_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3368,8 +3372,54 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"id":"elm-doc","kind":"revocable_trust","subjectRefs":["entity:elm-trust"],"appointments":[{"role":"grantor","entityRef":"entity:alex","priority":1},{"role":"trustee","entityRef":"entity:alex","priority":1}]}`); err != nil {
 					return err
 				}
-				return writeC1("v1/ownershipedge", "v1/ownershipedgerev", "account:acct-hsa", 1, "2026-02-01", ts1,
-					`{"assetRef":"account:acct-hsa","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:elm-trust","bps":10000}]}}`)
+				if err := writeC1("v1/ownershipedge", "v1/ownershipedgerev", "account:acct-hsa", 1, "2026-02-01", ts1,
+					`{"assetRef":"account:acct-hsa","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}],"beneficiaries":{"applicability":"designated","primary":[{"entityRef":"entity:elm-trust","bps":10000}]}}`); err != nil {
+					return err
+				}
+				// Seed all 4 C2 provenance collections (migration 15) including superseded + tombstoned history
+				// and historical links referencing archived targets (entity:old-entity, doc:archived-deed).
+				const c2SHA1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+				const c2SHA2 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+				if err := writeC1("v1/documentref", "v1/documentrefrev", "deed-home", 1, "2026-02-01", ts1,
+					fmt.Sprintf(`{"id":"deed-home","kind":"deed","title":"Snapshot Home Deed","uri":"file:///demo/home-deed.pdf","sha256":%q,"effectiveDate":"2026-02-01","linkedRefs":["entity:old-entity","property:snap-home"]}`, c2SHA1)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/documentref", "v1/documentrefrev", "deed-home", 2, "2026-02-02", ts2,
+					fmt.Sprintf(`{"id":"deed-home","kind":"deed","title":"Snapshot Home Deed v2","uri":"file:///demo/home-deed.pdf","sha256":%q,"effectiveDate":"2026-02-01","verifiedAt":"2026-02-02T12:00:00Z","linkedRefs":["entity:old-entity","property:snap-home"]}`, c2SHA2)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/documentref", "v1/documentrefrev", "archived-deed", 1, "2026-02-01", ts1,
+					fmt.Sprintf(`{"id":"archived-deed","kind":"deed","title":"Archived Deed","uri":"file:///demo/old-deed.pdf","sha256":%q,"effectiveDate":"2026-02-01","linkedRefs":[]}`, c2SHA1)); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/documentref",
+					RevisionCollection: "v1/documentrefrev",
+					EntityParts:        []string{"archived-deed"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				if err := writeC1("v1/advisorcontact", "v1/advisorcontactrev", "pat", 1, "2026-02-01", ts1,
+					`{"id":"pat","role":"estate_attorney","name":"Pat Lee","firm":"River Law","linkedRefs":["doc:archived-deed","doc:deed-home"]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/advisorcontact", "v1/advisorcontactrev", "archived-cpa", 1, "2026-02-01", ts1,
+					`{"id":"archived-cpa","role":"cpa","name":"Former CPA","linkedRefs":[]}`); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/advisorcontact",
+					RevisionCollection: "v1/advisorcontactrev",
+					EntityParts:        []string{"archived-cpa"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				})
 			}); err != nil {
 				bfStore.Close()
 				t.Fatal(err)
@@ -3378,7 +3428,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 33 logical collections are populated (count > 0).
+			// Confirm ALL 37 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
