@@ -24,6 +24,14 @@ func table(name, keys, values, blobs string) relation {
 	return relation{name, strings.Fields(keys), strings.Fields(values), blobs}
 }
 
+var relationSince = func() map[string]int {
+	m := make(map[string]int, len(collections))
+	for _, c := range collections {
+		m["v1/"+c.name] = c.since
+	}
+	return m
+}()
+
 var relations = map[string]relation{
 	"v1/hsareceipt":      table("hsa_receipt", "id", "revision receipt_json", ""),
 	"v1/hsareceipt_rev":  table("hsa_receipt_revision", "receipt_id revision_key", "revision envelope_json", ""),
@@ -126,6 +134,9 @@ func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, err
 	r, ok := relations[name]
 	if !ok || len(prefix) > len(r.keys) || len(o.After) != 0 && len(o.After) != len(r.keys) {
 		return nil, errors.New("invalid household scan")
+	}
+	if since, hasSince := relationSince[name]; hasSince && t.version < since {
+		return []Record{}, nil
 	}
 	direction := " ASC"
 	if reverse {
