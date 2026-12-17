@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
-const hsaReceiptCollection = "hsareceipt"
+const (
+	hsaReceiptCollection         = "hsareceipt"
+	hsaReceiptCurrentCollection  = "v1/hsareceipt"
+	hsaReceiptRevisionCollection = "v1/hsareceipt_rev"
+)
 
 // HSAReceipt records a saved qualified medical expense (QME) receipt in a
 // household HSA shoebox ledger under IRC §223(d)(2).
@@ -201,6 +206,7 @@ func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptReques
 			}
 			return HSAReceiptRecord{}, err
 		}
+		var priorReimbursedOn string
 		if old.Revision > 0 {
 			prior, err := old.decode(receipt.ID)
 			if err != nil {
@@ -209,6 +215,7 @@ func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptReques
 			if prior.Receipt.Archived {
 				return HSAReceiptRecord{}, contractjson.At("receipt", contractjson.At("id", fmt.Errorf("cannot edit archived HSA receipt %q", receipt.ID)))
 			}
+			priorReimbursedOn = prior.Receipt.ReimbursedOn
 		}
 		detail, err := readInvestmentAccount(tx, receipt.HSAAccountID)
 		if err != nil {
@@ -234,7 +241,36 @@ func (h *Household) SaveHSAReceipt(ctx context.Context, req SaveHSAReceiptReques
 		}
 
 		stored := hsaReceiptStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return HSAReceiptRecord{}, err
+		}
+		now := time.Now().UTC()
+		effectiveAt := receipt.ServiceDate
+		var seedPrior func(tx household.Writer) error
+		if old.Revision > 0 {
+			if receipt.ReimbursedOn != "" && receipt.ReimbursedOn != priorReimbursedOn {
+				effectiveAt = receipt.ReimbursedOn
+			} else {
+				effectiveAt = now.Format("2006-01-02")
+			}
+			prevRev, prevDoc := old.Revision, old.Document
+			seedPrior = func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "hsareceipt_rev", receipt.ID, prevRev, prevDoc, "serviceDate")
+			}
+		}
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  hsaReceiptCurrentCollection,
+			RevisionCollection: hsaReceiptRevisionCollection,
+			EntityParts:        []string{receipt.ID},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        effectiveAt,
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior:          seedPrior,
+		}); err != nil {
 			return HSAReceiptRecord{}, err
 		}
 		return HSAReceiptRecord{
@@ -314,7 +350,26 @@ func (h *Household) ArchiveHSAReceipt(ctx context.Context, id string, revision R
 			return HSAReceiptRecord{}, err
 		}
 		stored := hsaReceiptStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return HSAReceiptRecord{}, err
+		}
+		now := time.Now().UTC()
+		prevRev, prevDoc := old.Revision, old.Document
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  hsaReceiptCurrentCollection,
+			RevisionCollection: hsaReceiptRevisionCollection,
+			EntityParts:        []string{id},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        now.Format("2006-01-02"),
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior: func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "hsareceipt_rev", id, prevRev, prevDoc, "serviceDate")
+			},
+		}); err != nil {
 			return HSAReceiptRecord{}, err
 		}
 		return HSAReceiptRecord{

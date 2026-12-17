@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +18,11 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
-const equityGrantCollection = "equitygrant"
+const (
+	equityGrantCollection         = "equitygrant"
+	equityGrantCurrentCollection  = "v1/equitygrant"
+	equityGrantRevisionCollection = "v1/equitygrant_rev"
+)
 
 var equitySlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
@@ -444,7 +449,32 @@ func (h *Household) SaveEquityGrant(ctx context.Context, req SaveEquityGrantRequ
 			}
 		}
 		stored := equityGrantStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return EquityGrantRecord{}, err
+		}
+		now := time.Now().UTC()
+		effectiveAt := grant.GrantDate
+		var seedPrior func(tx household.Writer) error
+		if old.Revision > 0 {
+			effectiveAt = now.Format("2006-01-02")
+			prevRev, prevDoc := old.Revision, old.Document
+			seedPrior = func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "equitygrant_rev", grant.ID, prevRev, prevDoc, "grantDate")
+			}
+		}
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  equityGrantCurrentCollection,
+			RevisionCollection: equityGrantRevisionCollection,
+			EntityParts:        []string{grant.ID},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        effectiveAt,
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior:          seedPrior,
+		}); err != nil {
 			return EquityGrantRecord{}, err
 		}
 		return EquityGrantRecord{Grant: grant, Revision: RevisionFromInt64(nextRev)}, nil
@@ -530,7 +560,26 @@ func (h *Household) ArchiveEquityGrant(ctx context.Context, id string, revision 
 			return EquityGrantRecord{}, err
 		}
 		stored := equityGrantStoredRecord{Revision: nextRev, Document: string(raw)}
-		if err := storage.Put(tx, key, stored); err != nil {
+		currentBytes, err := json.Marshal(stored)
+		if err != nil {
+			return EquityGrantRecord{}, err
+		}
+		now := time.Now().UTC()
+		prevRev, prevDoc := old.Revision, old.Document
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  equityGrantCurrentCollection,
+			RevisionCollection: equityGrantRevisionCollection,
+			EntityParts:        []string{id},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           nextRev,
+			EffectiveAt:        now.Format("2006-01-02"),
+			RecordedAt:         now,
+			Payload:            raw,
+			SeedPrior: func(tx household.Writer) error {
+				return storage.SeedPriorDocument(tx, "equitygrant_rev", id, prevRev, prevDoc, "grantDate")
+			},
+		}); err != nil {
 			return EquityGrantRecord{}, err
 		}
 		return EquityGrantRecord{Grant: prior.Grant, Revision: RevisionFromInt64(nextRev)}, nil

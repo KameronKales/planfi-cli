@@ -2,7 +2,9 @@ package planning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -84,8 +86,12 @@ func unlinkCurrencyPosting(ctx context.Context, w household.Writer, id string, p
 	if err != nil {
 		return false, err
 	}
+	var oldRec currencyRecord
+	if err := json.Unmarshal(raw, &oldRec); err != nil {
+		return false, err
+	}
 	var p CurrencyPosting
-	if err := decodeCurrencyRecord(raw, &p); err != nil {
+	if err := json.Unmarshal([]byte(oldRec.Document), &p); err != nil {
 		return false, err
 	}
 	if p.BankLeg == nil {
@@ -100,7 +106,10 @@ func unlinkCurrencyPosting(ctx context.Context, w household.Writer, id string, p
 		if err := budget.SaveBankPosting(ctx, w, *r); err != nil {
 			return false, err
 		}
-		return true, w.Delete(key)
+		if err := tombstoneCurrencyRecordDual(w, "posting", id, oldRec, p.Date, time.Now().UTC()); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	return false, errors.New("linked bank posting is missing")
 }
