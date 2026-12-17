@@ -42,13 +42,29 @@ def differences(path, expected, actual):
         yield f"{path}: expected {expected!r}, got {actual!r}"
 
 
-def run_request(binary, work, command, request=None, *, stdin=None):
+def run_request(binary, work, command, request=None, *, stdin=None, expect_error=False):
     proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *command],
                           input=stdin if stdin is not None else json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
     reply = json.loads(proc.stdout)
+    if expect_error:
+        if proc.returncode == 0 or reply.get("apiVersion") != 1 or reply.get("ok") is not False or not isinstance(reply.get("error"), dict):
+            raise ValueError(f"{' '.join(command)} expected error, got exit {proc.returncode}: {reply}")
+        return reply["error"]
     if proc.returncode or reply.get("apiVersion") != 1 or reply.get("ok") is not True:
         raise ValueError(f"{' '.join(command)} exit {proc.returncode}: {reply.get('error', proc.stderr)}")
     return reply["result"]
+
+
+def check_expectations(expected_map, actual_root):
+    failures = []
+    for pointer, expected in expected_map.items():
+        try:
+            actual = lookup(actual_root, keys(pointer))
+        except (IndexError, KeyError, TypeError):
+            failures.append(f"{pointer}: missing field (expected {expected!r})")
+            continue
+        failures.extend(differences(pointer, expected, actual))
+    return failures
 
 
 def check(binary, work, group, case):
@@ -65,26 +81,25 @@ def check(binary, work, group, case):
             raise ValueError(f"Unknown fixture input {pointer}")
         parent[key] = new
     previous = None
-    for step in group.get("setup", []):
+    for step in (*group.get("setup", []), *case.get("setup", [])):
+        expect_err = step.get("expect_error")
         if "stdin" in step:
-            previous = run_request(binary, work, step["command"], stdin=step["stdin"])
-            continue
-        step_request = copy.deepcopy(step["input"])
-        for field, pointer in step.get("fromPrevious", {}).items():
-            step_request[field] = lookup(previous, keys(pointer))
-        previous = run_request(binary, work, ["ops", step["operation"]], step_request)
-    result = run_request(binary, work, group["command"], request)
+            step_res = run_request(binary, work, step["command"], stdin=step["stdin"], expect_error=bool(expect_err))
+        else:
+            step_request = copy.deepcopy(step["input"])
+            for field, pointer in step.get("fromPrevious", {}).items():
+                step_request[field] = lookup(previous, keys(pointer))
+            step_res = run_request(binary, work, ["ops", step["operation"]], step_request, expect_error=bool(expect_err))
+        if isinstance(expect_err, dict):
+            step_failures = check_expectations(expect_err, step_res)
+            if step_failures:
+                raise ValueError("Setup expected error mismatch: " + "; ".join(step_failures))
+        if not expect_err:
+            previous = step_res
+    result = run_request(binary, work, group["command"], request, expect_error=bool(case.get("expect_error")))
     if not case["expected"]:
         raise ValueError("A supported case requires at least one expected result")
-    failures = []
-    for pointer, expected in case["expected"].items():
-        try:
-            actual = lookup(result, keys(pointer))
-        except (IndexError, KeyError, TypeError):
-            failures.append(f"{pointer}: missing field (expected {expected!r})")
-            continue
-        failures.extend(differences(pointer, expected, actual))
-    return failures
+    return check_expectations(case["expected"], result)
 
 
 def run(binary, suite, work):

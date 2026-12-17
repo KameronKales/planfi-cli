@@ -921,6 +921,7 @@ docs/walkthroughs/sweep-quote-limits.md
 docs/walkthroughs/month-end-sweep-review.md
 docs/walkthroughs/monthly-envelope-funding.md
 docs/walkthroughs/sinking-fund-targets.md
+docs/walkthroughs/household-ownership.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1243,3 +1244,4 @@ planning/document_types_test.go
 planning/other_assets_types.go
 planning/other_assets_secrets.go
 planning/other_assets_types_test.go
+examples/financial-cases/groups/household-ownership-trust-funding.json

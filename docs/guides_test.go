@@ -203,6 +203,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(529, true) included non-walkthrough guide")
 	}
 
+	exOwnership, err := Search("ownership", true)
+	if err != nil {
+		t.Fatalf("Search(ownership, true): %v", err)
+	}
+	if !hasTopic(exOwnership, "household-ownership") {
+		t.Fatalf("Search(ownership, true) missing household-ownership")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)
