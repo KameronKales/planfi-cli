@@ -27,6 +27,10 @@ const (
 	estateInstrumentCollection         = "estateinstrument"
 	estateInstrumentCurrentCollection  = "v1/estateinstrument"
 	estateInstrumentRevisionCollection = "v1/estateinstrumentrev"
+
+	ownershipEdgeCollection         = "ownershipedge"
+	ownershipEdgeCurrentCollection  = "v1/ownershipedge"
+	ownershipEdgeRevisionCollection = "v1/ownershipedgerev"
 )
 
 // ErrAlreadyExists identifies an attempt to create a record whose key already
@@ -221,6 +225,15 @@ func ensureHouseholdEntityUnreferenced(tx household.Reader, id string) error {
 			return contractjson.At("id", fmt.Errorf("cannot archive household entity %q: referenced by active estate instrument %q", id, env.Payload.ID))
 		}
 	}
+	edges, err := listActiveOwnershipEdgesTx(tx)
+	if err != nil {
+		return err
+	}
+	for _, env := range edges {
+		if ownershipEdgeReferencesEntity(env.Payload, targetRef) {
+			return contractjson.At("id", fmt.Errorf("cannot archive household entity %q: referenced by active ownership edge %q", id, env.Payload.AssetRef))
+		}
+	}
 	return nil
 }
 
@@ -257,6 +270,37 @@ func ensureHouseholdEntityKindChangeAllowed(tx household.Reader, id string, oldK
 					id, oldKind, newKind, inst.ID,
 				)))
 			}
+		}
+	}
+	edges, err := listActiveOwnershipEdgesTx(tx)
+	if err != nil {
+		return err
+	}
+	for _, env := range edges {
+		edge := env.Payload
+		if slices.Contains(edge.CurrentTitling.HolderRefs, targetRef) && edge.CurrentTitling.Kind.RequiredHolderEntityKind() != newKind {
+			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
+				"cannot change household entity %q kind from %q to %q: referenced as current %s holder in active ownership edge %q",
+				id, oldKind, newKind, edge.CurrentTitling.Kind, edge.AssetRef,
+			)))
+		}
+		if edge.CurrentTitling.CustodianRef == targetRef && newKind != HouseholdEntityPerson {
+			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
+				"cannot change household entity %q kind from %q to %q: referenced as current %s custodian in active ownership edge %q",
+				id, oldKind, newKind, edge.CurrentTitling.Kind, edge.AssetRef,
+			)))
+		}
+		if slices.Contains(edge.TargetTitling.HolderRefs, targetRef) && edge.TargetTitling.Kind.RequiredHolderEntityKind() != newKind {
+			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
+				"cannot change household entity %q kind from %q to %q: referenced as target %s holder in active ownership edge %q",
+				id, oldKind, newKind, edge.TargetTitling.Kind, edge.AssetRef,
+			)))
+		}
+		if edge.TargetTitling.CustodianRef == targetRef && newKind != HouseholdEntityPerson {
+			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
+				"cannot change household entity %q kind from %q to %q: referenced as target %s custodian in active ownership edge %q",
+				id, oldKind, newKind, edge.TargetTitling.Kind, edge.AssetRef,
+			)))
 		}
 	}
 	return nil
@@ -396,7 +440,7 @@ func (h *Household) ListHouseholdEntities(ctx context.Context) ([]VersionedEnvel
 // ArchiveHouseholdEntity tombstones an active HouseholdEntity at its observed
 // revision, removing it from v1/householdentity while preserving immutable
 // revision history and reserving its ID. Archival fails atomically if any active
-// EstateInstrument still references the entity.
+// EstateInstrument or active OwnershipEdge still references the entity.
 func (h *Household) ArchiveHouseholdEntity(ctx context.Context, req ArchiveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
 	var zero VersionedEnvelope[HouseholdEntity]
 	if !inventoryLabel(req.ID) {

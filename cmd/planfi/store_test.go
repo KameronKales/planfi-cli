@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -4021,6 +4022,661 @@ func TestCurrencyPostingSplitsAcrossStores(t *testing.T) {
 			}
 			if afterCLI := c.must(`{"asOf":"2026-01-31"}`, "--json", "ops", "household-currency-report"); afterCLI != canonicalCLI {
 				t.Fatalf("%s invalid CLI split mutated state:\ngot:  %s\nwant: %s", backend, afterCLI, canonicalCLI)
+			}
+		})
+	}
+}
+
+func TestOwnershipAC1LifecycleAndStoreParity(t *testing.T) {
+	ctx := t.Context()
+
+	type c1RevisionSummary struct {
+		Collection  string
+		EntityKey   string
+		Revision    planning.Revision
+		Status      planning.EnvelopeStatus
+		EffectiveAt string
+		Payload     json.RawMessage
+	}
+
+	readC1Revisions := func(t *testing.T, target string) ([]household.Record, []c1RevisionSummary) {
+		t.Helper()
+		var rawAll []household.Record
+		var summaries []c1RevisionSummary
+		if err := storage.InspectRecords(ctx, target, func(r household.Reader, _ int) error {
+			for _, col := range []string{"v1/householdentityrev", "v1/estateinstrumentrev", "v1/ownershipedgerev"} {
+				rows, err := r.Scan(col, household.ScanOptions{})
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					rawAll = append(rawAll, household.Record{
+						Parts: append([]string{col}, row.Parts...),
+						Value: append([]byte(nil), row.Value...),
+					})
+					var rec storage.RevisionRecord
+					if err := json.Unmarshal(row.Value, &rec); err != nil {
+						return err
+					}
+					env, err := planning.DecodeVersioned[json.RawMessage]([]byte(rec.Envelope), 1, nil)
+					if err != nil {
+						return err
+					}
+					summaries = append(summaries, c1RevisionSummary{
+						Collection:  col,
+						EntityKey:   row.Parts[0],
+						Revision:    env.Revision,
+						Status:      env.Status,
+						EffectiveAt: env.EffectiveAt,
+						Payload:     env.Payload,
+					})
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("readC1Revisions(%s): %v", target, err)
+		}
+		return rawAll, summaries
+	}
+
+	var baselineSummaries []c1RevisionSummary
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			var target string
+			var h *planning.Household
+			var err error
+
+			switch backend {
+			case "memory":
+				var st household.Store
+				target, st = registerTestMemoryTarget(t)
+				h, err = planning.WithStore(borrowed{st})
+			case "sqlite":
+				srcFixture := filepath.Join("..", "..", "testdata", "upgrade-corpus", "v0.1.0-schema13", "household.sqlite")
+				rawFixture, readErr := os.ReadFile(srcFixture)
+				if readErr != nil {
+					t.Fatalf("read pre-C1 schema13 fixture: %v", readErr)
+				}
+				target = filepath.Join(t.TempDir(), "pre-c1-schema13.sqlite")
+				if writeErr := os.WriteFile(target, rawFixture, 0o600); writeErr != nil {
+					t.Fatalf("write pre-C1 sqlite copy: %v", writeErr)
+				}
+				h, err = planning.Open(ctx, target)
+				if err != nil && strings.Contains(err.Error(), "this build omits SQLite") {
+					t.Skip("SQLite disabled under planfi_nosqlite build tag")
+				}
+			case "postgres":
+				target = disposablePostgres(t)
+				h, err = planning.Open(ctx, target)
+			}
+			if err != nil {
+				t.Fatalf("open %s household: %v", backend, err)
+			}
+			defer h.Close()
+
+			// 1. Pre-C1 baseline starts with empty C1 domains and passes VerifyStore (migrated to v14 on SQLite).
+			preState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("pre-C1 StateSummary: %v", err)
+			}
+			if preState.HouseholdEntities.Count != 0 || preState.EstateInstruments.Count != 0 || preState.OwnershipEdges.Count != 0 {
+				t.Fatalf("expected empty pre-C1 domains, got %+v", preState)
+			}
+			if ents, err := h.ListHouseholdEntities(ctx); err != nil || len(ents) != 0 {
+				t.Fatalf("pre-C1 ListHouseholdEntities = (%d, %v)", len(ents), err)
+			}
+			if insts, err := h.ListEstateInstruments(ctx); err != nil || len(insts) != 0 {
+				t.Fatalf("pre-C1 ListEstateInstruments = (%d, %v)", len(insts), err)
+			}
+			if edges, err := h.ListOwnershipEdges(ctx); err != nil || len(edges) != 0 {
+				t.Fatalf("pre-C1 ListOwnershipEdges = (%d, %v)", len(edges), err)
+			}
+			if ver, err := storage.VerifyStore(ctx, target); err != nil || (backend == "sqlite" && ver.SchemaVersion != storage.Version) {
+				t.Fatalf("pre-C1 VerifyStore = (%+v, %v)", ver, err)
+			}
+
+			// Verify pre-C1 snapshot compatibility (schema_version=13 omitting C1 collections imports cleanly into a fresh target).
+			var preSnapBuf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &preSnapBuf); err != nil {
+				t.Fatalf("export pre-C1 snapshot: %v", err)
+			}
+			var legacySnap storage.Snapshot
+			if err := json.Unmarshal(preSnapBuf.Bytes(), &legacySnap); err != nil {
+				t.Fatalf("unmarshal pre-C1 snapshot: %v", err)
+			}
+			legacySnap.SchemaVersion = 13
+			filteredCols := make([]storage.SnapshotCollection, 0, len(legacySnap.Collections))
+			for _, sc := range legacySnap.Collections {
+				switch sc.Name {
+				case "householdentity", "householdentityrev", "estateinstrument", "estateinstrumentrev", "ownershipedge", "ownershipedgerev":
+					continue
+				}
+				filteredCols = append(filteredCols, sc)
+			}
+			legacySnap.Collections = filteredCols
+			checksumBody, err := json.Marshal(struct {
+				Format        string                       `json:"format"`
+				SchemaVersion int                          `json:"schema_version"`
+				Collections   []storage.SnapshotCollection `json:"collections"`
+			}{
+				Format:        legacySnap.Format,
+				SchemaVersion: legacySnap.SchemaVersion,
+				Collections:   legacySnap.Collections,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyDigest := sha256.Sum256(checksumBody)
+			legacySnap.SHA256 = hex.EncodeToString(legacyDigest[:])
+			legacySnapBytes, err := json.Marshal(legacySnap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyImportTarget, legacyImportStore := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, legacyImportTarget, bytes.NewReader(legacySnapBytes)); err != nil {
+				t.Fatalf("import pre-C1 legacy snapshot: %v", err)
+			}
+			legacyH, err := planning.WithStore(borrowed{legacyImportStore})
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyState, err := legacyH.StateSummary(ctx)
+			_ = legacyH.Close()
+			if err != nil || legacyState.HouseholdEntities.Count != 0 || legacyState.EstateInstruments.Count != 0 || legacyState.OwnershipEdges.Count != 0 {
+				t.Fatalf("legacy pre-C1 snapshot import state = (%+v, %v)", legacyState, err)
+			}
+
+			// 2. Seed AC-1 synthetic family entities (Alex, Ren, child Kit, successor Jo, Elm Trust,
+			// legacy escaped person "A:B 1", plus archivable LLC).
+			for _, ent := range []planning.HouseholdEntity{
+				{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+				{ID: "ren", Kind: planning.HouseholdEntityPerson, DisplayName: "Ren Rivera"},
+				{ID: "kit", Kind: planning.HouseholdEntityPerson, DisplayName: "Kit Rivera"},
+				{ID: "jo", Kind: planning.HouseholdEntityPerson, DisplayName: "Jo Rivera"},
+				{ID: "elm", Kind: planning.HouseholdEntityTrust, DisplayName: "Elm Revocable Living Trust"},
+				{ID: "A:B 1", Kind: planning.HouseholdEntityPerson, DisplayName: "Legacy Escaped Holder"},
+				{ID: "temp-llc", Kind: planning.HouseholdEntityLLC, DisplayName: "Temporary Holding LLC"},
+			} {
+				if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+					Payload:       ent,
+					EffectiveAt:   "2026-06-01",
+					ActorEntityID: "entity:alex",
+					SourceDocID:   "doc:c1-intake",
+				}); err != nil {
+					t.Fatalf("SaveHouseholdEntity(%s): %v", ent.ID, err)
+				}
+			}
+
+			// 3. Seed AC-1 estate instruments: joint revocable trust (co-grantors/co-trustees p1 + successor p2),
+			// will with executor + Kit guardian, fin_poa, and med_poa.
+			for _, inst := range []planning.EstateInstrument{
+				{
+					ID:          "elm-trust",
+					Kind:        planning.EstateInstrumentRevocableTrust,
+					SubjectRefs: []planning.AssetRef{"entity:elm"},
+					Appointments: []planning.EstateAppointment{
+						{Role: planning.EstateRoleGrantor, EntityRef: "entity:alex", Priority: 1},
+						{Role: planning.EstateRoleGrantor, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleTrustee, EntityRef: "entity:alex", Priority: 1},
+						{Role: planning.EstateRoleTrustee, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleSuccessorTrustee, EntityRef: "entity:jo", Priority: 2},
+					},
+				},
+				{
+					ID:          "alex-will",
+					Kind:        planning.EstateInstrumentWill,
+					SubjectRefs: []planning.AssetRef{"entity:alex"},
+					Appointments: []planning.EstateAppointment{
+						{Role: planning.EstateRoleExecutor, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleExecutor, EntityRef: "entity:jo", Priority: 2},
+						{Role: planning.EstateRoleGuardian, EntityRef: "entity:jo", Priority: 1, WardRef: "entity:kit"},
+					},
+				},
+				{
+					ID:          "alex-fin-poa",
+					Kind:        planning.EstateInstrumentFinPOA,
+					SubjectRefs: []planning.AssetRef{"entity:alex"},
+					Appointments: []planning.EstateAppointment{
+						{Role: planning.EstateRoleAgent, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleAgent, EntityRef: "entity:jo", Priority: 2},
+					},
+				},
+				{
+					ID:          "alex-med-poa",
+					Kind:        planning.EstateInstrumentMedPOA,
+					SubjectRefs: []planning.AssetRef{"entity:alex"},
+					Appointments: []planning.EstateAppointment{
+						{Role: planning.EstateRoleAgent, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleAgent, EntityRef: "entity:jo", Priority: 2},
+					},
+				},
+			} {
+				if _, err := h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{
+					Payload:     inst,
+					EffectiveAt: "2026-06-01",
+					SourceDocID: "doc:estate-signing",
+				}); err != nil {
+					t.Fatalf("SaveEstateInstrument(%s): %v", inst.ID, err)
+				}
+			}
+
+			// 4. Seed native assets including a legacy account ID needing AssetRef percent-escaping ("A:B 1" -> account:A%3AB%201).
+			for _, acct := range []planning.InvestmentAccount{
+				{
+					ID: "A:B 1", Name: "Legacy Escaped Account", Owners: []string{"Legacy Label"},
+					Institution: "Example Custody", Kind: "brokerage", AsOf: "2026-06-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(0)),
+				},
+				{
+					ID: "c1-ira-alex", Name: "Alex IRA", Owners: []string{"Alex"},
+					Institution: "Example Custody", Kind: "traditional-ira", AsOf: "2026-06-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(15000000)),
+				},
+			} {
+				if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+					t.Fatalf("SaveInvestmentAccount(%s): %v", acct.ID, err)
+				}
+			}
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID: "c1-home", Name: "C1 Primary Home", Kind: "primary_residence", Owner: "Alex & Ren",
+					PurchaseDate: "2020-06-01", PurchasePrice: planning.USDFromCents(70000000),
+					PrimaryResidenceStartDate: "2020-06-01", PrimaryResidenceEndDate: "2026-06-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveRealEstateProperty: %v", err)
+			}
+			shares50, err := planning.ParseShareQuantity("50")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID: "c1-rsu", Kind: "rsu", Symbol: "ACME", Owner: "Alex",
+					GrantDate: "2025-06-01", TotalShares: shares50,
+					VestingSchedule: []planning.EquityVestTranche{{ID: "t1", VestDate: "2026-06-01", Shares: shares50}},
+				},
+			}); err != nil {
+				t.Fatalf("SaveEquityGrant: %v", err)
+			}
+
+			// 5. Create OwnershipEdges across native (escaped account, IRA, property, grant) and declared (policy, other) assets.
+			escapedRef, err := planning.FormatAssetRef(planning.AssetRefAccount, "A:B 1")
+			if err != nil || escapedRef != "account:A%3AB%201" {
+				t.Fatalf("FormatAssetRef(A:B 1) = (%q, %v)", escapedRef, err)
+			}
+			for _, edge := range []planning.OwnershipEdge{
+				{
+					AssetRef:       "property:c1-home",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleJoint, HolderRefs: []planning.AssetRef{"entity:alex", "entity:ren"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}},
+					FundingStatus:  planning.OwnershipFundingPending,
+					Owners: []planning.OwnershipShare{
+						{EntityRef: "entity:alex", Bps: 5000},
+						{EntityRef: "entity:ren", Bps: 5000},
+					},
+					Beneficiaries:    planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+					TransferEvidence: planning.TransferEvidenceSurvivorship,
+					VerifiedAsOf:     "2026-06-01",
+				},
+				{
+					AssetRef:       escapedRef,
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:A%3AB%201"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:A%3AB%201"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:A%3AB%201", Bps: 10000}},
+				},
+				{
+					AssetRef:       "account:c1-ira-alex",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+					Beneficiaries: planning.BeneficiaryDesignations{
+						Applicability: planning.BeneficiaryApplicabilityDesignated,
+						Primary:       []planning.OwnershipShare{{EntityRef: "entity:ren", Bps: 10000}},
+						Contingent: []planning.OwnershipShare{
+							{EntityRef: "entity:kit", Bps: 5000},
+							{EntityRef: "entity:jo", Bps: 5000},
+						},
+					},
+					VerifiedAsOf: "2026-06-01",
+				},
+				{
+					AssetRef:       "grant:c1-rsu",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+				},
+				{
+					AssetRef:       "policy:c1-term-life",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+					Beneficiaries: planning.BeneficiaryDesignations{
+						Applicability: planning.BeneficiaryApplicabilityDesignated,
+						Primary:       []planning.OwnershipShare{{EntityRef: "entity:elm", Bps: 10000}},
+					},
+				},
+				{
+					AssetRef:       "other:c1-archive-me",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleLLC, HolderRefs: []planning.AssetRef{"entity:temp-llc"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleLLC, HolderRefs: []planning.AssetRef{"entity:temp-llc"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:temp-llc", Bps: 10000}},
+				},
+			} {
+				if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+					Payload:     edge,
+					EffectiveAt: "2026-06-01",
+					SourceDocID: "doc:title-review",
+				}); err != nil {
+					t.Fatalf("SaveOwnershipEdge(%s): %v", edge.AssetRef, err)
+				}
+			}
+
+			// 6. Failed writes (unresolvable person ref, person as trust title, duplicate appointment,
+			// archiving referenced entity) must reject and leave HouseholdState counts/digests unchanged.
+			stateBeforeFailures, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{
+				Payload: planning.EstateInstrument{
+					ID:           "bad-ghost",
+					Kind:         planning.EstateInstrumentWill,
+					SubjectRefs:  []planning.AssetRef{"entity:ghost"},
+					Appointments: []planning.EstateAppointment{},
+				},
+				EffectiveAt: "2026-06-02",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected invalid_input for ghost ref, got %v", err)
+			}
+			if _, err := h.SaveEstateInstrument(ctx, planning.SaveEstateInstrumentRequest{
+				Payload: planning.EstateInstrument{
+					ID:          "bad-dup",
+					Kind:        planning.EstateInstrumentWill,
+					SubjectRefs: []planning.AssetRef{"entity:alex"},
+					Appointments: []planning.EstateAppointment{
+						{Role: planning.EstateRoleExecutor, EntityRef: "entity:ren", Priority: 1},
+						{Role: planning.EstateRoleExecutor, EntityRef: "entity:ren", Priority: 2},
+					},
+				},
+				EffectiveAt: "2026-06-02",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected invalid_input for duplicate appointment, got %v", err)
+			}
+			if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "policy:bad-trust-person",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingFunded,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+				},
+				EffectiveAt: "2026-06-02",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected invalid_input for person as trust title, got %v", err)
+			}
+			if _, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+				ID: "temp-llc", EffectiveAt: "2026-06-02", ExpectedRevision: "1",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected archive of edge-referenced temp-llc to fail, got %v", err)
+			}
+			stateAfterFailures, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stateAfterFailures.Digest != stateBeforeFailures.Digest ||
+				stateAfterFailures.HouseholdEntities != stateBeforeFailures.HouseholdEntities ||
+				stateAfterFailures.EstateInstruments != stateBeforeFailures.EstateInstruments ||
+				stateAfterFailures.OwnershipEdges != stateBeforeFailures.OwnershipEdges {
+				t.Fatalf("failed writes mutated HouseholdState:\nbefore=%+v\nafter=%+v", stateBeforeFailures, stateAfterFailures)
+			}
+
+			// 7. Concurrent replace on property:c1-home at rev "1" -> single winner at rev "2", then stale retry -> rev "3".
+			const workers = 4
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			errs := make([]error, workers)
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func(idx int) {
+					defer wg.Done()
+					<-start
+					_, errs[idx] = h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+						Payload: planning.OwnershipEdge{
+							AssetRef:       "property:c1-home",
+							CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleJoint, HolderRefs: []planning.AssetRef{"entity:alex", "entity:ren"}},
+							TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}},
+							FundingStatus:  planning.OwnershipFundingPending,
+							Owners: []planning.OwnershipShare{
+								{EntityRef: "entity:alex", Bps: 5000},
+								{EntityRef: "entity:ren", Bps: 5000},
+							},
+							Beneficiaries:    planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+							TransferEvidence: planning.TransferEvidenceSurvivorship,
+							VerifiedAsOf:     "2026-06-10",
+						},
+						EffectiveAt:      "2026-06-10",
+						ExpectedRevision: "1",
+					})
+				}(i)
+			}
+			close(start)
+			wg.Wait()
+			wins, conflicts := 0, 0
+			for _, e := range errs {
+				switch {
+				case e == nil:
+					wins++
+				case errors.Is(e, planning.ErrRevisionConflict):
+					conflicts++
+				default:
+					t.Fatalf("unexpected concurrent replace err: %v", e)
+				}
+			}
+			if wins != 1 || conflicts != workers-1 {
+				t.Fatalf("concurrent replace wins=%d conflicts=%d, want 1 and %d", wins, conflicts, workers-1)
+			}
+
+			// Stale loser re-reads rev "2" and writes rev "3" (deed retitled into Elm Trust).
+			curHome, err := h.GetOwnershipEdge(ctx, "property:c1-home")
+			if err != nil || curHome.Revision != "2" {
+				t.Fatalf("GetOwnershipEdge after concurrent replace = (%+v, %v)", curHome, err)
+			}
+			if rev3, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "property:c1-home",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}},
+					FundingStatus:  planning.OwnershipFundingFunded,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:elm", Bps: 10000}},
+					Beneficiaries:  planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+					VerifiedAsOf:   "2026-06-20",
+				},
+				EffectiveAt:      "2026-06-20",
+				ExpectedRevision: curHome.Revision,
+				SourceDocID:      "doc:deed-retitled",
+			}); err != nil || rev3.Revision != "3" {
+				t.Fatalf("stale retry rev3 = (%+v, %v)", rev3, err)
+			}
+
+			// 8. Archive other:c1-archive-me, then archive temp-llc once unreferenced.
+			if archEdge, err := h.ArchiveOwnershipEdge(ctx, planning.ArchiveOwnershipEdgeRequest{
+				AssetRef: "other:c1-archive-me", EffectiveAt: "2026-07-01", ExpectedRevision: "1",
+			}); err != nil || archEdge.Revision != "2" || archEdge.Status != planning.EnvelopeStatusTombstoned {
+				t.Fatalf("ArchiveOwnershipEdge = (%+v, %v)", archEdge, err)
+			}
+			if archEnt, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+				ID: "temp-llc", EffectiveAt: "2026-07-02", ExpectedRevision: "1",
+			}); err != nil || archEnt.Revision != "2" || archEnt.Status != planning.EnvelopeStatusTombstoned {
+				t.Fatalf("ArchiveHouseholdEntity(temp-llc) = (%+v, %v)", archEnt, err)
+			}
+
+			// Verify C0 bi-temporal ReadAsOf history on source before copy/snapshot.
+			if err := storage.InspectRecords(ctx, target, func(r household.Reader, _ int) error {
+				rev1, err := planning.ReadAsOf[planning.OwnershipEdge](r, "v1/ownershipedgerev", []string{"property:c1-home"}, planning.AsOfQuery{EffectiveDate: "2026-06-01"}, 1, nil)
+				if err != nil || rev1.Revision != "1" || rev1.Payload.FundingStatus != planning.OwnershipFundingPending {
+					return fmt.Errorf("ReadAsOf 2026-06-01 = (%+v, %v)", rev1, err)
+				}
+				rev3, err := planning.ReadAsOf[planning.OwnershipEdge](r, "v1/ownershipedgerev", []string{"property:c1-home"}, planning.AsOfQuery{EffectiveDate: "2026-06-20"}, 1, nil)
+				if err != nil || rev3.Revision != "3" || rev3.Payload.FundingStatus != planning.OwnershipFundingFunded {
+					return fmt.Errorf("ReadAsOf 2026-06-20 = (%+v, %v)", rev3, err)
+				}
+				tomb, err := planning.ReadAsOf[planning.OwnershipEdge](r, "v1/ownershipedgerev", []string{"other:c1-archive-me"}, planning.AsOfQuery{EffectiveDate: "2026-07-01", IncludeTombstoned: true}, 1, nil)
+				if err != nil || tomb.Status != planning.EnvelopeStatusTombstoned {
+					return fmt.Errorf("ReadAsOf tombstoned = (%+v, %v)", tomb, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Capture source verification, HouseholdState, current lists, and raw C1 revisions + tombstones.
+			srcVerify, err := storage.VerifyStore(ctx, target)
+			if err != nil {
+				t.Fatalf("source VerifyStore: %v", err)
+			}
+			srcState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcEntities, err := h.ListHouseholdEntities(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcInstruments, err := h.ListEstateInstruments(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcEdges, err := h.ListOwnershipEdges(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srcRawRevs, srcSummaries := readC1Revisions(t, target)
+
+			if baselineSummaries == nil {
+				baselineSummaries = srcSummaries
+			} else if !reflect.DeepEqual(srcSummaries, baselineSummaries) {
+				t.Fatalf("backend %s C1 revision summaries diverged from baseline:\ngot:  %+v\nwant: %+v", backend, srcSummaries, baselineSummaries)
+			}
+
+			verifyRoundTrip := func(label, dstTarget string) {
+				t.Helper()
+				dstVerify, err := storage.VerifyStore(ctx, dstTarget)
+				if err != nil {
+					t.Fatalf("%s VerifyStore: %v", label, err)
+				}
+				if !reflect.DeepEqual(dstVerify.Records, srcVerify.Records) {
+					t.Fatalf("%s VerifyStore counts diverged:\ngot:  %+v\nwant: %+v", label, dstVerify.Records, srcVerify.Records)
+				}
+				dstH, err := planning.Open(ctx, dstTarget)
+				if err != nil {
+					t.Fatalf("%s Open: %v", label, err)
+				}
+				defer dstH.Close()
+				dstState, err := dstH.StateSummary(ctx)
+				if err != nil {
+					t.Fatalf("%s StateSummary: %v", label, err)
+				}
+				if !reflect.DeepEqual(dstState, srcState) {
+					t.Fatalf("%s HouseholdState diverged:\ngot:  %+v\nwant: %+v", label, dstState, srcState)
+				}
+				dstEnts, err := dstH.ListHouseholdEntities(ctx)
+				if err != nil || !reflect.DeepEqual(dstEnts, srcEntities) {
+					t.Fatalf("%s entities mismatch: err=%v", label, err)
+				}
+				dstInsts, err := dstH.ListEstateInstruments(ctx)
+				if err != nil || !reflect.DeepEqual(dstInsts, srcInstruments) {
+					t.Fatalf("%s instruments mismatch: err=%v", label, err)
+				}
+				dstEdges, err := dstH.ListOwnershipEdges(ctx)
+				if err != nil || !reflect.DeepEqual(dstEdges, srcEdges) {
+					t.Fatalf("%s edges mismatch: err=%v", label, err)
+				}
+				// Verify legacy escaped assetRef survives round-trip verbatim.
+				gotEscaped, err := dstH.GetOwnershipEdge(ctx, "account:A%3AB%201")
+				if err != nil || gotEscaped.Payload.AssetRef != "account:A%3AB%201" {
+					t.Fatalf("%s GetOwnershipEdge(escaped) = (%+v, %v)", label, gotEscaped, err)
+				}
+				// Verify exact historical payloads + tombstones survived byte-for-byte.
+				dstRawRevs, _ := readC1Revisions(t, dstTarget)
+				if !reflect.DeepEqual(dstRawRevs, srcRawRevs) {
+					t.Fatalf("%s raw C1 revision history/tombstones diverged", label)
+				}
+			}
+
+			// 9. storage.Copy round-trip (to memory, and also to same persistent backend type).
+			copyMemTarget, copyMemStore := registerTestMemoryTarget(t)
+			if err := storage.Copy(ctx, target, copyMemTarget); err != nil {
+				t.Fatalf("storage.Copy(%s->memory): %v", backend, err)
+			}
+			verifyRoundTrip(backend+"-copy->memory", copyMemTarget)
+			if backend == "sqlite" {
+				copySQLite := filepath.Join(t.TempDir(), "copy.sqlite")
+				if err := storage.Copy(ctx, target, copySQLite); err != nil {
+					t.Fatalf("storage.Copy(sqlite->sqlite): %v", err)
+				}
+				verifyRoundTrip("sqlite-copy->sqlite", copySQLite)
+			}
+			if backend == "postgres" {
+				copyPG := disposablePostgres(t)
+				if err := storage.Copy(ctx, target, copyPG); err != nil {
+					t.Fatalf("storage.Copy(postgres->postgres): %v", err)
+				}
+				verifyRoundTrip("postgres-copy->postgres", copyPG)
+			}
+
+			// 10. HouseholdSnapshot/v1 export/import round-trip with identical history and tombstones.
+			var snapBuf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &snapBuf); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", backend, err)
+			}
+			snapMemTarget, _ := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, snapMemTarget, bytes.NewReader(snapBuf.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s->memory): %v", backend, err)
+			}
+			verifyRoundTrip(backend+"-snapshot->memory", snapMemTarget)
+			if backend == "sqlite" {
+				snapSQLite := filepath.Join(t.TempDir(), "snap.sqlite")
+				if _, err := storage.ImportSnapshot(ctx, snapSQLite, bytes.NewReader(snapBuf.Bytes())); err != nil {
+					t.Fatalf("ImportSnapshot(sqlite->sqlite): %v", err)
+				}
+				verifyRoundTrip("sqlite-snapshot->sqlite", snapSQLite)
+			}
+			if backend == "postgres" {
+				snapPG := disposablePostgres(t)
+				if _, err := storage.ImportSnapshot(ctx, snapPG, bytes.NewReader(snapBuf.Bytes())); err != nil {
+					t.Fatalf("ImportSnapshot(postgres->postgres): %v", err)
+				}
+				verifyRoundTrip("postgres-snapshot->postgres", snapPG)
+			}
+
+			// 11. verify-household divergence detection: deleting current v1/ownershipedge while keeping
+			// active latest revision in v1/ownershipedgerev must be caught by both VerifyStore and h.Verify.
+			if err := copyMemStore.Update(ctx, func(w household.Writer) error {
+				return w.Delete(storage.K("ownershipedge", "property:c1-home"))
+			}); err != nil {
+				t.Fatalf("inject divergence: %v", err)
+			}
+			if _, err := storage.VerifyStore(ctx, copyMemTarget); err == nil {
+				t.Fatalf("expected VerifyStore to detect current/history divergence on ownershipedge")
+			}
+			divergedH, err := planning.WithStore(borrowed{copyMemStore})
+			if err != nil {
+				t.Fatal(err)
+			}
+			verReport, err := divergedH.Verify(ctx)
+			_ = divergedH.Close()
+			if err != nil {
+				t.Fatalf("divergedH.Verify returned unexpected error: %v", err)
+			}
+			if verReport.Valid || len(verReport.Issues) == 0 {
+				t.Fatalf("expected Verify to flag current/history divergence, got %+v", verReport)
 			}
 		})
 	}
