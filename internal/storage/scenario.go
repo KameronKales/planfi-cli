@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
 type Scenario struct {
@@ -133,6 +134,7 @@ func Write(w Writer, s Scenario, name string) error {
 	}
 	key := K("scenario", s.ID)
 	h, err := Get[ScenarioHeader](w, key)
+	var priorHeader *ScenarioHeader
 	if s.Revision == 0 {
 		if err == nil {
 			return fmt.Errorf("%w: %q", ErrScenarioExists, s.ID)
@@ -147,13 +149,61 @@ func Write(w Writer, s Scenario, name string) error {
 		return fmt.Errorf("%w: scenario %q", ErrRevisionConflict, s.ID)
 	} else if h.ArchivedAt != nil {
 		return fmt.Errorf("%w: %q", ErrScenarioArchived, s.ID)
+	} else {
+		prev := h
+		priorHeader = &prev
 	}
 	h.Revision++
 	h.CashSource = nil
 	if s.CashSource != "" {
-		h.CashSource = &s.CashSource
+		cashSource := s.CashSource
+		h.CashSource = &cashSource
 	}
-	if err := Put(w, key, h); err != nil {
+	compactedFields := make(map[string]json.RawMessage, len(fields))
+	for field, v := range fields {
+		compacted, err := compactJSONBytes(v)
+		if err != nil {
+			return err
+		}
+		compactedFields[field] = compacted
+	}
+	inputJSON, err := marshalNoEscapeHTML(compactedFields)
+	if err != nil {
+		return err
+	}
+	payloadBytes, err := marshalNoEscapeHTML(ScenarioRevisionPayload{
+		Name:       h.Name,
+		CashSource: h.CashSource,
+		ArchivedAt: h.ArchivedAt,
+		Input:      json.RawMessage(inputJSON),
+	})
+	if err != nil {
+		return err
+	}
+	currentBytes, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	var seedPrior func(tx Writer) error
+	if priorHeader != nil {
+		prev := *priorHeader
+		seedPrior = func(tx Writer) error {
+			return SeedPriorScenario(tx, s.ID, prev)
+		}
+	}
+	if err := WriteDual(w, DualWriteRequest{
+		CurrentCollection:  "v1/scenario",
+		RevisionCollection: "v1/scenario_rev",
+		EntityParts:        []string{s.ID},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      1,
+		Revision:           h.Revision,
+		EffectiveAt:        now.Format("2006-01-02"),
+		RecordedAt:         now,
+		Payload:            payloadBytes,
+		SeedPrior:          seedPrior,
+	}); err != nil {
 		return err
 	}
 	for _, bucket := range []string{"account", "assumption"} {
@@ -195,13 +245,46 @@ func Link(w Writer, id, source string) error {
 	if source == "" && h.CashSource == nil {
 		return nil
 	}
+	prior := h
+	inputJSON, err := ScenarioInputJSON(w, id)
+	if err != nil {
+		return err
+	}
 	h.Revision++
 	if source == "" {
 		h.CashSource = nil
 	} else {
-		h.CashSource = &source
+		src := source
+		h.CashSource = &src
 	}
-	return Put(w, key, h)
+	payloadBytes, err := marshalNoEscapeHTML(ScenarioRevisionPayload{
+		Name:       h.Name,
+		CashSource: h.CashSource,
+		ArchivedAt: h.ArchivedAt,
+		Input:      inputJSON,
+	})
+	if err != nil {
+		return err
+	}
+	currentBytes, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return WriteDual(w, DualWriteRequest{
+		CurrentCollection:  "v1/scenario",
+		RevisionCollection: "v1/scenario_rev",
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      1,
+		Revision:           h.Revision,
+		EffectiveAt:        now.Format("2006-01-02"),
+		RecordedAt:         now,
+		Payload:            payloadBytes,
+		SeedPrior: func(tx Writer) error {
+			return SeedPriorScenario(tx, id, prior)
+		},
+	})
 }
 
 type Quote struct {

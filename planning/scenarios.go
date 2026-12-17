@@ -179,10 +179,45 @@ func (h *Household) ArchiveScenario(ctx context.Context, id string, revision Rev
 		if err != nil {
 			return ScenarioInfo{}, err
 		}
-		now := time.Now().UTC().Format(time.RFC3339Nano)
-		header.ArchivedAt = &now
+		prior := header
+		inputJSON, err := storage.ScenarioInputJSON(tx, id)
+		if err != nil {
+			return ScenarioInfo{}, err
+		}
+		nowTime := time.Now().UTC()
+		archivedAt := nowTime.Format(time.RFC3339Nano)
+		header.ArchivedAt = &archivedAt
 		header.Revision++
-		return scenarioInfo(id, header), storage.Put(tx, storage.K("scenario", id), header)
+		payloadBytes, err := json.Marshal(storage.ScenarioRevisionPayload{
+			Name:       header.Name,
+			CashSource: header.CashSource,
+			ArchivedAt: header.ArchivedAt,
+			Input:      inputJSON,
+		})
+		if err != nil {
+			return ScenarioInfo{}, err
+		}
+		currentBytes, err := json.Marshal(header)
+		if err != nil {
+			return ScenarioInfo{}, err
+		}
+		if err := storage.WriteDual(tx, storage.DualWriteRequest{
+			CurrentCollection:  "v1/scenario",
+			RevisionCollection: "v1/scenario_rev",
+			EntityParts:        []string{id},
+			CurrentValue:       currentBytes,
+			SchemaVersion:      1,
+			Revision:           header.Revision,
+			EffectiveAt:        archivedAt[:10],
+			RecordedAt:         nowTime,
+			Payload:            payloadBytes,
+			SeedPrior: func(tx household.Writer) error {
+				return storage.SeedPriorScenario(tx, id, prior)
+			},
+		}); err != nil {
+			return ScenarioInfo{}, err
+		}
+		return scenarioInfo(id, header), nil
 	})
 }
 

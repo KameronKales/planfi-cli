@@ -139,32 +139,113 @@ func hasAnyRevision(r household.Reader, revName string, entityParts []string) (b
 	return len(rows) > 0, nil
 }
 
+// QuoteEffectiveAt extracts the strict YYYY-MM-DD civil date prefix from asOf,
+// falling back to BackfillFallbackEffectiveAt ("1970-01-01") when asOf is nil
+// or does not start with a valid civil calendar date.
+func QuoteEffectiveAt(asOf *string) string {
+	if asOf != nil && len(*asOf) >= 10 {
+		candidate := (*asOf)[:10]
+		if ValidateEffectiveAt(candidate) == nil {
+			return candidate
+		}
+	}
+	return BackfillFallbackEffectiveAt
+}
+
+// SeedPriorQuote lazily seeds an unbackfilled pre-v13 quote row into
+// v1/quote_obs at revision 1 using deterministic backfill metadata.
+// It is a no-op when v1/quote_obs already contains any revision for symbol.
+func SeedPriorQuote(tx Writer, symbol string, prior Quote) error {
+	seeded, err := hasAnyRevision(tx, "quote_obs", []string{symbol})
+	if err != nil || seeded {
+		return err
+	}
+	payload, err := marshalNoEscapeHTML(prior)
+	if err != nil {
+		return fmt.Errorf("encode quote %q payload: %w", symbol, err)
+	}
+	return putBackfillRevision(tx, "quote_obs", []string{symbol}, 1, QuoteEffectiveAt(prior.AsOf), payload)
+}
+
 func backfillQuotesTx(tx household.Writer) error {
 	return walk(tx, "quote", func(row Record) error {
 		if len(row.Parts) != 1 {
 			return fmt.Errorf("invalid quote key %v", row.Parts)
 		}
-		seeded, err := hasAnyRevision(tx, "quote_obs", row.Parts)
-		if err != nil || seeded {
-			return err
-		}
 		var q Quote
 		if err := json.Unmarshal(row.Value, &q); err != nil {
 			return fmt.Errorf("decode quote %q for backfill: %w", row.Parts[0], err)
 		}
-		effectiveAt := BackfillFallbackEffectiveAt
-		if q.AsOf != nil && len(*q.AsOf) >= 10 {
-			candidate := (*q.AsOf)[:10]
-			if ValidateEffectiveAt(candidate) == nil {
-				effectiveAt = candidate
-			}
-		}
-		payload, err := marshalNoEscapeHTML(q)
-		if err != nil {
-			return fmt.Errorf("encode quote %q payload: %w", row.Parts[0], err)
-		}
-		return putBackfillRevision(tx, "quote_obs", row.Parts, 1, effectiveAt, payload)
+		return SeedPriorQuote(tx, row.Parts[0], q)
 	})
+}
+
+// ScenarioInputJSON reads and merges a scenario's scenario_assumption and
+// scenario_account rows into a canonical key-sorted compact JSON object.
+func ScenarioInputJSON(r Reader, id string) (json.RawMessage, error) {
+	inputMap := map[string]json.RawMessage{}
+	for _, bucket := range []string{"assumption", "account"} {
+		children, err := Scan(r, bucket, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, child := range children {
+			if len(child.Parts) != 2 {
+				return nil, fmt.Errorf("invalid %s key %v", bucket, child.Parts)
+			}
+			var rawVal string
+			if bucket == "account" {
+				var a account
+				if err := json.Unmarshal(child.Value, &a); err != nil {
+					return nil, fmt.Errorf("decode scenario_account %v: %w", child.Parts, err)
+				}
+				rawVal = a.Value
+			} else {
+				var a assumption
+				if err := json.Unmarshal(child.Value, &a); err != nil {
+					return nil, fmt.Errorf("decode scenario_assumption %v: %w", child.Parts, err)
+				}
+				rawVal = a.Value
+			}
+			compacted, err := compactJSONBytes([]byte(rawVal))
+			if err != nil {
+				return nil, fmt.Errorf("compact scenario %q field %q: %w", id, child.Parts[1], err)
+			}
+			inputMap[child.Parts[1]] = compacted
+		}
+	}
+	inputJSON, err := marshalNoEscapeHTML(inputMap)
+	if err != nil {
+		return nil, fmt.Errorf("encode scenario %q input: %w", id, err)
+	}
+	return json.RawMessage(inputJSON), nil
+}
+
+// SeedPriorScenario lazily seeds an unbackfilled pre-v13 scenario row into
+// v1/scenario_rev at prior.Revision using deterministic backfill metadata.
+// It is a no-op when v1/scenario_rev already contains any revision for id.
+func SeedPriorScenario(tx Writer, id string, prior ScenarioHeader) error {
+	seeded, err := hasAnyRevision(tx, "scenario_rev", []string{id})
+	if err != nil || seeded {
+		return err
+	}
+	if prior.Revision < 1 {
+		return fmt.Errorf("invalid scenario %q revision %d", id, prior.Revision)
+	}
+	inputJSON, err := ScenarioInputJSON(tx, id)
+	if err != nil {
+		return err
+	}
+	payload, err := marshalNoEscapeHTML(ScenarioRevisionPayload{
+		Name:       prior.Name,
+		CashSource: prior.CashSource,
+		ArchivedAt: prior.ArchivedAt,
+		Input:      inputJSON,
+	})
+	if err != nil {
+		return fmt.Errorf("encode scenario %q payload: %w", id, err)
+	}
+	return putBackfillRevision(tx, "scenario_rev", []string{id}, prior.Revision, BackfillFallbackEffectiveAt, payload)
 }
 
 func backfillScenariosTx(tx household.Writer) error {
@@ -172,62 +253,11 @@ func backfillScenariosTx(tx household.Writer) error {
 		if len(row.Parts) != 1 {
 			return fmt.Errorf("invalid scenario key %v", row.Parts)
 		}
-		seeded, err := hasAnyRevision(tx, "scenario_rev", row.Parts)
-		if err != nil || seeded {
-			return err
-		}
 		var h ScenarioHeader
 		if err := json.Unmarshal(row.Value, &h); err != nil {
 			return fmt.Errorf("decode scenario %q for backfill: %w", row.Parts[0], err)
 		}
-		if h.Revision < 1 {
-			return fmt.Errorf("invalid scenario %q revision %d", row.Parts[0], h.Revision)
-		}
-		inputMap := map[string]json.RawMessage{}
-		for _, bucket := range []string{"assumption", "account"} {
-			children, err := Scan(tx, bucket, row.Parts[0])
-			if err != nil {
-				return err
-			}
-			for _, child := range children {
-				if len(child.Parts) != 2 {
-					return fmt.Errorf("invalid %s key %v", bucket, child.Parts)
-				}
-				var rawVal string
-				if bucket == "account" {
-					var a account
-					if err := json.Unmarshal(child.Value, &a); err != nil {
-						return fmt.Errorf("decode scenario_account %v: %w", child.Parts, err)
-					}
-					rawVal = a.Value
-				} else {
-					var a assumption
-					if err := json.Unmarshal(child.Value, &a); err != nil {
-						return fmt.Errorf("decode scenario_assumption %v: %w", child.Parts, err)
-					}
-					rawVal = a.Value
-				}
-				compacted, err := compactJSONBytes([]byte(rawVal))
-				if err != nil {
-					return fmt.Errorf("compact scenario %q field %q: %w", row.Parts[0], child.Parts[1], err)
-				}
-				inputMap[child.Parts[1]] = compacted
-			}
-		}
-		inputJSON, err := marshalNoEscapeHTML(inputMap)
-		if err != nil {
-			return fmt.Errorf("encode scenario %q input: %w", row.Parts[0], err)
-		}
-		payload, err := marshalNoEscapeHTML(ScenarioRevisionPayload{
-			Name:       h.Name,
-			CashSource: h.CashSource,
-			ArchivedAt: h.ArchivedAt,
-			Input:      json.RawMessage(inputJSON),
-		})
-		if err != nil {
-			return fmt.Errorf("encode scenario %q payload: %w", row.Parts[0], err)
-		}
-		return putBackfillRevision(tx, "scenario_rev", row.Parts, h.Revision, BackfillFallbackEffectiveAt, payload)
+		return SeedPriorScenario(tx, row.Parts[0], h)
 	})
 }
 
