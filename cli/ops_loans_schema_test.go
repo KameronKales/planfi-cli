@@ -361,17 +361,26 @@ func runLoansOperationContracts(h *contractHarness) {
 	primaryProp := h.run("save-real-estate-property", h.examples["save-real-estate-property"]).(object)
 	h.run("save-real-estate-property", object{
 		"property": object{
-			"id":            "rental-maple-duplex",
-			"name":          "Maple Duplex",
-			"kind":          "rental",
-			"owner":         "Sam",
-			"purchaseDate":  "2021-03-01",
-			"purchasePrice": object{"currency": "USD", "amount": "500000.00"},
-			"closingCosts":  object{"currency": "USD", "amount": "15000.00"},
-			"landValue":     object{"currency": "USD", "amount": "100000.00"},
-			"inServiceDate": "2021-03-01",
-			"lenderLoanId":  rentalLoan["id"],
+			"id":                     "rental-maple-duplex",
+			"name":                   "Maple Duplex",
+			"kind":                   "rental",
+			"owner":                  "Sam",
+			"purchaseDate":           "2021-03-01",
+			"purchasePrice":          object{"currency": "USD", "amount": "500000.00"},
+			"closingCosts":           object{"currency": "USD", "amount": "15000.00"},
+			"landValue":              object{"currency": "USD", "amount": "100000.00"},
+			"costBasisAdjustmentUsd": object{"currency": "USD", "amount": "-2000.00"},
+			"inServiceDate":          "2021-03-01",
+			"lenderLoanId":           rentalLoan["id"],
 		},
+	})
+	h.run("save-lender-loan", object{
+		"id":               "maple-mortgage",
+		"date":             "2021-03-01",
+		"principal":        object{"currency": "USD", "amount": "400000.00"},
+		"propertyId":       "rental-maple-duplex",
+		"autopayAccountId": "checking-main",
+		"revision":         rentalLoan["revision"],
 	})
 	h.run("save-real-estate-property", object{
 		"property": object{
@@ -382,6 +391,7 @@ func runLoansOperationContracts(h *contractHarness) {
 			"purchaseDate":              "2020-01-15",
 			"purchasePrice":             object{"currency": "USD", "amount": "400000.00"},
 			"landValue":                 object{"currency": "USD", "amount": "80000.00"},
+			"costBasisAdjustmentUsd":    object{"currency": "USD", "amount": "0.00"},
 			"inServiceDate":             "2024-01-15",
 			"primaryResidenceStartDate": "2020-01-15",
 			"primaryResidenceEndDate":   "2024-01-15",
@@ -530,6 +540,21 @@ func runLoansOperationContracts(h *contractHarness) {
 		},
 	}); err == nil {
 		t.Fatal("schema accepted primaryResidenceStartDate on rental property")
+	}
+	if err := h.validateRequest("save-real-estate-property", object{
+		"property": object{
+			"id":                        "bad-basis-adj",
+			"name":                      "Bad Basis Adj",
+			"kind":                      "primary_residence",
+			"owner":                     "Alex",
+			"purchaseDate":              "2020-01-01",
+			"purchasePrice":             object{"currency": "USD", "amount": "400000.00"},
+			"costBasisAdjustmentUsd":    object{"currency": "EUR", "amount": "-2000.00"},
+			"primaryResidenceStartDate": "2020-01-01",
+			"primaryResidenceEndDate":   "2026-01-01",
+		},
+	}); err == nil {
+		t.Fatal("schema accepted non-USD costBasisAdjustmentUsd on save-real-estate-property")
 	}
 	for _, badProjectRE := range []object{
 		{

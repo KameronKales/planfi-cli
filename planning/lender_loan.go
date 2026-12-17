@@ -12,6 +12,7 @@ import (
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 // LenderLoan opens a lender principal balance before postings on Date.
@@ -26,6 +27,8 @@ type LenderLoan struct {
 	OriginalTermMonths *int              `json:"originalTermMonths,omitempty"`
 	MonthlyPI          *USD              `json:"monthlyPI,omitempty"`
 	PMI                *MortgagePMIQuote `json:"pmi,omitempty"`
+	PropertyID         string            `json:"propertyId,omitempty"`
+	AutopayAccountID   string            `json:"autopayAccountId,omitempty"`
 	Archived           bool              `json:"archived,omitempty"`
 	Revision           Revision          `json:"revision,omitempty"`
 }
@@ -41,6 +44,8 @@ func (l *LenderLoan) UnmarshalJSON(raw []byte) error {
 		OriginalTermMonths *int               `json:"originalTermMonths,omitempty"`
 		MonthlyPI          *USD               `json:"monthlyPI,omitempty"`
 		PMI                *MortgagePMIQuote  `json:"pmi,omitempty"`
+		PropertyID         string             `json:"propertyId,omitempty"`
+		AutopayAccountID   string             `json:"autopayAccountId,omitempty"`
 		Archived           bool               `json:"archived,omitempty"`
 		Revision           Revision           `json:"revision,omitempty"`
 	}
@@ -56,6 +61,8 @@ func (l *LenderLoan) UnmarshalJSON(raw []byte) error {
 		OriginalTermMonths: w.OriginalTermMonths,
 		MonthlyPI:          w.MonthlyPI,
 		PMI:                w.PMI,
+		PropertyID:         w.PropertyID,
+		AutopayAccountID:   w.AutopayAccountID,
 		Archived:           w.Archived,
 		Revision:           w.Revision,
 	}
@@ -127,11 +134,13 @@ func presentLoanPayment(p *budget.LoanPayment) *LoanPaymentSplit {
 }
 func presentLenderLoan(l budget.LenderLoan) LenderLoan {
 	out := LenderLoan{
-		ID:        l.ID,
-		Date:      l.Date,
-		Principal: USDFromCents(l.Principal),
-		Archived:  l.Archived,
-		Revision:  Revision(l.Revision),
+		ID:               l.ID,
+		Date:             l.Date,
+		Principal:        USDFromCents(l.Principal),
+		PropertyID:       l.PropertyID,
+		AutopayAccountID: l.AutopayAccountID,
+		Archived:         l.Archived,
+		Revision:         Revision(l.Revision),
 	}
 	if l.EscrowOpened {
 		opening := USDFromCents(l.OpeningEscrow)
@@ -192,7 +201,49 @@ func sameBudgetLenderLoan(a, b budget.LenderLoan) bool {
 		equalInt64Ptr(a.DefaultMinPayment, b.DefaultMinPayment) &&
 		equalIntPtr(a.OriginalTermMonths, b.OriginalTermMonths) &&
 		equalInt64Ptr(a.MonthlyPI, b.MonthlyPI) &&
-		equalLoanPMI(a.PMI, b.PMI)
+		equalLoanPMI(a.PMI, b.PMI) &&
+		a.PropertyID == b.PropertyID &&
+		a.AutopayAccountID == b.AutopayAccountID
+}
+
+func validateLenderLoanPropertyLink(tx household.Reader, loanID, propertyID string) error {
+	if propertyID == "" {
+		return nil
+	}
+	prop, err := readRealEstateProperty(tx, propertyID)
+	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return contractjson.At("propertyId", fmt.Errorf("real estate property %q does not exist", propertyID))
+		}
+		return err
+	}
+	if prop.Property.Archived {
+		return contractjson.At("propertyId", fmt.Errorf("real estate property %q is archived and cannot be linked", propertyID))
+	}
+	rows, err := storage.Scan(tx, realEstateCollection)
+	if err != nil {
+		return err
+	}
+	conflictID := ""
+	for _, row := range rows {
+		var stored realEstateStoredRecord
+		if err := json.Unmarshal(row.Value, &stored); err != nil {
+			return err
+		}
+		rec, err := stored.decode(row.Parts[0])
+		if err != nil {
+			return err
+		}
+		if !rec.Property.Archived && rec.Property.LenderLoanID == loanID && rec.Property.ID != propertyID {
+			if conflictID == "" || rec.Property.ID < conflictID {
+				conflictID = rec.Property.ID
+			}
+		}
+	}
+	if conflictID != "" {
+		return contractjson.At("propertyId", fmt.Errorf("lender loan %q is already linked from active real estate property %q", loanID, conflictID))
+	}
+	return nil
 }
 
 func findLenderLoan(p budget.Plan, id string) (budget.LenderLoan, error) {
@@ -264,6 +315,12 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		}
 		pmi = &budget.LoanPMI{Monthly: q.PMI.Monthly.Cents(), Months: q.PMI.Months}
 	}
+	if q.PropertyID != "" && !equitySlugRe.MatchString(q.PropertyID) {
+		return LenderLoan{}, contractjson.At("propertyId", errors.New("propertyId must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
+	}
+	if q.AutopayAccountID != "" && !equitySlugRe.MatchString(q.AutopayAccountID) {
+		return LenderLoan{}, contractjson.At("autopayAccountId", errors.New("autopayAccountId must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
 		if err := checkNativeDestination(tx, q.ID); err != nil {
 			return LenderLoan{}, err
@@ -284,15 +341,20 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 			OriginalTermMonths:   originalTermMonths,
 			MonthlyPI:            monthlyPI,
 			PMI:                  pmi,
+			PropertyID:           q.PropertyID,
+			AutopayAccountID:     q.AutopayAccountID,
 		}
-		old, err := findLenderLoan(p, l.ID)
-		if err == nil && old.Archived {
+		old, oldErr := findLenderLoan(p, l.ID)
+		if oldErr == nil && old.Archived {
 			if q.Revision != "" && q.Revision != Revision(old.Revision) {
 				return LenderLoan{}, ErrRevisionConflict
 			}
 			return LenderLoan{}, contractjson.At("id", fmt.Errorf("lender loan %q is archived and cannot be modified", l.ID))
 		}
-		if err == nil && sameBudgetLenderLoan(old, l) {
+		if err := validateLenderLoanPropertyLink(tx, l.ID, l.PropertyID); err != nil {
+			return LenderLoan{}, err
+		}
+		if oldErr == nil && sameBudgetLenderLoan(old, l) {
 			return presentLenderLoan(old), nil
 		}
 		if err := validateLoanRegister(p, l); err != nil {

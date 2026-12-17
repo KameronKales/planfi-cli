@@ -803,7 +803,9 @@ examples/brokerage-ofx-statement.json
 examples/benchmarks/gnucash/brokerage-trades.py
 examples/benchmarks/gnucash/brokerage-observed.json
 internal/budget/lender_loan.go
+internal/budget/lender_loan_test.go
 planning/lender_loan.go
+planning/loan_property_linkage_test.go
 planning/manual_postings.go
 planning/manual_postings_test.go
 cmd/planfi/lender_loan_test.go
