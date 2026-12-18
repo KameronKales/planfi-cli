@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Implement the read-only, single-snapshot C5 `(*Household).EvaluateMandate` 5-rule deterministic policy compliance engine (`cash_reserve`, `monthly_invest_target`, `allocation_targets`, `max_single_stock`, `umbrella_coverage`) with bi-temporal `asOf` mandate selection (`readMandateAsOfTx`), `SnapshotDigest` consistency, exact-cent variances, exact-bps/rational `math/big` allocation-band checks, materiality classification, C4 primitive reuse (`resolveRiskLiquidDepositCash`, `assessHouseholdConcentration`, `assessHouseholdUmbrella`), and zero store mutations (`#877`, slice of `#776`).
+
+Calculation impact: Additive read-only Go evaluation method (`(*Household).EvaluateMandate`) with zero changes to any existing financial calculation, tax/RMD formula, storage schema, or CLI operation; all 845 existing decision conformance cases, negative-control gates, and external peer benchmarks remain 100% unchanged. New compliance scoring enforces exact integer cents, exact `math/big` allocation-band boundaries (e.g., `$65,000.00` warns while `$65,000.01` breaches a `6000±500 bps` band on `$100,000.00`), settled-RSU anti-double-counting, portable vs. employer-sponsored umbrella dependency checks, and explicit `incomplete` diagnostics with unknown `Balance{}` whenever liquid cash, account balances, itemized holdings, asset classes, equity quotes, or real estate market values are missing.

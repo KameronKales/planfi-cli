@@ -1296,6 +1296,8 @@ planning/mandate_types.go
 planning/mandate_types_test.go
 planning/mandate_eval_types.go
 planning/mandate_eval_types_test.go
+planning/mandate_eval.go
+planning/mandate_eval_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
