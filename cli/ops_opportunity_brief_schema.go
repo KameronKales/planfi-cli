@@ -34,6 +34,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		posRef := func() schema { return schema{"$ref": "#/$defs/PositiveUSD"} }
 
 		fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		fields["alertMaterialityUsd"] = nonNegRef()
 
 		// cashCalendar
 		cc := fields["cashCalendar"].(schema)["properties"].(schema)
@@ -245,4 +246,22 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	itemFields["date"] = dateSchema()
 	itemFields["caveats"] = schema{"type": "array", "items": schema{"type": "string", "minLength": 1}}
 	itemFields["detailOp"] = schema{"type": "string", "minLength": 1}
+
+	mandateProps := fields["mandateApplied"].(schema)["properties"].(schema)
+	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
+	mandateProps["effectiveAt"] = dateSchema()
+	mandateProps["hydratedFields"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"uniqueItems": true,
+		"items": schema{
+			"type": "string",
+			"enum": []string{
+				"alertMaterialityUsd",
+				"cashCalendar.reserveFloor",
+				"householdRisk.minUmbrellaCoverageRatioBps",
+				"householdRisk.singleStockThresholdBps",
+			},
+		},
+	}
 }

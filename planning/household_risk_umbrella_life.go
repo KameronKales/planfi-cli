@@ -214,6 +214,8 @@ func assessHouseholdUmbrella(
 		return UmbrellaRiskDiagnostic{}, nil, err
 	}
 
+	targetRatioBps := canon.effectiveMinUmbrellaCoverageRatioBps()
+
 	diags := make([]RiskDiagnostic, 0)
 	var (
 		knownNetWorthCents       int64
@@ -243,17 +245,19 @@ func assessHouseholdUmbrella(
 				continue
 			}
 			hasMissingNetWorthInputs = true
-			reason := acct.Reported.Reason
-			if reason == "" {
-				reason = "unknown-value"
+			if targetRatioBps > 0 {
+				reason := acct.Reported.Reason
+				if reason == "" {
+					reason = "unknown-value"
+				}
+				diags = append(diags, RiskDiagnostic{
+					Domain:     RiskDomainUmbrella,
+					Severity:   RiskSeverityWarning,
+					Code:       "missing_net_worth_inputs",
+					SubjectRef: acct.Source + ":" + acct.ID,
+					Message:    fmt.Sprintf("net worth input %s %q is unavailable as of %s (%s)", acct.Source, acct.ID, asOf, reason),
+				})
 			}
-			diags = append(diags, RiskDiagnostic{
-				Domain:     RiskDomainUmbrella,
-				Severity:   RiskSeverityWarning,
-				Code:       "missing_net_worth_inputs",
-				SubjectRef: acct.Source + ":" + acct.ID,
-				Message:    fmt.Sprintf("net worth input %s %q is unavailable as of %s (%s)", acct.Source, acct.ID, asOf, reason),
-			})
 		}
 
 		sq := storage.AsOfQuery{EffectiveDate: asOf}
@@ -273,7 +277,7 @@ func assessHouseholdUmbrella(
 					return UmbrellaRiskDiagnostic{}, nil, err
 				}
 				observedPropertyCount++
-			} else {
+			} else if targetRatioBps > 0 {
 				unvaluedPropertyIDs = append(unvaluedPropertyIDs, prop.ID)
 				diags = append(diags, RiskDiagnostic{
 					Domain:     RiskDomainUmbrella,
@@ -282,19 +286,23 @@ func assessHouseholdUmbrella(
 					SubjectRef: "property:" + prop.ID,
 					Message:    fmt.Sprintf("active real estate property %q lacks a supplied market value as of %s; purchase price is not substituted", prop.ID, asOf),
 				})
+			} else {
+				hasMissingNetWorthInputs = true
 			}
 		}
 		slices.Sort(unvaluedPropertyIDs)
 
 		if !hasMissingNetWorthInputs && len(unvaluedPropertyIDs) == 0 && len(currencyReport.Accounts) == 0 && observedPropertyCount == 0 {
 			hasMissingNetWorthInputs = true
-			diags = append(diags, RiskDiagnostic{
-				Domain:     RiskDomainUmbrella,
-				Severity:   RiskSeverityWarning,
-				Code:       "missing_net_worth_inputs",
-				SubjectRef: "household",
-				Message:    fmt.Sprintf("no observed financial accounts or valued real estate properties exist as of %s to compute household net worth", asOf),
-			})
+			if targetRatioBps > 0 {
+				diags = append(diags, RiskDiagnostic{
+					Domain:     RiskDomainUmbrella,
+					Severity:   RiskSeverityWarning,
+					Code:       "missing_net_worth_inputs",
+					SubjectRef: "household",
+					Message:    fmt.Sprintf("no observed financial accounts or valued real estate properties exist as of %s to compute household net worth", asOf),
+				})
+			}
 		}
 
 		if !hasMissingNetWorthInputs && len(unvaluedPropertyIDs) == 0 {
@@ -312,7 +320,22 @@ func assessHouseholdUmbrella(
 		Diagnostics:                          []RiskDiagnostic{},
 	}
 
-	if !netWorthKnown {
+	if targetRatioBps == 0 {
+		out.Status = RiskStatusNotApplicable
+		if netWorthKnown {
+			out.NetWorthUSD = KnownBalance(USDFromCents(netWorthCents))
+			if netWorthCents > 0 {
+				ratioBps, err := computeRiskBps(totalUmbrellaCents, netWorthCents)
+				if err != nil {
+					return UmbrellaRiskDiagnostic{}, nil, err
+				}
+				out.CoverageRatioBps = &ratioBps
+			}
+		}
+		out.RecommendedCoverageUSD = KnownBalance(USDFromCents(0))
+		out.RawNetWorthGapUSD = KnownBalance(USDFromCents(0))
+		out.RecommendedGapUSD = KnownBalance(USDFromCents(0))
+	} else if !netWorthKnown {
 		out.Status = RiskStatusIncomplete
 	} else {
 		out.NetWorthUSD = KnownBalance(USDFromCents(netWorthCents))
@@ -329,7 +352,11 @@ func assessHouseholdUmbrella(
 			minCoverageCents := canon.effectiveUmbrellaMinCoverageUSD().Cents()
 			stepCents := canon.effectiveUmbrellaStepUSD().Cents()
 
-			steppedCents, err := ceilCentsToStep(netWorthCents, stepCents)
+			targetNetWorthCents, err := scaleByBps(netWorthCents, targetRatioBps)
+			if err != nil {
+				return UmbrellaRiskDiagnostic{}, nil, err
+			}
+			steppedCents, err := ceilCentsToStep(targetNetWorthCents, stepCents)
 			if err != nil {
 				return UmbrellaRiskDiagnostic{}, nil, err
 			}

@@ -39,6 +39,9 @@ const (
 	// Default and valid bounds for AssessHouseholdRiskRequest parameters.
 	DefaultUmbrellaMinCoverageCents int64 = 100_000_000 // $1,000,000.00
 	DefaultUmbrellaStepCents        int64 = 100_000_000 // $1,000,000.00
+	DefaultUmbrellaCoverageRatioBps       = 10000       // 1.00x net worth
+	MinUmbrellaCoverageRatioBps           = 0
+	MaxUmbrellaCoverageRatioBps           = HouseholdMandateMaxRatioBps // 10.00x net worth
 
 	DefaultIncomeReplacementMultiple = 10
 	MinIncomeReplacementMultiple     = 1
@@ -71,10 +74,11 @@ const (
 type AssessHouseholdRiskRequest struct {
 	AsOf                       string               `json:"asOf"`
 	RealEstateMarketValues     map[string]USD       `json:"realEstateMarketValues,omitempty"`
-	NetWorthOverrideUSD        *USD                 `json:"netWorthOverrideUsd,omitempty"`
-	UmbrellaMinCoverageUSD     *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
-	UmbrellaStepUSD            *USD                 `json:"umbrellaStepUsd,omitempty"`
-	AnnualHouseholdIncomeUSD   *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
+	NetWorthOverrideUSD         *USD                 `json:"netWorthOverrideUsd,omitempty"`
+	UmbrellaMinCoverageUSD      *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
+	UmbrellaStepUSD             *USD                 `json:"umbrellaStepUsd,omitempty"`
+	MinUmbrellaCoverageRatioBps *int                 `json:"minUmbrellaCoverageRatioBps,omitempty"`
+	AnnualHouseholdIncomeUSD    *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
 	InsuredAnnualIncomes       map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
 	IncomeReplacementMultiple  *int                 `json:"incomeReplacementMultiple,omitempty"`
 	TargetLifeCoverageUSD      *USD                 `json:"targetLifeCoverageUsd,omitempty"`
@@ -100,10 +104,11 @@ func (r *AssessHouseholdRiskRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		AsOf                       string          `json:"asOf"`
 		RealEstateMarketValues     json.RawMessage `json:"realEstateMarketValues,omitempty"`
-		NetWorthOverrideUSD        *USD            `json:"netWorthOverrideUsd,omitempty"`
-		UmbrellaMinCoverageUSD     *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
-		UmbrellaStepUSD            *USD            `json:"umbrellaStepUsd,omitempty"`
-		AnnualHouseholdIncomeUSD   *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
+		NetWorthOverrideUSD         *USD            `json:"netWorthOverrideUsd,omitempty"`
+		UmbrellaMinCoverageUSD      *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
+		UmbrellaStepUSD             *USD            `json:"umbrellaStepUsd,omitempty"`
+		MinUmbrellaCoverageRatioBps *int            `json:"minUmbrellaCoverageRatioBps,omitempty"`
+		AnnualHouseholdIncomeUSD    *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
 		InsuredAnnualIncomes       json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
 		IncomeReplacementMultiple  *int            `json:"incomeReplacementMultiple,omitempty"`
 		TargetLifeCoverageUSD      *USD            `json:"targetLifeCoverageUsd,omitempty"`
@@ -153,10 +158,11 @@ func (r *AssessHouseholdRiskRequest) UnmarshalJSON(raw []byte) error {
 	decoded := AssessHouseholdRiskRequest{
 		AsOf:                       wire.AsOf,
 		RealEstateMarketValues:     realEstateMarketValues,
-		NetWorthOverrideUSD:        wire.NetWorthOverrideUSD,
-		UmbrellaMinCoverageUSD:     wire.UmbrellaMinCoverageUSD,
-		UmbrellaStepUSD:            wire.UmbrellaStepUSD,
-		AnnualHouseholdIncomeUSD:   wire.AnnualHouseholdIncomeUSD,
+		NetWorthOverrideUSD:         wire.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:      wire.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:             wire.UmbrellaStepUSD,
+		MinUmbrellaCoverageRatioBps: wire.MinUmbrellaCoverageRatioBps,
+		AnnualHouseholdIncomeUSD:    wire.AnnualHouseholdIncomeUSD,
 		InsuredAnnualIncomes:       insuredAnnualIncomes,
 		IncomeReplacementMultiple:  wire.IncomeReplacementMultiple,
 		TargetLifeCoverageUSD:      wire.TargetLifeCoverageUSD,
@@ -208,6 +214,9 @@ func (r AssessHouseholdRiskRequest) Canonical() (AssessHouseholdRiskRequest, err
 	}
 	if r.UmbrellaStepUSD != nil && r.UmbrellaStepUSD.Cents() <= 0 {
 		return AssessHouseholdRiskRequest{}, contractjson.At("umbrellaStepUsd", errors.New("umbrellaStepUsd must be strictly greater than $0.00"))
+	}
+	if err := validateOptionalIntRange("minUmbrellaCoverageRatioBps", r.MinUmbrellaCoverageRatioBps, MinUmbrellaCoverageRatioBps, MaxUmbrellaCoverageRatioBps); err != nil {
+		return AssessHouseholdRiskRequest{}, err
 	}
 
 	if r.AnnualHouseholdIncomeUSD != nil && r.AnnualHouseholdIncomeUSD.Cents() < 0 {
@@ -286,10 +295,11 @@ func (r AssessHouseholdRiskRequest) Canonical() (AssessHouseholdRiskRequest, err
 	return AssessHouseholdRiskRequest{
 		AsOf:                       r.AsOf,
 		RealEstateMarketValues:     realEstateValues,
-		NetWorthOverrideUSD:        cloneUSDPtr(r.NetWorthOverrideUSD),
-		UmbrellaMinCoverageUSD:     cloneUSDPtr(r.UmbrellaMinCoverageUSD),
-		UmbrellaStepUSD:            cloneUSDPtr(r.UmbrellaStepUSD),
-		AnnualHouseholdIncomeUSD:   cloneUSDPtr(r.AnnualHouseholdIncomeUSD),
+		NetWorthOverrideUSD:         cloneUSDPtr(r.NetWorthOverrideUSD),
+		UmbrellaMinCoverageUSD:      cloneUSDPtr(r.UmbrellaMinCoverageUSD),
+		UmbrellaStepUSD:             cloneUSDPtr(r.UmbrellaStepUSD),
+		MinUmbrellaCoverageRatioBps: cloneIntPtr(r.MinUmbrellaCoverageRatioBps),
+		AnnualHouseholdIncomeUSD:    cloneUSDPtr(r.AnnualHouseholdIncomeUSD),
 		InsuredAnnualIncomes:       insuredIncomes,
 		IncomeReplacementMultiple:  cloneIntPtr(r.IncomeReplacementMultiple),
 		TargetLifeCoverageUSD:      cloneUSDPtr(r.TargetLifeCoverageUSD),
@@ -321,6 +331,13 @@ func (r AssessHouseholdRiskRequest) effectiveUmbrellaStepUSD() USD {
 		return *r.UmbrellaStepUSD
 	}
 	return USDFromCents(DefaultUmbrellaStepCents)
+}
+
+func (r AssessHouseholdRiskRequest) effectiveMinUmbrellaCoverageRatioBps() int {
+	if r.MinUmbrellaCoverageRatioBps != nil {
+		return *r.MinUmbrellaCoverageRatioBps
+	}
+	return DefaultUmbrellaCoverageRatioBps
 }
 
 func (r AssessHouseholdRiskRequest) effectiveIncomeReplacementMultiple() int {
@@ -376,14 +393,15 @@ func (r AssessHouseholdRiskRequest) effectiveTargetRunwayMonths() int {
 // (*Household).AssessHouseholdRisk. Complete is true iff none of the four
 // sub-diagnostics has status "incomplete" or "insufficient_input".
 type AssessHouseholdRiskResult struct {
-	AsOf          string                     `json:"asOf"`
-	Complete      bool                       `json:"complete"`
-	PolicySummary RiskPolicyInventorySummary `json:"policySummary"`
-	Umbrella      UmbrellaRiskDiagnostic     `json:"umbrella"`
-	LifeAndExpiry LifeCoverageDiagnostic     `json:"lifeAndExpiry"`
-	Concentration ConcentrationDiagnostic    `json:"concentration"`
-	JobLossRunway JobLossRunwayDiagnostic    `json:"jobLossRunway"`
-	Diagnostics   []RiskDiagnostic           `json:"diagnostics"`
+	AsOf           string                     `json:"asOf"`
+	Complete       bool                       `json:"complete"`
+	PolicySummary  RiskPolicyInventorySummary `json:"policySummary"`
+	Umbrella       UmbrellaRiskDiagnostic     `json:"umbrella"`
+	LifeAndExpiry  LifeCoverageDiagnostic     `json:"lifeAndExpiry"`
+	Concentration  ConcentrationDiagnostic    `json:"concentration"`
+	JobLossRunway  JobLossRunwayDiagnostic    `json:"jobLossRunway"`
+	Diagnostics    []RiskDiagnostic           `json:"diagnostics"`
+	MandateApplied *MandateHydrationInfo      `json:"mandateApplied,omitempty"`
 }
 
 func (r *AssessHouseholdRiskResult) UnmarshalJSON(raw []byte) error {

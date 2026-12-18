@@ -1,13 +1,16 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -119,6 +122,50 @@ func runRiskOperationContracts(h *contractHarness) {
 	risk := h.run("assess-household-risk", h.examples["assess-household-risk"]).(object)
 	if risk["asOf"] != "2026-06-15" {
 		t.Fatalf("unexpected assess-household-risk asOf: %+v", risk["asOf"])
+	}
+	if _, hasMandate := risk["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted when no mandate exists: %+v", risk)
+	}
+	for _, validReq := range []object{
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": 0},
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": 15000},
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": 100000},
+	} {
+		if err := h.validateRequest("assess-household-risk", validReq); err != nil {
+			t.Fatalf("assess-household-risk request schema rejected %+v: %v", validReq, err)
+		}
+	}
+	for _, badReq := range []object{
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": -1},
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": 100001},
+		{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": nil},
+	} {
+		if err := h.validateRequest("assess-household-risk", badReq); err == nil {
+			t.Fatalf("assess-household-risk request schema accepted invalid %+v", badReq)
+		}
+	}
+	riskWithMandate := object{}
+	for k, v := range risk {
+		riskWithMandate[k] = v
+	}
+	riskWithMandate["mandateApplied"] = object{
+		"revision":       "1",
+		"effectiveAt":    "2026-06-01",
+		"hydratedFields": []any{"minUmbrellaCoverageRatioBps", "singleStockThresholdBps"},
+	}
+	if err := h.validateResult("assess-household-risk", riskWithMandate); err != nil {
+		t.Fatalf("assess-household-risk result schema rejected valid mandateApplied: %v", err)
+	}
+	for _, badMandate := range []object{
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{}},
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{"reserveFloor"}},
+		{"revision": "0", "effectiveAt": "2026-06-01", "hydratedFields": []any{"singleStockThresholdBps"}},
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{"singleStockThresholdBps"}, "extra": true},
+	} {
+		riskWithMandate["mandateApplied"] = badMandate
+		if err := h.validateResult("assess-household-risk", riskWithMandate); err == nil {
+			t.Fatalf("assess-household-risk result schema accepted malformed mandateApplied %+v", badMandate)
+		}
 	}
 
 	// 4. Archive using published sample.
@@ -251,6 +298,8 @@ func TestRiskOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"assess employerEquityThresholdBps 10001", assessReq, object{"asOf": "2026-06-15", "employerEquityThresholdBps": 10001}},
 		{"assess targetRunwayMonths 37", assessReq, object{"asOf": "2026-06-15", "targetRunwayMonths": 37}},
 		{"assess discretionaryReductionBps 10000", assessReq, object{"asOf": "2026-06-15", "discretionaryReductionBps": 10000}},
+		{"assess minUmbrellaCoverageRatioBps -1", assessReq, object{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": -1}},
+		{"assess minUmbrellaCoverageRatioBps 100001", assessReq, object{"asOf": "2026-06-15", "minUmbrellaCoverageRatioBps": 100001}},
 	}
 	for _, tc := range invalidCases {
 		if err := tc.schema.Validate(tc.body); err == nil {
@@ -376,5 +425,164 @@ func TestRiskOperationsCatalogSchemaAndErrors(t *testing.T) {
 	}
 	if len(remaining) != 1 || remaining[0].Payload.ID != "umb-1" {
 		t.Fatalf("unexpected persisted policies after rejected writes: %+v", remaining)
+	}
+}
+
+func TestAssessHouseholdRiskMandateHydrationCLI(t *testing.T) {
+	requireSQLite(t)
+	db := filepath.Join(t.TempDir(), "risk-mandate.sqlite")
+	cfg := cli.Config{}
+
+	loadSchema := func(name string) (*jsonschema.Resolved, *jsonschema.Resolved) {
+		t.Helper()
+		var spec struct {
+			RequestSchema jsonschema.Schema `json:"requestSchema"`
+			ResultSchema  jsonschema.Schema `json:"resultSchema"`
+		}
+		if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", name), &spec); err != nil {
+			t.Fatalf("schema %s: %v", name, err)
+		}
+		req, err := spec.RequestSchema.Resolve(nil)
+		if err != nil {
+			t.Fatalf("resolve requestSchema %s: %v", name, err)
+		}
+		res, err := spec.ResultSchema.Resolve(nil)
+		if err != nil {
+			t.Fatalf("resolve resultSchema %s: %v", name, err)
+		}
+		return req, res
+	}
+	reqSchema, resSchema := loadSchema("assess-household-risk")
+
+	// Seed a brokerage account with 9% ACME ($9,000 of $100,000) + $91,000 VTI.
+	mustCommand(t, cfg, db, `{
+		"account": {
+			"id": "taxable-main",
+			"name": "Taxable Main",
+			"kind": "brokerage",
+			"owners": ["Alex"],
+			"institution": "Example",
+			"asOf": "2026-06-01",
+			"balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+			"holdings": [
+				{"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "9000.00"}},
+				{"name": "Total Market", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "91000.00"}}
+			]
+		}
+	}`, "ops", "save-investment-account")
+
+	// Mode 1: No mandate -> defaults 1000 bps single stock, 10000 bps umbrella ratio, mandateApplied omitted.
+	baseReq := `{"asOf":"2026-06-15","netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"}}`
+	var baseReqAny any
+	if err := json.Unmarshal([]byte(baseReq), &baseReqAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(baseReqAny); err != nil {
+		t.Fatalf("base request schema: %v", err)
+	}
+	baseRaw := mustCommand(t, cfg, db, baseReq, "ops", "assess-household-risk")
+	var baseAny map[string]any
+	if err := json.Unmarshal(baseRaw, &baseAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(baseAny); err != nil {
+		t.Fatalf("base result schema: %v", err)
+	}
+	if _, hasMandate := baseAny["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted without mandate: %s", baseRaw)
+	}
+	var baseRes planning.AssessHouseholdRiskResult
+	if err := json.Unmarshal(baseRaw, &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if baseRes.Concentration.SingleStockThresholdBps != 1000 {
+		t.Fatalf("baseline singleStockThresholdBps = %d, want 1000", baseRes.Concentration.SingleStockThresholdBps)
+	}
+	if rec, ok := baseRes.Umbrella.RecommendedCoverageUSD.Value(); !ok || rec.Cents() != 100_000_000 {
+		t.Fatalf("baseline umbrella recommended = %+v, want $1,000,000.00", baseRes.Umbrella.RecommendedCoverageUSD)
+	}
+
+	// Save active mandate effective 2026-06-01 with maxSingleStockBps=800 and minUmbrellaCoverageRatioBps=15000 (1.50x -> $2M stepped).
+	h, err := planning.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveHouseholdMandate(context.Background(), planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(20_000_00),
+			CashReserveTarget:   planning.USDFromCents(30_000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           800,
+			MinUmbrellaCoverageRatioBps: 15000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+			AlertMaterialityUSD:         planning.USDFromCents(500_00),
+			FamilyPriorities:            []string{},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mode 2: Active mandate as of 2026-06-15 -> hydrates both fields and validates against schema.
+	hydRaw := mustCommand(t, cfg, db, baseReq, "ops", "assess-household-risk")
+	var hydAny map[string]any
+	if err := json.Unmarshal(hydRaw, &hydAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(hydAny); err != nil {
+		t.Fatalf("hydrated result schema: %v", err)
+	}
+	var hydRes planning.AssessHouseholdRiskResult
+	if err := json.Unmarshal(hydRaw, &hydRes); err != nil {
+		t.Fatal(err)
+	}
+	if hydRes.MandateApplied == nil || hydRes.MandateApplied.Revision != "1" || hydRes.MandateApplied.EffectiveAt != "2026-06-01" ||
+		!slices.Equal(hydRes.MandateApplied.HydratedFields, []string{"minUmbrellaCoverageRatioBps", "singleStockThresholdBps"}) {
+		t.Fatalf("unexpected mandateApplied: %+v", hydRes.MandateApplied)
+	}
+	if hydRes.Concentration.SingleStockThresholdBps != 800 {
+		t.Fatalf("hydrated singleStockThresholdBps = %d, want 800", hydRes.Concentration.SingleStockThresholdBps)
+	}
+	if rec, ok := hydRes.Umbrella.RecommendedCoverageUSD.Value(); !ok || rec.Cents() != 200_000_000 {
+		t.Fatalf("hydrated umbrella recommended = %+v, want $2,000,000.00", hydRes.Umbrella.RecommendedCoverageUSD)
+	}
+
+	// Mode 3: Explicit overrides (including 0) -> honors 100%, omits mandateApplied.
+	overrideReq := `{"asOf":"2026-06-15","netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"},"singleStockThresholdBps":2000,"minUmbrellaCoverageRatioBps":0}`
+	var overrideReqAny any
+	if err := json.Unmarshal([]byte(overrideReq), &overrideReqAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(overrideReqAny); err != nil {
+		t.Fatalf("override request schema: %v", err)
+	}
+	overrideRaw := mustCommand(t, cfg, db, overrideReq, "ops", "assess-household-risk")
+	var overrideAny map[string]any
+	if err := json.Unmarshal(overrideRaw, &overrideAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(overrideAny); err != nil {
+		t.Fatalf("override result schema: %v", err)
+	}
+	if _, hasMandate := overrideAny["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted on full explicit override: %s", overrideRaw)
+	}
+	var overrideRes planning.AssessHouseholdRiskResult
+	if err := json.Unmarshal(overrideRaw, &overrideRes); err != nil {
+		t.Fatal(err)
+	}
+	if overrideRes.Concentration.SingleStockThresholdBps != 2000 {
+		t.Fatalf("override singleStockThresholdBps = %d, want 2000", overrideRes.Concentration.SingleStockThresholdBps)
+	}
+	if overrideRes.Umbrella.Status != planning.RiskStatusNotApplicable {
+		t.Fatalf("override umbrella status = %q, want not_applicable", overrideRes.Umbrella.Status)
 	}
 }
