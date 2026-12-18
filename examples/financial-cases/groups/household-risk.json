@@ -1,0 +1,2250 @@
+{
+  "groups": [
+    {
+      "id": "household-risk-umbrella-gap",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 AssessHouseholdRisk umbrella liability gap vs observed net worth and unvalued real estate completeness (v1)",
+      "scope": "Verify ops assess-household-risk withholds netWorthUsd as unknown with missing_real_estate_valuation when an active RealEstateProperty lacks a market value (never substituting purchasePrice), computes exact-cent rawNetWorthGapUsd, ceil-to-step recommendedCoverageUsd, recommendedGapUsd, and big.Int roundHalfAwayFromZero coverageRatioBps when valued, clears raw and recommended gaps as umbrella coverage increases, and separates unsupported live carrier quoting/underwriting APIs.",
+      "authority": [
+        "PlanFi capability #775 AC-2/AC-4 (Case R-1) and slice #863",
+        "CFP Board / Insurance Information Institute personal excess liability benchmark (coverage >= net worth rounded up to $1,000,000.00 steps, minimum $1,000,000.00)",
+        "docs/operations.md#insurance-and-risk-management",
+        "docs/storage.md#c4-insurance-policies-schema-v17"
+      ],
+      "assumptions": "Synthetic household evaluated on asOf 2026-06-15 with opening cash $50,000.25 (2026-01-01), taxable brokerage $1,200,000.00 (VTI), OtherAsset art-1 $100,000.00, RealEstateProperty main-home (purchaseDate 2022-01-15, purchasePrice $450,000.00, lenderLoanId mtg-1), LenderLoan mtg-1 $400,000.00, and active portable umbrella policy umb-1 ($1,000,000.00). Default umbrellaMinCoverageUsd = $1,000,000.00 and umbrellaStepUsd = $1,000,000.00.",
+      "units": "Exact integer cents formatted as decimal USD strings, exact integer basis points via big.Int roundHalfAwayFromZero, and explicit Balance known vs unknown statuses.",
+      "derivation": "(a) Without realEstateMarketValues: financial net worth = 5,000,025 + 120,000,000 + 10,000,000 - 40,000,000 = 95,000,025 cents ($950,000.25); main-home purchasePrice ($450,000.00) is never substituted, so status = incomplete, netWorthUsd = unknown, knownNetWorthUsd = $950,000.25, unvaluedPropertyIds = [main-home], diagnostic = missing_real_estate_valuation. (b) With main-home = $500,000.00: netWorth = 95,000,025 + 50,000,000 = 145,000,025 cents ($1,450,000.25); rawNetWorthGapUsd = $1,450,000.25 - $1,000,000.00 = $450,000.25; recommendedCoverageUsd = ceil($1,450,000.25 / $1,000,000.00) * $1,000,000.00 = $2,000,000.00; recommendedGapUsd = $1,000,000.00; coverageRatioBps = roundHalfAwayFromZero(100,000,000 * 10,000, 145,000,025) = 6897 bps. (c) At umb-1 = $1,450,000.25: rawNetWorthGapUsd = $0.00, recommendedGapUsd = $549,999.75, coverageRatioBps = 10000. (d) At umb-1 = $2,000,000.00: rawNetWorthGapUsd = $0.00, recommendedGapUsd = $0.00, coverageRatioBps = roundHalfAwayFromZero(200,000,000 * 10,000, 145,000,025) = 13793 bps, diagnostics = [].",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "50000.25"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-r1",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "1200000.00"}},
+              "holdings": [
+                {"name": "Total Stock ETF", "symbol": "VTI", "value": {"currency": "USD", "amount": "1200000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "art-1",
+              "kind": "collectible",
+              "name": "Appraised Fine Art",
+              "valuationUsd": {"currency": "USD", "amount": "100000.00"},
+              "valuedAsOf": "2026-06-01"
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "mtg-1",
+            "date": "2022-01-15",
+            "principal": {"currency": "USD", "amount": "400000.00"}
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "main-home",
+              "name": "Main Residence",
+              "kind": "primary_residence",
+              "owner": "Alex",
+              "purchaseDate": "2022-01-15",
+              "primaryResidenceStartDate": "2022-01-15",
+              "primaryResidenceEndDate": "2026-06-15",
+              "purchasePrice": {"currency": "USD", "amount": "450000.00"},
+              "lenderLoanId": "mtg-1"
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "umb-1",
+              "kind": "umbrella",
+              "carrier": "Shield Mutual",
+              "policyNumber": "UMB-1001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "420.00"},
+              "renewalDate": "2027-01-01"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "assess-household-risk"],
+      "input": {
+        "asOf": "2026-06-15",
+        "realEstateMarketValues": {
+          "main-home": {"currency": "USD", "amount": "500000.00"}
+        },
+        "annualHouseholdIncomeUsd": {"currency": "USD", "amount": "180000.00"},
+        "excludeDiversifiedSymbols": ["VTI"],
+        "baselineMonthlySpendUsd": {"currency": "USD", "amount": "5000.00"}
+      },
+      "cases": [
+        {
+          "id": "unvalued-property-withholds-net-worth-insufficient-input",
+          "missing_input": "Active RealEstateProperty main-home omits realEstateMarketValues; assess-household-risk must withhold netWorthUsd as unknown with missing_real_estate_valuation and knownNetWorthUsd $950,000.25 instead of substituting purchasePrice $450,000.00.",
+          "omit": ["/realEstateMarketValues"],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/complete": false,
+            "/umbrella/status": "incomplete",
+            "/umbrella/netWorthUsd/status": "unknown",
+            "/umbrella/knownNetWorthUsd": {"currency": "USD", "amount": "950000.25"},
+            "/umbrella/umbrellaCoverageUsd": {"currency": "USD", "amount": "1000000.00"},
+            "/umbrella/portableUmbrellaCoverageUsd": {"currency": "USD", "amount": "1000000.00"},
+            "/umbrella/employerSponsoredUmbrellaCoverageUsd": {"currency": "USD", "amount": "0.00"},
+            "/umbrella/recommendedCoverageUsd/status": "unknown",
+            "/umbrella/rawNetWorthGapUsd/status": "unknown",
+            "/umbrella/recommendedGapUsd/status": "unknown",
+            "/umbrella/unvaluedPropertyIds": ["main-home"],
+            "/umbrella/diagnostics/0/domain": "umbrella",
+            "/umbrella/diagnostics/0/code": "missing_real_estate_valuation",
+            "/umbrella/diagnostics/0/subjectRef": "property:main-home"
+          },
+          "absent": [
+            "/umbrella/coverageRatioBps"
+          ]
+        },
+        {
+          "id": "valued-property-exact-gap-and-6897-bps",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/complete": true,
+            "/umbrella/status": "ready",
+            "/umbrella/netWorthUsd": {"status": "known", "value": {"currency": "USD", "amount": "1450000.25"}},
+            "/umbrella/knownNetWorthUsd": {"currency": "USD", "amount": "1450000.25"},
+            "/umbrella/umbrellaCoverageUsd": {"currency": "USD", "amount": "1000000.00"},
+            "/umbrella/recommendedCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "2000000.00"}},
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "450000.25"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}},
+            "/umbrella/coverageRatioBps": 6897,
+            "/umbrella/diagnostics": [
+              {
+                "domain": "umbrella",
+                "severity": "action",
+                "code": "umbrella_liability_gap"
+              }
+            ]
+          }
+        },
+        {
+          "id": "upgrade-umbrella-to-exact-net-worth-clears-raw-gap",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "umb-1",
+                  "kind": "umbrella",
+                  "carrier": "Shield Mutual",
+                  "policyNumber": "UMB-1001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1450000.25"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "550.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/umbrella/status": "ready",
+            "/umbrella/umbrellaCoverageUsd": {"currency": "USD", "amount": "1450000.25"},
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/recommendedCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "2000000.00"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "549999.75"}},
+            "/umbrella/coverageRatioBps": 10000,
+            "/umbrella/diagnostics": [
+              {
+                "domain": "umbrella",
+                "severity": "action",
+                "code": "umbrella_liability_gap"
+              }
+            ]
+          }
+        },
+        {
+          "id": "upgrade-umbrella-to-2m-clears-all-gaps",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "umb-1",
+                  "kind": "umbrella",
+                  "carrier": "Shield Mutual",
+                  "policyNumber": "UMB-1001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "2000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "680.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/umbrella/status": "ready",
+            "/umbrella/umbrellaCoverageUsd": {"currency": "USD", "amount": "2000000.00"},
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/recommendedCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "2000000.00"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/coverageRatioBps": 13793,
+            "/umbrella/diagnostics": []
+          }
+        },
+        {
+          "id": "live-carrier-umbrella-quote-unsupported",
+          "unsupported": "Live carrier excess-liability quoting, underlying auto/home retention verification, and underwriting binding APIs are outside PlanFi's local-first offline scope.",
+          "expected_behavior": "PlanFi computes exact-cent umbrella gaps against observed net worth and configurable step rules offline without contacting carrier quoting or underwriting endpoints."
+        }
+      ]
+    },
+    {
+      "id": "household-risk-life-expiry-and-portability",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 AssessHouseholdRisk term-life 24-month civil expiry, leap-day clamp, and employerSponsored portability (v1)",
+      "scope": "Verify ops assess-household-risk excludes expired term policies (< asOf), flags inclusive <= 24-month civil expiry boundaries (clearing at +1 day), clamps leap-day 2024-02-29 + 24m to 2026-02-28 (not 2026-03-01), distinguishes portable vs employerSponsored life coverage gaps, reports missing_household_income as insufficient_input, and separates unsupported actuarial life-table pricing.",
+      "authority": [
+        "PlanFi capability #775 AC-2/AC-4 (Case R-2) and Maintainer Addendum (employerSponsored portability)",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Annual household income $180,000.00 with default 10x income replacement multiple ($1,800,000.00 target) and default 24-month term expiry warning window. Policies on alex with 10000 bps primary beneficiary sam: term-port ($1,000,000.00, portable, termEndDate 2028-06-15), term-emp ($800,000.00, employerSponsored: true, annualPremium $0.00, termEndDate 2035-12-31), and term-exp ($500,000.00, termEndDate 2026-06-14).",
+      "units": "Exact integer cents formatted as decimal USD strings and civil Gregorian YYYY-MM-DD dates with month-end clamping.",
+      "derivation": "As of 2026-06-15: expiryCutoffDate = 2028-06-15 (731 days remaining because 2028 is a leap year). term-exp (2026-06-14 < 2026-06-15) is excluded from active coverage (expiredPolicyCount = 1). term-port (2028-06-15 <= 2028-06-15) is active and expiring_soon. portable = $1,000,000.00, employer = $800,000.00, total = $1,800,000.00; totalLifeCoverageGapUsd = $0.00, portableLifeCoverageGapUsd = $800,000.00 -> emits employer_dependent_life_coverage and term_life_expiring_soon. Moving term-port termEndDate to 2028-06-16 (732 days remaining) clears term_life_expiring_soon. Leap-day check on asOf 2024-02-29: addCalendarMonthsClamped(2024-02-29, 24) = 2026-02-28 (730 days); term-leap-in (2026-02-28) is expiring_soon while term-leap-out (2026-03-01, 731 days) is active.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "jordan", "kind": "person", "displayName": "Jordan Rivera"}
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2024-01-01",
+            "payload": {
+              "id": "term-port",
+              "kind": "term_life",
+              "carrier": "Acme Life",
+              "policyNumber": "TP-2001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "960.00"},
+              "renewalDate": "2026-01-01",
+              "termEndDate": "2028-06-15",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2024-01-01",
+            "payload": {
+              "id": "term-emp",
+              "kind": "term_life",
+              "carrier": "Employer Group Life",
+              "policyNumber": "TE-2002",
+              "employerSponsored": true,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "800000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "0.00"},
+              "renewalDate": "2026-01-01",
+              "termEndDate": "2035-12-31",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2024-01-01",
+            "payload": {
+              "id": "term-exp",
+              "kind": "term_life",
+              "carrier": "Legacy Life",
+              "policyNumber": "TX-2003",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "500000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "500.00"},
+              "renewalDate": "2025-06-14",
+              "termEndDate": "2026-06-14",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "assess-household-risk"],
+      "input": {
+        "asOf": "2026-06-15",
+        "netWorthOverrideUsd": {"currency": "USD", "amount": "0.00"},
+        "annualHouseholdIncomeUsd": {"currency": "USD", "amount": "180000.00"},
+        "liquidCashOverrideUsd": {"currency": "USD", "amount": "30000.00"},
+        "baselineMonthlySpendUsd": {"currency": "USD", "amount": "5000.00"}
+      },
+      "cases": [
+        {
+          "id": "boundary-24m-expiry-and-employer-dependent-gap",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/complete": true,
+            "/policySummary/activePolicyCount": 2,
+            "/policySummary/portablePolicyCount": 1,
+            "/policySummary/employerSponsoredPolicyCount": 1,
+            "/policySummary/expiredPolicyCount": 1,
+            "/lifeAndExpiry/status": "ready",
+            "/lifeAndExpiry/incomeSource": "explicit_household_income",
+            "/lifeAndExpiry/expiryCutoffDate": "2028-06-15",
+            "/lifeAndExpiry/portableLifeCoverageUsd": {"currency": "USD", "amount": "1000000.00"},
+            "/lifeAndExpiry/employerSponsoredLifeCoverageUsd": {"currency": "USD", "amount": "800000.00"},
+            "/lifeAndExpiry/totalLifeCoverageUsd": {"currency": "USD", "amount": "1800000.00"},
+            "/lifeAndExpiry/targetLifeCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "1800000.00"}},
+            "/lifeAndExpiry/totalLifeCoverageGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/lifeAndExpiry/portableLifeCoverageGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}},
+            "/lifeAndExpiry/termPolicies": [
+              {
+                "policyId": "term-exp",
+                "termEndDate": "2026-06-14",
+                "status": "expired",
+                "daysRemaining": -1
+              },
+              {
+                "policyId": "term-port",
+                "employerSponsored": false,
+                "termEndDate": "2028-06-15",
+                "status": "expiring_soon",
+                "daysRemaining": 731
+              },
+              {
+                "policyId": "term-emp",
+                "employerSponsored": true,
+                "termEndDate": "2035-12-31",
+                "status": "active"
+              }
+            ],
+            "/lifeAndExpiry/diagnostics": [
+              {
+                "domain": "life",
+                "severity": "warning",
+                "code": "employer_dependent_life_coverage"
+              },
+              {
+                "domain": "life",
+                "severity": "action",
+                "code": "term_life_expiring_soon",
+                "subjectRef": "policy:term-port"
+              }
+            ]
+          }
+        },
+        {
+          "id": "boundary-24m-plus-one-day-clears-expiry-warning",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-2001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "960.00"},
+                  "renewalDate": "2026-01-01",
+                  "termEndDate": "2028-06-16",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/lifeAndExpiry/status": "ready",
+            "/lifeAndExpiry/expiryCutoffDate": "2028-06-15",
+            "/lifeAndExpiry/termPolicies/1/policyId": "term-port",
+            "/lifeAndExpiry/termPolicies/1/termEndDate": "2028-06-16",
+            "/lifeAndExpiry/termPolicies/1/status": "active",
+            "/lifeAndExpiry/termPolicies/1/daysRemaining": 732,
+            "/lifeAndExpiry/diagnostics": [
+              {
+                "domain": "life",
+                "severity": "warning",
+                "code": "employer_dependent_life_coverage"
+              }
+            ]
+          }
+        },
+        {
+          "id": "leap-day-civil-clamp-2024-02-29-inclusive-vs-march-1",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2024-01-01",
+                "payload": {
+                  "id": "term-leap-in",
+                  "kind": "term_life",
+                  "carrier": "Leap Mutual",
+                  "policyNumber": "LP-2026-0228",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "600.00"},
+                  "renewalDate": "2024-01-01",
+                  "termEndDate": "2026-02-28",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2024-01-01",
+                "payload": {
+                  "id": "term-leap-out",
+                  "kind": "term_life",
+                  "carrier": "Leap Mutual",
+                  "policyNumber": "LP-2026-0301",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "600.00"},
+                  "renewalDate": "2024-01-01",
+                  "termEndDate": "2026-03-01",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2024-02-29"
+          },
+          "expected": {
+            "/asOf": "2024-02-29",
+            "/complete": true,
+            "/lifeAndExpiry/status": "ready",
+            "/lifeAndExpiry/expiryCutoffDate": "2026-02-28",
+            "/lifeAndExpiry/termPolicies/0/policyId": "term-leap-in",
+            "/lifeAndExpiry/termPolicies/0/termEndDate": "2026-02-28",
+            "/lifeAndExpiry/termPolicies/0/status": "expiring_soon",
+            "/lifeAndExpiry/termPolicies/0/daysRemaining": 730,
+            "/lifeAndExpiry/termPolicies/1/policyId": "term-leap-out",
+            "/lifeAndExpiry/termPolicies/1/termEndDate": "2026-03-01",
+            "/lifeAndExpiry/termPolicies/1/status": "active",
+            "/lifeAndExpiry/termPolicies/1/daysRemaining": 731,
+            "/lifeAndExpiry/diagnostics": [
+              {
+                "domain": "life",
+                "severity": "action",
+                "code": "term_life_expiring_soon",
+                "subjectRef": "policy:term-leap-in"
+              }
+            ]
+          }
+        },
+        {
+          "id": "missing-household-income-insufficient-input",
+          "missing_input": "Omitting annualHouseholdIncomeUsd, insuredAnnualIncomes, targetLifeCoverageUsd, and recurring Budget income leaves lifeAndExpiry in status insufficient_input with diagnostic missing_household_income rather than fabricating a $0 target.",
+          "omit": ["/annualHouseholdIncomeUsd"],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/lifeAndExpiry/status": "insufficient_input",
+            "/lifeAndExpiry/incomeSource": "missing",
+            "/lifeAndExpiry/annualIncomeUsd/status": "unknown",
+            "/lifeAndExpiry/targetLifeCoverageUsd/status": "unknown",
+            "/lifeAndExpiry/diagnostics/0/code": "missing_household_income"
+          }
+        },
+        {
+          "id": "actuarial-life-table-pricing-unsupported",
+          "unsupported": "Actuarial mortality tables, medical underwriting classes, and live term-life carrier premium quotes are outside PlanFi's deterministic planning scope.",
+          "expected_behavior": "PlanFi evaluates deterministic civil expiry windows and configurable income-replacement coverage gaps without estimating medical underwriting rates."
+        }
+      ]
+    },
+    {
+      "id": "household-risk-policy-validation",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 InsurancePolicy exact-10000-bps beneficiary and offline secret-material write guards (v1)",
+      "scope": "Verify ops save-insurance-policy fails closed with invalid_input and RFC 6901 JSON Pointer errors when beneficiary primary shares sum to 9999 or 10001 bps or when policyNumber embeds a 12-word English BIP-39 mnemonic phrase.",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 (Case R-2 write guards) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Active C1 person entities alex and sam exist. Attempted writes violate exact 10000-bps beneficiary totals (9999 and 10001) or embed a synthetic BIP-39 phrase in policyNumber.",
+      "units": "Integer basis points summing strictly to 10000 per populated tier and RFC 6901 JSON error pointers.",
+      "derivation": "9999 != 10000 and 10001 != 10000 must fail closed at /payload/beneficiaries/primary; BIP-39 phrase in policyNumber must fail closed at /payload/policyNumber via the offline secret-material guard.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+          }
+        }
+      ],
+      "command": ["ops", "save-insurance-policy"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "id": "bad-policy",
+          "kind": "term_life",
+          "carrier": "Acme Life",
+          "policyNumber": "TP-9001",
+          "employerSponsored": false,
+          "insuredEntityId": "alex",
+          "ownerEntityId": "alex",
+          "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+          "deductible": {"currency": "USD", "amount": "0.00"},
+          "annualPremium": {"currency": "USD", "amount": "960.00"},
+          "renewalDate": "2026-06-01",
+          "termEndDate": "2036-06-01",
+          "beneficiaries": {
+            "primary": [{"entityId": "sam", "bps": 10000}]
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "beneficiary-bps-9999-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/beneficiaries/primary/0/bps": 9999
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/beneficiaries/primary"
+          }
+        },
+        {
+          "id": "beneficiary-bps-10001-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/beneficiaries/primary": [
+              {"entityId": "alex", "bps": 4001},
+              {"entityId": "sam", "bps": 6000}
+            ]
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/beneficiaries/primary"
+          }
+        },
+        {
+          "id": "secret-bip39-in-policy-number-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/policyNumber": "abandon ability able about above absent absorb abstract absurd abuse access accident"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/policyNumber"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-concentration",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 AssessHouseholdRisk single-stock and employer-equity concentration bps with anti-double-count (v1)",
+      "scope": "Verify ops assess-household-risk combines brokerage holdings with unsettled unvested RSUs and in-the-money ISO intrinsic spread while excluding vested RSUs (zero double-counting), valuing underwater ISOs at observable $0.00, respecting excludeDiversifiedSymbols, enforcing strict > 1-bp threshold boundaries (1000 bps clean vs 1001 bps breach), and marking missing equity grant quotes as incomplete (missing_equity_grant_quote) rather than $0.00.",
+      "authority": [
+        "PlanFi capability #775 AC-2/AC-4 (Case R-3) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Main scenario on asOf 2026-06-15: taxable brokerage $800,000.00 (ACME $100,000.00, VTI $700,000.00), EquityGrant acme-rsu (1,000 vested 2025-06-01 + 1,000 unvested 2027-06-01), acme-iso (1,000 shs @ $80.00 strike), acme-iso-uw (500 shs @ $250.00 strike), ACME quote $150.00, excludeDiversifiedSymbols = [VTI], default thresholds 1000 bps single-stock and 1500 bps employer-equity. Adjacent 1-bp test uses a $100,000.00 brokerage with ACME $10,000.00 vs $10,005.00.",
+      "units": "Exact integer cents formatted as decimal USD strings, exact ShareQuantity strings, and exact integer basis points via big.Int roundHalfAwayFromZero.",
+      "derivation": "Main R-3: vested 1,000 RSU shares excluded (settledGrantSharesExcluded = 1000). Unvested RSU = 1,000 * $150.00 = $150,000.00; ITM ISO = 1,000 * ($150.00 - $80.00) = $70,000.00; underwater ISO = 500 * max(0, $150.00 - $250.00) = $0.00; totalEmployerGrantExposureUsd = $220,000.00. ACME combined = $100,000.00 + $220,000.00 = $320,000.00; denominator = $800,000.00 + $220,000.00 = $1,020,000.00. ACME bps = roundHalfAwayFromZero(32,000,000 * 10,000, 102,000,000) = 3137 bps (breaches 1000 & 1500 bps); VTI bps = roundHalfAwayFromZero(70,000,000 * 10,000, 102,000,000) = 6863 bps (isDiversified: true, clean; 3137 + 6863 = 10000). Adjacent 1-bp boundary: $10,000.00 / $100,000.00 = 1000 bps (not > 1000, clean); $10,005.00 / $100,000.00 = roundHalfAwayFromZero(1,000,500 * 10,000, 10,000,000) = 1001 bps (> 1000, breach). Missing ACME quote leaves concentration incomplete with missing_equity_grant_quote.",
+      "command": ["ops", "assess-household-risk"],
+      "input": {
+        "asOf": "2026-06-15",
+        "excludeDiversifiedSymbols": ["VTI"],
+        "annualHouseholdIncomeUsd": {"currency": "USD", "amount": "180000.00"},
+        "liquidCashOverrideUsd": {"currency": "USD", "amount": "30000.00"},
+        "baselineMonthlySpendUsd": {"currency": "USD", "amount": "5000.00"}
+      },
+      "cases": [
+        {
+          "id": "brokerage-plus-unsettled-grants-3137-bps-no-double-count",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-main",
+                  "name": "Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "100000.00"}},
+                    {"name": "Vanguard Total Stock", "symbol": "VTI", "value": {"currency": "USD", "amount": "700000.00"}}
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-equity-grant",
+              "input": {
+                "grant": {
+                  "id": "acme-rsu",
+                  "kind": "rsu",
+                  "symbol": "ACME",
+                  "owner": "Alex",
+                  "employer": "Acme Corp",
+                  "grantDate": "2024-06-01",
+                  "totalShares": 2000,
+                  "vestingSchedule": [
+                    {"id": "tr-1", "vestDate": "2025-06-01", "shares": 1000},
+                    {"id": "tr-2", "vestDate": "2027-06-01", "shares": 1000}
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-equity-grant",
+              "input": {
+                "grant": {
+                  "id": "acme-iso",
+                  "kind": "iso",
+                  "symbol": "ACME",
+                  "owner": "Alex",
+                  "employer": "Acme Corp",
+                  "grantDate": "2024-06-01",
+                  "totalShares": 1000,
+                  "strikePrice": {"currency": "USD", "amount": "80.00"},
+                  "expirationDate": "2034-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-equity-grant",
+              "input": {
+                "grant": {
+                  "id": "acme-iso-uw",
+                  "kind": "iso",
+                  "symbol": "ACME",
+                  "owner": "Alex",
+                  "employer": "Acme Corp",
+                  "grantDate": "2025-01-15",
+                  "totalShares": 500,
+                  "strikePrice": {"currency": "USD", "amount": "250.00"},
+                  "expirationDate": "2035-01-15"
+                }
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "ACME",
+                    "price": {"currency": "USD", "amount": "150.00"},
+                    "asOf": "2026-06-15T20:00:00Z",
+                    "source": "synthetic"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/concentration/status": "ready",
+            "/concentration/singleStockThresholdBps": 1000,
+            "/concentration/employerEquityThresholdBps": 1500,
+            "/concentration/totalBrokerageAssetsUsd": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}},
+            "/concentration/totalEmployerGrantExposureUsd": {"status": "known", "value": {"currency": "USD", "amount": "220000.00"}},
+            "/concentration/totalPortfolioDenominatorUsd": {"status": "known", "value": {"currency": "USD", "amount": "1020000.00"}},
+            "/concentration/totalEmployerEquityUsd": {"status": "known", "value": {"currency": "USD", "amount": "320000.00"}},
+            "/concentration/employerEquityConcentrationBps": 3137,
+            "/concentration/breachesEmployerEquityThreshold": true,
+            "/concentration/settledGrantSharesExcluded": 1000,
+            "/concentration/positions": [
+              {
+                "symbol": "VTI",
+                "brokerageValueUsd": {"currency": "USD", "amount": "700000.00"},
+                "grantValueUsd": {"currency": "USD", "amount": "0.00"},
+                "combinedValueUsd": {"currency": "USD", "amount": "700000.00"},
+                "concentrationBps": 6863,
+                "isEmployerEquity": false,
+                "isDiversified": true,
+                "breachesSingleStockThreshold": false
+              },
+              {
+                "symbol": "ACME",
+                "brokerageValueUsd": {"currency": "USD", "amount": "100000.00"},
+                "grantValueUsd": {"currency": "USD", "amount": "220000.00"},
+                "combinedValueUsd": {"currency": "USD", "amount": "320000.00"},
+                "concentrationBps": 3137,
+                "isEmployerEquity": true,
+                "isDiversified": false,
+                "breachesSingleStockThreshold": true
+              }
+            ],
+            "/concentration/diagnostics": [
+              {
+                "domain": "concentration",
+                "severity": "action",
+                "code": "employer_equity_concentration_breach"
+              },
+              {
+                "domain": "concentration",
+                "severity": "action",
+                "code": "single_stock_concentration_breach",
+                "subjectRef": "symbol:ACME"
+              }
+            ]
+          }
+        },
+        {
+          "id": "adjacent-1bp-boundary-exact-1000-bps-clean",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-edge",
+                  "name": "Edge Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "10000.00"}},
+                    {"name": "Vanguard Total Stock", "symbol": "VTI", "value": {"currency": "USD", "amount": "90000.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/concentration/status": "ready",
+            "/concentration/positions/1/symbol": "ACME",
+            "/concentration/positions/1/concentrationBps": 1000,
+            "/concentration/positions/1/breachesSingleStockThreshold": false,
+            "/concentration/diagnostics": []
+          }
+        },
+        {
+          "id": "adjacent-1bp-boundary-1001-bps-breach",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-edge",
+                  "name": "Edge Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "10005.00"}},
+                    {"name": "Vanguard Total Stock", "symbol": "VTI", "value": {"currency": "USD", "amount": "89995.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/concentration/status": "ready",
+            "/concentration/positions/1/symbol": "ACME",
+            "/concentration/positions/1/concentrationBps": 1001,
+            "/concentration/positions/1/breachesSingleStockThreshold": true,
+            "/concentration/diagnostics": [
+              {
+                "domain": "concentration",
+                "severity": "action",
+                "code": "single_stock_concentration_breach",
+                "subjectRef": "symbol:ACME"
+              }
+            ]
+          }
+        },
+        {
+          "id": "missing-equity-grant-quote-incomplete-insufficient-input",
+          "missing_input": "Saved EquityGrant acme-rsu lacks a quote or symbolPrices entry for ACME as of 2026-06-15; concentration reports status incomplete with missing_equity_grant_quote and unknown totalEmployerGrantExposureUsd instead of valuing unvested grants at $0.00.",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-main",
+                  "name": "Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "100000.00"}},
+                    {"name": "Vanguard Total Stock", "symbol": "VTI", "value": {"currency": "USD", "amount": "700000.00"}}
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-equity-grant",
+              "input": {
+                "grant": {
+                  "id": "acme-rsu",
+                  "kind": "rsu",
+                  "symbol": "ACME",
+                  "owner": "Alex",
+                  "employer": "Acme Corp",
+                  "grantDate": "2024-06-01",
+                  "totalShares": 2000,
+                  "vestingSchedule": [
+                    {"id": "tr-1", "vestDate": "2025-06-01", "shares": 1000},
+                    {"id": "tr-2", "vestDate": "2027-06-01", "shares": 1000}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/concentration/status": "incomplete",
+            "/concentration/missingQuoteSymbols": ["ACME"],
+            "/concentration/totalEmployerGrantExposureUsd/status": "unknown",
+            "/concentration/totalPortfolioDenominatorUsd/status": "unknown",
+            "/concentration/diagnostics/0/domain": "concentration",
+            "/concentration/diagnostics/0/code": "missing_equity_grant_quote",
+            "/concentration/diagnostics/0/subjectRef": "symbol:ACME"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-job-loss-runway",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 AssessHouseholdRisk job-loss emergency runway 1-cent boundary, linked-premium no-double-count, and lapsed employer policies (v1)",
+      "scope": "Verify ops assess-household-risk computes baseline and reduced-discretionary monthly burn via sum-then-divide without double-counting linked InsurancePolicy.annualPremium, excludes volatile brokerage assets from liquid deposit cash, enforces the exact 1-cent shortfall boundary ($29,999.99 vs $30,000.00 even when rounded hundredths == 600), keeps explicit $0.00 cash distinct from omitted cash (missing_liquid_cash), and lists active employerSponsored policies that lapse on job loss.",
+      "authority": [
+        "PlanFi capability #775 AC-2/AC-4 (Case R-4) and Maintainer Addendum (employerSponsored)",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Recurring Budget expenses active as of 2026-06-15: housing $3,000.00/mo, groceries $800.00/mo, term-prem $2,400.00/yr (linked via linkedExpenseId on term-port), dining $600.00/mo (category dining), travel $1,200.00/qtr (category travel). Volatile brokerage $500,000.00 (excluded from liquid cash). Discretionary categories [dining, travel] with default 10000 bps (100%) cut and targetRunwayMonths = 6. Active employer-sponsored policies: term-emp ($800,000.00 life), ltd-emp ($96,000.00/yr disability); expired term-exp-emp (2026-06-14) excluded.",
+      "units": "Exact integer cents formatted as decimal USD strings, integer full months, rounded hundredths of months, and strict exact-cent meetsTarget booleans.",
+      "derivation": "Baseline annualized = 300,000*12 + 80,000*12 + 240,000*1 + 60,000*12 + 120,000*4 = 6,000,000 cents ($60,000.00; term-prem counted ONCE) -> $5,000.00/mo (6m target = $30,000.00). Reduced annualized (cutting dining $7,200 + travel $4,800 = $12,000) = $48,000.00 -> $4,000.00/mo (6m target = $24,000.00). (a) $29,999.99: baselineFullMonths = 5, baselineRunwayMonthsHundredths = roundHalfAwayFromZero(2,999,999*100, 500,000) = 600, baselineShortfallUsd = $0.01, meetsBaselineTarget = false; reducedFullMonths = 7, reducedRunwayMonthsHundredths = 750, reducedShortfallUsd = $0.00, meetsReducedTarget = true. (b) $30,000.00: baselineFullMonths = 6, baselineShortfallUsd = $0.00, meetsBaselineTarget = true. (c) $0.00: known zero cash, 0 months, $30,000.00 baseline shortfall, $24,000.00 reduced shortfall. (d) Omitted cash: insufficient_input with missing_liquid_cash.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "jordan", "kind": "person", "displayName": "Jordan Rivera"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "housing", "name": "Housing", "kind": "expense", "amount": {"currency": "USD", "amount": "3000.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "groceries", "name": "Groceries", "kind": "expense", "amount": {"currency": "USD", "amount": "800.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "term-prem", "name": "Term Life Premium", "kind": "expense", "amount": {"currency": "USD", "amount": "2400.00"}, "frequency": "annual", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "dining", "name": "Dining", "kind": "expense", "category": "dining", "amount": {"currency": "USD", "amount": "600.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "travel", "name": "Travel", "kind": "expense", "category": "travel", "amount": {"currency": "USD", "amount": "1200.00"}, "frequency": "quarterly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "salary", "name": "Salary", "kind": "income", "amount": {"currency": "USD", "amount": "15000.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-r4",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "500000.00"}},
+              "holdings": [
+                {"name": "Total Stock ETF", "symbol": "VTI", "value": {"currency": "USD", "amount": "500000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2025-01-01",
+            "payload": {
+              "id": "term-port",
+              "kind": "term_life",
+              "carrier": "Acme Life",
+              "policyNumber": "TP-4001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "linkedExpenseId": "term-prem",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "2400.00"},
+              "renewalDate": "2026-01-01",
+              "termEndDate": "2035-12-31",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2025-01-01",
+            "payload": {
+              "id": "term-emp",
+              "kind": "term_life",
+              "carrier": "Employer Group Life",
+              "policyNumber": "GE-4002",
+              "employerSponsored": true,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "800000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "0.00"},
+              "renewalDate": "2026-01-01",
+              "termEndDate": "2035-12-31",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2025-01-01",
+            "payload": {
+              "id": "ltd-emp",
+              "kind": "disability",
+              "carrier": "Employer Group LTD",
+              "policyNumber": "LD-4003",
+              "employerSponsored": true,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "96000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "0.00"},
+              "renewalDate": "2026-01-01"
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2025-01-01",
+            "payload": {
+              "id": "term-exp-emp",
+              "kind": "term_life",
+              "carrier": "Expired Group Life",
+              "policyNumber": "EX-4004",
+              "employerSponsored": true,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "500000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "0.00"},
+              "renewalDate": "2025-06-14",
+              "termEndDate": "2026-06-14",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "assess-household-risk"],
+      "input": {
+        "asOf": "2026-06-15",
+        "excludeDiversifiedSymbols": ["VTI"],
+        "discretionaryCategories": ["dining", "travel"],
+        "targetRunwayMonths": 6
+      },
+      "cases": [
+        {
+          "id": "one-cent-shortfall-29999-99-fails-baseline-passes-reduced",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "29999.99"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/policySummary/linkedAnnualPremiumUsd": {"currency": "USD", "amount": "2400.00"},
+            "/policySummary/unlinkedPortableAnnualPremiumUsd": {"currency": "USD", "amount": "0.00"},
+            "/jobLossRunway/status": "ready",
+            "/jobLossRunway/targetRunwayMonths": 6,
+            "/jobLossRunway/liquidCashUsd": {"status": "known", "value": {"currency": "USD", "amount": "29999.99"}},
+            "/jobLossRunway/baselineMonthlySpendUsd": {"status": "known", "value": {"currency": "USD", "amount": "5000.00"}},
+            "/jobLossRunway/reducedMonthlySpendUsd": {"status": "known", "value": {"currency": "USD", "amount": "4000.00"}},
+            "/jobLossRunway/reductionBasis": "discretionary_categories",
+            "/jobLossRunway/baselineFullMonths": 5,
+            "/jobLossRunway/baselineRunwayMonthsHundredths": 600,
+            "/jobLossRunway/targetBaselineFundUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/jobLossRunway/baselineShortfallUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.01"}},
+            "/jobLossRunway/meetsBaselineTarget": false,
+            "/jobLossRunway/reducedFullMonths": 7,
+            "/jobLossRunway/reducedRunwayMonthsHundredths": 750,
+            "/jobLossRunway/targetReducedFundUsd": {"status": "known", "value": {"currency": "USD", "amount": "24000.00"}},
+            "/jobLossRunway/reducedShortfallUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/jobLossRunway/meetsReducedTarget": true,
+            "/jobLossRunway/lapsedEmployerSponsoredPolicies": [
+              {"policyId": "ltd-emp", "kind": "disability", "coverageAmountUsd": {"currency": "USD", "amount": "96000.00"}},
+              {"policyId": "term-emp", "kind": "term_life", "coverageAmountUsd": {"currency": "USD", "amount": "800000.00"}}
+            ],
+            "/jobLossRunway/lapsedEmployerLifeCoverageUsd": {"currency": "USD", "amount": "800000.00"},
+            "/jobLossRunway/lapsedEmployerDisabilityAnnualBenefitUsd": {"currency": "USD", "amount": "96000.00"},
+            "/jobLossRunway/diagnostics": [
+              {
+                "domain": "runway",
+                "severity": "action",
+                "code": "emergency_runway_shortfall"
+              }
+            ]
+          }
+        },
+        {
+          "id": "exact-target-30000-00-clears-shortfall",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "30000.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/jobLossRunway/status": "ready",
+            "/jobLossRunway/liquidCashUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/jobLossRunway/baselineFullMonths": 6,
+            "/jobLossRunway/baselineRunwayMonthsHundredths": 600,
+            "/jobLossRunway/baselineShortfallUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/jobLossRunway/meetsBaselineTarget": true,
+            "/jobLossRunway/diagnostics": []
+          }
+        },
+        {
+          "id": "observable-zero-cash-reports-zero-months-and-full-shortfall",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/jobLossRunway/status": "ready",
+            "/jobLossRunway/liquidCashUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/jobLossRunway/baselineFullMonths": 0,
+            "/jobLossRunway/baselineRunwayMonthsHundredths": 0,
+            "/jobLossRunway/baselineShortfallUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/jobLossRunway/meetsBaselineTarget": false,
+            "/jobLossRunway/reducedFullMonths": 0,
+            "/jobLossRunway/reducedRunwayMonthsHundredths": 0,
+            "/jobLossRunway/reducedShortfallUsd": {"status": "known", "value": {"currency": "USD", "amount": "24000.00"}},
+            "/jobLossRunway/meetsReducedTarget": false
+          }
+        },
+        {
+          "id": "omitted-cash-insufficient-input",
+          "missing_input": "Without opening deposit cash or liquidCashOverrideUsd (even when a $500,000.00 volatile brokerage account exists), jobLossRunway reports status insufficient_input with missing_liquid_cash and unknown liquidCashUsd rather than counting brokerage balances or coercing cash to $0.00.",
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/jobLossRunway/status": "insufficient_input",
+            "/jobLossRunway/liquidCashUsd/status": "unknown",
+            "/jobLossRunway/diagnostics/0/domain": "runway",
+            "/jobLossRunway/diagnostics/0/code": "missing_liquid_cash"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-zero-delta-budget",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 InsurancePolicy zero-cent replay delta on BudgetMonth (v1)",
+      "scope": "Verify saving, updating, and archiving an InsurancePolicy with linkedExpenseId and annualPremium produces an exact $0.00 (0-cent) delta on ops budget-month.",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 (Case R-5) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Opening cash $1,000.07 on 2026-05-01 and annual recurring expense term-prem $200.00 starting 2026-06-01. InsurancePolicy term-port links linkedExpenseId term-prem with annualPremium $2,400.00, is updated to $2,600.00, then archived.",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Opening cash in 2026-06 is $1,000.07; term-prem posts -$200.00 -> closing cash $800.07. Saving, updating, and archiving term-port never posts to Budget -> exact $0.00 (0-cent) delta.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "1000.07"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "term-prem", "name": "Term Life Premium", "kind": "expense", "amount": {"currency": "USD", "amount": "200.00"}, "frequency": "annual", "startDate": "2026-06-01"}
+          }
+        }
+      ],
+      "command": ["ops", "budget-month"],
+      "input": {
+        "month": "2026-06"
+      },
+      "cases": [
+        {
+          "id": "control-before-insurance-policy",
+          "changes": {},
+          "expected": {
+            "/month": "2026-06",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/expenses": {"currency": "USD", "amount": "200.00"},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}}
+          }
+        },
+        {
+          "id": "after-save-edit-archive-linked-policy-zero-delta",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-5001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "linkedExpenseId": "term-prem",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2026-06-01",
+                  "termEndDate": "2036-06-01"
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-5001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "linkedExpenseId": "term-prem",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2600.00"},
+                  "renewalDate": "2026-06-01",
+                  "termEndDate": "2036-06-01"
+                }
+              }
+            },
+            {
+              "operation": "archive-insurance-policy",
+              "input": {
+                "id": "term-port",
+                "effectiveAt": "2026-06-03",
+                "expectedRevision": "2"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-06",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/expenses": {"currency": "USD", "amount": "200.00"},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-zero-delta-calendar",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 InsurancePolicy zero-cent replay delta on CashCalendar (v1)",
+      "scope": "Verify saving, updating, and archiving an InsurancePolicy produces an exact $0.00 (0-cent) delta on ops budget-calendar.",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 (Case R-5) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Opening cash $1,000.07 on 2026-05-01 and annual recurring expense term-prem $200.00 on 2026-06-01 with reserveFloor $500.00.",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "On 2026-06-01, closing cash drops from $1,000.07 to $800.07 and remains $800.07 through 2026-06-30 with zero reserve breaches before and after InsurancePolicy save/edit/archive.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "1000.07"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "term-prem", "name": "Term Life Premium", "kind": "expense", "amount": {"currency": "USD", "amount": "200.00"}, "frequency": "annual", "startDate": "2026-06-01"}
+          }
+        }
+      ],
+      "command": ["ops", "budget-calendar"],
+      "input": {
+        "month": "2026-06",
+        "reserveFloor": {"currency": "USD", "amount": "500.00"}
+      },
+      "cases": [
+        {
+          "id": "control-before-insurance-policy",
+          "changes": {},
+          "expected": {
+            "/days/0/date": "2026-06-01",
+            "/days/0/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}},
+            "/days/29/date": "2026-06-30",
+            "/days/29/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}}
+          }
+        },
+        {
+          "id": "after-save-edit-archive-linked-policy-zero-delta",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-5001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "linkedExpenseId": "term-prem",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2026-06-01",
+                  "termEndDate": "2036-06-01"
+                }
+              }
+            },
+            {
+              "operation": "archive-insurance-policy",
+              "input": {
+                "id": "term-port",
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/days/0/date": "2026-06-01",
+            "/days/0/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}},
+            "/days/29/date": "2026-06-30",
+            "/days/29/closing": {"status": "known", "value": {"currency": "USD", "amount": "800.07"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-zero-delta-forecast-and-review",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 InsurancePolicy zero-cent replay delta on SavedForecast and Review (v1)",
+      "scope": "Verify saving, editing, and archiving an InsurancePolicy produces an exact $0.00 (0-cent) delta on ops saved-forecast and ops review.",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 (Case R-5) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Saved scenario base uses the canonical sample Invest plan ($25,000.00 stocks + $5,000.00 cash = $30,000.00 opening net worth, month 12 closing net worth $36,187.26).",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Sample scenario opens at $30,000.00 (month 0) and closes month 12 at $36,187.26. Saving, updating, and archiving an InsurancePolicy produces 0-cent change across all projected rows.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "base",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {"currency": "USD", "amount": "36000.00"},
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {"currency": "USD", "amount": "25000.00"},
+                "monthlyContribution": {"currency": "USD", "amount": "300.00"},
+                "annualAppreciationRate": 0.05
+              },
+              "cash": {
+                "initialValue": {"currency": "USD", "amount": "5000.00"},
+                "monthlyContribution": {"currency": "USD", "amount": "100.00"},
+                "annualAppreciationRate": 0.01
+              }
+            }
+          }
+        }
+      ],
+      "command": ["ops", "saved-forecast"],
+      "input": {
+        "scenario": "base",
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "control-saved-forecast-before-insurance-policy",
+          "changes": {},
+          "expected": {
+            "/0/month": 0,
+            "/0/netWorth": {"currency": "USD", "amount": "30000.00"},
+            "/12/month": 12,
+            "/12/netWorth": {"currency": "USD", "amount": "36187.26"}
+          }
+        },
+        {
+          "id": "saved-forecast-after-save-edit-archive-policy-zero-delta",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-5002",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2026-06-01",
+                  "termEndDate": "2036-06-01"
+                }
+              }
+            },
+            {
+              "operation": "archive-insurance-policy",
+              "input": {
+                "id": "term-port",
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/0/month": 0,
+            "/0/netWorth": {"currency": "USD", "amount": "30000.00"},
+            "/12/month": 12,
+            "/12/netWorth": {"currency": "USD", "amount": "36187.26"}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-zero-delta-review",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 InsurancePolicy zero-cent replay delta on Review (v1)",
+      "scope": "Verify saving and archiving an InsurancePolicy produces an exact $0.00 (0-cent) delta on ops review.",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 (Case R-5) and slice #863",
+        "docs/operations.md#insurance-and-risk-management"
+      ],
+      "assumptions": "Saved scenario base with $25,000.00 stocks and $5,000.00 cash reviewed as of 2026-06-15.",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Review as of 2026-06-15 reports netWorth = $30,000.00, liquidNetWorth = $30,000.00, cash = $5,000.00, stocks = $25,000.00 identically before and after InsurancePolicy writes.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "base",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {"currency": "USD", "amount": "36000.00"},
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {"currency": "USD", "amount": "25000.00"},
+                "monthlyContribution": {"currency": "USD", "amount": "300.00"},
+                "annualAppreciationRate": 0.05
+              },
+              "cash": {
+                "initialValue": {"currency": "USD", "amount": "5000.00"},
+                "monthlyContribution": {"currency": "USD", "amount": "100.00"},
+                "annualAppreciationRate": 0.01
+              }
+            }
+          }
+        }
+      ],
+      "command": ["ops", "review"],
+      "input": {
+        "scenario": "base",
+        "asOf": "2026-06-15"
+      },
+      "cases": [
+        {
+          "id": "control-review-before-insurance-policy",
+          "changes": {},
+          "expected": {
+            "/scenario": "base",
+            "/asOf": "2026-06-15",
+            "/netWorth": {"currency": "USD", "amount": "30000.00"},
+            "/liquidNetWorth": {"currency": "USD", "amount": "30000.00"},
+            "/cash": {"currency": "USD", "amount": "5000.00"},
+            "/stocks": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "id": "review-after-save-and-archive-policy-zero-delta",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-5003",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2026-06-01",
+                  "termEndDate": "2036-06-01"
+                }
+              }
+            },
+            {
+              "operation": "archive-insurance-policy",
+              "input": {
+                "id": "term-port",
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/scenario": "base",
+            "/asOf": "2026-06-15",
+            "/netWorth": {"currency": "USD", "amount": "30000.00"},
+            "/liquidNetWorth": {"currency": "USD", "amount": "30000.00"},
+            "/cash": {"currency": "USD", "amount": "5000.00"},
+            "/stocks": {"currency": "USD", "amount": "25000.00"}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-ownership-native-policy",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 native policy:<id> ownership audit parity (v1)",
+      "scope": "Verify active InsurancePolicy records are audited natively as policy:<id> targets in ops audit-ownership (emitting missing_ownership_edge until a verified 10000-bps OwnershipEdge is saved, passing cleanly when verified, and emitting unresolved_asset when archived while an edge remains active).",
+      "authority": [
+        "PlanFi capability #775 AC-1/AC-4 and slice #863",
+        "docs/operations.md#ownership-and-estate"
+      ],
+      "assumptions": "Entities alex and sam exist; active term-life policy term-port is saved, covered by a verified OwnershipEdge for policy:term-port with 10000 bps owner entity:alex and 10000 bps primary beneficiary entity:sam, and then archived.",
+      "units": "Canonical AssetRef strings and exact 10000-bps shares.",
+      "derivation": "Uncovered active policy:term-port -> assetsReviewed = 1, complete = false, finding missing_ownership_edge. Verified edge -> assetsReviewed = 1, complete = true, findings = []. Archiving policy:term-port while edge remains active -> complete = false, finding unresolved_asset.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "jordan", "kind": "person", "displayName": "Jordan Rivera"}
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "term-port",
+              "kind": "term_life",
+              "carrier": "Acme Life",
+              "policyNumber": "TP-5004",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "960.00"},
+              "renewalDate": "2026-01-01",
+              "termEndDate": "2036-01-01",
+              "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-ownership"],
+      "input": {},
+      "cases": [
+        {
+          "id": "active-policy-missing-edge-insufficient-input",
+          "missing_input": "Active InsurancePolicy term-port has no OwnershipEdge; audit-ownership surfaces missing_ownership_edge for policy:term-port and sets complete: false.",
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 1,
+            "/findings": [
+              {
+                "ref": "policy:term-port",
+                "code": "missing_ownership_edge"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active-policy-verified-edge-complete",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-01-02",
+                "payload": {
+                  "assetRef": "policy:term-port",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:sam", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:jordan", "bps": 10000}]
+                  },
+                  "fundingStatus": "intentionally_outside",
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-01-02"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 1,
+            "/findings": []
+          }
+        },
+        {
+          "id": "archived-policy-with-active-edge-unresolved-asset",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-01-02",
+                "payload": {
+                  "assetRef": "policy:term-port",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {
+                    "applicability": "designated",
+                    "primary": [{"entityRef": "entity:sam", "bps": 10000}],
+                    "contingent": [{"entityRef": "entity:jordan", "bps": 10000}]
+                  },
+                  "fundingStatus": "intentionally_outside",
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-01-02"
+                }
+              }
+            },
+            {
+              "operation": "archive-insurance-policy",
+              "input": {
+                "id": "term-port",
+                "effectiveAt": "2026-06-01",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 1,
+            "/findings/0/ref": "policy:term-port",
+            "/findings/0/code": "unresolved_asset"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-risk-opportunity-brief",
+      "kind": "household_policy",
+      "edition": "PlanFi C4 OpportunityBrief 12th canonical household_risk section backward compatibility and DB-native activation (v1)",
+      "scope": "Verify ops household-opportunity-brief preserves zero-policy backward compatibility (sections[11] = household_risk with status insufficient_input, opportunityCount 0, diagnostic not_configured, zero household_risk items), activates DB-natively once active InsurancePolicy records exist (surfacing incomplete unvalued property diagnostics alongside exact-cent runway shortfall), and achieves exact-cent parity with Rank 1 / Rank 6 prioritization when inline householdRisk inputs are supplied.",
+      "authority": [
+        "PlanFi capability #775 AC-3/AC-4 (Case R-6) and slice #863",
+        "docs/operations.md#unified-household-opportunity-brief-household-opportunity-brief"
+      ],
+      "assumptions": "Combined R-1..R-4 household on asOf 2026-06-15: opening cash $29,999.99, brokerage $800,000.00 (ACME $100,000.00, VTI $700,000.00), OtherAsset art-1 $100,000.00, RealEstateProperty main-home ($450,000.00 purchase price), LenderLoan main-mtg ($400,000.00), EquityGrant acme-rsu (1,000 vested + 1,000 unvested) & acme-iso (1,000 @ $80 strike), ACME quote $150.00, recurring Budget expenses ($5,000.00/mo baseline, $4,000.00/mo cutting dining+travel) and $15,000.00/mo salary ($180,000.00/yr). Active policies added in DB-native cases: umb-1 ($1,000,000.00), term-port ($1,000,000.00 expiring 2028-06-15, linkedExpenseId term-prem), term-emp ($800,000.00 employerSponsored), ltd-emp ($96,000.00 employerSponsored).",
+      "units": "Exact integer cents formatted as decimal USD strings and canonical OpportunityBrief section/rank ordering.",
+      "derivation": "(a) Zero policies & householdRisk omitted: sections[11] = household_risk, status = insufficient_input, opportunityCount = 0, diagnostics = [not_configured], headlineMetric absent. (b) Active policies saved with householdRisk omitted: main-home unvalued -> sections[11] status = incomplete with missing_real_estate_valuation, while headlineMetric = emergency_runway_shortfall $0.01 (exact parity with assess-household-risk). (c) With householdRisk {realEstateMarketValues: {main-home: $500,000.00}, excludeDiversifiedSymbols: [VTI], discretionaryCategories: [dining, travel]}: net worth = $29,999.99 + $800,000.00 + $100,000.00 + $500,000.00 - $400,000.00 = $1,029,999.99 -> recommended umbrella $2,000,000.00 -> recommendedGapUsd $1,000,000.00; sections[11] status = ready, opportunityCount = 5, headlineMetric = emergency_runway_shortfall $0.01, and emitted items match assess-household-risk to the exact cent ($0.01 runway shortfall, $1,000,000.00 term-life expiring 2028-06-15, $800,000.00 portable life gap, $1,000,000.00 umbrella gap, $320,000.00 ACME concentration).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "29999.99"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "housing", "name": "Housing", "kind": "expense", "amount": {"currency": "USD", "amount": "3000.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "groceries", "name": "Groceries", "kind": "expense", "amount": {"currency": "USD", "amount": "800.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "term-prem", "name": "Term Life Premium", "kind": "expense", "amount": {"currency": "USD", "amount": "2400.00"}, "frequency": "annual", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "dining", "name": "Dining", "kind": "expense", "category": "dining", "amount": {"currency": "USD", "amount": "600.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "travel", "name": "Travel", "kind": "expense", "category": "travel", "amount": {"currency": "USD", "amount": "1200.00"}, "frequency": "quarterly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {"id": "salary", "name": "Salary", "kind": "income", "amount": {"currency": "USD", "amount": "15000.00"}, "frequency": "monthly", "startDate": "2025-01-01"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-main",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}},
+              "holdings": [
+                {"name": "Acme Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "100000.00"}},
+                {"name": "Vanguard Total Stock", "symbol": "VTI", "value": {"currency": "USD", "amount": "700000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-equity-grant",
+          "input": {
+            "grant": {
+              "id": "acme-rsu",
+              "kind": "rsu",
+              "symbol": "ACME",
+              "owner": "Alex",
+              "employer": "Acme Corp",
+              "grantDate": "2024-06-01",
+              "totalShares": 2000,
+              "vestingSchedule": [
+                {"id": "tr-1", "vestDate": "2025-06-01", "shares": 1000},
+                {"id": "tr-2", "vestDate": "2027-06-01", "shares": 1000}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-equity-grant",
+          "input": {
+            "grant": {
+              "id": "acme-iso",
+              "kind": "iso",
+              "symbol": "ACME",
+              "owner": "Alex",
+              "employer": "Acme Corp",
+              "grantDate": "2024-06-01",
+              "totalShares": 1000,
+              "strikePrice": {"currency": "USD", "amount": "80.00"},
+              "expirationDate": "2034-06-01"
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "ACME",
+                "price": {"currency": "USD", "amount": "150.00"},
+                "asOf": "2026-06-15T20:00:00Z",
+                "source": "synthetic"
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "art-1",
+              "kind": "collectible",
+              "name": "Appraised Fine Art",
+              "valuationUsd": {"currency": "USD", "amount": "100000.00"},
+              "valuedAsOf": "2026-06-01"
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "main-mtg",
+            "date": "2022-01-15",
+            "principal": {"currency": "USD", "amount": "400000.00"}
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "main-home",
+              "name": "Main Residence",
+              "kind": "primary_residence",
+              "owner": "Alex",
+              "purchaseDate": "2022-01-15",
+              "primaryResidenceStartDate": "2022-01-15",
+              "primaryResidenceEndDate": "2026-06-15",
+              "purchasePrice": {"currency": "USD", "amount": "450000.00"},
+              "lenderLoanId": "main-mtg"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-opportunity-brief"],
+      "input": {
+        "asOf": "2026-06-15",
+        "householdRisk": {
+          "realEstateMarketValues": {
+            "main-home": {"currency": "USD", "amount": "500000.00"}
+          },
+          "excludeDiversifiedSymbols": ["VTI"],
+          "discretionaryCategories": ["dining", "travel"]
+        }
+      },
+      "cases": [
+        {
+          "id": "zero-policy-backward-compatibility-not-configured",
+          "missing_input": "Household with zero active InsurancePolicy records and omitted householdRisk preserves backward compatibility: sections[11] is household_risk with status insufficient_input, opportunityCount 0, diagnostic not_configured, and no headlineMetric.",
+          "omit": ["/householdRisk"],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/sections/11/section": "household_risk",
+            "/sections/11/status": "insufficient_input",
+            "/sections/11/opportunityCount": 0,
+            "/sections/11/detailOp": "assess-household-risk",
+            "/sections/11/diagnostics/0/code": "not_configured"
+          },
+          "absent": [
+            "/sections/11/headlineMetric"
+          ]
+        },
+        {
+          "id": "db-native-activation-incomplete-unvalued-property",
+          "omit": ["/householdRisk"],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2020-01-01",
+                "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2020-01-01",
+                "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "umb-1",
+                  "kind": "umbrella",
+                  "carrier": "Shield Mutual",
+                  "policyNumber": "UMB-6001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-6002",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "linkedExpenseId": "term-prem",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2027-01-01",
+                  "termEndDate": "2028-06-15",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "term-emp",
+                  "kind": "term_life",
+                  "carrier": "Employer Group",
+                  "policyNumber": "TE-6003",
+                  "employerSponsored": true,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "800000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01",
+                  "termEndDate": "2035-12-31",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "ltd-emp",
+                  "kind": "disability",
+                  "carrier": "Employer Group",
+                  "policyNumber": "LD-6004",
+                  "employerSponsored": true,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "96000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/sections/11/section": "household_risk",
+            "/sections/11/status": "incomplete",
+            "/sections/11/detailOp": "assess-household-risk",
+            "/sections/11/headlineMetric": {
+              "kind": "emergency_runway_shortfall",
+              "value": {"status": "known", "value": {"currency": "USD", "amount": "0.01"}}
+            }
+          }
+        },
+        {
+          "id": "full-ready-with-inline-risk-inputs-exact-cent-parity",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2020-01-01",
+                "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2020-01-01",
+                "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"}
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "umb-1",
+                  "kind": "umbrella",
+                  "carrier": "Shield Mutual",
+                  "policyNumber": "UMB-6001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "term-port",
+                  "kind": "term_life",
+                  "carrier": "Acme Life",
+                  "policyNumber": "TP-6002",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "linkedExpenseId": "term-prem",
+                  "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "2400.00"},
+                  "renewalDate": "2027-01-01",
+                  "termEndDate": "2028-06-15",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "term-emp",
+                  "kind": "term_life",
+                  "carrier": "Employer Group",
+                  "policyNumber": "TE-6003",
+                  "employerSponsored": true,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "800000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01",
+                  "termEndDate": "2035-12-31",
+                  "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]}
+                }
+              }
+            },
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "ltd-emp",
+                  "kind": "disability",
+                  "carrier": "Employer Group",
+                  "policyNumber": "LD-6004",
+                  "employerSponsored": true,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "96000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/sections/11/section": "household_risk",
+            "/sections/11/status": "ready",
+            "/sections/11/opportunityCount": 5,
+            "/sections/11/detailOp": "assess-household-risk",
+            "/sections/11/headlineMetric": {
+              "kind": "emergency_runway_shortfall",
+              "value": {"status": "known", "value": {"currency": "USD", "amount": "0.01"}}
+            },
+            "/opportunities": [
+              {
+                "id": "household_risk:emergency_runway_shortfall",
+                "section": "household_risk",
+                "kind": "risk_emergency_runway_shortfall",
+                "priorityTier": "liquidity_risk",
+                "priorityRank": 1,
+                "metric": {
+                  "kind": "emergency_runway_shortfall",
+                  "value": {"status": "known", "value": {"currency": "USD", "amount": "0.01"}}
+                }
+              },
+              {
+                "id": "household_risk:term_life_expiring:term-port",
+                "section": "household_risk",
+                "kind": "risk_term_life_expiring",
+                "priorityTier": "risk_protection",
+                "priorityRank": 6,
+                "date": "2028-06-15",
+                "metric": {
+                  "kind": "term_life_expiring_coverage",
+                  "value": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}}
+                }
+              },
+              {
+                "id": "household_risk:life_coverage_gap",
+                "section": "household_risk",
+                "kind": "risk_life_coverage_gap",
+                "priorityTier": "risk_protection",
+                "priorityRank": 6,
+                "metric": {
+                  "kind": "life_coverage_gap",
+                  "value": {"status": "known", "value": {"currency": "USD", "amount": "800000.00"}}
+                }
+              },
+              {
+                "id": "household_risk:umbrella_liability_gap",
+                "section": "household_risk",
+                "kind": "risk_umbrella_liability_gap",
+                "priorityTier": "risk_protection",
+                "priorityRank": 6,
+                "metric": {
+                  "kind": "umbrella_liability_gap",
+                  "value": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}}
+                }
+              },
+              {
+                "id": "household_risk:equity_concentration:ACME",
+                "section": "household_risk",
+                "kind": "risk_equity_concentration",
+                "priorityTier": "risk_protection",
+                "priorityRank": 6,
+                "metric": {
+                  "kind": "concentrated_equity_exposure",
+                  "value": {"status": "known", "value": {"currency": "USD", "amount": "320000.00"}}
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
