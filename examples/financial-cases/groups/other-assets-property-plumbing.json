@@ -1,0 +1,1615 @@
+{
+  "groups": [
+    {
+      "id": "other-assets-net-worth",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 OtherAsset net worth, $0.00 vs unvalued completeness, bi-temporal replay, and FX policy (v1)",
+      "scope": "Verify ops household-currency-report preserves exact 0-cent replay delta when zero OtherAsset records exist, folds exact-cent OtherAsset valuations into net worth without counting costBasisUsd, keeps explicit $0.00 valuations observable, honors bi-temporal effectiveAt cutoffs, withholds netWorth as unknown (incomplete-inputs) with missing-valuation when an OtherAsset is unvalued, converts USD valuations into EUR using roundHalfAwayFromZero, and separates unsupported live market-scraping scope.",
+      "authority": [
+        "PlanFi capability #774 AC-1/AC-4 (Case F-1) and slice #812",
+        "docs/operations.md#brokerage-and-portfolio",
+        "docs/storage.md#c3-alternative-and-private-assets-schema-v16"
+      ],
+      "assumptions": "Synthetic household with $10,000.00 opening cash on 2026-01-01. Control has zero OtherAsset records. Active assets added: llc-1 (private_business, effectiveAt/valuedAsOf 2026-03-01, valuationUsd $25,000.07, costBasisUsd $10,000.00), boat-1 (boat, effectiveAt/valuedAsOf 2026-04-01, valuationUsd $0.00), and unvalued note-1 (note, effectiveAt 2026-05-01, valuationUsd and valuedAsOf omitted). EUR FX test uses 1 USD = 0.90 EUR on 2026-06-30.",
+      "units": "Exact integer cents formatted as decimal currency strings (USD/EUR), roundHalfAwayFromZero FX conversion, Gregorian YYYY-MM-DD dates, and explicit known vs unknown CurrencyValue statuses.",
+      "derivation": "Control (2026-06-30): 1000000 cents ($10,000.00) known, 0 missing. With llc-1 and boat-1 (2026-06-30): 1000000 + 2500007 + 0 = 3500007 cents ($35,000.07; costBasisUsd $10,000.00 excluded from net worth; boat-1 emits observable $0.00). On 2026-02-28 (before llc-1 effectiveAt 2026-03-01): 1000000 cents ($10,000.00) known. Adding unvalued note-1 (2026-06-30): knownNetWorth remains $35,000.07, missingAccountCount becomes 1, note-1 reports unknown (missing-valuation) with native absent, and netWorth becomes unknown (incomplete-inputs). Under EUR reporting at 1 USD = 0.90 EUR: budget-opening = 900000 cents (EUR 9000.00), llc-1 = roundHalfAwayFromZero(2500007 * 9, 10) = 2250006 cents (EUR 22500.06), boat-1 = 0 cents (EUR 0.00), total EUR 31500.06.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "10000.00"}
+          }
+        }
+      ],
+      "command": ["ops", "household-currency-report"],
+      "input": {
+        "asOf": "2026-06-30"
+      },
+      "cases": [
+        {
+          "id": "zero-other-assets-control-zero-delta",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/currency": "USD",
+            "/missingAccountCount": 0,
+            "/knownNetWorth": {"currency": "USD", "amount": "10000.00"},
+            "/netWorth": {
+              "status": "known",
+              "value": {"currency": "USD", "amount": "10000.00"}
+            },
+            "/accounts": [
+              {
+                "source": "budget-opening",
+                "id": "household-cash",
+                "date": "2026-01-01",
+                "native": {"currency": "USD", "amount": "10000.00"},
+                "reported": {
+                  "status": "known",
+                  "value": {"currency": "USD", "amount": "10000.00"}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "valued-llc-and-observable-zero-boat-exclude-cost-basis",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-03-01",
+                "payload": {
+                  "id": "llc-1",
+                  "kind": "private_business",
+                  "name": "Family Holdings LLC",
+                  "valuationUsd": {"currency": "USD", "amount": "25000.07"},
+                  "valuedAsOf": "2026-03-01",
+                  "costBasisUsd": {"currency": "USD", "amount": "10000.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-04-01",
+                "payload": {
+                  "id": "boat-1",
+                  "kind": "boat",
+                  "name": "Lake Skiff",
+                  "valuationUsd": {"currency": "USD", "amount": "0.00"},
+                  "valuedAsOf": "2026-04-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/currency": "USD",
+            "/missingAccountCount": 0,
+            "/knownNetWorth": {"currency": "USD", "amount": "35000.07"},
+            "/netWorth": {
+              "status": "known",
+              "value": {"currency": "USD", "amount": "35000.07"}
+            },
+            "/accounts": [
+              {
+                "source": "budget-opening",
+                "id": "household-cash",
+                "reported": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+              },
+              {
+                "source": "other-asset",
+                "id": "boat-1",
+                "date": "2026-04-01",
+                "native": {"currency": "USD", "amount": "0.00"},
+                "reported": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+              },
+              {
+                "source": "other-asset",
+                "id": "llc-1",
+                "date": "2026-03-01",
+                "native": {"currency": "USD", "amount": "25000.07"},
+                "reported": {"status": "known", "value": {"currency": "USD", "amount": "25000.07"}}
+              }
+            ]
+          }
+        },
+        {
+          "id": "bi-temporal-before-effective-at-excludes-future-other-assets",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-03-01",
+                "payload": {
+                  "id": "llc-1",
+                  "kind": "private_business",
+                  "name": "Family Holdings LLC",
+                  "valuationUsd": {"currency": "USD", "amount": "25000.07"},
+                  "valuedAsOf": "2026-03-01",
+                  "costBasisUsd": {"currency": "USD", "amount": "10000.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-04-01",
+                "payload": {
+                  "id": "boat-1",
+                  "kind": "boat",
+                  "name": "Lake Skiff",
+                  "valuationUsd": {"currency": "USD", "amount": "0.00"},
+                  "valuedAsOf": "2026-04-01"
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-02-28"
+          },
+          "expected": {
+            "/asOf": "2026-02-28",
+            "/currency": "USD",
+            "/missingAccountCount": 0,
+            "/knownNetWorth": {"currency": "USD", "amount": "10000.00"},
+            "/netWorth": {
+              "status": "known",
+              "value": {"currency": "USD", "amount": "10000.00"}
+            },
+            "/accounts": [
+              {
+                "source": "budget-opening",
+                "id": "household-cash",
+                "reported": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+              }
+            ]
+          }
+        },
+        {
+          "id": "unvalued-other-asset-withholds-net-worth-insufficient-input",
+          "missing_input": "OtherAsset note-1 omits valuationUsd and valuedAsOf; household-currency-report emits missing-valuation, increments missingAccountCount to 1, keeps knownNetWorth at $35,000.07, and withholds netWorth as unknown (incomplete-inputs) rather than coercing to $0.00.",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-03-01",
+                "payload": {
+                  "id": "llc-1",
+                  "kind": "private_business",
+                  "name": "Family Holdings LLC",
+                  "valuationUsd": {"currency": "USD", "amount": "25000.07"},
+                  "valuedAsOf": "2026-03-01",
+                  "costBasisUsd": {"currency": "USD", "amount": "10000.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-04-01",
+                "payload": {
+                  "id": "boat-1",
+                  "kind": "boat",
+                  "name": "Lake Skiff",
+                  "valuationUsd": {"currency": "USD", "amount": "0.00"},
+                  "valuedAsOf": "2026-04-01"
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "note-1",
+                  "kind": "note",
+                  "name": "Family Promissory Note"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/currency": "USD",
+            "/missingAccountCount": 1,
+            "/knownNetWorth": {"currency": "USD", "amount": "35000.07"},
+            "/netWorth": {
+              "status": "unknown",
+              "reason": "incomplete-inputs"
+            },
+            "/accounts/3/source": "other-asset",
+            "/accounts/3/id": "note-1",
+            "/accounts/3/reported": {
+              "status": "unknown",
+              "reason": "missing-valuation"
+            }
+          },
+          "absent": [
+            "/accounts/3/native"
+          ]
+        },
+        {
+          "id": "eur-fx-conversion-round-half-away-from-zero",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-03-01",
+                "payload": {
+                  "id": "llc-1",
+                  "kind": "private_business",
+                  "name": "Family Holdings LLC",
+                  "valuationUsd": {"currency": "USD", "amount": "25000.07"},
+                  "valuedAsOf": "2026-03-01",
+                  "costBasisUsd": {"currency": "USD", "amount": "10000.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-04-01",
+                "payload": {
+                  "id": "boat-1",
+                  "kind": "boat",
+                  "name": "Lake Skiff",
+                  "valuationUsd": {"currency": "USD", "amount": "0.00"},
+                  "valuedAsOf": "2026-04-01"
+                }
+              }
+            },
+            {
+              "operation": "save-exchange-rates",
+              "input": {
+                "rates": [
+                  {
+                    "baseCurrency": "USD",
+                    "quoteCurrency": "EUR",
+                    "rate": "0.90",
+                    "date": "2026-06-30",
+                    "source": "synthetic"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "set-reporting-currency",
+              "input": {
+                "currency": "EUR"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/currency": "EUR",
+            "/missingAccountCount": 0,
+            "/knownNetWorth": {"currency": "EUR", "amount": "31500.06"},
+            "/netWorth": {
+              "status": "known",
+              "value": {"currency": "EUR", "amount": "31500.06"}
+            },
+            "/accounts": [
+              {
+                "source": "budget-opening",
+                "id": "household-cash",
+                "native": {"currency": "USD", "amount": "10000.00"},
+                "reported": {"status": "known", "value": {"currency": "EUR", "amount": "9000.00"}}
+              },
+              {
+                "source": "other-asset",
+                "id": "boat-1",
+                "native": {"currency": "USD", "amount": "0.00"},
+                "reported": {"status": "known", "value": {"currency": "EUR", "amount": "0.00"}}
+              },
+              {
+                "source": "other-asset",
+                "id": "llc-1",
+                "native": {"currency": "USD", "amount": "25000.07"},
+                "reported": {"status": "known", "value": {"currency": "EUR", "amount": "22500.06"}}
+              }
+            ]
+          }
+        },
+        {
+          "id": "live-zillow-kbb-market-valuation-scraping",
+          "unsupported": "Live third-party Zillow, Kelley Blue Book (KBB), NADA, or brokerage scraping to auto-populate real estate or OtherAsset valuations is outside PlanFi's local-first offline engine.",
+          "expected_behavior": "OtherAsset accepts explicit household-supplied exact-cent USD valuationUsd paired with valuedAsOf (or omits both to stay explicitly unvalued/unknown) with zero network calls."
+        }
+      ]
+    },
+    {
+      "id": "other-assets-secret-rejection",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 offline secret, BIP-39 mnemonic, and private-key rejection boundary (v1)",
+      "scope": "Verify ops save-other-asset accepts benign self-custody operational notes at revision 1, fails closed atomically with invalid_input, RFC 6901 JSON Pointer, and sanitized messages (zero secret echo) on 12-word BIP-39 phrases, 0x+64-hex private keys, xprv extended private keys, armored PGP private key blocks, and unknown seedPhrase fields, and explicitly classifies secret storage as unsupported.",
+      "authority": [
+        "PlanFi capability #774 AC-1/AC-4 (Case F-2) and slice #812",
+        "docs/operations.md#brokerage-and-portfolio",
+        "docs/storage.md#c3-alternative-and-private-assets-schema-v16"
+      ],
+      "assumptions": "Fresh temporary SQLite household receiving single save-other-asset requests offline with zero network calls.",
+      "units": "RFC 6901 error pointers, error codes, and sanitized error message strings containing zero echoed secret tokens.",
+      "derivation": "Benign custodyNote describing 2-of-3 hardware signers passes offline secret validation and commits at revision \"1\". 12-word English BIP-39 mnemonic, 0x-prefixed 64-hex key, xprv HD key, and armored PGP private key block each fail at /payload/custodyNote with sanitized static reason strings; unknown field \"seedPhrase\" fails strict JSON decoding at /payload/seedPhrase.",
+      "command": ["ops", "save-other-asset"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "id": "crypto-1",
+          "kind": "crypto_custody",
+          "name": "Cold Storage Hardware",
+          "custodyNote": "2-of-3 hardware signers; steel backup instructions in family binder."
+        }
+      },
+      "cases": [
+        {
+          "id": "benign-crypto-custody-note-accepted",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/revision": "1",
+            "/status": "active",
+            "/effectiveAt": "2026-06-01",
+            "/payload/id": "crypto-1",
+            "/payload/kind": "crypto_custody"
+          }
+        },
+        {
+          "id": "bip39-12-word-seed-phrase-rejected-without-echo",
+          "expect_error": true,
+          "changes": {
+            "/payload/id": "bad-bip39",
+            "/payload/custodyNote": "abandon ability able about above absent absorb abstract absurd abuse access accident"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote",
+            "/message": "invalid input: custodyNote must not contain BIP-39 seed phrase or mnemonic material"
+          }
+        },
+        {
+          "id": "hex-256-bit-private-key-rejected-without-echo",
+          "expect_error": true,
+          "changes": {
+            "/payload/id": "bad-hex",
+            "/payload/custodyNote": "backup 0xdededededededededededededededededededededededededededededededede"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote",
+            "/message": "invalid input: custodyNote must not contain 256-bit hexadecimal private key material"
+          }
+        },
+        {
+          "id": "xprv-hd-private-key-rejected-without-echo",
+          "expect_error": true,
+          "changes": {
+            "/payload/id": "bad-xprv",
+            "/payload/custodyNote": "xprvAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote",
+            "/message": "invalid input: custodyNote must not contain HD extended private key material"
+          }
+        },
+        {
+          "id": "armored-pgp-private-key-block-rejected-without-echo",
+          "expect_error": true,
+          "changes": {
+            "/payload/id": "bad-pgp",
+            "/payload/custodyNote": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabcd\n-----END PGP PRIVATE KEY BLOCK-----"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote",
+            "/message": "invalid input: custodyNote must not contain PEM or armored private key material"
+          }
+        },
+        {
+          "id": "unknown-seed-phrase-field-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload": {
+              "id": "bad-field",
+              "kind": "crypto_custody",
+              "name": "Cold Storage Hardware",
+              "seedPhrase": "rejected-unknown-field"
+            }
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/seedPhrase"
+          }
+        },
+        {
+          "id": "storing-crypto-seed-phrases-or-private-keys",
+          "unsupported": "Storing cryptocurrency seed phrases, BIP-39 mnemonics, WIF/xprv/hex/PEM private keys, or wallet recovery secrets inside PlanFi SQLite, PostgreSQL, or snapshots is prohibited by design.",
+          "expected_behavior": "save-other-asset (and obligationMeta.notes) runs an offline secret-rejection guard before any write transaction and fails closed with invalid_input, an RFC 6901 pointer, a sanitized error message, and zero rows written."
+        }
+      ]
+    },
+    {
+      "id": "other-assets-secret-rejection-zero-persistence",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 atomic secret-rejection zero-persistence policy (v1)",
+      "scope": "Verify that after saving one benign crypto_custody record, rejected BIP-39, hex, xprv, PGP private key, and unknown-field writes leave zero rows or revisions persisted in list-other-assets.",
+      "authority": [
+        "PlanFi capability #774 AC-1/AC-4 (Case F-2) and slice #812",
+        "docs/storage.md#c3-alternative-and-private-assets-schema-v16"
+      ],
+      "assumptions": "Temporary SQLite household seeded with one benign crypto-1 record followed by five rejected save-other-asset calls.",
+      "units": "Active envelope count and revision strings returned by list-other-assets.",
+      "derivation": "Because secret rejection and strict JSON decoding fail closed before persisting any row, list-other-assets returns exclusively [crypto-1] at revision \"1\" with zero rejected records.",
+      "setup": [
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "crypto-1",
+              "kind": "crypto_custody",
+              "name": "Cold Storage Hardware",
+              "custodyNote": "2-of-3 hardware signers; steel backup instructions in family binder."
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "expect_error": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote"
+          },
+          "input": {
+            "effectiveAt": "2026-06-02",
+            "payload": {
+              "id": "bad-bip39",
+              "kind": "crypto_custody",
+              "name": "Bad BIP39",
+              "custodyNote": "abandon ability able about above absent absorb abstract absurd abuse access accident"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "expect_error": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote"
+          },
+          "input": {
+            "effectiveAt": "2026-06-02",
+            "payload": {
+              "id": "bad-hex",
+              "kind": "crypto_custody",
+              "name": "Bad Hex",
+              "custodyNote": "key 0xdededededededededededededededededededededededededededededededede"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "expect_error": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote"
+          },
+          "input": {
+            "effectiveAt": "2026-06-02",
+            "payload": {
+              "id": "bad-xprv",
+              "kind": "crypto_custody",
+              "name": "Bad XPRV",
+              "custodyNote": "xprvAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "expect_error": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/custodyNote"
+          },
+          "input": {
+            "effectiveAt": "2026-06-02",
+            "payload": {
+              "id": "bad-pgp",
+              "kind": "crypto_custody",
+              "name": "Bad PGP",
+              "custodyNote": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabcd\n-----END PGP PRIVATE KEY BLOCK-----"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "expect_error": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/seedPhrase"
+          },
+          "input": {
+            "effectiveAt": "2026-06-02",
+            "payload": {
+              "id": "bad-field",
+              "kind": "crypto_custody",
+              "name": "Bad Field",
+              "seedPhrase": "rejected-unknown-field"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "list-other-assets"],
+      "input": {},
+      "cases": [
+        {
+          "id": "rejected-secret-writes-leave-zero-rows-persisted",
+          "changes": {},
+          "expected": {
+            "/0/revision": "1",
+            "/0/status": "active",
+            "/0/payload/id": "crypto-1",
+            "/0/payload/kind": "crypto_custody"
+          },
+          "absent": [
+            "/1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "property-plumbing-zero-delta-budget",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 zero-delta Budget, Card, and LenderLoan operational metadata policy (v1)",
+      "scope": "Verify attaching optional RecurringObligationMeta on Budget recurring bills, autopay/holder metadata on Credit Cards, and propertyId/autopayAccountId on LenderLoans produces exact $0.00 (0-cent) delta on BudgetMonth cash projections across both opening month (2026-05) and card-payment month (2026-06), and separates unsupported automated bill-pay execution.",
+      "authority": [
+        "PlanFi capability #774 AC-2/AC-4 (Case F-3) and slice #812",
+        "docs/operations.md#budget-and-cash-calendar",
+        "docs/storage.md#c3-alternative-and-private-assets-schema-v16"
+      ],
+      "assumptions": "Opening cash $1,000.07 on 2026-05-01, card everyday (closingDay 25, paymentDay 18), monthly bill electric ($149.99, cardId everyday, startDate 2026-05-01), and mortgage home-mtg ($400,000.00 on 2026-05-01). Metadata test updates the same records with full obligationMeta, card autopayAccountId/primaryHolderEntityRef, and loan propertyId/autopayAccountId.",
+      "units": "Exact USD integer cents formatted as decimal strings.",
+      "derivation": "Because C3 operational metadata is non-monetary, BudgetMonth for 2026-05 remains opening $1,000.07 / closing $1,000.07 (card charge on 2026-05-01 closes 2026-05-25 and pays 2026-06-18), and BudgetMonth for 2026-06 remains opening $1,000.07 / expenses $149.99 / closing $850.08 both before and after attaching C3 metadata (exact 0-cent delta).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "1000.07"}
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "everyday",
+            "name": "Everyday Rewards",
+            "closingDay": 25,
+            "paymentDay": 18
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "electric",
+              "name": "City Electric",
+              "kind": "expense",
+              "category": "utilities",
+              "cardId": "everyday",
+              "frequency": "monthly",
+              "startDate": "2026-05-01",
+              "amount": {"currency": "USD", "amount": "149.99"}
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "home-mtg",
+            "date": "2026-05-01",
+            "principal": {"currency": "USD", "amount": "400000.00"}
+          }
+        }
+      ],
+      "command": ["ops", "budget-month"],
+      "input": {
+        "month": "2026-05"
+      },
+      "cases": [
+        {
+          "id": "may-2026-baseline-before-c3-metadata",
+          "changes": {},
+          "expected": {
+            "/month": "2026-05",
+            "/closingSource": "projected",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/expenses": {"currency": "USD", "amount": "0.00"}
+          }
+        },
+        {
+          "id": "may-2026-zero-delta-after-full-c3-metadata",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+              }
+            },
+            {
+              "operation": "save-real-estate-property",
+              "input": {
+                "property": {
+                  "id": "main-home",
+                  "name": "Main Home",
+                  "kind": "primary_residence",
+                  "owner": "Alex",
+                  "purchaseDate": "2024-06-01",
+                  "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+                  "primaryResidenceStartDate": "2024-06-01",
+                  "primaryResidenceEndDate": "2026-06-30"
+                }
+              }
+            },
+            {
+              "operation": "list-cards",
+              "input": {}
+            },
+            {
+              "operation": "save-card",
+              "fromPrevious": {
+                "revision": "/0/revision"
+              },
+              "input": {
+                "id": "everyday",
+                "name": "Everyday Rewards",
+                "closingDay": 25,
+                "paymentDay": 18,
+                "autopayAccountId": "joint-checking",
+                "primaryHolderEntityRef": "entity:alex"
+              }
+            },
+            {
+              "operation": "list-budget-records",
+              "input": {}
+            },
+            {
+              "operation": "save-entry",
+              "fromPrevious": {
+                "revision": "/entries/0/revision"
+              },
+              "input": {
+                "entry": {
+                  "id": "electric",
+                  "name": "City Electric",
+                  "kind": "expense",
+                  "category": "utilities",
+                  "cardId": "everyday",
+                  "frequency": "monthly",
+                  "startDate": "2026-05-01",
+                  "amount": {"currency": "USD", "amount": "149.99"},
+                  "obligationMeta": {
+                    "linkedPropertyId": "main-home",
+                    "provider": "City Power",
+                    "accountNumberLast4": "4821",
+                    "autopay": true,
+                    "paymentMethodRef": "card:everyday",
+                    "portalUrl": "https://power.example.invalid/pay"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "list-lender-loans",
+              "input": {}
+            },
+            {
+              "operation": "save-lender-loan",
+              "fromPrevious": {
+                "revision": "/0/revision"
+              },
+              "input": {
+                "id": "home-mtg",
+                "date": "2026-05-01",
+                "principal": {"currency": "USD", "amount": "400000.00"},
+                "propertyId": "main-home",
+                "autopayAccountId": "joint-checking"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-05",
+            "/closingSource": "projected",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/expenses": {"currency": "USD", "amount": "0.00"}
+          }
+        },
+        {
+          "id": "june-2026-card-payment-zero-delta-after-full-c3-metadata",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+              }
+            },
+            {
+              "operation": "save-real-estate-property",
+              "input": {
+                "property": {
+                  "id": "main-home",
+                  "name": "Main Home",
+                  "kind": "primary_residence",
+                  "owner": "Alex",
+                  "purchaseDate": "2024-06-01",
+                  "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+                  "primaryResidenceStartDate": "2024-06-01",
+                  "primaryResidenceEndDate": "2026-06-30"
+                }
+              }
+            },
+            {
+              "operation": "list-cards",
+              "input": {}
+            },
+            {
+              "operation": "save-card",
+              "fromPrevious": {
+                "revision": "/0/revision"
+              },
+              "input": {
+                "id": "everyday",
+                "name": "Everyday Rewards",
+                "closingDay": 25,
+                "paymentDay": 18,
+                "autopayAccountId": "joint-checking",
+                "primaryHolderEntityRef": "entity:alex"
+              }
+            },
+            {
+              "operation": "list-budget-records",
+              "input": {}
+            },
+            {
+              "operation": "save-entry",
+              "fromPrevious": {
+                "revision": "/entries/0/revision"
+              },
+              "input": {
+                "entry": {
+                  "id": "electric",
+                  "name": "City Electric",
+                  "kind": "expense",
+                  "category": "utilities",
+                  "cardId": "everyday",
+                  "frequency": "monthly",
+                  "startDate": "2026-05-01",
+                  "amount": {"currency": "USD", "amount": "149.99"},
+                  "obligationMeta": {
+                    "linkedPropertyId": "main-home",
+                    "provider": "City Power",
+                    "accountNumberLast4": "4821",
+                    "autopay": true,
+                    "paymentMethodRef": "card:everyday",
+                    "portalUrl": "https://power.example.invalid/pay"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/month": "2026-06"
+          },
+          "expected": {
+            "/month": "2026-06",
+            "/closingSource": "projected",
+            "/opening": {"status": "known", "value": {"currency": "USD", "amount": "1000.07"}},
+            "/expenses": {"currency": "USD", "amount": "149.99"},
+            "/closing": {"status": "known", "value": {"currency": "USD", "amount": "850.08"}}
+          }
+        },
+        {
+          "id": "automated-bill-pay-execution-and-portal-credentials",
+          "unsupported": "Executing automated bill payments, initiating ACH/card debits, or storing utility portal login credentials is outside PlanFi's local-first planning engine.",
+          "expected_behavior": "RecurringObligationMeta records read-only operational references only (strict 4-digit accountNumberLast4, https:// portalUrl without embedded credentials, autopay flag, and paymentMethodRef) and never executes payments."
+        }
+      ]
+    },
+    {
+      "id": "property-plumbing-metadata-validation",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 RecurringObligationMeta format, URL scheme, and payment-method contradiction boundary (v1)",
+      "scope": "Verify ops save-entry fails closed with invalid_input and RFC 6901 JSON Pointers on 5-digit accountNumberLast4, non-HTTPS/javascript/credential-bearing portalUrl, and contradictory account:<id> paymentMethodRef on a cardId entry.",
+      "authority": [
+        "PlanFi capability #774 AC-2/AC-4 (Case F-3) and slice #812",
+        "docs/operations.md#budget-and-cash-calendar"
+      ],
+      "assumptions": "Temporary SQLite household containing saved card everyday; save-entry attempts to write recurring expense entries with invalid obligationMeta fields.",
+      "units": "RFC 6901 error pointers and error codes.",
+      "derivation": "accountNumberLast4 strictly requires ^[0-9]{4}$ (rejecting 5 digits at /entry/obligationMeta/accountNumberLast4); portalUrl strictly requires https:// with empty userinfo (rejecting http://, javascript:, and https://u:p@... at /entry/obligationMeta/portalUrl); an entry carrying cardId:\"everyday\" cannot declare paymentMethodRef:\"account:checking\" (rejected at /entry/obligationMeta/paymentMethodRef).",
+      "setup": [
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "everyday",
+            "name": "Everyday Rewards",
+            "closingDay": 25,
+            "paymentDay": 18
+          }
+        }
+      ],
+      "command": ["ops", "save-entry"],
+      "input": {
+        "entry": {
+          "id": "bad-meta",
+          "name": "Utility Validation Check",
+          "kind": "expense",
+          "frequency": "monthly",
+          "startDate": "2026-05-01",
+          "amount": {"currency": "USD", "amount": "50.00"},
+          "obligationMeta": {
+            "accountNumberLast4": "1234",
+            "portalUrl": "https://power.example.invalid/pay",
+            "paymentMethodRef": "account:checking"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "five-digit-account-last4-rejected",
+          "expect_error": true,
+          "changes": {
+            "/entry/obligationMeta/accountNumberLast4": "12345"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/entry/obligationMeta/accountNumberLast4"
+          }
+        },
+        {
+          "id": "http-portal-url-rejected",
+          "expect_error": true,
+          "changes": {
+            "/entry/obligationMeta/portalUrl": "http://power.example.invalid/pay"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/entry/obligationMeta/portalUrl"
+          }
+        },
+        {
+          "id": "javascript-portal-url-rejected",
+          "expect_error": true,
+          "changes": {
+            "/entry/obligationMeta/portalUrl": "javascript:alert(1)"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/entry/obligationMeta/portalUrl"
+          }
+        },
+        {
+          "id": "embedded-credentials-portal-url-rejected",
+          "expect_error": true,
+          "changes": {
+            "/entry/obligationMeta/portalUrl": "https://u:p@power.example.invalid/pay"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/entry/obligationMeta/portalUrl"
+          }
+        },
+        {
+          "id": "contradictory-account-payment-ref-on-card-entry-rejected",
+          "expect_error": true,
+          "changes": {
+            "/entry": {
+              "id": "bad-card-contradiction",
+              "name": "Contradictory Card Bill",
+              "kind": "expense",
+              "cardId": "everyday",
+              "frequency": "monthly",
+              "startDate": "2026-05-01",
+              "amount": {"currency": "USD", "amount": "50.00"},
+              "obligationMeta": {
+                "paymentMethodRef": "account:checking"
+              }
+            }
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/entry/obligationMeta/paymentMethodRef"
+          }
+        }
+      ]
+    },
+    {
+      "id": "property-summary-rollup-and-isolation",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 property-summary rollup, mortgage deduplication, PMI 23m/24m boundary, sum-then-divide run-rate, §121 basis, and multi-property gap isolation policy (v1)",
+      "scope": "Verify ops property-summary deduplicates mortgages linked from both RealEstateProperty.lenderLoanId and LenderLoan.propertyId, drops activeMonthlyPMIUsd at 24 elapsed months (23m active $125.00 -> 24m $0.00), sums exact annualized multi-frequency recurring bills before dividing once by 12 (including the $66.67 vs $66.68 sum-then-divide trap), excludes ended bills, computes exact §121/§1016 adjustedBasisUsd (positive and negative adjustments, rejecting negative total basis) with redacted capital_improvement and deed docs (zero DocumentRef.uri leakage), and isolates multi-property completeness gaps.",
+      "authority": [
+        "PlanFi capability #774 AC-3/AC-4 (Cases F-4 and F-5) and slice #812",
+        "IRC §1016 / §121 and IRS Pub. 523 (Selling Your Home — Adjusted Basis)",
+        "docs/operations.md#loans-and-reimbursements"
+      ],
+      "assumptions": "Synthetic Rivera household with main-home ($500,000.00 purchase, $12,500.00 closing, $15,000.00 capital improvements, +$3,250.50 costBasisAdjustmentUsd, lenderLoanId mtg-1) bidirectionally linked to mtg-1 (originated 2024-06-01, $400,000.00 principal, $2,400.00 openingEscrow, PMI $125.00 for 24 months, autopayAccountId joint-checking, May 1 2026 payment $500.00 P / $1,898.20 I / $600.00 E), active bills electric ($149.99/mo via card:everyday -> joint-checking), water ($100.01/qtr), lawn ($45.00/wk), hoa ($600.00/yr), ended-gas ($80.00/mo ended 2025-12-31), verified deed and capital_improvement docs, verified C1 OwnershipEdge, plus second property cabin lacking deed, OwnershipEdge, card autopay, and bill autopay.",
+      "units": "Exact USD integer cents formatted as decimal strings; recurring annualization model convention weekly=52x, monthly=12x, quarterly=4x, annual=1x; roundHalfAwayFromZero(sumAnnualizedCents, 12).",
+      "derivation": "mtg-1 deduplicated to 1 entry: remainingDebtUsd = 40000000 - 50000 = 39950000 cents ($399,500.00), escrowBalanceUsd = 240000 + 60000 = 300000 cents ($3,000.00). Elapsed calendar months from 2024-06-01: 23 on 2026-05-15 (<24 -> PMI $125.00) and 24 on 2026-06-15 (>=24 -> PMI $0.00). Active bills on main-home: electric 14999*12=179988, water 10001*4=40004, lawn 4500*52=234000, hoa 60000*1=60000 -> annualized 513992 cents ($5,139.92; ended-gas excluded); monthly equivalent = roundHalfAwayFromZero(513992, 12) = 42833 cents ($428.33). Basis: 50000000 + 1250000 + 1500000 + 325050 = 53075050 cents ($530,750.50), basisAuditStatus=\"documented\". Sum-then-divide trap: two quarterly $100.01 bills sum to 80008 cents/yr -> roundHalfAwayFromZero(80008, 12) = 6667 cents ($66.67), NOT 3334 + 3334 = 6668 cents ($66.68). Negative §1016 adjustment -$2,000.00 on $527,500.00 yields $525,500.00; -$600,000.00 fails closed at /property/costBasisAdjustmentUsd.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2024-06-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2024-06-01",
+            "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"}
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "mtg-1",
+            "date": "2024-06-01",
+            "principal": {"currency": "USD", "amount": "400000.00"},
+            "openingEscrow": {"currency": "USD", "amount": "2400.00"},
+            "originalTermMonths": 360,
+            "monthlyPI": {"currency": "USD", "amount": "2398.20"},
+            "pmi": {"monthly": {"currency": "USD", "amount": "125.00"}, "months": 24},
+            "autopayAccountId": "joint-checking"
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "main-home",
+              "name": "Main Street Home",
+              "kind": "primary_residence",
+              "owner": "Alex & Ren",
+              "purchaseDate": "2024-06-01",
+              "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+              "closingCosts": {"currency": "USD", "amount": "12500.00"},
+              "capitalImprovements": {"currency": "USD", "amount": "15000.00"},
+              "costBasisAdjustmentUsd": {"currency": "USD", "amount": "3250.50"},
+              "primaryResidenceStartDate": "2024-06-01",
+              "primaryResidenceEndDate": "2026-06-15",
+              "lenderLoanId": "mtg-1"
+            }
+          }
+        },
+        {
+          "operation": "list-lender-loans",
+          "input": {}
+        },
+        {
+          "operation": "save-lender-loan",
+          "fromPrevious": {
+            "revision": "/0/revision"
+          },
+          "input": {
+            "id": "mtg-1",
+            "date": "2024-06-01",
+            "principal": {"currency": "USD", "amount": "400000.00"},
+            "openingEscrow": {"currency": "USD", "amount": "2400.00"},
+            "originalTermMonths": 360,
+            "monthlyPI": {"currency": "USD", "amount": "2398.20"},
+            "pmi": {"monthly": {"currency": "USD", "amount": "125.00"}, "months": 24},
+            "propertyId": "main-home",
+            "autopayAccountId": "joint-checking"
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "mtg-pay-may",
+            "destination": "joint-checking",
+            "date": "2026-05-01",
+            "payee": "First Mortgage Servicer",
+            "amount": {"currency": "USD", "amount": "-2998.20"}
+          }
+        },
+        {
+          "operation": "record-loan-payment",
+          "fromPrevious": {
+            "fitId": "/fitId",
+            "revision": "/revision"
+          },
+          "input": {
+            "loanId": "mtg-1",
+            "destination": "joint-checking",
+            "principal": {"currency": "USD", "amount": "500.00"},
+            "interest": {"currency": "USD", "amount": "1898.20"},
+            "escrow": {"currency": "USD", "amount": "600.00"}
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "everyday",
+            "name": "Everyday Rewards",
+            "closingDay": 25,
+            "paymentDay": 18,
+            "autopayAccountId": "joint-checking",
+            "primaryHolderEntityRef": "entity:alex",
+            "authorizedUserEntityRefs": ["entity:ren"]
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "cabin-card",
+            "name": "Cabin Card",
+            "closingDay": 20,
+            "paymentDay": 15
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "electric",
+              "name": "City Electric",
+              "kind": "expense",
+              "category": "utilities",
+              "cardId": "everyday",
+              "frequency": "monthly",
+              "startDate": "2026-01-01",
+              "amount": {"currency": "USD", "amount": "149.99"},
+              "obligationMeta": {
+                "linkedPropertyId": "main-home",
+                "provider": "City Power",
+                "accountNumberLast4": "4821",
+                "autopay": true,
+                "paymentMethodRef": "card:everyday",
+                "portalUrl": "https://power.example.invalid/pay"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "water",
+              "name": "City Water",
+              "kind": "expense",
+              "category": "utilities",
+              "frequency": "quarterly",
+              "startDate": "2026-01-01",
+              "amount": {"currency": "USD", "amount": "100.01"},
+              "obligationMeta": {
+                "linkedPropertyId": "main-home",
+                "provider": "Metro Water",
+                "autopay": true,
+                "paymentMethodRef": "account:joint-checking"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "lawn",
+              "name": "Lawn Service",
+              "kind": "expense",
+              "category": "maintenance",
+              "frequency": "weekly",
+              "startDate": "2026-01-01",
+              "amount": {"currency": "USD", "amount": "45.00"},
+              "obligationMeta": {
+                "linkedPropertyId": "main-home",
+                "provider": "Green Lawn",
+                "autopay": true,
+                "paymentMethodRef": "account:joint-checking"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "hoa",
+              "name": "HOA Annual Dues",
+              "kind": "expense",
+              "category": "hoa",
+              "frequency": "annual",
+              "startDate": "2026-01-01",
+              "amount": {"currency": "USD", "amount": "600.00"},
+              "obligationMeta": {
+                "linkedPropertyId": "main-home",
+                "provider": "Main Street HOA",
+                "autopay": true,
+                "paymentMethodRef": "account:joint-checking"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "ended-gas",
+              "name": "Old Gas Plan",
+              "kind": "expense",
+              "category": "utilities",
+              "frequency": "monthly",
+              "startDate": "2025-01-01",
+              "endDate": "2025-12-31",
+              "amount": {"currency": "USD", "amount": "80.00"},
+              "obligationMeta": {
+                "linkedPropertyId": "main-home",
+                "provider": "Old Gas",
+                "autopay": true,
+                "paymentMethodRef": "account:joint-checking"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "main-deed",
+              "kind": "deed",
+              "title": "Main Home Deed",
+              "uri": "file:///demo/main-deed.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2024-06-01",
+              "verifiedAt": "2026-05-01T12:00:00Z",
+              "linkedRefs": ["property:main-home"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "main-roof",
+              "kind": "capital_improvement",
+              "title": "Roof Replacement Receipt",
+              "uri": "file:///demo/main-roof.pdf",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "effectiveDate": "2025-07-01",
+              "verifiedAt": "2026-05-01T12:00:00Z",
+              "linkedRefs": ["property:main-home"]
+            }
+          }
+        },
+        {
+          "operation": "save-ownership-edge",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "assetRef": "property:main-home",
+              "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+              "targetTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+              "fundingStatus": "intentionally_outside",
+              "owners": [
+                {"entityRef": "entity:alex", "bps": 5000},
+                {"entityRef": "entity:ren", "bps": 5000}
+              ],
+              "beneficiaries": {"applicability": "not_applicable"},
+              "transferEvidence": "survivorship",
+              "verifiedAsOf": "2026-05-01"
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "cabin",
+              "name": "Pine Lake Cabin",
+              "kind": "primary_residence",
+              "owner": "Alex & Ren",
+              "purchaseDate": "2023-06-01",
+              "purchasePrice": {"currency": "USD", "amount": "200000.00"},
+              "primaryResidenceStartDate": "2023-06-01",
+              "primaryResidenceEndDate": "2026-06-15"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "cabin-power",
+              "name": "Cabin Power",
+              "kind": "expense",
+              "category": "utilities",
+              "cardId": "cabin-card",
+              "frequency": "monthly",
+              "startDate": "2026-01-01",
+              "amount": {"currency": "USD", "amount": "75.00"},
+              "obligationMeta": {
+                "linkedPropertyId": "cabin",
+                "provider": "North Electric",
+                "paymentMethodRef": "card:cabin-card"
+              }
+            }
+          }
+        }
+      ],
+      "command": ["ops", "property-summary"],
+      "input": {
+        "asOf": "2026-05-15",
+        "propertyId": "main-home"
+      },
+      "cases": [
+        {
+          "id": "main-home-may-15-dedup-pmi-23m-basis-run-rates-and-uri-redaction",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-05-15",
+            "/properties/0/property/id": "main-home",
+            "/properties/0/costBasis/purchasePriceUsd": {"currency": "USD", "amount": "500000.00"},
+            "/properties/0/costBasis/closingCostsUsd": {"currency": "USD", "amount": "12500.00"},
+            "/properties/0/costBasis/capitalImprovementsUsd": {"currency": "USD", "amount": "15000.00"},
+            "/properties/0/costBasis/costBasisAdjustmentUsd": {"currency": "USD", "amount": "3250.50"},
+            "/properties/0/costBasis/adjustedBasisUsd": {"currency": "USD", "amount": "530750.50"},
+            "/properties/0/costBasis/basisAuditStatus": "documented",
+            "/properties/0/costBasis/capitalImprovementDocs": [
+              {
+                "id": "main-roof",
+                "kind": "capital_improvement",
+                "title": "Roof Replacement Receipt",
+                "effectiveDate": "2025-07-01",
+                "status": "current"
+              }
+            ],
+            "/properties/0/deedDocs": [
+              {
+                "id": "main-deed",
+                "kind": "deed",
+                "title": "Main Home Deed",
+                "effectiveDate": "2024-06-01",
+                "status": "current"
+              }
+            ],
+            "/properties/0/mortgages": [
+              {
+                "loanId": "mtg-1",
+                "status": "open",
+                "remainingDebtUsd": {"currency": "USD", "amount": "399500.00"},
+                "escrowBalanceUsd": {"currency": "USD", "amount": "3000.00"},
+                "activeMonthlyPMIUsd": {"currency": "USD", "amount": "125.00"},
+                "autopayAccountId": "joint-checking",
+                "autopayAccountStatus": "known"
+              }
+            ],
+            "/properties/0/totalMortgageDebtUsd": {"currency": "USD", "amount": "399500.00"},
+            "/properties/0/totalEscrowBalanceUsd": {"currency": "USD", "amount": "3000.00"},
+            "/properties/0/recurringCostSummary/activeBillCount": 4,
+            "/properties/0/recurringCostSummary/annualizedRecurringBillsUsd": {"currency": "USD", "amount": "5139.92"},
+            "/properties/0/recurringCostSummary/monthlyEquivalentRecurringBillsUsd": {"currency": "USD", "amount": "428.33"},
+            "/properties/0/completeness": {
+              "complete": true,
+              "gaps": []
+            }
+          },
+          "absent": [
+            "/properties/1",
+            "/properties/0/deedDocs/0/uri",
+            "/properties/0/costBasis/capitalImprovementDocs/0/uri"
+          ]
+        },
+        {
+          "id": "household-june-15-pmi-24m-drop-and-multi-property-isolation",
+          "omit": ["/propertyId"],
+          "changes": {
+            "/asOf": "2026-06-15"
+          },
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/properties/0/property/id": "cabin",
+            "/properties/0/completeness/complete": false,
+            "/properties/0/completeness/gaps": [
+              {"code": "missing_card_autopay", "subjectRef": "card:cabin-card"},
+              {"code": "missing_deed", "subjectRef": "property:cabin"},
+              {"code": "missing_ownership_edge", "subjectRef": "property:cabin"},
+              {"code": "unconfigured_bill_autopay", "subjectRef": "bill:cabin-power"}
+            ],
+            "/properties/1/property/id": "main-home",
+            "/properties/1/mortgages/0/loanId": "mtg-1",
+            "/properties/1/mortgages/0/activeMonthlyPMIUsd": {"currency": "USD", "amount": "0.00"},
+            "/properties/1/completeness": {
+              "complete": true,
+              "gaps": []
+            }
+          },
+          "absent": [
+            "/properties/2"
+          ]
+        },
+        {
+          "id": "cabin-missing-deed-ownership-and-autopay-insufficient-input",
+          "missing_input": "Property cabin lacks a deed DocumentRef, C1 OwnershipEdge, card autopayAccountId, and bill autopay configuration; property-summary isolates all four sorted gaps and withholds complete=true.",
+          "changes": {
+            "/asOf": "2026-06-15",
+            "/propertyId": "cabin"
+          },
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/properties/0/property/id": "cabin",
+            "/properties/0/completeness/complete": false,
+            "/properties/0/completeness/gaps": [
+              {"code": "missing_card_autopay", "subjectRef": "card:cabin-card"},
+              {"code": "missing_deed", "subjectRef": "property:cabin"},
+              {"code": "missing_ownership_edge", "subjectRef": "property:cabin"},
+              {"code": "unconfigured_bill_autopay", "subjectRef": "bill:cabin-power"}
+            ]
+          }
+        },
+        {
+          "id": "missing-capital-improvement-receipts-insufficient-input",
+          "missing_input": "Property duplex records $15,000.00 capitalImprovements without any linked capital_improvement DocumentRef; property-summary reports basisAuditStatus=missing_receipts and emits missing_improvement_receipts.",
+          "setup": [
+            {
+              "operation": "save-real-estate-property",
+              "input": {
+                "property": {
+                  "id": "duplex",
+                  "name": "River Duplex",
+                  "kind": "primary_residence",
+                  "owner": "Alex & Ren",
+                  "purchaseDate": "2024-01-01",
+                  "purchasePrice": {"currency": "USD", "amount": "350000.00"},
+                  "capitalImprovements": {"currency": "USD", "amount": "15000.00"},
+                  "primaryResidenceStartDate": "2024-01-01",
+                  "primaryResidenceEndDate": "2026-06-15"
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-15",
+            "/propertyId": "duplex"
+          },
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/properties/0/property/id": "duplex",
+            "/properties/0/costBasis/adjustedBasisUsd": {"currency": "USD", "amount": "365000.00"},
+            "/properties/0/costBasis/basisAuditStatus": "missing_receipts",
+            "/properties/0/completeness/complete": false,
+            "/properties/0/completeness/gaps": [
+              {"code": "missing_deed", "subjectRef": "property:duplex"},
+              {"code": "missing_improvement_receipts", "subjectRef": "property:duplex"},
+              {"code": "missing_ownership_edge", "subjectRef": "property:duplex"}
+            ]
+          }
+        },
+        {
+          "id": "sum-then-divide-66-67-trap-and-negative-1016-basis-boundary",
+          "setup": [
+            {
+              "operation": "save-real-estate-property",
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/property/costBasisAdjustmentUsd"
+              },
+              "input": {
+                "property": {
+                  "id": "trap-home-invalid",
+                  "name": "Negative Basis Rejected",
+                  "kind": "primary_residence",
+                  "owner": "Alex",
+                  "purchaseDate": "2024-06-01",
+                  "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+                  "closingCosts": {"currency": "USD", "amount": "12500.00"},
+                  "capitalImprovements": {"currency": "USD", "amount": "15000.00"},
+                  "costBasisAdjustmentUsd": {"currency": "USD", "amount": "-600000.00"},
+                  "primaryResidenceStartDate": "2024-06-01",
+                  "primaryResidenceEndDate": "2026-06-15"
+                }
+              }
+            },
+            {
+              "operation": "save-real-estate-property",
+              "input": {
+                "property": {
+                  "id": "trap-home",
+                  "name": "Sum-Then-Divide Home",
+                  "kind": "primary_residence",
+                  "owner": "Alex",
+                  "purchaseDate": "2024-06-01",
+                  "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+                  "closingCosts": {"currency": "USD", "amount": "12500.00"},
+                  "capitalImprovements": {"currency": "USD", "amount": "15000.00"},
+                  "costBasisAdjustmentUsd": {"currency": "USD", "amount": "-2000.00"},
+                  "primaryResidenceStartDate": "2024-06-01",
+                  "primaryResidenceEndDate": "2026-06-15"
+                }
+              }
+            },
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "q1",
+                  "name": "Quarterly Water",
+                  "kind": "expense",
+                  "category": "utilities",
+                  "frequency": "quarterly",
+                  "startDate": "2026-01-01",
+                  "amount": {"currency": "USD", "amount": "100.01"},
+                  "obligationMeta": {
+                    "linkedPropertyId": "trap-home",
+                    "autopay": true,
+                    "paymentMethodRef": "account:joint-checking"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "q2",
+                  "name": "Quarterly Sewer",
+                  "kind": "expense",
+                  "category": "utilities",
+                  "frequency": "quarterly",
+                  "startDate": "2026-01-01",
+                  "amount": {"currency": "USD", "amount": "100.01"},
+                  "obligationMeta": {
+                    "linkedPropertyId": "trap-home",
+                    "autopay": true,
+                    "paymentMethodRef": "account:joint-checking"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-15",
+            "/propertyId": "trap-home"
+          },
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/properties/0/property/id": "trap-home",
+            "/properties/0/costBasis/costBasisAdjustmentUsd": {"currency": "USD", "amount": "-2000.00"},
+            "/properties/0/costBasis/adjustedBasisUsd": {"currency": "USD", "amount": "525500.00"},
+            "/properties/0/recurringCostSummary/activeBillCount": 2,
+            "/properties/0/recurringCostSummary/annualizedRecurringBillsUsd": {"currency": "USD", "amount": "800.08"},
+            "/properties/0/recurringCostSummary/monthlyEquivalentRecurringBillsUsd": {"currency": "USD", "amount": "66.67"}
+          }
+        }
+      ]
+    },
+    {
+      "id": "other-assets-ownership-parity",
+      "kind": "household_policy",
+      "edition": "PlanFi C3 native OtherAsset C1 other:<id> ownership audit parity policy (v1)",
+      "scope": "Verify ops audit-ownership treats persisted OtherAsset records as native other:<id> targets: missing_ownership_edge when unedged, complete=true with zero findings after recording a verified 10000-bps OwnershipEdge, and unresolved_asset after archiving the OtherAsset while its edge remains active.",
+      "authority": [
+        "PlanFi capability #774 AC-1/AC-4 (Case F-6) and slice #812",
+        "docs/operations.md#ownership-and-estate"
+      ],
+      "assumptions": "Synthetic Rivera household with active person entity alex and active OtherAsset llc-1 ($25,000.07 private_business).",
+      "units": "Canonical C1 AssetRef strings (other:llc-1, entity:alex), exact 10000-bps ownership share sum, and OwnershipAuditResult findings.",
+      "derivation": "With active OtherAsset llc-1 and no edge, audit-ownership flags missing_ownership_edge for other:llc-1 (complete=false, assetsReviewed=1). Adding a verified 10000-bps OwnershipEdge with transferEvidence=pod_tod resolves clean (complete=true, assetsReviewed=1, findings=[]). Archiving llc-1 at expectedRevision \"1\" while the edge stays active causes audit-ownership to flag unresolved_asset for other:llc-1 (complete=false).",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "llc-1",
+              "kind": "private_business",
+              "name": "Family Holdings LLC",
+              "valuationUsd": {"currency": "USD", "amount": "25000.07"},
+              "valuedAsOf": "2026-06-01"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "audit-ownership"],
+      "input": {},
+      "cases": [
+        {
+          "id": "active-other-asset-without-edge-missing-ownership-edge",
+          "missing_input": "Active OtherAsset llc-1 has no C1 OwnershipEdge; audit-ownership emits missing_ownership_edge for other:llc-1 and sets complete=false.",
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/assetsReviewed": 1,
+            "/findings": [
+              {
+                "code": "missing_ownership_edge",
+                "ref": "other:llc-1"
+              }
+            ]
+          }
+        },
+        {
+          "id": "verified-10000-bps-edge-resolves-other-asset-clean",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "other:llc-1",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/assetsReviewed": 1,
+            "/findings": []
+          }
+        },
+        {
+          "id": "archived-other-asset-with-active-edge-emits-unresolved-asset",
+          "setup": [
+            {
+              "operation": "save-ownership-edge",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "assetRef": "other:llc-1",
+                  "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                  "fundingStatus": "intentionally_outside",
+                  "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                  "beneficiaries": {"applicability": "not_applicable"},
+                  "transferEvidence": "pod_tod",
+                  "verifiedAsOf": "2026-06-01"
+                }
+              }
+            },
+            {
+              "operation": "archive-other-asset",
+              "input": {
+                "id": "llc-1",
+                "effectiveAt": "2026-06-15",
+                "expectedRevision": "1"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/findings": [
+              {
+                "code": "unresolved_asset",
+                "ref": "other:llc-1"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
