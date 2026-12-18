@@ -524,8 +524,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 37 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 37 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 39 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 39 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -535,8 +535,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 37 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 37 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 39 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 39 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -779,8 +779,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 37 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 37 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 39 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 39 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC2Collections(t, ctx, srcMem)
 
@@ -790,8 +790,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 37 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 37 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 39 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 39 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -932,6 +932,210 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 		dst, _ := registerMemoryStore(t)
 		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
 			t.Fatal("expected snapshot with https URI in document_ref to be rejected")
+		}
+	})
+}
+
+func TestCopySnapshotVerifyC3OtherAssetsAndLegacyImport(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		// Active OtherAsset superseded rev 1 -> rev 2.
+		if err := writeC1Dual(t, w, "v1/otherasset", "v1/otherassetrev", "cedar-llc", 1, "2026-06-01", t1,
+			`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"250000.07"},"valuedAsOf":"2026-06-01","costBasisUsd":{"currency":"USD","amount":"50000.00"},"documentRefIds":["doc-oa"]}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/otherasset", "v1/otherassetrev", "cedar-llc", 2, "2026-06-02", t2,
+			`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"275000.13"},"valuedAsOf":"2026-06-02","costBasisUsd":{"currency":"USD","amount":"50000.00"},"documentRefIds":["doc-oa","doc-val"]}`); err != nil {
+			return err
+		}
+		// Unvalued active crypto_custody asset.
+		if err := writeC1Dual(t, w, "v1/otherasset", "v1/otherassetrev", "vault-cold", 1, "2026-06-01", t1,
+			`{"id":"vault-cold","kind":"crypto_custody","name":"Cold Vault","custodyNote":"Hardware wallet in bank box"}`); err != nil {
+			return err
+		}
+		// Archived (tombstoned) vehicle preserving full history.
+		if err := writeC1Dual(t, w, "v1/otherasset", "v1/otherassetrev", "sold-car", 1, "2026-06-01", t1,
+			`{"id":"sold-car","kind":"vehicle","name":"2021 Sedan","valuationUsd":{"currency":"USD","amount":"18500.00"},"valuedAsOf":"2026-06-01"}`); err != nil {
+			return err
+		}
+		return TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/otherasset",
+			RevisionCollection: "v1/otherassetrev",
+			EntityParts:        []string{"sold-car"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-06-02",
+			RecordedAt:         t2,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dumpC3 := func(t *testing.T, target string) []revisionDumpEntry {
+		t.Helper()
+		var out []revisionDumpEntry
+		if err := InspectRecords(ctx, target, func(r Reader, _ int) error {
+			for _, col := range []string{"otherasset", "otherassetrev"} {
+				rows, err := Scan(r, col)
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					var rec RevisionRecord
+					if err := json.Unmarshal(row.Value, &rec); err != nil {
+						return err
+					}
+					out = append(out, revisionDumpEntry{
+						Collection: col,
+						Parts:      cloneStrings(row.Parts),
+						Revision:   rec.Revision,
+						Envelope:   rec.Envelope,
+					})
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("dumpC3(%s): %v", target, err)
+		}
+		return out
+	}
+
+	// 1. Export HouseholdSnapshot/v1 from memory source.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != Version ||
+		expReceipt.Records["other_asset"] != 2 ||
+		expReceipt.Records["other_asset_revision"] != 5 {
+		t.Fatalf("unexpected C3 export receipt: %+v", expReceipt)
+	}
+	wantDump := dumpC3(t, srcTarget)
+
+	// 2. Round-trip through HouseholdSnapshot/v1 -> Memory and Copy -> Memory.
+	memSnapDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot -> memory: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, memSnapDst); err != nil || ver.Records["other_asset"] != 2 || ver.Records["other_asset_revision"] != 5 {
+		t.Fatalf("VerifyStore(memSnapDst): err=%v rec=%+v", err, ver.Records)
+	}
+	if !reflect.DeepEqual(dumpC3(t, memSnapDst), wantDump) {
+		t.Fatalf("memory snapshot round-trip C3 dump mismatch")
+	}
+
+	memCopyDst, _ := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy memory -> memory: %v", err)
+	}
+	if !reflect.DeepEqual(dumpC3(t, memCopyDst), wantDump) {
+		t.Fatalf("memory Copy C3 dump mismatch")
+	}
+
+	// 3. Round-trip through SQLite via both Copy and HouseholdSnapshot/v1 when enabled.
+	if sqliteEnabled {
+		sqlCopyDst := filepath.Join(t.TempDir(), "c3-copy.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyDst); err != nil {
+			t.Fatalf("Copy memory -> sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlCopyDst); err != nil || ver.Records["other_asset"] != 2 || ver.Records["other_asset_revision"] != 5 {
+			t.Fatalf("Verify(sqlCopyDst): err=%v rec=%+v", err, ver.Records)
+		}
+		if !reflect.DeepEqual(dumpC3(t, sqlCopyDst), wantDump) {
+			t.Fatalf("sqlite Copy C3 dump mismatch")
+		}
+
+		sqlSnapDst := filepath.Join(t.TempDir(), "c3-snap.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot -> sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlSnapDst); err != nil || ver.Records["other_asset"] != 2 || ver.Records["other_asset_revision"] != 5 {
+			t.Fatalf("Verify(sqlSnapDst): err=%v rec=%+v", err, ver.Records)
+		}
+		if !reflect.DeepEqual(dumpC3(t, sqlSnapDst), wantDump) {
+			t.Fatalf("sqlite snapshot round-trip C3 dump mismatch")
+		}
+	}
+
+	// 4. Legacy pre-C3 (schema_version=15) snapshot omitting otherasset/otherassetrev imports cleanly as empty.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 15
+	c3Set := map[string]bool{"otherasset": true, "otherassetrev": true}
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if !c3Set[sc.Name] {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v16 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil {
+		t.Fatalf("VerifyStore after pre-v16 import: %v", err)
+	} else if ver.Records["other_asset"] != 0 || ver.Records["other_asset_revision"] != 0 {
+		t.Fatalf("pre-v16 snapshot import populated C3 records: %+v", ver.Records)
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v16.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v16 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil ||
+			ver.Records["other_asset"] != 0 || ver.Records["other_asset_revision"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v16 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 5. Snapshot import rejects C3 divergence (missing companion revision collection) and invalid payload.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejects snapshot with otherasset missing companion otherassetrev", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "otherassetrev" {
+				continue
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot missing otherassetrev to be rejected")
+		}
+	})
+	t.Run("rejects snapshot with invalid OtherAsset kind", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "otherasset" || sc.Name == "otherassetrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`private_business`), []byte(`invalid_kind`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with invalid OtherAsset kind to be rejected")
 		}
 	})
 }

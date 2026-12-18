@@ -130,6 +130,7 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 		"household-currency-record",
 		"household-entity",
 		"hsa-receipt",
+		"other-asset",
 		"ownership-edge",
 		"quote",
 		"real-estate-property",
@@ -162,6 +163,9 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specMap["quote"], []string{"symbol"}) {
 		t.Fatalf("quote key parts = %v, want [symbol]", specMap["quote"])
+	}
+	if !reflect.DeepEqual(specMap["other-asset"], []string{"id"}) {
+		t.Fatalf("other-asset key parts = %v, want [id]", specMap["other-asset"])
 	}
 
 	// Non-envelope collections (Budget, InvestmentAccount) must NOT fabricate audit rows.
@@ -578,7 +582,7 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
-			h, _, _ := openAuditLogTestHousehold(t, backend)
+			h, st, _ := openAuditLogTestHousehold(t, backend)
 			ctx := t.Context()
 
 			// 1. quote
@@ -763,9 +767,16 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 				t.Fatalf("SaveAdvisorContact: %v", err)
 			}
 
+			// 12. other-asset (C3 revision collection)
+			seedRawAuditRevision(t, st, "v1/otherassetrev", []string{"cedar-llc"}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "", "",
+				json.RawMessage(`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC"}`),
+			)
+
 			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
 			if err != nil {
-				t.Fatalf("AuditLog(all 11 domains): %v", err)
+				t.Fatalf("AuditLog(all covered domains): %v", err)
 			}
 			if err := res.Validate(); err != nil {
 				t.Fatalf("res.Validate(): %v", err)
@@ -1170,6 +1181,81 @@ func TestAuditLogFailClosedOnCorruptAndUnsupportedEnvelopes(t *testing.T) {
 						t.Fatalf("expected fail-closed error on malformed revision key, got res=%+v err=%v", res, err)
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestAuditLogOtherAssetRevisionsMetadataOnlyAndFailClosed(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			seedRawAuditRevision(t, st, "v1/otherassetrev", []string{"vault-cold"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-01", "2026-06-01T10:00:00Z",
+				"ren", "doc-custody-2026", "prop-c3-1",
+				json.RawMessage(`{"id":"vault-cold","kind":"crypto_custody","name":"Cold Vault","valuationUsd":{"currency":"USD","amount":"123456.78"},"valuedAsOf":"2026-06-01","custodyNote":"SUPER_PRIVATE_VAULT_LOCATION_MARKER"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/otherassetrev", []string{"vault-cold"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T11:30:00Z",
+				"ren", "doc-close-2026", "prop-c3-2",
+				nil,
+			)
+
+			res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				TargetRef: &planning.AuditLogTargetRef{
+					Domain:   "other-asset",
+					KeyParts: []string{"vault-cold"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(other-asset): %v", err)
+			}
+			if !slices.Contains(res.CoveredDomains, "other-asset") {
+				t.Fatalf("coveredDomains missing other-asset: %v", res.CoveredDomains)
+			}
+			if len(res.Entries) != 2 {
+				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
+			}
+			if res.Entries[0].TargetRef.Domain != "other-asset" || !slices.Equal(res.Entries[0].TargetRef.KeyParts, []string{"vault-cold"}) ||
+				res.Entries[0].Revision != "1" || res.Entries[0].Status != planning.EnvelopeStatusActive ||
+				res.Entries[0].ActorEntityID != "ren" || res.Entries[0].SourceDocID != "doc-custody-2026" || res.Entries[0].ProposalID != "prop-c3-1" {
+				t.Fatalf("unexpected rev 1 entry: %+v", res.Entries[0])
+			}
+			if res.Entries[1].Revision != "2" || res.Entries[1].Status != planning.EnvelopeStatusTombstoned ||
+				res.Entries[1].SourceDocID != "doc-close-2026" {
+				t.Fatalf("unexpected rev 2 entry: %+v", res.Entries[1])
+			}
+
+			// Verify strictly metadata-only serialization: zero payload/custodyNote/valuation leakage.
+			wire, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forbidden := range []string{"SUPER_PRIVATE_VAULT_LOCATION_MARKER", "Cold Vault", "123456.78", "custodyNote", "payload"} {
+				if strings.Contains(string(wire), forbidden) {
+					t.Fatalf("AuditLog response leaked payload field %q: %s", forbidden, wire)
+				}
+			}
+
+			// Corrupt future schemaVersion=99 in v1/otherassetrev must fail closed with zero partial results.
+			futureEnv := `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-06-03","recordedAt":"2026-06-03T10:00:00Z","payload":{"id":"future-asset"}}`
+			recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: futureEnv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(household.Key{
+					Collection: "v1/otherassetrev",
+					Parts:      []string{"future-asset", storage.FormatRevisionKey(1)},
+				}, recBytes)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
+			if failErr == nil || len(failRes.Entries) != 0 {
+				t.Fatalf("expected fail-closed error on future schemaVersion in otherassetrev, got res=%+v err=%v", failRes, failErr)
 			}
 		})
 	}

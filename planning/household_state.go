@@ -47,6 +47,7 @@ type HouseholdState struct {
 	OwnershipEdges    DomainState         `json:"ownershipEdges"`
 	Documents         DomainState         `json:"documents"`
 	Advisors          DomainState         `json:"advisors"`
+	OtherAssets       DomainState         `json:"otherAssets"`
 }
 
 type domainHasher struct {
@@ -301,14 +302,17 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	if state.Advisors, err = hashDomain(tx, "advisorcontact"); err != nil {
 		return HouseholdState{}, err
 	}
+	if state.OtherAssets, err = hashDomain(tx, "otherasset"); err != nil {
+		return HouseholdState{}, err
+	}
 
 	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\n",
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\n",
 		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
 		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
 		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
 		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest)
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest)
 	state.Digest = hex.EncodeToString(overall.Sum(nil))
 	return state, nil
 }

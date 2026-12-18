@@ -45,6 +45,7 @@ var collections = []collection{
 	{"ownershipedge", "ownership_edge", 14}, {"ownershipedgerev", "ownership_edge_revision", 14},
 	{"documentref", "document_ref", 15}, {"documentrefrev", "document_ref_revision", 15},
 	{"advisorcontact", "advisor_contact", 15}, {"advisorcontactrev", "advisor_contact_revision", 15},
+	{"otherasset", "other_asset", 16}, {"otherassetrev", "other_asset_revision", 16},
 }
 
 type revisionCollectionSpec struct {
@@ -66,6 +67,7 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"ownershipedgerev":    {parentName: "ownershipedge", parentReceipt: "ownership_edge", entityPartCount: 1, strictCurrentHistory: true},
 	"documentrefrev":      {parentName: "documentref", parentReceipt: "document_ref", entityPartCount: 1, strictCurrentHistory: true},
 	"advisorcontactrev":   {parentName: "advisorcontact", parentReceipt: "advisor_contact", entityPartCount: 1, strictCurrentHistory: true},
+	"otherassetrev":       {parentName: "otherasset", parentReceipt: "other_asset", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -114,6 +116,8 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"documentrefrev":      {{field: "envelope_json"}},
 	"advisorcontact":      {{field: "envelope_json"}},
 	"advisorcontactrev":   {{field: "envelope_json"}},
+	"otherasset":          {{field: "envelope_json"}},
+	"otherassetrev":       {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -138,6 +142,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"ownershipedge":    {},
 		"documentref":      {},
 		"advisorcontact":   {},
+		"otherasset":       {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -145,6 +150,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"ownershipedge":    {},
 		"documentref":      {},
 		"advisorcontact":   {},
+		"otherasset":       {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -198,7 +204,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -263,6 +269,10 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateAdvisorContactPayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "otherassetrev":
+							if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateOtherAssetPayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -270,7 +280,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -869,6 +879,8 @@ func validateC1CurrentRow(
 			issues = append(issues, validateDocumentRefPayload(receipt, parts, trimmedPayload)...)
 		case "advisorcontact":
 			issues = append(issues, validateAdvisorContactPayload(receipt, parts, trimmedPayload)...)
+		case "otherasset":
+			issues = append(issues, validateOtherAssetPayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
@@ -1684,6 +1696,285 @@ func validateAdvisorContactPayload(receipt string, parts []string, rawPayload []
 		})
 	}
 	issues = append(issues, validateC2LinkedRefs(receipt, parts, payload.LinkedRefs)...)
+	return issues
+}
+
+func isOtherAssetSlug(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	b0 := id[0]
+	if !((b0 >= 'a' && b0 <= 'z') || (b0 >= '0' && b0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(id); i++ {
+		b := id[i]
+		if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '_' || b == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func parseStoredOtherAssetUSD(raw json.RawMessage) (int64, error) {
+	const maxAmountCents int64 = 100_000_000_000
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return 0, errors.New("USD amount must be a JSON object")
+	}
+	if len(fields) != 2 {
+		return 0, errors.New("USD amount must contain exactly currency and amount")
+	}
+	var currency, amount string
+	if err := json.Unmarshal(fields["currency"], &currency); err != nil || currency != "USD" {
+		return 0, errors.New("expected currency USD")
+	}
+	if err := json.Unmarshal(fields["amount"], &amount); err != nil || amount == "" {
+		return 0, errors.New("USD amount must be a decimal string")
+	}
+	if strings.HasPrefix(amount, "-") {
+		return 0, errors.New("USD amount must be non-negative")
+	}
+	whole, frac, hasDot := strings.Cut(amount, ".")
+	if whole == "" || (len(whole) > 1 && whole[0] == '0') {
+		return 0, errors.New("USD amount must be a canonical non-negative decimal")
+	}
+	for i := 0; i < len(whole); i++ {
+		if whole[i] < '0' || whole[i] > '9' {
+			return 0, errors.New("USD amount must contain only digits")
+		}
+	}
+	if hasDot {
+		if len(frac) < 1 || len(frac) > 2 {
+			return 0, errors.New("USD amount must have at most two fractional digits")
+		}
+		for i := 0; i < len(frac); i++ {
+			if frac[i] < '0' || frac[i] > '9' {
+				return 0, errors.New("USD amount fractional part must contain only digits")
+			}
+		}
+	}
+	cents, err := strconv.ParseInt(whole+(frac + "00")[:2], 10, 64)
+	if err != nil || cents < 0 || cents > maxAmountCents {
+		return 0, errors.New("USD amount must be between $0.00 and $1,000,000,000.00")
+	}
+	return cents, nil
+}
+
+func validateOtherAssetPayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(rawPayload, &rawFields); err != nil || rawFields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: payload must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	var payload struct {
+		ID             string           `json:"id"`
+		Kind           string           `json:"kind"`
+		Name           string           `json:"name"`
+		ValuationUSD   *json.RawMessage `json:"valuationUsd"`
+		ValuedAsOf     *string          `json:"valuedAsOf"`
+		CostBasisUSD   *json.RawMessage `json:"costBasisUsd"`
+		CustodyNote    string           `json:"custodyNote"`
+		DocumentRefIDs []string         `json:"documentRefIds"`
+	}
+	if err := json.Unmarshal(rawPayload, &payload); err != nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: %v", receipt, formatRecordKey(parts), err),
+		}}
+	}
+	var issues []IntegrityIssue
+	rawKeys := make([]string, 0, len(rawFields))
+	for key := range rawFields {
+		rawKeys = append(rawKeys, key)
+	}
+	sort.Strings(rawKeys)
+	for _, key := range rawKeys {
+		val := rawFields[key]
+		switch key {
+		case "id", "kind", "name", "valuationUsd", "valuedAsOf", "costBasisUsd", "custodyNote", "documentRefIds":
+			if bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      key,
+					Message:    fmt.Sprintf("%s %s field %q must not be null", receipt, formatRecordKey(parts), key),
+				})
+			}
+		default:
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      key,
+				Message:    fmt.Sprintf("%s %s has unknown field %q", receipt, formatRecordKey(parts), key),
+			})
+		}
+	}
+	if payload.ID != parts[0] {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "id",
+			Message:    fmt.Sprintf("%s %s payload id %q does not match key %q", receipt, formatRecordKey(parts), payload.ID, parts[0]),
+		})
+	} else if !isOtherAssetSlug(payload.ID) {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "id",
+			Message:    fmt.Sprintf("%s %s has invalid other asset id %q", receipt, formatRecordKey(parts), payload.ID),
+		})
+	}
+	switch payload.Kind {
+	case "private_business", "vehicle", "boat", "collectible", "crypto_custody", "note":
+	default:
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "kind",
+			Message:    fmt.Sprintf("%s %s has invalid other asset kind %q", receipt, formatRecordKey(parts), payload.Kind),
+		})
+	}
+	trimmedName := strings.TrimSpace(payload.Name)
+	if !utf8.ValidString(payload.Name) || strings.IndexFunc(payload.Name, unicode.IsControl) >= 0 || trimmedName == "" || len(trimmedName) > 160 {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "name",
+			Message:    fmt.Sprintf("%s %s has invalid name", receipt, formatRecordKey(parts)),
+		})
+	}
+
+	hasValuation := payload.ValuationUSD != nil
+	hasValuedAsOf := payload.ValuedAsOf != nil
+	if hasValuation && !hasValuedAsOf {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "valuedAsOf",
+			Message:    fmt.Sprintf("%s %s requires valuedAsOf when valuationUsd is supplied", receipt, formatRecordKey(parts)),
+		})
+	} else if !hasValuation && hasValuedAsOf {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "valuationUsd",
+			Message:    fmt.Sprintf("%s %s requires valuationUsd when valuedAsOf is supplied", receipt, formatRecordKey(parts)),
+		})
+	}
+	if hasValuation {
+		if _, err := parseStoredOtherAssetUSD(*payload.ValuationUSD); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "valuationUsd",
+				Message:    fmt.Sprintf("%s %s has invalid valuationUsd: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+	if hasValuedAsOf {
+		valuedAsOf := *payload.ValuedAsOf
+		if err := ValidateEffectiveAt(valuedAsOf); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "valuedAsOf",
+				Message:    fmt.Sprintf("%s %s has invalid valuedAsOf: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else if year, err := strconv.Atoi(valuedAsOf[:4]); err != nil || year < 1900 || year > 2199 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "valuedAsOf",
+				Message:    fmt.Sprintf("%s %s valuedAsOf year out of range [1900, 2199]", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+	if payload.CostBasisUSD != nil {
+		if _, err := parseStoredOtherAssetUSD(*payload.CostBasisUSD); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "costBasisUsd",
+				Message:    fmt.Sprintf("%s %s has invalid costBasisUsd: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+	if payload.CustodyNote != "" {
+		badNote := !utf8.ValidString(payload.CustodyNote) || len(payload.CustodyNote) > 2048
+		if !badNote {
+			for _, r := range payload.CustodyNote {
+				if unicode.IsControl(r) && r != '\n' && r != '\t' {
+					badNote = true
+					break
+				}
+			}
+		}
+		if badNote {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "custodyNote",
+				Message:    fmt.Sprintf("%s %s has invalid custodyNote", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+	if len(payload.DocumentRefIDs) > 100 {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "documentRefIds",
+			Message:    fmt.Sprintf("%s %s documentRefIds exceeds maximum of 100 entries", receipt, formatRecordKey(parts)),
+		})
+	}
+	seenDocs := make(map[string]struct{}, len(payload.DocumentRefIDs))
+	for i, docID := range payload.DocumentRefIDs {
+		field := fmt.Sprintf("documentRefIds[%d]", i)
+		if docID == "" || !utf8.ValidString(docID) || strings.TrimSpace(docID) != docID ||
+			strings.IndexFunc(docID, unicode.IsControl) >= 0 || utf8.RuneCountInString(docID) > 128 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      field,
+				Message:    fmt.Sprintf("%s %s has invalid %s", receipt, formatRecordKey(parts), field),
+			})
+			continue
+		}
+		if _, dup := seenDocs[docID]; dup {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      field,
+				Message:    fmt.Sprintf("%s %s has duplicate %s %q", receipt, formatRecordKey(parts), field, docID),
+			})
+			continue
+		}
+		seenDocs[docID] = struct{}{}
+	}
 	return issues
 }
 

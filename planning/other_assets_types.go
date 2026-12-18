@@ -17,6 +17,10 @@ const (
 	// OtherAssetSchemaVersion is the current VersionedEnvelope schemaVersion for OtherAsset payloads.
 	OtherAssetSchemaVersion = 1
 
+	otherAssetCollection         = "otherasset"
+	otherAssetCurrentCollection  = "v1/otherasset"
+	otherAssetRevisionCollection = "v1/otherassetrev"
+
 	// OtherAssetMaxAmountCents is the inclusive upper bound ($1,000,000,000.00)
 	// for exact-cent USD valuation and cost-basis fields on OtherAsset.
 	OtherAssetMaxAmountCents int64 = 100_000_000_000
