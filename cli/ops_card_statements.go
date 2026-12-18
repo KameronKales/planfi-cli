@@ -16,9 +16,13 @@ func init() {
 		"budget", "upcoming-card-statements",
 		"Read statement closing dates, payment dates and booking status for a Budget payment month.", "read",
 	))
+	registerOperation(operation[struct{}, []planning.SavedCard](
+		"budget", "list-cards",
+		"List saved Budget cards and their operational metadata in ascending ID order.", "read",
+	))
 	registerOperation(operation[planning.SaveCardRequest, planning.SavedCard](
 		"budget", "save-card",
-		"Create or revise a Budget card's closing and payment schedule.", "write",
+		"Create or revise a Budget card's closing, payment, autopay, and holder metadata.", "write",
 	))
 	registerOperation(operation[planning.SaveCardStatementRequest, planning.SavedCardStatement](
 		"budget", "save-card-statement",
@@ -26,6 +30,7 @@ func init() {
 	))
 	registerOperationDispatcher(dispatchCardStatementOps)
 	registerOperationSchema("upcoming-card-statements", upcomingCardStatementsSchema)
+	registerOperationSchema("list-cards", listCardsSchema)
 	registerOperationSchema("save-card", saveCardSchema)
 	registerOperationSchema("save-card-statement", saveCardStatementSchema)
 }
@@ -41,9 +46,18 @@ func dispatchCardStatementOps(ctx context.Context, path, op string, raw []byte) 
 			return h.UpcomingCardStatements(ctx, q.PaymentMonth)
 		})
 		return res, err, true
+	case "list-cards":
+		var q struct{}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
+			return h.ListCards(ctx)
+		})
+		return res, err, true
 	case "save-card":
 		var q planning.SaveCardRequest
-		if err := contractjson.Object(raw, &q); err != nil {
+		if err := decodeContractObjectJSON(raw, &q); err != nil {
 			return nil, err, true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
@@ -81,8 +95,8 @@ func upcomingCardStatementsSchema(root schema, request bool) {
 	fields["paymentDate"] = schema{"type": "string", "format": "date"}
 }
 
-func saveCardSchema(root schema, request bool) {
-	fields := root["properties"].(schema)
+func refineCardObjectSchema(target schema, request bool) {
+	fields := target["properties"].(schema)
 	fields["id"] = schema{"type": "string", "pattern": cardSlugPattern, "description": "Stable lowercase card slug."}
 	if request {
 		fields["name"] = schema{"type": "string", "minLength": 1, "maxLength": 160, "pattern": `\S`, "description": "Card display name."}
@@ -91,6 +105,34 @@ func saveCardSchema(root schema, request bool) {
 	}
 	fields["closingDay"] = schema{"type": "integer", "minimum": 1, "maximum": 31, "description": "Monthly statement closing day from 1 to 31."}
 	fields["paymentDay"] = schema{"type": "integer", "minimum": 1, "maximum": 31, "description": "Payment day in the following calendar month from 1 to 31."}
+	fields["autopayAccountId"] = schema{
+		"type":        "string",
+		"pattern":     realEstateSlugPattern,
+		"description": "Optional checking/operating account slug used to autopay this card.",
+	}
+	fields["primaryHolderEntityRef"] = schema{
+		"type":        "string",
+		"pattern":     ownershipEntityRefPattern,
+		"description": "Optional canonical C1 entity:<id> reference for the active person who is primary cardholder.",
+	}
+	fields["authorizedUserEntityRefs"] = schema{
+		"type":        "array",
+		"maxItems":    20,
+		"uniqueItems": true,
+		"items":       ownershipEntityRefSchema(),
+		"description": "Optional list of up to 20 unique canonical C1 entity:<id> references for active authorized users (excluding primaryHolderEntityRef).",
+	}
+}
+
+func listCardsSchema(root schema, request bool) {
+	if request {
+		return
+	}
+	refineCardObjectSchema(root["items"].(schema), false)
+}
+
+func saveCardSchema(root schema, request bool) {
+	refineCardObjectSchema(root, request)
 }
 
 func saveCardStatementSchema(root schema, request bool) {

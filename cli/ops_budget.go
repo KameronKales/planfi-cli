@@ -25,6 +25,67 @@ func init() {
 	registerOperation(operation[planning.BillOverrideRequest, revisionReceipt]("budget", "set-bill-override", "Replace or clear one month's amount for a recurring direct-cash Budget bill.", "write"))
 	registerOperation(operation[cashRequest, revisionReceipt]("budget", "set-opening-cash", "Create or revise dated opening cash.", "write"))
 	registerOperationDispatcher(dispatchBudgetOp)
+	registerOperationSchema("save-entry", saveEntrySchema)
+}
+
+func recurringObligationMetaSchema() schema {
+	out := objectSchema(schema{
+		"linkedPropertyId": schema{
+			"type":        "string",
+			"pattern":     realEstateSlugPattern,
+			"description": "Optional active real estate property ID linked to this recurring bill.",
+		},
+		"provider": schema{
+			"type":        "string",
+			"minLength":   1,
+			"maxLength":   120,
+			"pattern":     `\S`,
+			"description": "Optional utility, HOA, tax, or service provider display name.",
+		},
+		"accountNumberLast4": schema{
+			"type":        "string",
+			"pattern":     obligationLast4Pattern,
+			"description": "Optional last 4 ASCII digits of the utility or service account number.",
+		},
+		"autopay": schema{
+			"type":        "boolean",
+			"description": "Optional autopay enrollment status (true = autopay enabled, false = manual pay; omit when unrecorded).",
+		},
+		"paymentMethodRef": schema{
+			"type":        "string",
+			"pattern":     obligationPaymentMethodRefPattern,
+			"description": "Optional funding source reference (account:<id> or card:<id>).",
+		},
+		"portalUrl": schema{
+			"type":        "string",
+			"format":      "uri",
+			"maxLength":   2048,
+			"pattern":     obligationPortalURLPattern,
+			"description": "Optional HTTPS billing portal URL without embedded credentials.",
+		},
+		"notes": schema{
+			"type":        "string",
+			"maxLength":   1024,
+			"description": "Optional non-sensitive operational notes (private keys, BIP-39 seed phrases, and secret material are rejected).",
+		},
+	})
+	out["minProperties"] = 1
+	return out
+}
+
+func saveEntrySchema(root schema, request bool) {
+	if !request {
+		return
+	}
+	entrySchema := root["properties"].(schema)["entry"].(schema)
+	entrySchema["dependentSchemas"] = schema{
+		"obligationMeta": schema{
+			"properties": schema{
+				"kind":      schema{"const": "expense"},
+				"frequency": schema{"enum": []string{"weekly", "monthly", "quarterly", "annual"}},
+			},
+		},
+	}
 }
 
 type cashRequest struct {

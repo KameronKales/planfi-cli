@@ -1010,6 +1010,360 @@ async function main(): Promise<void> {
     assert.equal(archDoc.status, "tombstoned");
     assert.equal(archDoc.revision, "2");
 
+    // C3: OtherAsset, per-house utilities/payment plumbing, list-cards, property-summary (Cases F-1..F-6).
+    const c3Db = path.join(work, "c3-sdk.sqlite");
+    const c3 = new PlanFiClient({ binary, db: c3Db });
+
+    const allOpNames = new Set((await c3.catalog()).map((op) => op.name));
+    for (const opName of [
+      "save-other-asset",
+      "get-other-asset",
+      "list-other-assets",
+      "archive-other-asset",
+      "list-cards",
+      "property-summary",
+    ]) {
+      assert(allOpNames.has(opName), `missing C3 op ${opName}`);
+    }
+
+    // F-1: Opening cash $10,000.00 -> llc-1 ($25,000.07) + boat-1 ($0.00) -> unvalued note-1.
+    await c3.call("set-opening-cash", { date: "2026-01-01", amount: usd("10000.00") });
+    const f1Ctrl = await c3.call<
+      Record<string, unknown>,
+      { netWorth: { status: string; value?: { amount: string } } }
+    >("household-currency-report", { asOf: "2026-06-30" });
+    assert.equal(f1Ctrl.netWorth.status, "known");
+    assert.equal(f1Ctrl.netWorth.value?.amount, "10000.00");
+
+    await c3.call("save-other-asset", {
+      effectiveAt: "2026-03-01",
+      payload: {
+        id: "llc-1",
+        kind: "private_business",
+        name: "Family Holdings LLC",
+        valuationUsd: usd("25000.07"),
+        valuedAsOf: "2026-03-01",
+        costBasisUsd: usd("10000.00"),
+      },
+    });
+    await c3.call("save-other-asset", {
+      effectiveAt: "2026-04-01",
+      payload: {
+        id: "boat-1",
+        kind: "boat",
+        name: "Lake Skiff",
+        valuationUsd: usd("0.00"),
+        valuedAsOf: "2026-04-01",
+      },
+    });
+    const gotLlc = await c3.call<
+      Record<string, unknown>,
+      { revision: string; payload: { valuationUsd: { amount: string } } }
+    >("get-other-asset", { id: "llc-1" });
+    assert.equal(gotLlc.revision, "1");
+    assert.equal(gotLlc.payload.valuationUsd.amount, "25000.07");
+
+    const f1Known = await c3.call<
+      Record<string, unknown>,
+      { netWorth: { status: string; value?: { amount: string } } }
+    >("household-currency-report", { asOf: "2026-06-30" });
+    assert.equal(f1Known.netWorth.status, "known");
+    assert.equal(f1Known.netWorth.value?.amount, "35000.07");
+
+    const f1Before = await c3.call<
+      Record<string, unknown>,
+      { netWorth: { status: string; value?: { amount: string } } }
+    >("household-currency-report", { asOf: "2026-02-28" });
+    assert.equal(f1Before.netWorth.value?.amount, "10000.00");
+
+    await c3.call("save-other-asset", {
+      effectiveAt: "2026-05-01",
+      payload: { id: "note-1", kind: "note", name: "Family Note" },
+    });
+    const f1Unvalued = await c3.call<
+      Record<string, unknown>,
+      { knownNetWorth: { amount: string }; missingAccountCount: number; netWorth: { status: string; reason?: string } }
+    >("household-currency-report", { asOf: "2026-06-30" });
+    assert.equal(f1Unvalued.knownNetWorth.amount, "35000.07");
+    assert.equal(f1Unvalued.missingAccountCount, 1);
+    assert.equal(f1Unvalued.netWorth.status, "unknown");
+    assert.equal(f1Unvalued.netWorth.reason, "incomplete-inputs");
+
+    // F-2: Secret / BIP-39 rejection boundary fails closed without echoing rejected words.
+    try {
+      await c3.call("save-other-asset", {
+        effectiveAt: "2026-06-01",
+        payload: {
+          id: "bad-crypto",
+          kind: "crypto_custody",
+          name: "Bad Vault",
+          custodyNote: "abandon ability able about above absent absorb abstract absurd abuse access accident",
+        },
+      });
+      assert.fail("expected invalid_input for BIP-39");
+    } catch (err) {
+      assert(err instanceof PlanFiError);
+      assert.equal(err.code, "invalid_input");
+      assert.equal(err.pointer, "/payload/custodyNote");
+      assert(!err.message.includes("abandon"), "error echoed secret word");
+    }
+
+    // F-6: Native OtherAsset in C1 audit-ownership lifecycle.
+    await c3.call("save-household-entity", {
+      effectiveAt: "2024-06-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await c3.call("save-household-entity", {
+      effectiveAt: "2024-06-01",
+      payload: { id: "ren", kind: "person", displayName: "Ren Rivera" },
+    });
+    const c3Audit1 = await c3.call<Record<string, unknown>, { findings: Array<{ code: string; ref: string }> }>(
+      "audit-ownership",
+      {},
+    );
+    assert(c3Audit1.findings.some((f) => f.code === "missing_ownership_edge" && f.ref === "other:llc-1"));
+    await c3.call("save-ownership-edge", {
+      effectiveAt: "2026-06-01",
+      payload: {
+        assetRef: "other:llc-1",
+        currentTitling: { kind: "individual", holderRefs: ["entity:alex"] },
+        targetTitling: { kind: "individual", holderRefs: ["entity:alex"] },
+        fundingStatus: "intentionally_outside",
+        owners: [{ entityRef: "entity:alex", bps: 10000 }],
+        beneficiaries: { applicability: "not_applicable" },
+        transferEvidence: "pod_tod",
+        verifiedAsOf: "2026-06-01",
+      },
+    });
+    const c3Audit2 = await c3.call<Record<string, unknown>, { findings: Array<{ code: string; ref: string }> }>(
+      "audit-ownership",
+      {},
+    );
+    assert(!c3Audit2.findings.some((f) => f.code === "missing_ownership_edge" && f.ref === "other:llc-1"));
+    const archLlc = await c3.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-other-asset",
+      { id: "llc-1", effectiveAt: "2026-06-15", expectedRevision: "1" },
+    );
+    assert.equal(archLlc.status, "tombstoned");
+    assert.equal(archLlc.revision, "2");
+    const c3Audit3 = await c3.call<Record<string, unknown>, { findings: Array<{ code: string; ref: string }> }>(
+      "audit-ownership",
+      {},
+    );
+    assert(c3Audit3.findings.some((f) => f.code === "unresolved_asset" && f.ref === "other:llc-1"));
+
+    // F-3 / F-4 / F-5: PropertySummary rollup, PMI boundary, §121 basis, list-cards, multi-property isolation, zero URI leak.
+    await c3.call("save-lender-loan", {
+      id: "mtg-1",
+      date: "2024-06-01",
+      principal: usd("400000.00"),
+      openingEscrow: usd("2400.00"),
+      originalTermMonths: 360,
+      monthlyPI: usd("2398.20"),
+      pmi: { monthly: usd("125.00"), months: 24 },
+      autopayAccountId: "joint-checking",
+    });
+    await c3.call("save-real-estate-property", {
+      property: {
+        id: "main-home",
+        name: "Main Street Home",
+        kind: "primary_residence",
+        owner: "Alex & Ren",
+        purchaseDate: "2024-06-01",
+        purchasePrice: usd("500000.00"),
+        closingCosts: usd("12500.00"),
+        capitalImprovements: usd("15000.00"),
+        costBasisAdjustmentUsd: usd("3250.50"),
+        primaryResidenceStartDate: "2024-06-01",
+        primaryResidenceEndDate: "2026-06-15",
+        lenderLoanId: "mtg-1",
+      },
+    });
+    const loansList = await c3.call<Record<string, unknown>, Array<{ revision: string }>>("list-lender-loans", {});
+    await c3.call("save-lender-loan", {
+      id: "mtg-1",
+      date: "2024-06-01",
+      principal: usd("400000.00"),
+      openingEscrow: usd("2400.00"),
+      originalTermMonths: 360,
+      monthlyPI: usd("2398.20"),
+      pmi: { monthly: usd("125.00"), months: 24 },
+      propertyId: "main-home",
+      autopayAccountId: "joint-checking",
+      revision: loansList[0].revision,
+    });
+    const posting = await c3.call<Record<string, unknown>, { fitId: string; revision: string }>(
+      "save-manual-posting",
+      {
+        id: "mtg-pay-may",
+        destination: "joint-checking",
+        date: "2026-05-01",
+        payee: "First Mortgage Servicer",
+        amount: usd("-2998.20"),
+      },
+    );
+    await c3.call("record-loan-payment", {
+      loanId: "mtg-1",
+      destination: "joint-checking",
+      fitId: posting.fitId,
+      revision: posting.revision,
+      principal: usd("500.00"),
+      interest: usd("1898.20"),
+      escrow: usd("600.00"),
+    });
+    await c3.call("save-card", {
+      id: "everyday",
+      name: "Everyday Rewards",
+      closingDay: 25,
+      paymentDay: 18,
+      autopayAccountId: "joint-checking",
+      primaryHolderEntityRef: "entity:alex",
+      authorizedUserEntityRefs: ["entity:ren"],
+    });
+    await c3.call("save-card", {
+      id: "cabin-card",
+      name: "Cabin Card",
+      closingDay: 20,
+      paymentDay: 15,
+    });
+    const cards = await c3.call<Record<string, unknown>, Array<{ id: string; autopayAccountId?: string }>>(
+      "list-cards",
+      {},
+    );
+    assert.deepEqual(
+      cards.map((cd) => cd.id),
+      ["cabin-card", "everyday"],
+    );
+    assert.equal(cards[1].autopayAccountId, "joint-checking");
+
+    for (const bill of [
+      { id: "electric", name: "City Electric", kind: "expense", category: "utilities", cardId: "everyday", frequency: "monthly", startDate: "2026-01-01", amount: usd("149.99"), obligationMeta: { linkedPropertyId: "main-home", provider: "City Power", accountNumberLast4: "4821", autopay: true, paymentMethodRef: "card:everyday", portalUrl: "https://power.example.invalid/pay" } },
+      { id: "water", name: "City Water", kind: "expense", category: "utilities", frequency: "quarterly", startDate: "2026-01-01", amount: usd("100.01"), obligationMeta: { linkedPropertyId: "main-home", autopay: true, paymentMethodRef: "account:joint-checking" } },
+      { id: "lawn", name: "Lawn Service", kind: "expense", category: "maintenance", frequency: "weekly", startDate: "2026-01-01", amount: usd("45.00"), obligationMeta: { linkedPropertyId: "main-home", autopay: true, paymentMethodRef: "account:joint-checking" } },
+      { id: "hoa", name: "HOA Dues", kind: "expense", category: "hoa", frequency: "annual", startDate: "2026-01-01", amount: usd("600.00"), obligationMeta: { linkedPropertyId: "main-home", autopay: true, paymentMethodRef: "account:joint-checking" } },
+      { id: "ended-gas", name: "Old Gas", kind: "expense", category: "utilities", frequency: "monthly", startDate: "2025-01-01", endDate: "2025-12-31", amount: usd("80.00"), obligationMeta: { linkedPropertyId: "main-home", autopay: true, paymentMethodRef: "account:joint-checking" } },
+    ]) {
+      await c3.call("save-entry", { entry: bill });
+    }
+    await c3.call("save-document-ref", {
+      effectiveAt: "2026-05-01",
+      payload: {
+        id: "main-deed",
+        kind: "deed",
+        title: "Main Home Deed",
+        uri: "file:///demo/main-deed.pdf",
+        sha256: sha1,
+        effectiveDate: "2024-06-01",
+        verifiedAt: "2026-05-01T12:00:00Z",
+        linkedRefs: ["property:main-home"],
+      },
+    });
+    await c3.call("save-document-ref", {
+      effectiveAt: "2026-05-01",
+      payload: {
+        id: "main-roof",
+        kind: "capital_improvement",
+        title: "Roof Invoice",
+        uri: "file:///demo/main-roof.pdf",
+        sha256: sha2,
+        effectiveDate: "2025-07-01",
+        verifiedAt: "2026-05-01T12:00:00Z",
+        linkedRefs: ["property:main-home"],
+      },
+    });
+    await c3.call("save-ownership-edge", {
+      effectiveAt: "2026-05-01",
+      payload: {
+        assetRef: "property:main-home",
+        currentTitling: { kind: "joint", holderRefs: ["entity:alex", "entity:ren"] },
+        targetTitling: { kind: "joint", holderRefs: ["entity:alex", "entity:ren"] },
+        fundingStatus: "intentionally_outside",
+        owners: [{ entityRef: "entity:alex", bps: 5000 }, { entityRef: "entity:ren", bps: 5000 }],
+        beneficiaries: { applicability: "not_applicable" },
+        transferEvidence: "survivorship",
+        verifiedAsOf: "2026-05-01",
+      },
+    });
+    await c3.call("save-real-estate-property", {
+      property: {
+        id: "cabin",
+        name: "Pine Lake Cabin",
+        kind: "primary_residence",
+        owner: "Alex & Ren",
+        purchaseDate: "2023-06-01",
+        purchasePrice: usd("200000.00"),
+        primaryResidenceStartDate: "2023-06-01",
+        primaryResidenceEndDate: "2026-06-15",
+      },
+    });
+    await c3.call("save-entry", {
+      entry: {
+        id: "cabin-power",
+        name: "Cabin Power",
+        kind: "expense",
+        category: "utilities",
+        cardId: "cabin-card",
+        frequency: "monthly",
+        startDate: "2026-01-01",
+        amount: usd("75.00"),
+        obligationMeta: { linkedPropertyId: "cabin", paymentMethodRef: "card:cabin-card" },
+      },
+    });
+
+    type PropertySummaryItem = {
+      property: { id: string };
+      costBasis: { adjustedBasisUsd: { amount: string }; basisAuditStatus: string };
+      mortgages: Array<{
+        remainingDebtUsd?: { amount: string };
+        escrowBalanceUsd?: { amount: string };
+        activeMonthlyPMIUsd?: { amount: string };
+      }>;
+      recurringCostSummary: {
+        activeBillCount: number;
+        annualizedRecurringBillsUsd: { amount: string };
+        monthlyEquivalentRecurringBillsUsd: { amount: string };
+      };
+      completeness: { complete: boolean; gaps: Array<{ code: string }> };
+    };
+    const maySum = await c3.call<Record<string, unknown>, { properties: PropertySummaryItem[] }>(
+      "property-summary",
+      { asOf: "2026-05-15", propertyId: "main-home" },
+    );
+    assert.equal(maySum.properties[0].mortgages[0].activeMonthlyPMIUsd?.amount, "125.00");
+
+    const juneSum = await c3.call<Record<string, unknown>, { properties: PropertySummaryItem[] }>(
+      "property-summary",
+      { asOf: "2026-06-15" },
+    );
+    const juneJson = JSON.stringify(juneSum);
+    assert(!juneJson.includes("file:///"), "property-summary leaked file:/// URI");
+    assert(!juneJson.includes('"uri"'), "property-summary leaked uri property");
+    assert.deepEqual(
+      juneSum.properties.map((p) => p.property.id),
+      ["cabin", "main-home"],
+    );
+    const [cabinItem, mainItem] = juneSum.properties;
+    assert.equal(mainItem.mortgages[0].remainingDebtUsd?.amount, "399500.00");
+    assert.equal(mainItem.mortgages[0].escrowBalanceUsd?.amount, "3000.00");
+    assert.equal(mainItem.mortgages[0].activeMonthlyPMIUsd?.amount, "0.00");
+    assert.equal(mainItem.costBasis.adjustedBasisUsd.amount, "530750.50");
+    assert.equal(mainItem.costBasis.basisAuditStatus, "documented");
+    assert.equal(mainItem.recurringCostSummary.activeBillCount, 4);
+    assert.equal(mainItem.recurringCostSummary.annualizedRecurringBillsUsd.amount, "5139.92");
+    assert.equal(mainItem.recurringCostSummary.monthlyEquivalentRecurringBillsUsd.amount, "428.33");
+    assert.equal(mainItem.completeness.complete, true);
+    assert.deepEqual(mainItem.completeness.gaps, []);
+    assert.equal(cabinItem.completeness.complete, false);
+    assert.deepEqual(
+      cabinItem.completeness.gaps.map((g) => g.code),
+      [
+        "missing_card_autopay",
+        "missing_deed",
+        "missing_ownership_edge",
+        "unconfigured_bill_autopay",
+      ],
+    );
+
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });

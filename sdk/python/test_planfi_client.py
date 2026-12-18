@@ -678,6 +678,289 @@ def main() -> None:
         })
         assert arch_doc["status"] == "tombstoned" and arch_doc["revision"] == "2"
 
+        # C3: OtherAsset, per-house utilities/payment plumbing, list-cards, property-summary (Cases F-1..F-6).
+        c3_db = str(Path(work) / "c3-sdk.sqlite")
+        c3 = PlanFiClient(binary, db=c3_db)
+
+        # Verify all 6 new C3 ops appear in catalog.
+        all_names = {op["name"] for op in c3.catalog()}
+        for op_name in (
+            "save-other-asset",
+            "get-other-asset",
+            "list-other-assets",
+            "archive-other-asset",
+            "list-cards",
+            "property-summary",
+        ):
+            assert op_name in all_names, f"missing C3 op {op_name}"
+
+        # F-1: Opening cash $10,000.00 -> llc-1 ($25,000.07) + boat-1 ($0.00) -> unvalued note-1.
+        c3.call("set-opening-cash", {"date": "2026-01-01", "amount": usd("10000.00")})
+        f1_ctrl = c3.call("household-currency-report", {"asOf": "2026-06-30"})
+        assert f1_ctrl["netWorth"] == {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+
+        c3.call("save-other-asset", {
+            "effectiveAt": "2026-03-01",
+            "payload": {
+                "id": "llc-1",
+                "kind": "private_business",
+                "name": "Family Holdings LLC",
+                "valuationUsd": usd("25000.07"),
+                "valuedAsOf": "2026-03-01",
+                "costBasisUsd": usd("10000.00"),
+            },
+        })
+        c3.call("save-other-asset", {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+                "id": "boat-1",
+                "kind": "boat",
+                "name": "Lake Skiff",
+                "valuationUsd": usd("0.00"),
+                "valuedAsOf": "2026-04-01",
+            },
+        })
+        got_llc = c3.call("get-other-asset", {"id": "llc-1"})
+        assert got_llc["revision"] == "1" and got_llc["payload"]["valuationUsd"] == usd("25000.07")
+        f1_known = c3.call("household-currency-report", {"asOf": "2026-06-30"})
+        assert f1_known["netWorth"]["status"] == "known" and f1_known["netWorth"]["value"]["amount"] == "35000.07"
+        f1_before = c3.call("household-currency-report", {"asOf": "2026-02-28"})
+        assert f1_before["netWorth"]["value"]["amount"] == "10000.00"
+
+        c3.call("save-other-asset", {
+            "effectiveAt": "2026-05-01",
+            "payload": {"id": "note-1", "kind": "note", "name": "Family Note"},
+        })
+        f1_unvalued = c3.call("household-currency-report", {"asOf": "2026-06-30"})
+        assert f1_unvalued["knownNetWorth"]["amount"] == "35000.07"
+        assert f1_unvalued["missingAccountCount"] == 1
+        assert f1_unvalued["netWorth"] == {"status": "unknown", "reason": "incomplete-inputs"}
+
+        # F-2: Secret / BIP-39 rejection boundary fails closed with zero echo.
+        try:
+            c3.call("save-other-asset", {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                    "id": "bad-crypto",
+                    "kind": "crypto_custody",
+                    "name": "Bad Vault",
+                    "custodyNote": "abandon ability able about above absent absorb abstract absurd abuse access accident",
+                },
+            })
+            raise AssertionError("expected invalid_input for BIP-39")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/custodyNote"
+            assert "abandon" not in err.message
+
+        # F-6: Native OtherAsset in C1 audit-ownership lifecycle.
+        c3.call("save-household-entity", {
+            "effectiveAt": "2024-06-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        c3.call("save-household-entity", {
+            "effectiveAt": "2024-06-01",
+            "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"},
+        })
+        audit1 = c3.call("audit-ownership", {})
+        assert any(f["code"] == "missing_ownership_edge" and f["ref"] == "other:llc-1" for f in audit1["findings"])
+        c3.call("save-ownership-edge", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "assetRef": "other:llc-1",
+                "currentTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                "targetTitling": {"kind": "individual", "holderRefs": ["entity:alex"]},
+                "fundingStatus": "intentionally_outside",
+                "owners": [{"entityRef": "entity:alex", "bps": 10000}],
+                "beneficiaries": {"applicability": "not_applicable"},
+                "transferEvidence": "pod_tod",
+                "verifiedAsOf": "2026-06-01",
+            },
+        })
+        audit2 = c3.call("audit-ownership", {})
+        assert not any(f["ref"] == "other:llc-1" and f["code"] == "missing_ownership_edge" for f in audit2["findings"])
+        arch_llc = c3.call("archive-other-asset", {
+            "id": "llc-1",
+            "effectiveAt": "2026-06-15",
+            "expectedRevision": "1",
+        })
+        assert arch_llc["status"] == "tombstoned" and arch_llc["revision"] == "2"
+        audit3 = c3.call("audit-ownership", {})
+        assert any(f["code"] == "unresolved_asset" and f["ref"] == "other:llc-1" for f in audit3["findings"])
+
+        # F-3 / F-4 / F-5: PropertySummary rollup, PMI boundary, §121 basis, list-cards, multi-property isolation, zero URI leak.
+        c3.call("save-lender-loan", {
+            "id": "mtg-1",
+            "date": "2024-06-01",
+            "principal": usd("400000.00"),
+            "openingEscrow": usd("2400.00"),
+            "originalTermMonths": 360,
+            "monthlyPI": usd("2398.20"),
+            "pmi": {"monthly": usd("125.00"), "months": 24},
+            "autopayAccountId": "joint-checking",
+        })
+        c3.call("save-real-estate-property", {
+            "property": {
+                "id": "main-home",
+                "name": "Main Street Home",
+                "kind": "primary_residence",
+                "owner": "Alex & Ren",
+                "purchaseDate": "2024-06-01",
+                "purchasePrice": usd("500000.00"),
+                "closingCosts": usd("12500.00"),
+                "capitalImprovements": usd("15000.00"),
+                "costBasisAdjustmentUsd": usd("3250.50"),
+                "primaryResidenceStartDate": "2024-06-01",
+                "primaryResidenceEndDate": "2026-06-15",
+                "lenderLoanId": "mtg-1",
+            },
+        })
+        loans_list = c3.call("list-lender-loans", {})
+        c3.call("save-lender-loan", {
+            "id": "mtg-1",
+            "date": "2024-06-01",
+            "principal": usd("400000.00"),
+            "openingEscrow": usd("2400.00"),
+            "originalTermMonths": 360,
+            "monthlyPI": usd("2398.20"),
+            "pmi": {"monthly": usd("125.00"), "months": 24},
+            "propertyId": "main-home",
+            "autopayAccountId": "joint-checking",
+            "revision": loans_list[0]["revision"],
+        })
+        posting = c3.call("save-manual-posting", {
+            "id": "mtg-pay-may",
+            "destination": "joint-checking",
+            "date": "2026-05-01",
+            "payee": "First Mortgage Servicer",
+            "amount": usd("-2998.20"),
+        })
+        c3.call("record-loan-payment", {
+            "loanId": "mtg-1",
+            "destination": "joint-checking",
+            "fitId": posting["fitId"],
+            "revision": posting["revision"],
+            "principal": usd("500.00"),
+            "interest": usd("1898.20"),
+            "escrow": usd("600.00"),
+        })
+        c3.call("save-card", {
+            "id": "everyday",
+            "name": "Everyday Rewards",
+            "closingDay": 25,
+            "paymentDay": 18,
+            "autopayAccountId": "joint-checking",
+            "primaryHolderEntityRef": "entity:alex",
+            "authorizedUserEntityRefs": ["entity:ren"],
+        })
+        c3.call("save-card", {
+            "id": "cabin-card",
+            "name": "Cabin Card",
+            "closingDay": 20,
+            "paymentDay": 15,
+        })
+        cards = c3.call("list-cards", {})
+        assert [cd["id"] for cd in cards] == ["cabin-card", "everyday"]
+        assert cards[1]["autopayAccountId"] == "joint-checking"
+
+        for bill in (
+            {"id": "electric", "name": "City Electric", "kind": "expense", "category": "utilities", "cardId": "everyday", "frequency": "monthly", "startDate": "2026-01-01", "amount": usd("149.99"), "obligationMeta": {"linkedPropertyId": "main-home", "provider": "City Power", "accountNumberLast4": "4821", "autopay": True, "paymentMethodRef": "card:everyday", "portalUrl": "https://power.example.invalid/pay"}},
+            {"id": "water", "name": "City Water", "kind": "expense", "category": "utilities", "frequency": "quarterly", "startDate": "2026-01-01", "amount": usd("100.01"), "obligationMeta": {"linkedPropertyId": "main-home", "autopay": True, "paymentMethodRef": "account:joint-checking"}},
+            {"id": "lawn", "name": "Lawn Service", "kind": "expense", "category": "maintenance", "frequency": "weekly", "startDate": "2026-01-01", "amount": usd("45.00"), "obligationMeta": {"linkedPropertyId": "main-home", "autopay": True, "paymentMethodRef": "account:joint-checking"}},
+            {"id": "hoa", "name": "HOA Dues", "kind": "expense", "category": "hoa", "frequency": "annual", "startDate": "2026-01-01", "amount": usd("600.00"), "obligationMeta": {"linkedPropertyId": "main-home", "autopay": True, "paymentMethodRef": "account:joint-checking"}},
+            {"id": "ended-gas", "name": "Old Gas", "kind": "expense", "category": "utilities", "frequency": "monthly", "startDate": "2025-01-01", "endDate": "2025-12-31", "amount": usd("80.00"), "obligationMeta": {"linkedPropertyId": "main-home", "autopay": True, "paymentMethodRef": "account:joint-checking"}},
+        ):
+            c3.call("save-entry", {"entry": bill})
+
+        c3.call("save-document-ref", {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+                "id": "main-deed",
+                "kind": "deed",
+                "title": "Main Home Deed",
+                "uri": "file:///demo/main-deed.pdf",
+                "sha256": sha1,
+                "effectiveDate": "2024-06-01",
+                "verifiedAt": "2026-05-01T12:00:00Z",
+                "linkedRefs": ["property:main-home"],
+            },
+        })
+        c3.call("save-document-ref", {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+                "id": "main-roof",
+                "kind": "capital_improvement",
+                "title": "Roof Invoice",
+                "uri": "file:///demo/main-roof.pdf",
+                "sha256": sha2,
+                "effectiveDate": "2025-07-01",
+                "verifiedAt": "2026-05-01T12:00:00Z",
+                "linkedRefs": ["property:main-home"],
+            },
+        })
+        c3.call("save-ownership-edge", {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+                "assetRef": "property:main-home",
+                "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                "targetTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+                "fundingStatus": "intentionally_outside",
+                "owners": [{"entityRef": "entity:alex", "bps": 5000}, {"entityRef": "entity:ren", "bps": 5000}],
+                "beneficiaries": {"applicability": "not_applicable"},
+                "transferEvidence": "survivorship",
+                "verifiedAsOf": "2026-05-01",
+            },
+        })
+        c3.call("save-real-estate-property", {
+            "property": {
+                "id": "cabin",
+                "name": "Pine Lake Cabin",
+                "kind": "primary_residence",
+                "owner": "Alex & Ren",
+                "purchaseDate": "2023-06-01",
+                "purchasePrice": usd("200000.00"),
+                "primaryResidenceStartDate": "2023-06-01",
+                "primaryResidenceEndDate": "2026-06-15",
+            },
+        })
+        c3.call("save-entry", {
+            "entry": {
+                "id": "cabin-power",
+                "name": "Cabin Power",
+                "kind": "expense",
+                "category": "utilities",
+                "cardId": "cabin-card",
+                "frequency": "monthly",
+                "startDate": "2026-01-01",
+                "amount": usd("75.00"),
+                "obligationMeta": {"linkedPropertyId": "cabin", "paymentMethodRef": "card:cabin-card"},
+            },
+        })
+
+        may_sum = c3.call("property-summary", {"asOf": "2026-05-15", "propertyId": "main-home"})
+        assert may_sum["properties"][0]["mortgages"][0]["activeMonthlyPMIUsd"] == usd("125.00")
+
+        june_sum = c3.call("property-summary", {"asOf": "2026-06-15"})
+        june_json = json.dumps(june_sum)
+        assert "file:///" not in june_json and '"uri"' not in june_json
+        assert [p["property"]["id"] for p in june_sum["properties"]] == ["cabin", "main-home"]
+        cabin_item, main_item = june_sum["properties"]
+        assert main_item["mortgages"][0]["remainingDebtUsd"] == usd("399500.00")
+        assert main_item["mortgages"][0]["escrowBalanceUsd"] == usd("3000.00")
+        assert main_item["mortgages"][0]["activeMonthlyPMIUsd"] == usd("0.00")
+        assert main_item["costBasis"]["adjustedBasisUsd"] == usd("530750.50")
+        assert main_item["costBasis"]["basisAuditStatus"] == "documented"
+        assert main_item["recurringCostSummary"]["activeBillCount"] == 4
+        assert main_item["recurringCostSummary"]["annualizedRecurringBillsUsd"] == usd("5139.92")
+        assert main_item["recurringCostSummary"]["monthlyEquivalentRecurringBillsUsd"] == usd("428.33")
+        assert main_item["completeness"] == {"complete": True, "gaps": []}
+        assert cabin_item["completeness"]["complete"] is False
+        assert [g["code"] for g in cabin_item["completeness"]["gaps"]] == [
+            "missing_card_autopay",
+            "missing_deed",
+            "missing_ownership_edge",
+            "unconfigured_bill_autopay",
+        ]
+
         print("PASS Python SDK end-to-end integration")
 
 

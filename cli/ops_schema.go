@@ -377,6 +377,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return schema{"enum": []planning.EntryKind{planning.Income, planning.Expense}}
 	case reflect.TypeFor[planning.Frequency]():
 		return schema{"enum": []planning.Frequency{planning.Once, planning.Weekly, planning.Monthly, planning.Quarterly, planning.Annual, planning.Biweekly, planning.Semimonthly}}
+	case reflect.TypeFor[planning.RecurringObligationMeta]():
+		return recurringObligationMetaSchema()
 	}
 	if t.PkgPath() == reflect.TypeFor[planning.USD]().PkgPath() && strings.HasPrefix(t.Name(), "Observation[") {
 		method, _ := t.MethodByName("Value")
@@ -457,6 +459,10 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"type": "string", "not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}}}, "description": "Optional contractual positive monthly principal-and-interest payment inherited as the default currentMonthlyPI by compare-mortgage-refinance."}
 	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "pmi":
 		return mortgagePMIQuoteSchema()
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "propertyId":
+		return schema{"type": "string", "pattern": realEstateSlugPattern, "description": "Optional active real estate property ID linked to this loan."}
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "autopayAccountId":
+		return schema{"type": "string", "pattern": realEstateSlugPattern, "description": "Optional checking/operating account slug used to autopay this loan."}
 	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "openedOn":
 		return schema{"type": "string", "format": "date", "description": "Account opening date (YYYY-MM-DD)."}
 	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "contributionBasis":
