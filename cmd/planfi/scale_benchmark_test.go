@@ -737,8 +737,8 @@ func TestScaleHouseholdSmoke(t *testing.T) {
 	if !verifyRes.Valid || len(verifyRes.Issues) != 0 {
 		t.Fatalf("S-1 Verify invalid: valid=%v issues=%+v", verifyRes.Valid, verifyRes.Issues)
 	}
-	if verifyRes.SchemaVersion != 17 {
-		t.Fatalf("S-1 SchemaVersion = %d, want 17", verifyRes.SchemaVersion)
+	if verifyRes.SchemaVersion != 18 {
+		t.Fatalf("S-1 SchemaVersion = %d, want 18", verifyRes.SchemaVersion)
 	}
 	if verifyRes.Records["plan"] < 5090 {
 		t.Fatalf("S-1 Records[plan] = %d, want >= 5090", verifyRes.Records["plan"])

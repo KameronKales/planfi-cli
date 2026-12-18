@@ -3,9 +3,11 @@ package planning_test
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -58,6 +60,7 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"advisors":          s.Advisors,
 		"otherAssets":       s.OtherAssets,
 		"insurancePolicies": s.InsurancePolicies,
+		"householdMandate":  s.HouseholdMandate,
 	}
 }
 
@@ -1824,6 +1827,247 @@ func TestHouseholdStateAndChangesC4InsurancePoliciesCurrentOnlyAndLegacyToken(t 
 				memFinal = state
 			} else if !reflect.DeepEqual(memFinal, state) {
 				t.Fatalf("memory vs sqlite C4 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
+func makePreC5LegacyStateToken(t *testing.T, state planning.HouseholdState) planning.HouseholdState {
+	t.Helper()
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest)
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "householdMandate")
+	m["digest"] = hex.EncodeToString(overall.Sum(nil))
+	legacyRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy planning.HouseholdState
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func TestHouseholdStateC5HouseholdMandate(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)
+
+	writeMandate := func(t *testing.T, st household.Store, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: planning.HouseholdMandateSchemaVersion,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(rawPayload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  "v1/householdmandate",
+				RevisionCollection: "v1/householdmandaterev",
+				EntityParts:        []string{planning.HouseholdMandateDefaultID},
+				CurrentValue:       curBytes,
+				SchemaVersion:      planning.HouseholdMandateSchemaVersion,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            json.RawMessage(rawPayload),
+			})
+		})
+	}
+
+	rev1Payload := `{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":[]}`
+	rev2Payload := `{"cashReserveFloor":{"currency":"USD","amount":"30000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":2500,"bandBps":400},{"assetClass":"intl_equity","targetBps":1500,"bandBps":400},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","roth_ira","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"750.00"},"familyPriorities":["Keep six months of runway"]}`
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c5-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports 0 householdMandate and non-empty deterministic digest.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.HouseholdMandate.Count != 0 || state.HouseholdMandate.Digest == "" {
+				t.Fatalf("unexpected empty C5 state: %+v", state)
+			}
+
+			// 2. Authentic pre-C5 legacy HouseholdState JSON token (lacking householdMandate, authentic 17-domain digest)
+			// emits ZERO false diff when householdMandate is empty and upgrades caller token cleanly.
+			legacyToken := makePreC5LegacyStateToken(t, state)
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("authentic pre-C5 token delta when empty = (resync=%v, domains=%v), want (false, [])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("pre-C5 token returned mismatched current state")
+			}
+
+			// Tampered/bogus pre-C5 digest with empty mandate still fails safe to fullResyncRequired=true.
+			badLegacy := legacyToken
+			badLegacy.Digest = "0000000000000000000000000000000000000000000000000000000000000000"
+			badLegacyRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !badLegacyRes.FullResyncRequired || len(badLegacyRes.ChangedDomains) != 0 {
+				t.Fatalf("corrupted pre-C5 digest = (resync=%v, domains=%v), want (true, [])",
+					badLegacyRes.FullResyncRequired, badLegacyRes.ChangedDomains)
+			}
+
+			// 3. Mutating householdmandate + householdmandaterev advances ONLY householdMandate with Count=1.
+			if err := writeMandate(t, rawStore, 1, "2026-06-01", t1, rev1Payload); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "householdMandate", state, next)
+			if next.HouseholdMandate.Count != 1 {
+				t.Fatalf("householdMandate count = %d, want 1 (current rows only)", next.HouseholdMandate.Count)
+			}
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired || !slices.Equal(delta.ChangedDomains, []string{"householdMandate"}) {
+				t.Fatalf("StateChanges after mandate rev 1 = (resync=%v, domains=%v), want (false, [householdMandate])", delta.FullResyncRequired, delta.ChangedDomains)
+			}
+			// Pre-C5 legacy token DOES emit householdMandate once a mandate exists.
+			legacyWithMandate, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyWithMandate.FullResyncRequired || !slices.Equal(legacyWithMandate.ChangedDomains, []string{"householdMandate"}) {
+				t.Fatalf("pre-C5 token after mandate write = (resync=%v, domains=%v), want (false, [householdMandate])",
+					legacyWithMandate.FullResyncRequired, legacyWithMandate.ChangedDomains)
+			}
+			state = next
+
+			// 4. Superseding default mandate to rev 2 advances householdMandate digest while keeping current Count=1.
+			if err := writeMandate(t, rawStore, 2, "2026-06-02", t2, rev2Payload); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "householdMandate", state, next)
+			if next.HouseholdMandate.Count != 1 {
+				t.Fatalf("householdMandate count after rev 2 = %d, want 1 (current rows only)", next.HouseholdMandate.Count)
+			}
+			state = next
+
+			// 5. Failed write (revision conflict) leaves HouseholdState unchanged.
+			if err := writeMandate(t, rawStore, 2, "2026-06-03", t3, rev1Payload); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate rev 2, got %v", err)
+			}
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterConflict) {
+				t.Fatalf("failed C5 write mutated HouseholdState")
+			}
+
+			// 6. Tombstoning default mandate removes it from current state (Count=0) while preserving 3 revisions in householdmandaterev.
+			if err := rawStore.Update(ctx, func(w household.Writer) error {
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/householdmandate",
+					RevisionCollection: "v1/householdmandaterev",
+					EntityParts:        []string{planning.HouseholdMandateDefaultID},
+					SchemaVersion:      planning.HouseholdMandateSchemaVersion,
+					Revision:           3,
+					EffectiveAt:        "2026-06-03",
+					RecordedAt:         t3,
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "householdMandate", state, next)
+			if next.HouseholdMandate.Count != 0 {
+				t.Fatalf("householdMandate count after tombstone = %d, want 0", next.HouseholdMandate.Count)
+			}
+			state = next
+
+			// 7. Pre-C5 legacy token combined with a budget mutation emits ONLY ["budget"] (no false householdMandate diff when empty).
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined pre-C5 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 8. Prove current-state reads NEVER scan v1/householdmandaterev.
+			if n := spy.count("v1/householdmandaterev"); n != 0 {
+				t.Fatalf("StateSummary/StateChanges scanned v1/householdmandaterev %d times, want 0", n)
+			}
+			if spy.count("v1/householdmandate") == 0 {
+				t.Fatalf("expected current-state v1/householdmandate scans to run, got 0")
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C5 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

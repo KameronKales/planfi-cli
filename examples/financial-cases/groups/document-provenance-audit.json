@@ -671,6 +671,7 @@
               "estate-instrument",
               "household-currency-record",
               "household-entity",
+              "household-mandate",
               "hsa-receipt",
               "insurance-policy",
               "other-asset",

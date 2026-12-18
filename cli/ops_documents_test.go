@@ -66,8 +66,8 @@ func runDocumentsOperationContracts(h *contractHarness) {
 		t.Fatalf("expected 1 audit-log entry, got %+v", entries)
 	}
 	covered := auditRes["coveredDomains"].([]any)
-	if len(covered) != 13 {
-		t.Fatalf("expected 13 coveredDomains, got %+v", covered)
+	if len(covered) != 14 {
+		t.Fatalf("expected 14 coveredDomains, got %+v", covered)
 	}
 
 	// Archive advisor contact and document ref using published samples.

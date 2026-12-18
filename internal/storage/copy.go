@@ -47,6 +47,7 @@ var collections = []collection{
 	{"advisorcontact", "advisor_contact", 15}, {"advisorcontactrev", "advisor_contact_revision", 15},
 	{"otherasset", "other_asset", 16}, {"otherassetrev", "other_asset_revision", 16},
 	{"insurancepolicy", "insurance_policy", 17}, {"insurancepolicyrev", "insurance_policy_revision", 17},
+	{"householdmandate", "household_mandate", 18}, {"householdmandaterev", "household_mandate_revision", 18},
 }
 
 type revisionCollectionSpec struct {
@@ -70,6 +71,7 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"advisorcontactrev":   {parentName: "advisorcontact", parentReceipt: "advisor_contact", entityPartCount: 1, strictCurrentHistory: true},
 	"otherassetrev":       {parentName: "otherasset", parentReceipt: "other_asset", entityPartCount: 1, strictCurrentHistory: true},
 	"insurancepolicyrev":  {parentName: "insurancepolicy", parentReceipt: "insurance_policy", entityPartCount: 1, strictCurrentHistory: true},
+	"householdmandaterev": {parentName: "householdmandate", parentReceipt: "household_mandate", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -122,6 +124,8 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"otherassetrev":       {{field: "envelope_json"}},
 	"insurancepolicy":     {{field: "envelope_json"}},
 	"insurancepolicyrev":  {{field: "envelope_json"}},
+	"householdmandate":    {{field: "envelope_json"}},
+	"householdmandaterev": {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -148,6 +152,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"advisorcontact":   {},
 		"otherasset":       {},
 		"insurancepolicy":  {},
+		"householdmandate": {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -157,6 +162,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"advisorcontact":   {},
 		"otherasset":       {},
 		"insurancepolicy":  {},
+		"householdmandate": {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -210,7 +216,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -291,6 +297,18 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateInsurancePolicyPayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "householdmandaterev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateHouseholdMandatePayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -298,7 +316,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -731,6 +749,14 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			}}
 		}
 	}
+	if name == "householdmandaterev" && parts[0] != "default" {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has non-singleton key %q: must be \"default\"", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
 	return nil
 }
 
@@ -764,6 +790,13 @@ func validateC1CurrentRow(
 					Message:    fmt.Sprintf("%s %s has invalid asset_ref key: must be canonical account|property|policy|grant|other:<encoded-id>", receipt, formatRecordKey(parts)),
 				})
 			}
+		} else if name == "householdmandate" && parts[0] != "default" {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has non-singleton key %q: must be \"default\"", receipt, formatRecordKey(parts), parts[0]),
+			})
 		}
 	}
 
@@ -885,7 +918,7 @@ func validateC1CurrentRow(
 		state.hasDigest = true
 	}
 
-	if name == "insurancepolicy" && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -911,6 +944,8 @@ func validateC1CurrentRow(
 			issues = append(issues, validateOtherAssetPayload(receipt, parts, trimmedPayload)...)
 		case "insurancepolicy":
 			issues = append(issues, validateInsurancePolicyPayload(receipt, parts, trimmedPayload)...)
+		case "householdmandate":
+			issues = append(issues, validateHouseholdMandatePayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
@@ -2013,7 +2048,6 @@ func validateOtherAssetPayload(receipt string, parts []string, rawPayload []byte
 	}
 	return issues
 }
-
 func isStoredInventoryLabel(value string) bool {
 	return value != "" && strings.TrimSpace(value) == value && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
 }
@@ -2563,6 +2597,549 @@ func validateInsurancePolicyPayload(receipt string, parts []string, rawPayload [
 		}
 		seenDocs[docID] = struct{}{}
 	}
+	return issues
+}
+
+func parseExactNonNegativeInt64(raw json.RawMessage) (int64, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0, errors.New("value must be a non-negative integer")
+	}
+	if len(trimmed) == 1 && trimmed[0] == '0' {
+		return 0, nil
+	}
+	if trimmed[0] < '1' || trimmed[0] > '9' {
+		return 0, errors.New("value must be a non-negative integer")
+	}
+	for i := 1; i < len(trimmed); i++ {
+		if trimmed[i] < '0' || trimmed[i] > '9' {
+			return 0, errors.New("value must be a non-negative integer")
+		}
+	}
+	n, err := strconv.ParseInt(string(trimmed), 10, 64)
+	if err != nil || n < 0 {
+		return 0, errors.New("value must be a non-negative int64")
+	}
+	return n, nil
+}
+
+func isStoredMandateAssetClass(assetClass string) bool {
+	switch assetClass {
+	case "us_equity", "intl_equity", "bonds", "reit", "cash", "other":
+		return true
+	default:
+		return false
+	}
+}
+
+func isStoredMandateTaxPriorityToken(token string) bool {
+	switch token {
+	case "emergency_cash", "high_interest_debt", "401k_match", "hsa", "roth_ira", "401k_max", "529", "taxable_brokerage":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateHouseholdMandatePayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(rawPayload, &rawFields); err != nil || rawFields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: payload must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+
+	const maxMandateUSDCents int64 = 100_000_000_000
+	var issues []IntegrityIssue
+	nullField := map[string]bool{}
+
+	rawKeys := make([]string, 0, len(rawFields))
+	for key := range rawFields {
+		rawKeys = append(rawKeys, key)
+	}
+	sort.Strings(rawKeys)
+	for _, key := range rawKeys {
+		val := rawFields[key]
+		switch key {
+		case "cashReserveFloor", "cashReserveTarget", "monthlyInvestTarget",
+			"allocationTargets", "maxSingleStockBps", "minUmbrellaCoverageRatioBps",
+			"taxPriorityOrder", "alertMaterialityUsd", "familyPriorities":
+			if bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+				nullField[key] = true
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      key,
+					Message:    fmt.Sprintf("%s %s field %q must not be null", receipt, formatRecordKey(parts), key),
+				})
+			}
+		default:
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      key,
+				Message:    fmt.Sprintf("%s %s has unknown field %q", receipt, formatRecordKey(parts), key),
+			})
+		}
+	}
+
+	var floorCents, targetCents int64
+	floorOK, targetOK := false, false
+	if rawFloor, hasFloor := rawFields["cashReserveFloor"]; !hasFloor {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "cashReserveFloor",
+			Message:    fmt.Sprintf("%s %s missing required field cashReserveFloor", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["cashReserveFloor"] {
+		c, err := parseStoredNonNegativeUSD(rawFloor, maxMandateUSDCents)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "cashReserveFloor",
+				Message:    fmt.Sprintf("%s %s has invalid cashReserveFloor: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			floorCents = c
+			floorOK = true
+		}
+	}
+
+	if rawTarget, hasTarget := rawFields["cashReserveTarget"]; !hasTarget {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "cashReserveTarget",
+			Message:    fmt.Sprintf("%s %s missing required field cashReserveTarget", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["cashReserveTarget"] {
+		c, err := parseStoredNonNegativeUSD(rawTarget, maxMandateUSDCents)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "cashReserveTarget",
+				Message:    fmt.Sprintf("%s %s has invalid cashReserveTarget: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			targetCents = c
+			targetOK = true
+		}
+	}
+
+	if floorOK && targetOK && targetCents < floorCents {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "cashReserveTarget",
+			Message:    fmt.Sprintf("%s %s cashReserveTarget must be greater than or equal to cashReserveFloor", receipt, formatRecordKey(parts)),
+		})
+	}
+
+	if rawMonthly, hasMonthly := rawFields["monthlyInvestTarget"]; !hasMonthly {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "monthlyInvestTarget",
+			Message:    fmt.Sprintf("%s %s missing required field monthlyInvestTarget", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["monthlyInvestTarget"] {
+		if _, err := parseStoredNonNegativeUSD(rawMonthly, maxMandateUSDCents); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "monthlyInvestTarget",
+				Message:    fmt.Sprintf("%s %s has invalid monthlyInvestTarget: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+
+	if rawTargets, hasTargets := rawFields["allocationTargets"]; !hasTargets {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "allocationTargets",
+			Message:    fmt.Sprintf("%s %s missing required field allocationTargets", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["allocationTargets"] {
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal(rawTargets, &rawItems); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "allocationTargets",
+				Message:    fmt.Sprintf("%s %s field allocationTargets must be an array", receipt, formatRecordKey(parts)),
+			})
+		} else if len(rawItems) < 1 || len(rawItems) > 6 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "allocationTargets",
+				Message:    fmt.Sprintf("%s %s field allocationTargets must contain between 1 and 6 asset classes", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			seenClasses := make(map[string]struct{}, len(rawItems))
+			var totalBps int64
+			allTargetBpsValid := true
+			for i, rawItem := range rawItems {
+				prefix := fmt.Sprintf("allocationTargets[%d]", i)
+				var itemFields map[string]json.RawMessage
+				if err := json.Unmarshal(rawItem, &itemFields); err != nil || itemFields == nil {
+					allTargetBpsValid = false
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      prefix,
+						Message:    fmt.Sprintf("%s %s field %s must be a JSON object", receipt, formatRecordKey(parts), prefix),
+					})
+					continue
+				}
+				itemKeys := make([]string, 0, len(itemFields))
+				for k := range itemFields {
+					itemKeys = append(itemKeys, k)
+				}
+				sort.Strings(itemKeys)
+				itemNull := map[string]bool{}
+				for _, k := range itemKeys {
+					switch k {
+					case "assetClass", "targetBps", "bandBps":
+						if bytes.Equal(bytes.TrimSpace(itemFields[k]), []byte("null")) {
+							itemNull[k] = true
+							if k == "targetBps" {
+								allTargetBpsValid = false
+							}
+							issues = append(issues, IntegrityIssue{
+								Code:       "invalid_json",
+								Collection: receipt,
+								Key:        parts,
+								Field:      prefix + "." + k,
+								Message:    fmt.Sprintf("%s %s field %s.%s must not be null", receipt, formatRecordKey(parts), prefix, k),
+							})
+						}
+					default:
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      prefix + "." + k,
+							Message:    fmt.Sprintf("%s %s field %s has unknown field %q", receipt, formatRecordKey(parts), prefix, k),
+						})
+					}
+				}
+				rawClass, hasClass := itemFields["assetClass"]
+				if !hasClass {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      prefix + ".assetClass",
+						Message:    fmt.Sprintf("%s %s missing required field %s.assetClass", receipt, formatRecordKey(parts), prefix),
+					})
+				} else if !itemNull["assetClass"] {
+					var assetClass string
+					if err := json.Unmarshal(rawClass, &assetClass); err != nil || !isStoredMandateAssetClass(assetClass) {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      prefix + ".assetClass",
+							Message:    fmt.Sprintf("%s %s has invalid %s.assetClass", receipt, formatRecordKey(parts), prefix),
+						})
+					} else if _, dup := seenClasses[assetClass]; dup {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      prefix + ".assetClass",
+							Message:    fmt.Sprintf("%s %s has duplicate %s.assetClass %q", receipt, formatRecordKey(parts), prefix, assetClass),
+						})
+					} else {
+						seenClasses[assetClass] = struct{}{}
+					}
+				}
+				rawTargetBps, hasTargetBps := itemFields["targetBps"]
+				if !hasTargetBps {
+					allTargetBpsValid = false
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      prefix + ".targetBps",
+						Message:    fmt.Sprintf("%s %s missing required field %s.targetBps", receipt, formatRecordKey(parts), prefix),
+					})
+				} else if !itemNull["targetBps"] {
+					bps, err := parseExactNonNegativeInt64(rawTargetBps)
+					if err != nil || bps > 10000 {
+						allTargetBpsValid = false
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      prefix + ".targetBps",
+							Message:    fmt.Sprintf("%s %s field %s.targetBps must be an integer in [0, 10000]", receipt, formatRecordKey(parts), prefix),
+						})
+					} else {
+						totalBps += bps
+					}
+				}
+				rawBandBps, hasBandBps := itemFields["bandBps"]
+				if !hasBandBps {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      prefix + ".bandBps",
+						Message:    fmt.Sprintf("%s %s missing required field %s.bandBps", receipt, formatRecordKey(parts), prefix),
+					})
+				} else if !itemNull["bandBps"] {
+					bps, err := parseExactNonNegativeInt64(rawBandBps)
+					if err != nil || bps > 10000 {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      prefix + ".bandBps",
+							Message:    fmt.Sprintf("%s %s field %s.bandBps must be an integer in [0, 10000]", receipt, formatRecordKey(parts), prefix),
+						})
+					}
+				}
+			}
+			if allTargetBpsValid && totalBps != 10000 {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "allocationTargets",
+					Message:    fmt.Sprintf("%s %s field allocationTargets targetBps must sum to exactly 10000, got %d", receipt, formatRecordKey(parts), totalBps),
+				})
+			}
+		}
+	}
+
+	if rawMaxStock, hasMaxStock := rawFields["maxSingleStockBps"]; !hasMaxStock {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "maxSingleStockBps",
+			Message:    fmt.Sprintf("%s %s missing required field maxSingleStockBps", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["maxSingleStockBps"] {
+		bps, err := parseExactPositiveInt64(rawMaxStock)
+		if err != nil || bps < 1 || bps > 10000 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "maxSingleStockBps",
+				Message:    fmt.Sprintf("%s %s field maxSingleStockBps must be an integer in [1, 10000]", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawUmbrella, hasUmbrella := rawFields["minUmbrellaCoverageRatioBps"]; !hasUmbrella {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "minUmbrellaCoverageRatioBps",
+			Message:    fmt.Sprintf("%s %s missing required field minUmbrellaCoverageRatioBps", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["minUmbrellaCoverageRatioBps"] {
+		bps, err := parseExactNonNegativeInt64(rawUmbrella)
+		if err != nil || bps > 100000 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "minUmbrellaCoverageRatioBps",
+				Message:    fmt.Sprintf("%s %s field minUmbrellaCoverageRatioBps must be an integer in [0, 100000]", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawTaxOrder, hasTaxOrder := rawFields["taxPriorityOrder"]; !hasTaxOrder {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "taxPriorityOrder",
+			Message:    fmt.Sprintf("%s %s missing required field taxPriorityOrder", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["taxPriorityOrder"] {
+		var rawTokens []json.RawMessage
+		if err := json.Unmarshal(rawTaxOrder, &rawTokens); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "taxPriorityOrder",
+				Message:    fmt.Sprintf("%s %s field taxPriorityOrder must be an array", receipt, formatRecordKey(parts)),
+			})
+		} else if len(rawTokens) < 1 || len(rawTokens) > 8 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "taxPriorityOrder",
+				Message:    fmt.Sprintf("%s %s field taxPriorityOrder must contain between 1 and 8 canonical tokens", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			seenTokens := make(map[string]struct{}, len(rawTokens))
+			for i, rawTok := range rawTokens {
+				field := fmt.Sprintf("taxPriorityOrder[%d]", i)
+				if bytes.Equal(bytes.TrimSpace(rawTok), []byte("null")) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s field %s must not be null", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				var tok string
+				if err := json.Unmarshal(rawTok, &tok); err != nil || !isStoredMandateTaxPriorityToken(tok) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s has invalid %s token", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				if _, dup := seenTokens[tok]; dup {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s has duplicate %s token %q", receipt, formatRecordKey(parts), field, tok),
+					})
+					continue
+				}
+				seenTokens[tok] = struct{}{}
+			}
+		}
+	}
+
+	if rawMat, hasMat := rawFields["alertMaterialityUsd"]; !hasMat {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "alertMaterialityUsd",
+			Message:    fmt.Sprintf("%s %s missing required field alertMaterialityUsd", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["alertMaterialityUsd"] {
+		if _, err := parseStoredNonNegativeUSD(rawMat, maxMandateUSDCents); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "alertMaterialityUsd",
+				Message:    fmt.Sprintf("%s %s has invalid alertMaterialityUsd: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+
+	if rawPriorities, hasPriorities := rawFields["familyPriorities"]; !hasPriorities {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "familyPriorities",
+			Message:    fmt.Sprintf("%s %s missing required field familyPriorities", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["familyPriorities"] {
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal(rawPriorities, &rawItems); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "familyPriorities",
+				Message:    fmt.Sprintf("%s %s field familyPriorities must be an array", receipt, formatRecordKey(parts)),
+			})
+		} else if len(rawItems) > 20 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "familyPriorities",
+				Message:    fmt.Sprintf("%s %s field familyPriorities exceeds maximum of 20 entries", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			seenPriorities := make(map[string]struct{}, len(rawItems))
+			for i, rawItem := range rawItems {
+				field := fmt.Sprintf("familyPriorities[%d]", i)
+				if bytes.Equal(bytes.TrimSpace(rawItem), []byte("null")) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s field %s must not be null", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				var item string
+				if err := json.Unmarshal(rawItem, &item); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s field %s must be a string", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				trimmed := strings.TrimSpace(item)
+				if !utf8.ValidString(item) || strings.IndexFunc(item, unicode.IsControl) >= 0 || len(trimmed) == 0 || len(trimmed) > 160 {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s has invalid %s", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				if _, dup := seenPriorities[trimmed]; dup {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s has duplicate %s", receipt, formatRecordKey(parts), field),
+					})
+					continue
+				}
+				seenPriorities[trimmed] = struct{}{}
+			}
+		}
+	}
+
 	return issues
 }
 

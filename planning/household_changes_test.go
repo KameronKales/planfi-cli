@@ -1,6 +1,7 @@
 package planning_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -506,4 +507,105 @@ func TestHouseholdStateChangesHistoryPaginationAndCopyParity(t *testing.T) {
 	if !reflect.DeepEqual(afterCopy.State, beforeCopy.State) {
 		t.Fatalf("State changed across storage.Copy:\nbefore: %+v\nafter:  %+v", beforeCopy.State, afterCopy.State)
 	}
+}
+
+func TestHouseholdStateChangesC5MandateAndPreC5LegacyToken(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	rev1Payload := `{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":[]}`
+
+	st := memory.New()
+	h, err := planning.WithStore(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	base, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preC5 := makePreC5LegacyStateToken(t, base)
+
+	// Empty mandate + authentic pre-C5 token produces zero false diff and zero full resync.
+	noop, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "pre-C5 legacy token with empty mandate", noop, false)
+
+	// Persist singleton mandate rev 1 -> emits ["householdMandate"] for both current and pre-C5 tokens.
+	envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: planning.HouseholdMandateSchemaVersion,
+		Revision:      "1",
+		Status:        storage.EnvelopeStatusActive,
+		EffectiveAt:   "2026-06-01",
+		RecordedAt:    t1.UTC().Format(time.RFC3339Nano),
+		Payload:       json.RawMessage(rev1Payload),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	curBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: string(envBytes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Update(ctx, func(w household.Writer) error {
+		return storage.WriteDual(w, storage.DualWriteRequest{
+			CurrentCollection:  "v1/householdmandate",
+			RevisionCollection: "v1/householdmandaterev",
+			EntityParts:        []string{planning.HouseholdMandateDefaultID},
+			CurrentValue:       curBytes,
+			SchemaVersion:      planning.HouseholdMandateSchemaVersion,
+			Revision:           1,
+			EffectiveAt:        "2026-06-01",
+			RecordedAt:         t1,
+			Payload:            json.RawMessage(rev1Payload),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	afterCreate, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterCreate.FullResyncRequired {
+		t.Fatalf("expected incremental mandate create delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "mandate create domains", afterCreate.ChangedDomains, []string{"householdMandate"})
+
+	afterCreateFromPreC5, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterCreateFromPreC5.FullResyncRequired {
+		t.Fatalf("expected incremental mandate create delta from pre-C5 token, got fullResyncRequired")
+	}
+	assertStringSlice(t, "mandate create from pre-C5 domains", afterCreateFromPreC5.ChangedDomains, []string{"householdMandate"})
+
+	// Tombstone rev 2 -> emits ["householdMandate"] relative to rev 1 state, and zero false diff relative to pre-C5 empty token.
+	if err := st.Update(ctx, func(w household.Writer) error {
+		return storage.TombstoneDual(w, storage.DualWriteRequest{
+			CurrentCollection:  "v1/householdmandate",
+			RevisionCollection: "v1/householdmandaterev",
+			EntityParts:        []string{planning.HouseholdMandateDefaultID},
+			SchemaVersion:      planning.HouseholdMandateSchemaVersion,
+			Revision:           2,
+			EffectiveAt:        "2026-06-02",
+			RecordedAt:         t2,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	afterTombstone, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterCreate.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterTombstone.FullResyncRequired {
+		t.Fatalf("expected incremental mandate tombstone delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "mandate tombstone domains", afterTombstone.ChangedDomains, []string{"householdMandate"})
 }
