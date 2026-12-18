@@ -630,15 +630,15 @@ func normalizeInsurancePolicyNumber(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", contractjson.At("policyNumber", errors.New("policyNumber must be valid UTF-8"))
 	}
-	if len(raw) <= insurancePolicySecretScanLimitBytes {
-		if err := ValidateNoSecretMaterial("policyNumber", raw); err != nil {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) <= insurancePolicySecretScanLimitBytes {
+		if err := ValidateNoSecretMaterial("policyNumber", trimmed); err != nil {
 			return "", err
 		}
 	}
 	if strings.IndexFunc(raw, unicode.IsControl) >= 0 {
 		return "", contractjson.At("policyNumber", errors.New("policyNumber must not contain control characters"))
 	}
-	trimmed := strings.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return "", contractjson.At("policyNumber", errors.New("policyNumber must be nonblank"))
 	}

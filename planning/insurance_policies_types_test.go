@@ -761,6 +761,11 @@ func TestInsurancePolicySecretRejectionOnPolicyNumber(t *testing.T) {
 			input:       "seed phrase: alpha beta gamma",
 			secretToken: "alpha",
 		},
+		{
+			name:        "whitespace-padded 64-char hex key exceeding scan limit before trim",
+			input:       strings.Repeat(" ", insurancePolicySecretScanLimitBytes+16) + hex64,
+			secretToken: hex64,
+		},
 	}
 
 	for _, tc := range cases {
