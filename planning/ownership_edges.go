@@ -192,8 +192,26 @@ func resolveOwnershipEdgeTarget(tx household.Reader, assetRef AssetRef) error {
 			return contractjson.At("payload", contractjson.At("assetRef", fmt.Errorf("native equity grant %q is archived", rawID)))
 		}
 		return nil
-	case AssetRefPolicy, AssetRefOther:
+	case AssetRefPolicy:
 		// Household-declared external assets are stored verbatim without dereferencing URIs.
+		return nil
+	case AssetRefOther:
+		if ValidateOtherAssetID(rawID) != nil {
+			// Household-declared external other:<id> refs with non-slug IDs remain allowed.
+			return nil
+		}
+		if _, _, err := readActiveOtherAsset(tx, rawID); err != nil {
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			latestRev, histErr := storage.LatestRevision(tx, otherAssetRevisionCollection, []string{rawID})
+			if histErr != nil {
+				return histErr
+			}
+			if latestRev > 0 {
+				return contractjson.At("payload", contractjson.At("assetRef", fmt.Errorf("native other asset %q is archived", rawID)))
+			}
+		}
 		return nil
 	default:
 		return contractjson.At("payload", contractjson.At("assetRef", errors.New("assetRef must have kind account, property, policy, grant, or other")))

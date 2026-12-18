@@ -26,9 +26,11 @@ func (h *Household) AuditHouseholdOwnership(ctx context.Context, _ OwnershipAudi
 }
 
 type ownershipAuditNativeAssets struct {
-	accounts   map[AssetRef]InvestmentAccount
-	properties map[AssetRef]RealEstateProperty
-	grants     map[AssetRef]EquityGrant
+	accounts            map[AssetRef]InvestmentAccount
+	properties          map[AssetRef]RealEstateProperty
+	grants              map[AssetRef]EquityGrant
+	otherAssets         map[AssetRef]OtherAsset
+	archivedOtherAssets map[AssetRef]struct{}
 }
 
 func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (OwnershipAuditResult, error) {
@@ -52,7 +54,7 @@ func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (Owners
 		return OwnershipAuditResult{}, err
 	}
 
-	scopeSet := make(map[AssetRef]struct{}, len(native.accounts)+len(native.properties)+len(native.grants)+len(activeEdges))
+	scopeSet := make(map[AssetRef]struct{}, len(native.accounts)+len(native.properties)+len(native.grants)+len(native.otherAssets)+len(activeEdges))
 	for ref := range native.accounts {
 		scopeSet[ref] = struct{}{}
 	}
@@ -62,8 +64,25 @@ func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (Owners
 	for ref := range native.grants {
 		scopeSet[ref] = struct{}{}
 	}
+	for ref := range native.otherAssets {
+		scopeSet[ref] = struct{}{}
+	}
 	for ref := range activeEdges {
 		scopeSet[ref] = struct{}{}
+		if ref.Kind() == AssetRefOther {
+			if _, ok := native.otherAssets[ref]; !ok {
+				_, rawID, err := ref.Split()
+				if err == nil && ValidateOtherAssetID(rawID) == nil {
+					latestRev, err := storage.LatestRevision(tx, otherAssetRevisionCollection, []string{rawID})
+					if err != nil {
+						return OwnershipAuditResult{}, wrapCorruptStoredRecord("other_asset_revision", rawID, err)
+					}
+					if latestRev > 0 {
+						native.archivedOtherAssets[ref] = struct{}{}
+					}
+				}
+			}
+		}
 	}
 
 	if len(scopeSet) == 0 {
@@ -209,9 +228,11 @@ func validateAuditEstateInstruments(tx household.Reader, activeEntities map[Asse
 
 func loadAuditNativeAssets(ctx context.Context, tx household.Reader) (ownershipAuditNativeAssets, error) {
 	out := ownershipAuditNativeAssets{
-		accounts:   make(map[AssetRef]InvestmentAccount),
-		properties: make(map[AssetRef]RealEstateProperty),
-		grants:     make(map[AssetRef]EquityGrant),
+		accounts:            make(map[AssetRef]InvestmentAccount),
+		properties:          make(map[AssetRef]RealEstateProperty),
+		grants:              make(map[AssetRef]EquityGrant),
+		otherAssets:         make(map[AssetRef]OtherAsset),
+		archivedOtherAssets: make(map[AssetRef]struct{}),
 	}
 
 	if err := scanInvestmentAccounts(tx, func(detail InvestmentAccountDetail) error {
@@ -287,6 +308,38 @@ func loadAuditNativeAssets(ctx context.Context, tx household.Reader) (ownershipA
 			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("equity_grant", rec.Grant.ID, err)
 		}
 		out.grants[ref] = rec.Grant
+	}
+
+	otherRows, err := storage.Scan(tx, otherAssetCollection)
+	if err != nil {
+		return ownershipAuditNativeAssets{}, err
+	}
+	for _, row := range otherRows {
+		if err := ctx.Err(); err != nil {
+			return ownershipAuditNativeAssets{}, err
+		}
+		if len(row.Parts) != 1 || row.Parts[0] == "" {
+			return ownershipAuditNativeAssets{}, fmt.Errorf("corrupt other_asset key %v", row.Parts)
+		}
+		key := row.Parts[0]
+		_, env, err := decodeOtherAssetStoredEnvelope(row.Value)
+		if err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("other_asset", key, err)
+		}
+		if env.Status != EnvelopeStatusActive {
+			continue
+		}
+		if env.Payload.ID != key {
+			return ownershipAuditNativeAssets{}, fmt.Errorf("corrupt other_asset %q (/id): payload id %q does not match key", key, env.Payload.ID)
+		}
+		if err := env.Payload.Validate(); err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("other_asset", key, err)
+		}
+		ref, err := env.Payload.Ref()
+		if err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("other_asset", key, err)
+		}
+		out.otherAssets[ref] = env.Payload
 	}
 
 	return out, nil
@@ -438,6 +491,9 @@ func evaluateOwnershipEdgeAudit(
 	case AssetRefGrant:
 		_, ok := native.grants[ref]
 		nativeMissing = !ok
+	case AssetRefOther:
+		_, archived := native.archivedOtherAssets[ref]
+		nativeMissing = archived
 	}
 	if nativeMissing {
 		findings = append(findings, OwnershipAuditFinding{

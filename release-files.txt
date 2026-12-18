@@ -1259,8 +1259,10 @@ planning/advisors.go
 planning/documents_test.go
 planning/check_documents.go
 planning/check_documents_test.go
+planning/other_assets.go
 planning/other_assets_types.go
 planning/other_assets_secrets.go
+planning/other_assets_test.go
 planning/other_assets_types_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
