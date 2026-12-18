@@ -93,7 +93,7 @@ func registerOperationSchema(name string, fn func(schema, bool)) {
 // Domain and feature files register all operations via registerOperation in init().
 var operationDefinitions []operationDefinition
 
-var operationDomains = []string{"bank", "brokerage", "budget", "currency", "documents", "envelopes", "forecast", "loans", "ownership", "quotes", "scenarios"}
+var operationDomains = []string{"bank", "brokerage", "budget", "currency", "documents", "envelopes", "forecast", "loans", "ownership", "quotes", "risk", "scenarios"}
 
 var operationAccessModes = []string{"none", "read", "write", "action-dependent"}
 

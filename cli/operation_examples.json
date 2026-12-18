@@ -2333,5 +2333,66 @@
   "property-summary": {
     "asOf": "2026-06-15",
     "propertyId": "home-oak-ave"
+  },
+  "save-insurance-policy": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "term-life-alex",
+      "kind": "term_life",
+      "carrier": "Example Mutual Life",
+      "policyNumber": "TL-2026-0001",
+      "employerSponsored": false,
+      "insuredEntityId": "alex",
+      "ownerEntityId": "alex",
+      "coverageAmount": {
+        "currency": "USD",
+        "amount": "1000000.00"
+      },
+      "deductible": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualPremium": {
+        "currency": "USD",
+        "amount": "960.00"
+      },
+      "renewalDate": "2026-06-01",
+      "termEndDate": "2028-06-15",
+      "beneficiaries": {
+        "primary": [
+          {
+            "entityId": "sam",
+            "bps": 10000
+          }
+        ]
+      }
+    }
+  },
+  "get-insurance-policy": {
+    "id": "term-life-alex"
+  },
+  "list-insurance-policies": {
+    "kind": "term_life",
+    "employerSponsored": false
+  },
+  "archive-insurance-policy": {
+    "id": "term-life-alex",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "assess-household-risk": {
+    "asOf": "2026-06-15",
+    "annualHouseholdIncomeUsd": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "liquidCashOverrideUsd": {
+      "currency": "USD",
+      "amount": "30000.00"
+    },
+    "baselineMonthlySpendUsd": {
+      "currency": "USD",
+      "amount": "5000.00"
+    }
   }
 }
