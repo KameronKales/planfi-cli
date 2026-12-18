@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Implement the read-only single-snapshot bi-temporal insurance policy summary (`loadRiskPoliciesAsOfTx`), umbrella liability gap diagnostic (`assessHouseholdUmbrella`), and civil 24-month term-life expiry plus `employerSponsored` portability diagnostic (`assessHouseholdLifeAndExpiry`) for capability `#775` (`#859`).
+
+Calculation impact: Additive `planning` risk sub-engines only; zero numerical or wire-shape changes to existing CLI operations, forecasts, Budget cash flows, or saved receipts. For Case R-1 (`asOf: 2026-06-15`), omitting `realEstateMarketValues` on an active property leaves `status: "incomplete"` with `missing_real_estate_valuation`, unknown `netWorthUsd`, and `knownNetWorthUsd = $950,000.25` (never substituting `purchasePrice`); supplying `main-home = $500,000.00` yields exact `netWorthUsd = $1,450,000.25`, `rawNetWorthGapUsd = $450,000.25`, `recommendedCoverageUsd = $2,000,000.00`, `recommendedGapUsd = $1,000,000.00`, and `big.Int` `roundHalfAwayFromZero` `coverageRatioBps = 6897`. For Case R-2 (`asOf: 2026-06-15`), expired `term-exp` (`2026-06-14`) is excluded from active coverage, `term-port` (`2028-06-15`, `731` days remaining) emits `term_life_expiring_soon` and clears on `2028-06-16`, leap-day `2024-02-29` clamps the 24-month cutoff to `2026-02-28`, and `$1,000,000.00` portable plus `$800,000.00` employer-sponsored coverage against `$1,800,000.00` target produces `totalLifeCoverageGapUsd = $0.00` and `portableLifeCoverageGapUsd = $800,000.00` with `employer_dependent_life_coverage`.
