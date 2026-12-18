@@ -293,6 +293,11 @@ func refineHouseholdRiskOptionsSchema(fields schema, nonNegUSD, posUSD func() sc
 	fields["netWorthOverrideUsd"] = nonNegUSD()
 	fields["umbrellaMinCoverageUsd"] = nonNegUSD()
 	fields["umbrellaStepUsd"] = posUSD()
+	fields["minUmbrellaCoverageRatioBps"] = schema{
+		"type":    "integer",
+		"minimum": planning.MinUmbrellaCoverageRatioBps,
+		"maximum": planning.MaxUmbrellaCoverageRatioBps,
+	}
 	fields["annualHouseholdIncomeUsd"] = nonNegUSD()
 	fields["insuredAnnualIncomes"] = schema{
 		"type":                 "object",
@@ -521,6 +526,18 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 	}, "status", "targetRunwayMonths", "liquidCashUsd", "baselineMonthlySpendUsd", "reducedMonthlySpendUsd", "targetBaselineFundUsd", "baselineShortfallUsd", "targetReducedFundUsd", "reducedShortfallUsd", "lapsedEmployerSponsoredPolicies", "lapsedEmployerLifeCoverageUsd", "lapsedEmployerDisabilityAnnualBenefitUsd", "diagnostics")
 
 	fields["diagnostics"] = diagList
+
+	mandateSchema := fields["mandateApplied"].(schema)
+	mandateSchema["description"] = "Provenance recorded when omitted thresholds were hydrated from the bi-temporal HouseholdMandate; omitted otherwise."
+	mandateProps := mandateSchema["properties"].(schema)
+	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
+	mandateProps["effectiveAt"] = otherAssetCivilDateSchema()
+	mandateProps["hydratedFields"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"uniqueItems": true,
+		"items":       schema{"type": "string", "enum": []string{"minUmbrellaCoverageRatioBps", "singleStockThresholdBps"}},
+	}
 }
 
 func riskContractSchema(root schema, name string, request bool) {

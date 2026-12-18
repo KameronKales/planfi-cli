@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -19,34 +20,36 @@ import (
 // OpportunityBriefRequest configures a single-snapshot read-only household
 // opportunity brief across DB-native checks and optional inline overrides.
 type OpportunityBriefRequest struct {
-	AsOf              string                         `json:"asOf"`
-	Scenario          string                         `json:"scenario,omitempty"`
-	CashCalendar      *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
-	RothConversion    *RothConversionBriefInput      `json:"rothConversion,omitempty"`
-	DebtPayoff        *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
-	MortgageRefinance *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
-	RMD               *RMDBriefInput                 `json:"rmd,omitempty"`
-	SocialSecurity    *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
-	Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
-	HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
-	HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
-	HouseholdRisk     *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
+	AsOf                string                         `json:"asOf"`
+	Scenario            string                         `json:"scenario,omitempty"`
+	AlertMaterialityUSD *USD                           `json:"alertMaterialityUsd,omitempty"`
+	CashCalendar        *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
+	RothConversion      *RothConversionBriefInput      `json:"rothConversion,omitempty"`
+	DebtPayoff          *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
+	MortgageRefinance   *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
+	RMD                 *RMDBriefInput                 `json:"rmd,omitempty"`
+	SocialSecurity      *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
+	Education529        *Education529ComparisonRequest `json:"education529,omitempty"`
+	HSAStrategy         *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
+	HealthcareBridge    *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
+	HouseholdRisk       *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf              string                         `json:"asOf"`
-		Scenario          *string                        `json:"scenario,omitempty"`
-		CashCalendar      *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
-		RothConversion    *RothConversionBriefInput      `json:"rothConversion,omitempty"`
-		DebtPayoff        *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
-		MortgageRefinance *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
-		RMD               *RMDBriefInput                 `json:"rmd,omitempty"`
-		SocialSecurity    *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
-		Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
-		HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
-		HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
-		HouseholdRisk     *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
+		AsOf                string                         `json:"asOf"`
+		Scenario            *string                        `json:"scenario,omitempty"`
+		AlertMaterialityUSD *USD                           `json:"alertMaterialityUsd,omitempty"`
+		CashCalendar        *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
+		RothConversion      *RothConversionBriefInput      `json:"rothConversion,omitempty"`
+		DebtPayoff          *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
+		MortgageRefinance   *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
+		RMD                 *RMDBriefInput                 `json:"rmd,omitempty"`
+		SocialSecurity      *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
+		Education529        *Education529ComparisonRequest `json:"education529,omitempty"`
+		HSAStrategy         *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
+		HealthcareBridge    *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
+		HouseholdRisk       *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -59,18 +62,19 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		scenario = *wire.Scenario
 	}
 	*q = OpportunityBriefRequest{
-		AsOf:              wire.AsOf,
-		Scenario:          scenario,
-		CashCalendar:      wire.CashCalendar,
-		RothConversion:    wire.RothConversion,
-		DebtPayoff:        wire.DebtPayoff,
-		MortgageRefinance: wire.MortgageRefinance,
-		RMD:               wire.RMD,
-		SocialSecurity:    wire.SocialSecurity,
-		Education529:      wire.Education529,
-		HSAStrategy:       wire.HSAStrategy,
-		HealthcareBridge:  wire.HealthcareBridge,
-		HouseholdRisk:     wire.HouseholdRisk,
+		AsOf:                wire.AsOf,
+		Scenario:            scenario,
+		AlertMaterialityUSD: wire.AlertMaterialityUSD,
+		CashCalendar:        wire.CashCalendar,
+		RothConversion:      wire.RothConversion,
+		DebtPayoff:          wire.DebtPayoff,
+		MortgageRefinance:   wire.MortgageRefinance,
+		RMD:                 wire.RMD,
+		SocialSecurity:      wire.SocialSecurity,
+		Education529:        wire.Education529,
+		HSAStrategy:         wire.HSAStrategy,
+		HealthcareBridge:    wire.HealthcareBridge,
+		HouseholdRisk:       wire.HouseholdRisk,
 	}
 	return nil
 }
@@ -254,79 +258,82 @@ func (i *RMDBriefInput) UnmarshalJSON(raw []byte) error {
 // household_risk section of OpportunityBrief, mirroring AssessHouseholdRiskRequest
 // minus AsOf (which is inherited from the top-level OpportunityBriefRequest.AsOf).
 type HouseholdRiskBriefInput struct {
-	RealEstateMarketValues     map[string]USD       `json:"realEstateMarketValues,omitempty"`
-	NetWorthOverrideUSD        *USD                 `json:"netWorthOverrideUsd,omitempty"`
-	UmbrellaMinCoverageUSD     *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
-	UmbrellaStepUSD            *USD                 `json:"umbrellaStepUsd,omitempty"`
-	AnnualHouseholdIncomeUSD   *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
-	InsuredAnnualIncomes       map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
-	IncomeReplacementMultiple  *int                 `json:"incomeReplacementMultiple,omitempty"`
-	TargetLifeCoverageUSD      *USD                 `json:"targetLifeCoverageUsd,omitempty"`
-	TermExpiryWarningMonths    *int                 `json:"termExpiryWarningMonths,omitempty"`
-	SymbolPrices               map[string]UnitPrice `json:"symbolPrices,omitempty"`
-	EmployerSymbols            []string             `json:"employerSymbols,omitempty"`
-	ExcludeDiversifiedSymbols  []string             `json:"excludeDiversifiedSymbols,omitempty"`
-	SingleStockThresholdBps    *int                 `json:"singleStockThresholdBps,omitempty"`
-	EmployerEquityThresholdBps *int                 `json:"employerEquityThresholdBps,omitempty"`
-	LiquidCashOverrideUSD      *USD                 `json:"liquidCashOverrideUsd,omitempty"`
-	BaselineMonthlySpendUSD    *USD                 `json:"baselineMonthlySpendUsd,omitempty"`
-	ReducedMonthlySpendUSD     *USD                 `json:"reducedMonthlySpendUsd,omitempty"`
-	DiscretionaryCategories    []string             `json:"discretionaryCategories,omitempty"`
-	DiscretionaryCutBps        *int                 `json:"discretionaryCutBps,omitempty"`
-	DiscretionaryReductionBps  *int                 `json:"discretionaryReductionBps,omitempty"`
-	TargetRunwayMonths         *int                 `json:"targetRunwayMonths,omitempty"`
+	RealEstateMarketValues      map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	NetWorthOverrideUSD         *USD                 `json:"netWorthOverrideUsd,omitempty"`
+	UmbrellaMinCoverageUSD      *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
+	UmbrellaStepUSD             *USD                 `json:"umbrellaStepUsd,omitempty"`
+	MinUmbrellaCoverageRatioBps *int                 `json:"minUmbrellaCoverageRatioBps,omitempty"`
+	AnnualHouseholdIncomeUSD    *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
+	InsuredAnnualIncomes        map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
+	IncomeReplacementMultiple   *int                 `json:"incomeReplacementMultiple,omitempty"`
+	TargetLifeCoverageUSD       *USD                 `json:"targetLifeCoverageUsd,omitempty"`
+	TermExpiryWarningMonths     *int                 `json:"termExpiryWarningMonths,omitempty"`
+	SymbolPrices                map[string]UnitPrice `json:"symbolPrices,omitempty"`
+	EmployerSymbols             []string             `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols   []string             `json:"excludeDiversifiedSymbols,omitempty"`
+	SingleStockThresholdBps     *int                 `json:"singleStockThresholdBps,omitempty"`
+	EmployerEquityThresholdBps  *int                 `json:"employerEquityThresholdBps,omitempty"`
+	LiquidCashOverrideUSD       *USD                 `json:"liquidCashOverrideUsd,omitempty"`
+	BaselineMonthlySpendUSD     *USD                 `json:"baselineMonthlySpendUsd,omitempty"`
+	ReducedMonthlySpendUSD      *USD                 `json:"reducedMonthlySpendUsd,omitempty"`
+	DiscretionaryCategories     []string             `json:"discretionaryCategories,omitempty"`
+	DiscretionaryCutBps         *int                 `json:"discretionaryCutBps,omitempty"`
+	DiscretionaryReductionBps   *int                 `json:"discretionaryReductionBps,omitempty"`
+	TargetRunwayMonths          *int                 `json:"targetRunwayMonths,omitempty"`
 }
 
 func (i HouseholdRiskBriefInput) toAssessHouseholdRiskRequest(asOf string) AssessHouseholdRiskRequest {
 	return AssessHouseholdRiskRequest{
-		AsOf:                       asOf,
-		RealEstateMarketValues:     i.RealEstateMarketValues,
-		NetWorthOverrideUSD:        i.NetWorthOverrideUSD,
-		UmbrellaMinCoverageUSD:     i.UmbrellaMinCoverageUSD,
-		UmbrellaStepUSD:            i.UmbrellaStepUSD,
-		AnnualHouseholdIncomeUSD:   i.AnnualHouseholdIncomeUSD,
-		InsuredAnnualIncomes:       i.InsuredAnnualIncomes,
-		IncomeReplacementMultiple:  i.IncomeReplacementMultiple,
-		TargetLifeCoverageUSD:      i.TargetLifeCoverageUSD,
-		TermExpiryWarningMonths:    i.TermExpiryWarningMonths,
-		SymbolPrices:               i.SymbolPrices,
-		EmployerSymbols:            i.EmployerSymbols,
-		ExcludeDiversifiedSymbols:  i.ExcludeDiversifiedSymbols,
-		SingleStockThresholdBps:    i.SingleStockThresholdBps,
-		EmployerEquityThresholdBps: i.EmployerEquityThresholdBps,
-		LiquidCashOverrideUSD:      i.LiquidCashOverrideUSD,
-		BaselineMonthlySpendUSD:    i.BaselineMonthlySpendUSD,
-		ReducedMonthlySpendUSD:     i.ReducedMonthlySpendUSD,
-		DiscretionaryCategories:    i.DiscretionaryCategories,
-		DiscretionaryCutBps:        i.DiscretionaryCutBps,
-		DiscretionaryReductionBps:  i.DiscretionaryReductionBps,
-		TargetRunwayMonths:         i.TargetRunwayMonths,
+		AsOf:                        asOf,
+		RealEstateMarketValues:      i.RealEstateMarketValues,
+		NetWorthOverrideUSD:         i.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:      i.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:             i.UmbrellaStepUSD,
+		MinUmbrellaCoverageRatioBps: i.MinUmbrellaCoverageRatioBps,
+		AnnualHouseholdIncomeUSD:    i.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:        i.InsuredAnnualIncomes,
+		IncomeReplacementMultiple:   i.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:       i.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:     i.TermExpiryWarningMonths,
+		SymbolPrices:                i.SymbolPrices,
+		EmployerSymbols:             i.EmployerSymbols,
+		ExcludeDiversifiedSymbols:   i.ExcludeDiversifiedSymbols,
+		SingleStockThresholdBps:     i.SingleStockThresholdBps,
+		EmployerEquityThresholdBps:  i.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:       i.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:     i.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:      i.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:     i.DiscretionaryCategories,
+		DiscretionaryCutBps:         i.DiscretionaryCutBps,
+		DiscretionaryReductionBps:   i.DiscretionaryReductionBps,
+		TargetRunwayMonths:          i.TargetRunwayMonths,
 	}
 }
 
 func (i *HouseholdRiskBriefInput) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		RealEstateMarketValues     json.RawMessage `json:"realEstateMarketValues,omitempty"`
-		NetWorthOverrideUSD        *USD            `json:"netWorthOverrideUsd,omitempty"`
-		UmbrellaMinCoverageUSD     *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
-		UmbrellaStepUSD            *USD            `json:"umbrellaStepUsd,omitempty"`
-		AnnualHouseholdIncomeUSD   *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
-		InsuredAnnualIncomes       json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
-		IncomeReplacementMultiple  *int            `json:"incomeReplacementMultiple,omitempty"`
-		TargetLifeCoverageUSD      *USD            `json:"targetLifeCoverageUsd,omitempty"`
-		TermExpiryWarningMonths    *int            `json:"termExpiryWarningMonths,omitempty"`
-		SymbolPrices               json.RawMessage `json:"symbolPrices,omitempty"`
-		EmployerSymbols            json.RawMessage `json:"employerSymbols,omitempty"`
-		ExcludeDiversifiedSymbols  json.RawMessage `json:"excludeDiversifiedSymbols,omitempty"`
-		SingleStockThresholdBps    *int            `json:"singleStockThresholdBps,omitempty"`
-		EmployerEquityThresholdBps *int            `json:"employerEquityThresholdBps,omitempty"`
-		LiquidCashOverrideUSD      *USD            `json:"liquidCashOverrideUsd,omitempty"`
-		BaselineMonthlySpendUSD    *USD            `json:"baselineMonthlySpendUsd,omitempty"`
-		ReducedMonthlySpendUSD     *USD            `json:"reducedMonthlySpendUsd,omitempty"`
-		DiscretionaryCategories    json.RawMessage `json:"discretionaryCategories,omitempty"`
-		DiscretionaryCutBps        *int            `json:"discretionaryCutBps,omitempty"`
-		DiscretionaryReductionBps  *int            `json:"discretionaryReductionBps,omitempty"`
-		TargetRunwayMonths         *int            `json:"targetRunwayMonths,omitempty"`
+		RealEstateMarketValues      json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		NetWorthOverrideUSD         *USD            `json:"netWorthOverrideUsd,omitempty"`
+		UmbrellaMinCoverageUSD      *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
+		UmbrellaStepUSD             *USD            `json:"umbrellaStepUsd,omitempty"`
+		MinUmbrellaCoverageRatioBps *int            `json:"minUmbrellaCoverageRatioBps,omitempty"`
+		AnnualHouseholdIncomeUSD    *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
+		InsuredAnnualIncomes        json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
+		IncomeReplacementMultiple   *int            `json:"incomeReplacementMultiple,omitempty"`
+		TargetLifeCoverageUSD       *USD            `json:"targetLifeCoverageUsd,omitempty"`
+		TermExpiryWarningMonths     *int            `json:"termExpiryWarningMonths,omitempty"`
+		SymbolPrices                json.RawMessage `json:"symbolPrices,omitempty"`
+		EmployerSymbols             json.RawMessage `json:"employerSymbols,omitempty"`
+		ExcludeDiversifiedSymbols   json.RawMessage `json:"excludeDiversifiedSymbols,omitempty"`
+		SingleStockThresholdBps     *int            `json:"singleStockThresholdBps,omitempty"`
+		EmployerEquityThresholdBps  *int            `json:"employerEquityThresholdBps,omitempty"`
+		LiquidCashOverrideUSD       *USD            `json:"liquidCashOverrideUsd,omitempty"`
+		BaselineMonthlySpendUSD     *USD            `json:"baselineMonthlySpendUsd,omitempty"`
+		ReducedMonthlySpendUSD      *USD            `json:"reducedMonthlySpendUsd,omitempty"`
+		DiscretionaryCategories     json.RawMessage `json:"discretionaryCategories,omitempty"`
+		DiscretionaryCutBps         *int            `json:"discretionaryCutBps,omitempty"`
+		DiscretionaryReductionBps   *int            `json:"discretionaryReductionBps,omitempty"`
+		TargetRunwayMonths          *int            `json:"targetRunwayMonths,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -358,54 +365,56 @@ func (i *HouseholdRiskBriefInput) UnmarshalJSON(raw []byte) error {
 	}
 
 	decoded := HouseholdRiskBriefInput{
-		RealEstateMarketValues:     realEstateMarketValues,
-		NetWorthOverrideUSD:        wire.NetWorthOverrideUSD,
-		UmbrellaMinCoverageUSD:     wire.UmbrellaMinCoverageUSD,
-		UmbrellaStepUSD:            wire.UmbrellaStepUSD,
-		AnnualHouseholdIncomeUSD:   wire.AnnualHouseholdIncomeUSD,
-		InsuredAnnualIncomes:       insuredAnnualIncomes,
-		IncomeReplacementMultiple:  wire.IncomeReplacementMultiple,
-		TargetLifeCoverageUSD:      wire.TargetLifeCoverageUSD,
-		TermExpiryWarningMonths:    wire.TermExpiryWarningMonths,
-		SymbolPrices:               symbolPrices,
-		EmployerSymbols:            employerSymbols,
-		ExcludeDiversifiedSymbols:  excludeDiversifiedSymbols,
-		SingleStockThresholdBps:    wire.SingleStockThresholdBps,
-		EmployerEquityThresholdBps: wire.EmployerEquityThresholdBps,
-		LiquidCashOverrideUSD:      wire.LiquidCashOverrideUSD,
-		BaselineMonthlySpendUSD:    wire.BaselineMonthlySpendUSD,
-		ReducedMonthlySpendUSD:     wire.ReducedMonthlySpendUSD,
-		DiscretionaryCategories:    discretionaryCategories,
-		DiscretionaryCutBps:        wire.DiscretionaryCutBps,
-		DiscretionaryReductionBps:  wire.DiscretionaryReductionBps,
-		TargetRunwayMonths:         wire.TargetRunwayMonths,
+		RealEstateMarketValues:      realEstateMarketValues,
+		NetWorthOverrideUSD:         wire.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:      wire.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:             wire.UmbrellaStepUSD,
+		MinUmbrellaCoverageRatioBps: wire.MinUmbrellaCoverageRatioBps,
+		AnnualHouseholdIncomeUSD:    wire.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:        insuredAnnualIncomes,
+		IncomeReplacementMultiple:   wire.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:       wire.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:     wire.TermExpiryWarningMonths,
+		SymbolPrices:                symbolPrices,
+		EmployerSymbols:             employerSymbols,
+		ExcludeDiversifiedSymbols:   excludeDiversifiedSymbols,
+		SingleStockThresholdBps:     wire.SingleStockThresholdBps,
+		EmployerEquityThresholdBps:  wire.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:       wire.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:     wire.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:      wire.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:     discretionaryCategories,
+		DiscretionaryCutBps:         wire.DiscretionaryCutBps,
+		DiscretionaryReductionBps:   wire.DiscretionaryReductionBps,
+		TargetRunwayMonths:          wire.TargetRunwayMonths,
 	}
 	canon, err := decoded.toAssessHouseholdRiskRequest("2000-01-01").Canonical()
 	if err != nil {
 		return err
 	}
 	*i = HouseholdRiskBriefInput{
-		RealEstateMarketValues:     canon.RealEstateMarketValues,
-		NetWorthOverrideUSD:        canon.NetWorthOverrideUSD,
-		UmbrellaMinCoverageUSD:     canon.UmbrellaMinCoverageUSD,
-		UmbrellaStepUSD:            canon.UmbrellaStepUSD,
-		AnnualHouseholdIncomeUSD:   canon.AnnualHouseholdIncomeUSD,
-		InsuredAnnualIncomes:       canon.InsuredAnnualIncomes,
-		IncomeReplacementMultiple:  canon.IncomeReplacementMultiple,
-		TargetLifeCoverageUSD:      canon.TargetLifeCoverageUSD,
-		TermExpiryWarningMonths:    canon.TermExpiryWarningMonths,
-		SymbolPrices:               canon.SymbolPrices,
-		EmployerSymbols:            canon.EmployerSymbols,
-		ExcludeDiversifiedSymbols:  canon.ExcludeDiversifiedSymbols,
-		SingleStockThresholdBps:    canon.SingleStockThresholdBps,
-		EmployerEquityThresholdBps: canon.EmployerEquityThresholdBps,
-		LiquidCashOverrideUSD:      canon.LiquidCashOverrideUSD,
-		BaselineMonthlySpendUSD:    canon.BaselineMonthlySpendUSD,
-		ReducedMonthlySpendUSD:     canon.ReducedMonthlySpendUSD,
-		DiscretionaryCategories:    canon.DiscretionaryCategories,
-		DiscretionaryCutBps:        canon.DiscretionaryCutBps,
-		DiscretionaryReductionBps:  canon.DiscretionaryReductionBps,
-		TargetRunwayMonths:         canon.TargetRunwayMonths,
+		RealEstateMarketValues:      canon.RealEstateMarketValues,
+		NetWorthOverrideUSD:         canon.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:      canon.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:             canon.UmbrellaStepUSD,
+		MinUmbrellaCoverageRatioBps: canon.MinUmbrellaCoverageRatioBps,
+		AnnualHouseholdIncomeUSD:    canon.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:        canon.InsuredAnnualIncomes,
+		IncomeReplacementMultiple:   canon.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:       canon.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:     canon.TermExpiryWarningMonths,
+		SymbolPrices:                canon.SymbolPrices,
+		EmployerSymbols:             canon.EmployerSymbols,
+		ExcludeDiversifiedSymbols:   canon.ExcludeDiversifiedSymbols,
+		SingleStockThresholdBps:     canon.SingleStockThresholdBps,
+		EmployerEquityThresholdBps:  canon.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:       canon.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:     canon.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:      canon.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:     canon.DiscretionaryCategories,
+		DiscretionaryCutBps:         canon.DiscretionaryCutBps,
+		DiscretionaryReductionBps:   canon.DiscretionaryReductionBps,
+		TargetRunwayMonths:          canon.TargetRunwayMonths,
 	}
 	return nil
 }
@@ -418,6 +427,7 @@ type OpportunityBriefResult struct {
 	SnapshotDigest string                      `json:"snapshotDigest"`
 	Sections       []OpportunitySectionSummary `json:"sections"`
 	Opportunities  []OpportunityItem           `json:"opportunities"`
+	MandateApplied *MandateHydrationInfo       `json:"mandateApplied,omitempty"`
 }
 
 // OpportunitySectionSummary reports one domain's completeness status, count of
@@ -447,17 +457,18 @@ type OpportunityDiagnostic struct {
 // OpportunityItem describes one prioritized, quantified opportunity from an
 // existing engine calculator with explicit caveats and follow-up operation name.
 type OpportunityItem struct {
-	ID           string            `json:"id"`
-	Section      string            `json:"section"`
-	Kind         string            `json:"kind"`
-	PriorityTier string            `json:"priorityTier"`
-	PriorityRank int               `json:"priorityRank"`
-	Title        string            `json:"title"`
-	Summary      string            `json:"summary"`
-	Metric       OpportunityMetric `json:"metric"`
-	Date         string            `json:"date,omitempty"`
-	Caveats      []string          `json:"caveats"`
-	DetailOp     string            `json:"detailOp"`
+	ID               string            `json:"id"`
+	Section          string            `json:"section"`
+	Kind             string            `json:"kind"`
+	PriorityTier     string            `json:"priorityTier"`
+	PriorityRank     int               `json:"priorityRank"`
+	Title            string            `json:"title"`
+	Summary          string            `json:"summary"`
+	Metric           OpportunityMetric `json:"metric"`
+	Date             string            `json:"date,omitempty"`
+	Caveats          []string          `json:"caveats"`
+	DetailOp         string            `json:"detailOp"`
+	BelowMateriality bool              `json:"belowMateriality,omitempty"`
 }
 
 type opportunityWork struct {
@@ -487,6 +498,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 
 	throughMonth := month
 	reserveFloor := USD{}
+	hasExplicitReserveFloor := false
 	if req.CashCalendar != nil {
 		if req.CashCalendar.ThroughMonth != "" {
 			throughMonth = req.CashCalendar.ThroughMonth
@@ -496,8 +508,14 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 				return empty, contractjson.At("cashCalendar", contractjson.At("reserveFloor", errors.New("reserveFloor must be nonnegative")))
 			}
 			reserveFloor = *req.CashCalendar.ReserveFloor
+			hasExplicitReserveFloor = true
 		}
 	}
+
+	if req.AlertMaterialityUSD != nil && req.AlertMaterialityUSD.Cents() < 0 {
+		return empty, contractjson.At("alertMaterialityUsd", errors.New("alertMaterialityUsd must be nonnegative"))
+	}
+	hasExplicitAlertMateriality := req.AlertMaterialityUSD != nil
 
 	if req.Scenario != "" {
 		if err := validScenarioID(req.Scenario); err != nil {
@@ -528,11 +546,51 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			return empty, err
 		}
 
+		var (
+			mandateLoaded  bool
+			mandateEnv     *VersionedEnvelope[HouseholdMandate]
+			mandateFound   bool
+			hydratedFields []string
+		)
+		resolveMandate := func() (*VersionedEnvelope[HouseholdMandate], bool, error) {
+			if mandateLoaded {
+				return mandateEnv, mandateFound, nil
+			}
+			env, ok, err := readMandateAsOfTx(tx, req.AsOf)
+			if err != nil {
+				return nil, false, err
+			}
+			mandateLoaded = true
+			mandateEnv = env
+			mandateFound = ok
+			return mandateEnv, mandateFound, nil
+		}
+
+		effectiveReserveFloor := reserveFloor
+		effectiveAlertMateriality := req.AlertMaterialityUSD
+		if !hasExplicitReserveFloor || !hasExplicitAlertMateriality {
+			env, ok, err := resolveMandate()
+			if err != nil {
+				return empty, err
+			}
+			if ok {
+				if !hasExplicitReserveFloor {
+					effectiveReserveFloor = env.Payload.CashReserveFloor
+					hydratedFields = append(hydratedFields, "cashCalendar.reserveFloor")
+				}
+				if !hasExplicitAlertMateriality {
+					m := env.Payload.AlertMaterialityUSD
+					effectiveAlertMateriality = &m
+					hydratedFields = append(hydratedFields, "alertMaterialityUsd")
+				}
+			}
+		}
+
 		sections := make([]OpportunitySectionSummary, 0, 12)
 		var work []opportunityWork
 
 		// 1. cash_calendar
-		secCash, cashItems, err := briefCashCalendar(ctx, budgetPlan, month, throughMonth, reserveFloor)
+		secCash, cashItems, err := briefCashCalendar(ctx, budgetPlan, month, throughMonth, effectiveReserveFloor)
 		if err != nil {
 			return empty, err
 		}
@@ -620,17 +678,32 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, hbItems...)
 
 		// 12. household_risk
-		secRisk, riskItems, err := briefHouseholdRisk(ctx, tx, req.AsOf, req.HouseholdRisk)
+		secRisk, riskItems, riskHydrated, err := briefHouseholdRisk(ctx, tx, req.AsOf, req.HouseholdRisk, resolveMandate)
 		if err != nil {
 			return empty, err
 		}
 		sections = append(sections, secRisk)
 		work = append(work, riskItems...)
+		hydratedFields = append(hydratedFields, riskHydrated...)
 
 		sortOpportunityWork(work)
 		opportunities := make([]OpportunityItem, len(work))
 		for i, w := range work {
-			opportunities[i] = w.item
+			item := w.item
+			if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
+				item.BelowMateriality = true
+			}
+			opportunities[i] = item
+		}
+
+		var mandateApplied *MandateHydrationInfo
+		if len(hydratedFields) > 0 && mandateEnv != nil {
+			slices.Sort(hydratedFields)
+			mandateApplied = &MandateHydrationInfo{
+				Revision:       mandateEnv.Revision,
+				EffectiveAt:    mandateEnv.EffectiveAt,
+				HydratedFields: hydratedFields,
+			}
 		}
 
 		return OpportunityBriefResult{
@@ -638,6 +711,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			SnapshotDigest: state.Digest,
 			Sections:       sections,
 			Opportunities:  opportunities,
+			MandateApplied: mandateApplied,
 		}, nil
 	})
 }
@@ -1834,11 +1908,35 @@ func formatHealthcareBridgeBriefResult(res HealthcareBridgeResult) (OpportunityS
 	return sec, items
 }
 
-func briefHouseholdRisk(ctx context.Context, tx household.Reader, asOf string, in *HouseholdRiskBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+func isOpportunityBelowMateriality(metric OpportunityMetric, thresholdCents int64) bool {
+	if thresholdCents <= 0 {
+		return false
+	}
+	val, ok := metric.Value.Value()
+	if !ok {
+		return false
+	}
+	c := val.Cents()
+	if c == math.MinInt64 {
+		return false
+	}
+	if c < 0 {
+		c = -c
+	}
+	return c < thresholdCents
+}
+
+func briefHouseholdRisk(
+	ctx context.Context,
+	tx household.Reader,
+	asOf string,
+	in *HouseholdRiskBriefInput,
+	resolveMandate func() (*VersionedEnvelope[HouseholdMandate], bool, error),
+) (OpportunitySectionSummary, []opportunityWork, []string, error) {
 	if in == nil {
 		_, activePolicies, _, err := loadRiskPoliciesAsOfTx(tx, asOf)
 		if err != nil {
-			return OpportunitySectionSummary{}, nil, err
+			return OpportunitySectionSummary{}, nil, nil, err
 		}
 		if len(activePolicies) == 0 {
 			return OpportunitySectionSummary{
@@ -1850,7 +1948,7 @@ func briefHouseholdRisk(ctx context.Context, tx household.Reader, asOf string, i
 					Code:    "not_configured",
 					Message: "Save an active insurance policy or supply householdRisk inputs to evaluate household risk diagnostics.",
 				}},
-			}, nil, nil
+			}, nil, nil, nil
 		}
 	}
 
@@ -1860,15 +1958,43 @@ func briefHouseholdRisk(ctx context.Context, tx household.Reader, asOf string, i
 	} else {
 		riskReq = AssessHouseholdRiskRequest{AsOf: asOf}
 	}
-	res, err := assessHouseholdRiskTx(ctx, tx, riskReq)
+	canon, err := riskReq.Canonical()
 	if err != nil {
 		if in != nil {
-			return OpportunitySectionSummary{}, nil, wrapSubRequestError("householdRisk", err)
+			return OpportunitySectionSummary{}, nil, nil, wrapSubRequestError("householdRisk", err)
 		}
-		return OpportunitySectionSummary{}, nil, err
+		return OpportunitySectionSummary{}, nil, nil, err
+	}
+
+	var riskHydrated []string
+	if canon.SingleStockThresholdBps == nil || canon.MinUmbrellaCoverageRatioBps == nil {
+		env, ok, err := resolveMandate()
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, nil, err
+		}
+		if ok {
+			if canon.SingleStockThresholdBps == nil {
+				v := env.Payload.MaxSingleStockBps
+				canon.SingleStockThresholdBps = &v
+				riskHydrated = append(riskHydrated, "householdRisk.singleStockThresholdBps")
+			}
+			if canon.MinUmbrellaCoverageRatioBps == nil {
+				v := env.Payload.MinUmbrellaCoverageRatioBps
+				canon.MinUmbrellaCoverageRatioBps = &v
+				riskHydrated = append(riskHydrated, "householdRisk.minUmbrellaCoverageRatioBps")
+			}
+		}
+	}
+
+	res, err := assessHouseholdRiskCanonicalTx(ctx, tx, canon, nil)
+	if err != nil {
+		if in != nil {
+			return OpportunitySectionSummary{}, nil, nil, wrapSubRequestError("householdRisk", err)
+		}
+		return OpportunitySectionSummary{}, nil, nil, err
 	}
 	sec, items := formatHouseholdRiskBriefResult(res)
-	return sec, items, nil
+	return sec, items, riskHydrated, nil
 }
 
 func formatHouseholdRiskBriefResult(res AssessHouseholdRiskResult) (OpportunitySectionSummary, []opportunityWork) {

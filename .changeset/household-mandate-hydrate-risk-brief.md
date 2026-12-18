@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Hydrate bi-temporal `HouseholdMandate` defaults in `AssessHouseholdRisk` (`singleStockThresholdBps` from `maxSingleStockBps` and optional `minUmbrellaCoverageRatioBps` from `minUmbrellaCoverageRatioBps`, with carrier-stepped umbrella target `max(minCoverage, ceilToStep(scaleByBps(netWorth, ratioBps), step))` and `ratioBps == 0` treated as `not_applicable`) and `OpportunityBrief` (`cashCalendar.reserveFloor` from `cashReserveFloor`, `householdRisk.singleStockThresholdBps` & `minUmbrellaCoverageRatioBps` when `household_risk` activates, and optional `alertMaterialityUsd` setting `OpportunityItem.BelowMateriality` without ever dropping alerts), preserve all 12 canonical `OpportunityBrief` sections, emit optional `mandateApplied` provenance only when hydrated, honor explicit overrides (including `$0.00` and `0`) 100%, and update Draft 2020-12 operation schemas (`#879`, slice of `#776`).
+
+Calculation impact: Additive bi-temporal default hydration for omitted optional policy fields when an active `HouseholdMandate` exists as of `asOf`, plus carrier-stepped umbrella ratio scaling (`max(minCoverage, ceilToStep(scaleByBps(netWorth, ratioBps), step))`, reproducing C4 byte-for-byte at the 10000 bps default). When no active mandate exists as of `asOf`, `AssessHouseholdRisk` and `OpportunityBrief` produce 0-cent / 0-bp / 0-key delta vs baseline across all existing conformance cases and peer benchmarks.

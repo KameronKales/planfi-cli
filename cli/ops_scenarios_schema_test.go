@@ -1,5 +1,17 @@
 package cli_test
 
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/planning"
+	"github.com/google/jsonschema-go/jsonschema"
+)
+
 func init() {
 	registerOperationContractSuite("scenarios", runScenariosOperationContracts)
 }
@@ -83,6 +95,57 @@ func runScenariosOperationContracts(h *contractHarness) {
 	briefRes := h.run("household-opportunity-brief", h.examples["household-opportunity-brief"]).(object)
 	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 12 {
 		t.Fatalf("expected 12 opportunity brief sections, got %+v", briefRes)
+	}
+	if _, hasMandate := briefRes["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted without mandate: %+v", briefRes)
+	}
+	for _, validReq := range []object{
+		{"asOf": "2026-06-15", "alertMaterialityUsd": object{"currency": "USD", "amount": "0.00"}},
+		{"asOf": "2026-06-15", "alertMaterialityUsd": object{"currency": "USD", "amount": "500.00"}},
+		{"asOf": "2026-06-15", "householdRisk": object{"minUmbrellaCoverageRatioBps": 0}},
+		{"asOf": "2026-06-15", "householdRisk": object{"minUmbrellaCoverageRatioBps": 15000}},
+		{"asOf": "2026-06-15", "householdRisk": object{"minUmbrellaCoverageRatioBps": 100000}},
+	} {
+		if err := h.validateRequest("household-opportunity-brief", validReq); err != nil {
+			t.Fatalf("household-opportunity-brief schema rejected valid request %+v: %v", validReq, err)
+		}
+	}
+	for _, badReq := range []object{
+		{"asOf": "2026-06-15", "alertMaterialityUsd": object{"currency": "USD", "amount": "-0.01"}},
+		{"asOf": "2026-06-15", "householdRisk": object{"minUmbrellaCoverageRatioBps": -1}},
+		{"asOf": "2026-06-15", "householdRisk": object{"minUmbrellaCoverageRatioBps": 100001}},
+	} {
+		if err := h.validateRequest("household-opportunity-brief", badReq); err == nil {
+			t.Fatalf("household-opportunity-brief schema accepted invalid request %+v", badReq)
+		}
+	}
+	briefWithMandate := object{}
+	for k, v := range briefRes {
+		briefWithMandate[k] = v
+	}
+	briefWithMandate["mandateApplied"] = object{
+		"revision":    "1",
+		"effectiveAt": "2026-06-01",
+		"hydratedFields": []any{
+			"alertMaterialityUsd",
+			"cashCalendar.reserveFloor",
+			"householdRisk.minUmbrellaCoverageRatioBps",
+			"householdRisk.singleStockThresholdBps",
+		},
+	}
+	if err := h.validateResult("household-opportunity-brief", briefWithMandate); err != nil {
+		t.Fatalf("household-opportunity-brief result schema rejected valid mandateApplied: %v", err)
+	}
+	for _, badMandate := range []object{
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{}},
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{"unknownField"}},
+		{"revision": "0", "effectiveAt": "2026-06-01", "hydratedFields": []any{"alertMaterialityUsd"}},
+		{"revision": "1", "effectiveAt": "2026-06-01", "hydratedFields": []any{"alertMaterialityUsd"}, "extra": true},
+	} {
+		briefWithMandate["mandateApplied"] = badMandate
+		if err := h.validateResult("household-opportunity-brief", briefWithMandate); err == nil {
+			t.Fatalf("household-opportunity-brief result schema accepted malformed mandateApplied %+v", badMandate)
+		}
 	}
 	h.run("household-opportunity-brief", object{
 		"asOf": "2026-06-15",
@@ -228,5 +291,179 @@ func runScenariosOperationContracts(h *contractHarness) {
 	stateWithQuotes := h.run("household-state", object{}).(object)
 	if got, ok := stateWithQuotes["latestQuoteAsOf"].(string); !ok || got == "" {
 		t.Fatalf("household-state missing latestQuoteAsOf after save-quotes: %+v", stateWithQuotes)
+	}
+}
+
+func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
+	requireSQLite(t)
+	db := filepath.Join(t.TempDir(), "brief-mandate.sqlite")
+	cfg := cli.Config{}
+
+	var spec struct {
+		RequestSchema jsonschema.Schema `json:"requestSchema"`
+		ResultSchema  jsonschema.Schema `json:"resultSchema"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "household-opportunity-brief"), &spec); err != nil {
+		t.Fatalf("schema household-opportunity-brief: %v", err)
+	}
+	reqSchema, err := spec.RequestSchema.Resolve(nil)
+	if err != nil {
+		t.Fatalf("resolve requestSchema: %v", err)
+	}
+	resSchema, err := spec.ResultSchema.Resolve(nil)
+	if err != nil {
+		t.Fatalf("resolve resultSchema: %v", err)
+	}
+
+	// Seed opening cash of $10,000.00 on 2026-06-01 and a scheduled bill of $300.00 due 2026-06-10
+	// (leaving lowest cash $9,700.00 -> breaches a $10,000 mandate floor by $300.00, which is below a $500 materiality threshold).
+	mustCommand(t, cfg, db, `{"date":"2026-06-01","amount":{"currency":"USD","amount":"10000.00"}}`, "ops", "set-opening-cash")
+	mustCommand(t, cfg, db, `{
+		"entry": {
+			"id": "util-june",
+			"name": "Utilities",
+			"kind": "expense",
+			"category": "utilities",
+			"frequency": "monthly",
+			"startDate": "2026-06-10",
+			"amount": {"currency": "USD", "amount": "300.00"}
+		}
+	}`, "ops", "save-entry")
+
+	// Mode 1: No mandate -> $0.00 reserve floor (no breach), 12 sections, mandateApplied omitted.
+	baseReq := `{"asOf":"2026-06-15","householdRisk":{"netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"}}}`
+	var reqAny any
+	if err := json.Unmarshal([]byte(baseReq), &reqAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(reqAny); err != nil {
+		t.Fatalf("base request schema: %v", err)
+	}
+	baseRaw := mustCommand(t, cfg, db, baseReq, "ops", "household-opportunity-brief")
+	var baseAny map[string]any
+	if err := json.Unmarshal(baseRaw, &baseAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(baseAny); err != nil {
+		t.Fatalf("base result schema: %v", err)
+	}
+	if _, hasMandate := baseAny["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted without mandate: %s", baseRaw)
+	}
+
+	// Save active mandate effective 2026-06-01: cashReserveFloor=$10,000, alertMaterialityUsd=$500,
+	// maxSingleStockBps=800, minUmbrellaCoverageRatioBps=15000.
+	h, err := planning.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveHouseholdMandate(context.Background(), planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(10_000_00),
+			CashReserveTarget:   planning.USDFromCents(20_000_00),
+			MonthlyInvestTarget: planning.USDFromCents(1_000_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           800,
+			MinUmbrellaCoverageRatioBps: 15000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+			AlertMaterialityUSD:         planning.USDFromCents(500_00),
+			FamilyPriorities:            []string{},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mode 2: Active mandate hydrates all 4 fields, tags $300 cash breach belowMateriality=true without dropping it,
+	// scales umbrella gap to $2,000,000 (above $500 materiality -> belowMateriality omitted), keeps 12 sections.
+	hydRaw := mustCommand(t, cfg, db, baseReq, "ops", "household-opportunity-brief")
+	var hydAny map[string]any
+	if err := json.Unmarshal(hydRaw, &hydAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(hydAny); err != nil {
+		t.Fatalf("hydrated result schema: %v", err)
+	}
+	var hydRes planning.OpportunityBriefResult
+	if err := json.Unmarshal(hydRaw, &hydRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(hydRes.Sections) != 12 {
+		t.Fatalf("sections len = %d, want 12", len(hydRes.Sections))
+	}
+	if hydRes.MandateApplied == nil || hydRes.MandateApplied.Revision != "1" || hydRes.MandateApplied.EffectiveAt != "2026-06-01" ||
+		!slices.Equal(hydRes.MandateApplied.HydratedFields, []string{
+			"alertMaterialityUsd",
+			"cashCalendar.reserveFloor",
+			"householdRisk.minUmbrellaCoverageRatioBps",
+			"householdRisk.singleStockThresholdBps",
+		}) {
+		t.Fatalf("unexpected mandateApplied: %+v", hydRes.MandateApplied)
+	}
+	var sawCashBreach, sawUmbrellaGap bool
+	for _, it := range hydRes.Opportunities {
+		switch it.Kind {
+		case "cash_reserve_breach":
+			sawCashBreach = true
+			if !it.BelowMateriality {
+				t.Fatalf("expected $300 cash_reserve_breach to have belowMateriality=true: %+v", it)
+			}
+		case "risk_umbrella_liability_gap":
+			sawUmbrellaGap = true
+			if it.BelowMateriality {
+				t.Fatalf("expected $2,000,000 umbrella gap to have belowMateriality=false: %+v", it)
+			}
+			if val, ok := it.Metric.Value.Value(); !ok || val.Cents() != 200_000_000 {
+				t.Fatalf("hydrated umbrella gap = %+v, want $2,000,000.00", it.Metric.Value)
+			}
+		}
+	}
+	if !sawCashBreach || !sawUmbrellaGap {
+		t.Fatalf("expected both cash_reserve_breach and risk_umbrella_liability_gap in %+v", hydRes.Opportunities)
+	}
+
+	// Mode 3: Full explicit override ($0.00 reserveFloor, $0.00 materiality, explicit risk thresholds including 0)
+	// honors overrides 100% and omits mandateApplied.
+	overrideReq := `{
+		"asOf": "2026-06-15",
+		"alertMaterialityUsd": {"currency": "USD", "amount": "0.00"},
+		"cashCalendar": {"reserveFloor": {"currency": "USD", "amount": "0.00"}},
+		"householdRisk": {
+			"netWorthOverrideUsd": {"currency": "USD", "amount": "1000000.00"},
+			"singleStockThresholdBps": 2500,
+			"minUmbrellaCoverageRatioBps": 0
+		}
+	}`
+	var ovReqAny any
+	if err := json.Unmarshal([]byte(overrideReq), &ovReqAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(ovReqAny); err != nil {
+		t.Fatalf("override request schema: %v", err)
+	}
+	overrideRaw := mustCommand(t, cfg, db, overrideReq, "ops", "household-opportunity-brief")
+	var overrideAny map[string]any
+	if err := json.Unmarshal(overrideRaw, &overrideAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(overrideAny); err != nil {
+		t.Fatalf("override result schema: %v", err)
+	}
+	if _, hasMandate := overrideAny["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted on full explicit override: %s", overrideRaw)
+	}
+	var overrideRes planning.OpportunityBriefResult
+	if err := json.Unmarshal(overrideRaw, &overrideRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(overrideRes.Opportunities) != 0 {
+		t.Fatalf("expected 0 opportunities with $0 floor and 0 bps umbrella ratio, got %+v", overrideRes.Opportunities)
 	}
 }

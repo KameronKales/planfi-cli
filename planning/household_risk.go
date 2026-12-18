@@ -2,6 +2,7 @@ package planning
 
 import (
 	"context"
+	"slices"
 
 	"github.com/KameronKales/planfi-cli/household"
 )
@@ -39,6 +40,43 @@ func assessHouseholdRiskTx(
 	if err != nil {
 		return AssessHouseholdRiskResult{}, err
 	}
+
+	var mandateApplied *MandateHydrationInfo
+	if canon.SingleStockThresholdBps == nil || canon.MinUmbrellaCoverageRatioBps == nil {
+		mandateEnv, ok, err := readMandateAsOfTx(tx, canon.AsOf)
+		if err != nil {
+			return AssessHouseholdRiskResult{}, err
+		}
+		if ok {
+			var hydratedFields []string
+			if canon.SingleStockThresholdBps == nil {
+				v := mandateEnv.Payload.MaxSingleStockBps
+				canon.SingleStockThresholdBps = &v
+				hydratedFields = append(hydratedFields, "singleStockThresholdBps")
+			}
+			if canon.MinUmbrellaCoverageRatioBps == nil {
+				v := mandateEnv.Payload.MinUmbrellaCoverageRatioBps
+				canon.MinUmbrellaCoverageRatioBps = &v
+				hydratedFields = append(hydratedFields, "minUmbrellaCoverageRatioBps")
+			}
+			slices.Sort(hydratedFields)
+			mandateApplied = &MandateHydrationInfo{
+				Revision:       mandateEnv.Revision,
+				EffectiveAt:    mandateEnv.EffectiveAt,
+				HydratedFields: hydratedFields,
+			}
+		}
+	}
+
+	return assessHouseholdRiskCanonicalTx(ctx, tx, canon, mandateApplied)
+}
+
+func assessHouseholdRiskCanonicalTx(
+	ctx context.Context,
+	tx household.Reader,
+	canon AssessHouseholdRiskRequest,
+	mandateApplied *MandateHydrationInfo,
+) (AssessHouseholdRiskResult, error) {
 
 	allPoliciesAsOf, activePolicies, policySummary, err := loadRiskPoliciesAsOfTx(tx, canon.AsOf)
 	if err != nil {
@@ -83,14 +121,15 @@ func assessHouseholdRiskTx(
 		!riskSubDiagnosticIncomplete(jobLossRunway.Status)
 
 	return AssessHouseholdRiskResult{
-		AsOf:          canon.AsOf,
-		Complete:      complete,
-		PolicySummary: policySummary,
-		Umbrella:      umbrella,
-		LifeAndExpiry: lifeAndExpiry,
-		Concentration: concentration,
-		JobLossRunway: jobLossRunway,
-		Diagnostics:   diagnostics,
+		AsOf:           canon.AsOf,
+		Complete:       complete,
+		PolicySummary:  policySummary,
+		Umbrella:       umbrella,
+		LifeAndExpiry:  lifeAndExpiry,
+		Concentration:  concentration,
+		JobLossRunway:  jobLossRunway,
+		Diagnostics:    diagnostics,
+		MandateApplied: mandateApplied,
 	}, nil
 }
 

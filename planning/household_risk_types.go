@@ -39,6 +39,9 @@ const (
 	// Default and valid bounds for AssessHouseholdRiskRequest parameters.
 	DefaultUmbrellaMinCoverageCents int64 = 100_000_000 // $1,000,000.00
 	DefaultUmbrellaStepCents        int64 = 100_000_000 // $1,000,000.00
+	DefaultUmbrellaCoverageRatioBps       = 10000       // 1.00x net worth
+	MinUmbrellaCoverageRatioBps           = 0
+	MaxUmbrellaCoverageRatioBps           = HouseholdMandateMaxRatioBps // 10.00x net worth
 
 	DefaultIncomeReplacementMultiple = 10
 	MinIncomeReplacementMultiple     = 1
@@ -69,28 +72,29 @@ const (
 // risk assessment as of AsOf across umbrella liability, term-life expiry and
 // portability, portfolio/employer concentration, and job-loss emergency runway.
 type AssessHouseholdRiskRequest struct {
-	AsOf                       string               `json:"asOf"`
-	RealEstateMarketValues     map[string]USD       `json:"realEstateMarketValues,omitempty"`
-	NetWorthOverrideUSD        *USD                 `json:"netWorthOverrideUsd,omitempty"`
-	UmbrellaMinCoverageUSD     *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
-	UmbrellaStepUSD            *USD                 `json:"umbrellaStepUsd,omitempty"`
-	AnnualHouseholdIncomeUSD   *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
-	InsuredAnnualIncomes       map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
-	IncomeReplacementMultiple  *int                 `json:"incomeReplacementMultiple,omitempty"`
-	TargetLifeCoverageUSD      *USD                 `json:"targetLifeCoverageUsd,omitempty"`
-	TermExpiryWarningMonths    *int                 `json:"termExpiryWarningMonths,omitempty"`
-	SymbolPrices               map[string]UnitPrice `json:"symbolPrices,omitempty"`
-	EmployerSymbols            []string             `json:"employerSymbols,omitempty"`
-	ExcludeDiversifiedSymbols  []string             `json:"excludeDiversifiedSymbols,omitempty"`
-	SingleStockThresholdBps    *int                 `json:"singleStockThresholdBps,omitempty"`
-	EmployerEquityThresholdBps *int                 `json:"employerEquityThresholdBps,omitempty"`
-	LiquidCashOverrideUSD      *USD                 `json:"liquidCashOverrideUsd,omitempty"`
-	BaselineMonthlySpendUSD    *USD                 `json:"baselineMonthlySpendUsd,omitempty"`
-	ReducedMonthlySpendUSD     *USD                 `json:"reducedMonthlySpendUsd,omitempty"`
-	DiscretionaryCategories    []string             `json:"discretionaryCategories,omitempty"`
-	DiscretionaryCutBps        *int                 `json:"discretionaryCutBps,omitempty"`
-	DiscretionaryReductionBps  *int                 `json:"discretionaryReductionBps,omitempty"`
-	TargetRunwayMonths         *int                 `json:"targetRunwayMonths,omitempty"`
+	AsOf                        string               `json:"asOf"`
+	RealEstateMarketValues      map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	NetWorthOverrideUSD         *USD                 `json:"netWorthOverrideUsd,omitempty"`
+	UmbrellaMinCoverageUSD      *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
+	UmbrellaStepUSD             *USD                 `json:"umbrellaStepUsd,omitempty"`
+	MinUmbrellaCoverageRatioBps *int                 `json:"minUmbrellaCoverageRatioBps,omitempty"`
+	AnnualHouseholdIncomeUSD    *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
+	InsuredAnnualIncomes        map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
+	IncomeReplacementMultiple   *int                 `json:"incomeReplacementMultiple,omitempty"`
+	TargetLifeCoverageUSD       *USD                 `json:"targetLifeCoverageUsd,omitempty"`
+	TermExpiryWarningMonths     *int                 `json:"termExpiryWarningMonths,omitempty"`
+	SymbolPrices                map[string]UnitPrice `json:"symbolPrices,omitempty"`
+	EmployerSymbols             []string             `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols   []string             `json:"excludeDiversifiedSymbols,omitempty"`
+	SingleStockThresholdBps     *int                 `json:"singleStockThresholdBps,omitempty"`
+	EmployerEquityThresholdBps  *int                 `json:"employerEquityThresholdBps,omitempty"`
+	LiquidCashOverrideUSD       *USD                 `json:"liquidCashOverrideUsd,omitempty"`
+	BaselineMonthlySpendUSD     *USD                 `json:"baselineMonthlySpendUsd,omitempty"`
+	ReducedMonthlySpendUSD      *USD                 `json:"reducedMonthlySpendUsd,omitempty"`
+	DiscretionaryCategories     []string             `json:"discretionaryCategories,omitempty"`
+	DiscretionaryCutBps         *int                 `json:"discretionaryCutBps,omitempty"`
+	DiscretionaryReductionBps   *int                 `json:"discretionaryReductionBps,omitempty"`
+	TargetRunwayMonths          *int                 `json:"targetRunwayMonths,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes an AssessHouseholdRiskRequest JSON object,
@@ -98,28 +102,29 @@ type AssessHouseholdRiskRequest struct {
 // required fields, and null values/elements with RFC 6901 JSON Pointer errors.
 func (r *AssessHouseholdRiskRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                       string          `json:"asOf"`
-		RealEstateMarketValues     json.RawMessage `json:"realEstateMarketValues,omitempty"`
-		NetWorthOverrideUSD        *USD            `json:"netWorthOverrideUsd,omitempty"`
-		UmbrellaMinCoverageUSD     *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
-		UmbrellaStepUSD            *USD            `json:"umbrellaStepUsd,omitempty"`
-		AnnualHouseholdIncomeUSD   *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
-		InsuredAnnualIncomes       json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
-		IncomeReplacementMultiple  *int            `json:"incomeReplacementMultiple,omitempty"`
-		TargetLifeCoverageUSD      *USD            `json:"targetLifeCoverageUsd,omitempty"`
-		TermExpiryWarningMonths    *int            `json:"termExpiryWarningMonths,omitempty"`
-		SymbolPrices               json.RawMessage `json:"symbolPrices,omitempty"`
-		EmployerSymbols            json.RawMessage `json:"employerSymbols,omitempty"`
-		ExcludeDiversifiedSymbols  json.RawMessage `json:"excludeDiversifiedSymbols,omitempty"`
-		SingleStockThresholdBps    *int            `json:"singleStockThresholdBps,omitempty"`
-		EmployerEquityThresholdBps *int            `json:"employerEquityThresholdBps,omitempty"`
-		LiquidCashOverrideUSD      *USD            `json:"liquidCashOverrideUsd,omitempty"`
-		BaselineMonthlySpendUSD    *USD            `json:"baselineMonthlySpendUsd,omitempty"`
-		ReducedMonthlySpendUSD     *USD            `json:"reducedMonthlySpendUsd,omitempty"`
-		DiscretionaryCategories    json.RawMessage `json:"discretionaryCategories,omitempty"`
-		DiscretionaryCutBps        *int            `json:"discretionaryCutBps,omitempty"`
-		DiscretionaryReductionBps  *int            `json:"discretionaryReductionBps,omitempty"`
-		TargetRunwayMonths         *int            `json:"targetRunwayMonths,omitempty"`
+		AsOf                        string          `json:"asOf"`
+		RealEstateMarketValues      json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		NetWorthOverrideUSD         *USD            `json:"netWorthOverrideUsd,omitempty"`
+		UmbrellaMinCoverageUSD      *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
+		UmbrellaStepUSD             *USD            `json:"umbrellaStepUsd,omitempty"`
+		MinUmbrellaCoverageRatioBps *int            `json:"minUmbrellaCoverageRatioBps,omitempty"`
+		AnnualHouseholdIncomeUSD    *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
+		InsuredAnnualIncomes        json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
+		IncomeReplacementMultiple   *int            `json:"incomeReplacementMultiple,omitempty"`
+		TargetLifeCoverageUSD       *USD            `json:"targetLifeCoverageUsd,omitempty"`
+		TermExpiryWarningMonths     *int            `json:"termExpiryWarningMonths,omitempty"`
+		SymbolPrices                json.RawMessage `json:"symbolPrices,omitempty"`
+		EmployerSymbols             json.RawMessage `json:"employerSymbols,omitempty"`
+		ExcludeDiversifiedSymbols   json.RawMessage `json:"excludeDiversifiedSymbols,omitempty"`
+		SingleStockThresholdBps     *int            `json:"singleStockThresholdBps,omitempty"`
+		EmployerEquityThresholdBps  *int            `json:"employerEquityThresholdBps,omitempty"`
+		LiquidCashOverrideUSD       *USD            `json:"liquidCashOverrideUsd,omitempty"`
+		BaselineMonthlySpendUSD     *USD            `json:"baselineMonthlySpendUsd,omitempty"`
+		ReducedMonthlySpendUSD      *USD            `json:"reducedMonthlySpendUsd,omitempty"`
+		DiscretionaryCategories     json.RawMessage `json:"discretionaryCategories,omitempty"`
+		DiscretionaryCutBps         *int            `json:"discretionaryCutBps,omitempty"`
+		DiscretionaryReductionBps   *int            `json:"discretionaryReductionBps,omitempty"`
+		TargetRunwayMonths          *int            `json:"targetRunwayMonths,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -151,28 +156,29 @@ func (r *AssessHouseholdRiskRequest) UnmarshalJSON(raw []byte) error {
 	}
 
 	decoded := AssessHouseholdRiskRequest{
-		AsOf:                       wire.AsOf,
-		RealEstateMarketValues:     realEstateMarketValues,
-		NetWorthOverrideUSD:        wire.NetWorthOverrideUSD,
-		UmbrellaMinCoverageUSD:     wire.UmbrellaMinCoverageUSD,
-		UmbrellaStepUSD:            wire.UmbrellaStepUSD,
-		AnnualHouseholdIncomeUSD:   wire.AnnualHouseholdIncomeUSD,
-		InsuredAnnualIncomes:       insuredAnnualIncomes,
-		IncomeReplacementMultiple:  wire.IncomeReplacementMultiple,
-		TargetLifeCoverageUSD:      wire.TargetLifeCoverageUSD,
-		TermExpiryWarningMonths:    wire.TermExpiryWarningMonths,
-		SymbolPrices:               symbolPrices,
-		EmployerSymbols:            employerSymbols,
-		ExcludeDiversifiedSymbols:  excludeDiversifiedSymbols,
-		SingleStockThresholdBps:    wire.SingleStockThresholdBps,
-		EmployerEquityThresholdBps: wire.EmployerEquityThresholdBps,
-		LiquidCashOverrideUSD:      wire.LiquidCashOverrideUSD,
-		BaselineMonthlySpendUSD:    wire.BaselineMonthlySpendUSD,
-		ReducedMonthlySpendUSD:     wire.ReducedMonthlySpendUSD,
-		DiscretionaryCategories:    discretionaryCategories,
-		DiscretionaryCutBps:        wire.DiscretionaryCutBps,
-		DiscretionaryReductionBps:  wire.DiscretionaryReductionBps,
-		TargetRunwayMonths:         wire.TargetRunwayMonths,
+		AsOf:                        wire.AsOf,
+		RealEstateMarketValues:      realEstateMarketValues,
+		NetWorthOverrideUSD:         wire.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:      wire.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:             wire.UmbrellaStepUSD,
+		MinUmbrellaCoverageRatioBps: wire.MinUmbrellaCoverageRatioBps,
+		AnnualHouseholdIncomeUSD:    wire.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:        insuredAnnualIncomes,
+		IncomeReplacementMultiple:   wire.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:       wire.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:     wire.TermExpiryWarningMonths,
+		SymbolPrices:                symbolPrices,
+		EmployerSymbols:             employerSymbols,
+		ExcludeDiversifiedSymbols:   excludeDiversifiedSymbols,
+		SingleStockThresholdBps:     wire.SingleStockThresholdBps,
+		EmployerEquityThresholdBps:  wire.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:       wire.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:     wire.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:      wire.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:     discretionaryCategories,
+		DiscretionaryCutBps:         wire.DiscretionaryCutBps,
+		DiscretionaryReductionBps:   wire.DiscretionaryReductionBps,
+		TargetRunwayMonths:          wire.TargetRunwayMonths,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -208,6 +214,9 @@ func (r AssessHouseholdRiskRequest) Canonical() (AssessHouseholdRiskRequest, err
 	}
 	if r.UmbrellaStepUSD != nil && r.UmbrellaStepUSD.Cents() <= 0 {
 		return AssessHouseholdRiskRequest{}, contractjson.At("umbrellaStepUsd", errors.New("umbrellaStepUsd must be strictly greater than $0.00"))
+	}
+	if err := validateOptionalIntRange("minUmbrellaCoverageRatioBps", r.MinUmbrellaCoverageRatioBps, MinUmbrellaCoverageRatioBps, MaxUmbrellaCoverageRatioBps); err != nil {
+		return AssessHouseholdRiskRequest{}, err
 	}
 
 	if r.AnnualHouseholdIncomeUSD != nil && r.AnnualHouseholdIncomeUSD.Cents() < 0 {
@@ -284,28 +293,29 @@ func (r AssessHouseholdRiskRequest) Canonical() (AssessHouseholdRiskRequest, err
 	}
 
 	return AssessHouseholdRiskRequest{
-		AsOf:                       r.AsOf,
-		RealEstateMarketValues:     realEstateValues,
-		NetWorthOverrideUSD:        cloneUSDPtr(r.NetWorthOverrideUSD),
-		UmbrellaMinCoverageUSD:     cloneUSDPtr(r.UmbrellaMinCoverageUSD),
-		UmbrellaStepUSD:            cloneUSDPtr(r.UmbrellaStepUSD),
-		AnnualHouseholdIncomeUSD:   cloneUSDPtr(r.AnnualHouseholdIncomeUSD),
-		InsuredAnnualIncomes:       insuredIncomes,
-		IncomeReplacementMultiple:  cloneIntPtr(r.IncomeReplacementMultiple),
-		TargetLifeCoverageUSD:      cloneUSDPtr(r.TargetLifeCoverageUSD),
-		TermExpiryWarningMonths:    cloneIntPtr(r.TermExpiryWarningMonths),
-		SymbolPrices:               symbolPrices,
-		EmployerSymbols:            employerSymbols,
-		ExcludeDiversifiedSymbols:  excludeDiversifiedSymbols,
-		SingleStockThresholdBps:    cloneIntPtr(r.SingleStockThresholdBps),
-		EmployerEquityThresholdBps: cloneIntPtr(r.EmployerEquityThresholdBps),
-		LiquidCashOverrideUSD:      cloneUSDPtr(r.LiquidCashOverrideUSD),
-		BaselineMonthlySpendUSD:    cloneUSDPtr(r.BaselineMonthlySpendUSD),
-		ReducedMonthlySpendUSD:     cloneUSDPtr(r.ReducedMonthlySpendUSD),
-		DiscretionaryCategories:    discretionaryCategories,
-		DiscretionaryCutBps:        cloneIntPtr(r.DiscretionaryCutBps),
-		DiscretionaryReductionBps:  cloneIntPtr(r.DiscretionaryReductionBps),
-		TargetRunwayMonths:         cloneIntPtr(r.TargetRunwayMonths),
+		AsOf:                        r.AsOf,
+		RealEstateMarketValues:      realEstateValues,
+		NetWorthOverrideUSD:         cloneUSDPtr(r.NetWorthOverrideUSD),
+		UmbrellaMinCoverageUSD:      cloneUSDPtr(r.UmbrellaMinCoverageUSD),
+		UmbrellaStepUSD:             cloneUSDPtr(r.UmbrellaStepUSD),
+		MinUmbrellaCoverageRatioBps: cloneIntPtr(r.MinUmbrellaCoverageRatioBps),
+		AnnualHouseholdIncomeUSD:    cloneUSDPtr(r.AnnualHouseholdIncomeUSD),
+		InsuredAnnualIncomes:        insuredIncomes,
+		IncomeReplacementMultiple:   cloneIntPtr(r.IncomeReplacementMultiple),
+		TargetLifeCoverageUSD:       cloneUSDPtr(r.TargetLifeCoverageUSD),
+		TermExpiryWarningMonths:     cloneIntPtr(r.TermExpiryWarningMonths),
+		SymbolPrices:                symbolPrices,
+		EmployerSymbols:             employerSymbols,
+		ExcludeDiversifiedSymbols:   excludeDiversifiedSymbols,
+		SingleStockThresholdBps:     cloneIntPtr(r.SingleStockThresholdBps),
+		EmployerEquityThresholdBps:  cloneIntPtr(r.EmployerEquityThresholdBps),
+		LiquidCashOverrideUSD:       cloneUSDPtr(r.LiquidCashOverrideUSD),
+		BaselineMonthlySpendUSD:     cloneUSDPtr(r.BaselineMonthlySpendUSD),
+		ReducedMonthlySpendUSD:      cloneUSDPtr(r.ReducedMonthlySpendUSD),
+		DiscretionaryCategories:     discretionaryCategories,
+		DiscretionaryCutBps:         cloneIntPtr(r.DiscretionaryCutBps),
+		DiscretionaryReductionBps:   cloneIntPtr(r.DiscretionaryReductionBps),
+		TargetRunwayMonths:          cloneIntPtr(r.TargetRunwayMonths),
 	}, nil
 }
 
@@ -321,6 +331,13 @@ func (r AssessHouseholdRiskRequest) effectiveUmbrellaStepUSD() USD {
 		return *r.UmbrellaStepUSD
 	}
 	return USDFromCents(DefaultUmbrellaStepCents)
+}
+
+func (r AssessHouseholdRiskRequest) effectiveMinUmbrellaCoverageRatioBps() int {
+	if r.MinUmbrellaCoverageRatioBps != nil {
+		return *r.MinUmbrellaCoverageRatioBps
+	}
+	return DefaultUmbrellaCoverageRatioBps
 }
 
 func (r AssessHouseholdRiskRequest) effectiveIncomeReplacementMultiple() int {
@@ -376,14 +393,15 @@ func (r AssessHouseholdRiskRequest) effectiveTargetRunwayMonths() int {
 // (*Household).AssessHouseholdRisk. Complete is true iff none of the four
 // sub-diagnostics has status "incomplete" or "insufficient_input".
 type AssessHouseholdRiskResult struct {
-	AsOf          string                     `json:"asOf"`
-	Complete      bool                       `json:"complete"`
-	PolicySummary RiskPolicyInventorySummary `json:"policySummary"`
-	Umbrella      UmbrellaRiskDiagnostic     `json:"umbrella"`
-	LifeAndExpiry LifeCoverageDiagnostic     `json:"lifeAndExpiry"`
-	Concentration ConcentrationDiagnostic    `json:"concentration"`
-	JobLossRunway JobLossRunwayDiagnostic    `json:"jobLossRunway"`
-	Diagnostics   []RiskDiagnostic           `json:"diagnostics"`
+	AsOf           string                     `json:"asOf"`
+	Complete       bool                       `json:"complete"`
+	PolicySummary  RiskPolicyInventorySummary `json:"policySummary"`
+	Umbrella       UmbrellaRiskDiagnostic     `json:"umbrella"`
+	LifeAndExpiry  LifeCoverageDiagnostic     `json:"lifeAndExpiry"`
+	Concentration  ConcentrationDiagnostic    `json:"concentration"`
+	JobLossRunway  JobLossRunwayDiagnostic    `json:"jobLossRunway"`
+	Diagnostics    []RiskDiagnostic           `json:"diagnostics"`
+	MandateApplied *MandateHydrationInfo      `json:"mandateApplied,omitempty"`
 }
 
 func (r *AssessHouseholdRiskResult) UnmarshalJSON(raw []byte) error {
