@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -163,6 +164,62 @@ const (
 	Semimonthly Frequency = "semimonthly"
 )
 
+// RecurringObligationMeta holds strictly optional operational metadata for a
+// recurring Budget expense entry (such as utilities, HOA, insurance, or lawn care).
+// It has zero effect on scheduled cash flows, balances, or reviews.
+type RecurringObligationMeta struct {
+	LinkedPropertyID   string `json:"linkedPropertyId,omitempty"`
+	Provider           string `json:"provider,omitempty"`
+	AccountNumberLast4 string `json:"accountNumberLast4,omitempty"`
+	Autopay            *bool  `json:"autopay,omitempty"`
+	PaymentMethodRef   string `json:"paymentMethodRef,omitempty"`
+	PortalURL          string `json:"portalUrl,omitempty"`
+	Notes              string `json:"notes,omitempty"`
+}
+
+func (m *RecurringObligationMeta) UnmarshalJSON(b []byte) error {
+	type fields RecurringObligationMeta
+	return contractjson.Object(b, (*fields)(m))
+}
+
+func budgetObligationMeta(m *RecurringObligationMeta) *budget.RecurringObligationMeta {
+	if m == nil {
+		return nil
+	}
+	out := &budget.RecurringObligationMeta{
+		LinkedPropertyID:   m.LinkedPropertyID,
+		Provider:           m.Provider,
+		AccountNumberLast4: m.AccountNumberLast4,
+		PaymentMethodRef:   m.PaymentMethodRef,
+		PortalURL:          m.PortalURL,
+		Notes:              m.Notes,
+	}
+	if m.Autopay != nil {
+		v := *m.Autopay
+		out.Autopay = &v
+	}
+	return out
+}
+
+func presentObligationMeta(m *budget.RecurringObligationMeta) *RecurringObligationMeta {
+	if m == nil {
+		return nil
+	}
+	out := &RecurringObligationMeta{
+		LinkedPropertyID:   m.LinkedPropertyID,
+		Provider:           m.Provider,
+		AccountNumberLast4: m.AccountNumberLast4,
+		PaymentMethodRef:   m.PaymentMethodRef,
+		PortalURL:          m.PortalURL,
+		Notes:              m.Notes,
+	}
+	if m.Autopay != nil {
+		v := *m.Autopay
+		out.Autopay = &v
+	}
+	return out
+}
+
 // Entry is a dated income or expense.
 type Entry struct {
 	ID        string    `json:"id"`
@@ -174,10 +231,11 @@ type Entry struct {
 	Category  string    `json:"category,omitempty"`
 	CardID    string    `json:"cardId,omitempty"`
 	// NextWeekday moves a weekend occurrence to Monday after month-end clamping.
-	NextWeekday     bool  `json:"nextWeekday,omitempty"`
-	PreviousWeekday bool  `json:"previousWeekday,omitempty"`
-	Amount          USD   `json:"amount"`
-	PayDays         []int `json:"payDays,omitempty"`
+	NextWeekday     bool                     `json:"nextWeekday,omitempty"`
+	PreviousWeekday bool                     `json:"previousWeekday,omitempty"`
+	Amount          USD                      `json:"amount"`
+	PayDays         []int                    `json:"payDays,omitempty"`
+	ObligationMeta  *RecurringObligationMeta `json:"obligationMeta,omitempty"`
 }
 
 func (e *Entry) UnmarshalJSON(b []byte) error {
@@ -190,13 +248,37 @@ func (e Entry) budgetEntry() budget.Entry {
 		ID: e.ID, Name: e.Name, Kind: string(e.Kind), Frequency: string(e.Frequency),
 		Start: e.StartDate, End: e.EndDate, Amount: e.Amount.Cents(), PayDays: e.PayDays,
 		Category: e.Category, CardID: e.CardID, PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday,
+		ObligationMeta: budgetObligationMeta(e.ObligationMeta),
 	}
 }
 
 // SaveEntry creates or revises a schedule. Supply its returned revision when editing it.
 func (h *Household) SaveEntry(ctx context.Context, e Entry, revision Revision) (Revision, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (Revision, error) {
-		rev, err := budget.WriteEntry(ctx, tx, e.budgetEntry(), revision.String())
+		be := e.budgetEntry()
+		if err := be.Validate(); err != nil {
+			return "", err
+		}
+		if e.ObligationMeta != nil {
+			if e.ObligationMeta.Notes != "" {
+				if err := ValidateNoSecretMaterial("notes", e.ObligationMeta.Notes); err != nil {
+					return "", contractjson.At("obligationMeta", err)
+				}
+			}
+			if e.ObligationMeta.LinkedPropertyID != "" {
+				prop, err := readRealEstateProperty(tx, e.ObligationMeta.LinkedPropertyID)
+				if err != nil {
+					if errors.Is(err, household.ErrNotFound) {
+						return "", contractjson.At("obligationMeta", contractjson.At("linkedPropertyId", fmt.Errorf("real estate property %q does not exist", e.ObligationMeta.LinkedPropertyID)))
+					}
+					return "", err
+				}
+				if prop.Property.Archived {
+					return "", contractjson.At("obligationMeta", contractjson.At("linkedPropertyId", fmt.Errorf("real estate property %q is archived and cannot be linked", e.ObligationMeta.LinkedPropertyID)))
+				}
+			}
+		}
+		rev, err := budget.WriteEntry(ctx, tx, be, revision.String())
 		return Revision(rev), err
 	})
 }
@@ -403,7 +485,8 @@ func (h *Household) BudgetRecords(ctx context.Context) (BudgetRecords, error) {
 			out.Entries = append(out.Entries, EntryRecord{
 				Entry: Entry{ID: e.ID, Name: e.Name, Kind: EntryKind(e.Kind), Frequency: Frequency(e.Frequency),
 					StartDate: e.Start, EndDate: e.End, Category: e.Category, CardID: e.CardID,
-					PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday, PayDays: e.PayDays, Amount: USDFromCents(e.Amount)},
+					PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday, PayDays: e.PayDays, Amount: USDFromCents(e.Amount),
+					ObligationMeta: presentObligationMeta(e.ObligationMeta)},
 				Revision: Revision(e.Revision),
 			})
 		}

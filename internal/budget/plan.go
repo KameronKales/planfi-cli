@@ -3,29 +3,69 @@ package budget
 import (
 	"errors"
 	"fmt"
-	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
+
+// RecurringObligationMeta holds strictly optional operational metadata for a
+// recurring expense entry. It has no effect on scheduled cash flows or balances.
+type RecurringObligationMeta struct {
+	LinkedPropertyID   string `json:"linkedPropertyId,omitempty"`
+	Provider           string `json:"provider,omitempty"`
+	AccountNumberLast4 string `json:"accountNumberLast4,omitempty"`
+	Autopay            *bool  `json:"autopay,omitempty"`
+	PaymentMethodRef   string `json:"paymentMethodRef,omitempty"`
+	PortalURL          string `json:"portalUrl,omitempty"`
+	Notes              string `json:"notes,omitempty"`
+}
+
+func (m *RecurringObligationMeta) clone() *RecurringObligationMeta {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	if m.Autopay != nil {
+		v := *m.Autopay
+		cp.Autopay = &v
+	}
+	return &cp
+}
+
+func (m *RecurringObligationMeta) normalized() *RecurringObligationMeta {
+	if m == nil {
+		return nil
+	}
+	cp := m.clone()
+	if cp.Provider != "" {
+		cp.Provider = strings.TrimSpace(cp.Provider)
+	}
+	return cp
+}
 
 // All currency is integer USD cents. All dates are civil dates, parsed at UTC
 // midnight so that an interval of 14 days stays 14 days across DST changes.
 type Entry struct {
-	CardID          string `json:"card_id,omitempty" jsonschema:"For a monthly expense charged to a saved card: start_date is the first charge date; cash leaves on the card payment date."`
-	ID              string `json:"id" jsonschema:"Stable lowercase slug, e.g. rent or primary-pay. Reuse it when editing."`
-	Category        string `json:"category,omitempty" jsonschema:"Optional lowercase grouping such as credit-card, paycheck, or childcare"`
-	PayDays         []int  `json:"pay_days,omitempty" jsonschema:"For semimonthly income only: two distinct nominal days in ascending order, e.g. [15,30]"`
-	NextWeekday     bool   `json:"next_weekday,omitempty" jsonschema:"Roll Saturday or Sunday forward to Monday for weekly and calendar-month schedules. No holiday adjustments."`
-	PreviousWeekday bool   `json:"previous_weekday,omitempty" jsonschema:"For weekly or calendar-month schedules: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
-	Name            string `json:"name"`
-	Kind            string `json:"kind" jsonschema:"income or expense"`
-	Amount          int64  `json:"amount_cents" jsonschema:"Positive USD cents per occurrence"`
-	Frequency       string `json:"frequency" jsonschema:"once, weekly, monthly, quarterly or annual; income can also be biweekly or semimonthly"`
-	Start           string `json:"start_date" jsonschema:"First nominal date eligible, YYYY-MM-DD; for monthly and biweekly this also anchors the schedule"`
-	End             string `json:"end_date,omitempty" jsonschema:"Optional last eligible date inclusive"`
+	CardID          string                   `json:"card_id,omitempty" jsonschema:"For a monthly expense charged to a saved card: start_date is the first charge date; cash leaves on the card payment date."`
+	ID              string                   `json:"id" jsonschema:"Stable lowercase slug, e.g. rent or primary-pay. Reuse it when editing."`
+	Category        string                   `json:"category,omitempty" jsonschema:"Optional lowercase grouping such as credit-card, paycheck, or childcare"`
+	PayDays         []int                    `json:"pay_days,omitempty" jsonschema:"For semimonthly income only: two distinct nominal days in ascending order, e.g. [15,30]"`
+	NextWeekday     bool                     `json:"next_weekday,omitempty" jsonschema:"Roll Saturday or Sunday forward to Monday for weekly and calendar-month schedules. No holiday adjustments."`
+	PreviousWeekday bool                     `json:"previous_weekday,omitempty" jsonschema:"For weekly or calendar-month schedules: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
+	Name            string                   `json:"name"`
+	Kind            string                   `json:"kind" jsonschema:"income or expense"`
+	Amount          int64                    `json:"amount_cents" jsonschema:"Positive USD cents per occurrence"`
+	Frequency       string                   `json:"frequency" jsonschema:"once, weekly, monthly, quarterly or annual; income can also be biweekly or semimonthly"`
+	Start           string                   `json:"start_date" jsonschema:"First nominal date eligible, YYYY-MM-DD; for monthly and biweekly this also anchors the schedule"`
+	End             string                   `json:"end_date,omitempty" jsonschema:"Optional last eligible date inclusive"`
+	ObligationMeta  *RecurringObligationMeta `json:"obligationMeta,omitempty"`
 }
 type Balance struct {
 	Date  string `json:"as_of" jsonschema:"YYYY-MM-DD. Opening cash before that day's planned income and bills."`
@@ -83,9 +123,19 @@ type Forecast struct {
 	Months  []Month `json:"monthly"`
 }
 
-var slug = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,63}$")
+var (
+	slug               = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,63}$")
+	refSlug            = regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,63}$")
+	accountLast4Re     = regexp.MustCompile("^[0-9]{4}$")
+	paymentMethodRefRe = regexp.MustCompile("^(account|card):[a-z0-9][a-z0-9._-]{0,63}$")
+)
 
-const maxAmount = 100_000_000_00
+const (
+	maxAmount                   = 100_000_000_00
+	maxObligationProviderBytes  = 120
+	maxObligationPortalURLBytes = 2048
+	maxObligationNotesBytes     = 1024
+)
 
 func date(s string) (time.Time, error) {
 	d, err := time.Parse(time.DateOnly, s)
@@ -157,6 +207,112 @@ func (e Entry) validate() error {
 		if e.End < e.Start {
 			return contractjson.At("endDate", errors.New("end_date precedes start_date"))
 		}
+	}
+	if e.ObligationMeta != nil {
+		if err := e.ObligationMeta.validate(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Validate checks Entry's structural and metadata invariants without performing
+// cross-record storage lookups.
+func (e Entry) Validate() error {
+	return e.validate()
+}
+
+func (m *RecurringObligationMeta) validate(e Entry) error {
+	if e.Kind != "expense" {
+		return contractjson.At("obligationMeta", errors.New("obligationMeta is only allowed on recurring expense entries"))
+	}
+	switch e.Frequency {
+	case "weekly", "monthly", "quarterly", "annual":
+	default:
+		return contractjson.At("obligationMeta", errors.New("obligationMeta is only allowed on weekly, monthly, quarterly, or annual expense entries"))
+	}
+	if m.LinkedPropertyID == "" && m.Provider == "" && m.AccountNumberLast4 == "" &&
+		m.Autopay == nil && m.PaymentMethodRef == "" && m.PortalURL == "" && m.Notes == "" {
+		return contractjson.At("obligationMeta", errors.New("obligationMeta must set at least one field; omit obligationMeta to clear"))
+	}
+	if m.LinkedPropertyID != "" && !refSlug.MatchString(m.LinkedPropertyID) {
+		return contractjson.At("obligationMeta", contractjson.At("linkedPropertyId", errors.New("linkedPropertyId must match ^[a-z0-9][a-z0-9._-]{0,63}$")))
+	}
+	if m.Provider != "" {
+		if !utf8.ValidString(m.Provider) {
+			return contractjson.At("obligationMeta", contractjson.At("provider", errors.New("provider must be valid UTF-8")))
+		}
+		if strings.IndexFunc(m.Provider, unicode.IsControl) >= 0 {
+			return contractjson.At("obligationMeta", contractjson.At("provider", errors.New("provider must not contain control characters")))
+		}
+		trimmed := strings.TrimSpace(m.Provider)
+		if len(trimmed) == 0 || len(trimmed) > maxObligationProviderBytes {
+			return contractjson.At("obligationMeta", contractjson.At("provider", fmt.Errorf("provider must be 1–%d trimmed UTF-8 bytes", maxObligationProviderBytes)))
+		}
+	}
+	if m.AccountNumberLast4 != "" && !accountLast4Re.MatchString(m.AccountNumberLast4) {
+		return contractjson.At("obligationMeta", contractjson.At("accountNumberLast4", errors.New("accountNumberLast4 must be exactly 4 ASCII digits")))
+	}
+	if m.PaymentMethodRef != "" {
+		if !paymentMethodRefRe.MatchString(m.PaymentMethodRef) {
+			return contractjson.At("obligationMeta", contractjson.At("paymentMethodRef", errors.New("paymentMethodRef must match ^(account|card):[a-z0-9][a-z0-9._-]{0,63}$")))
+		}
+		if cardID, ok := strings.CutPrefix(m.PaymentMethodRef, "card:"); ok {
+			if e.CardID != "" && cardID != e.CardID {
+				return contractjson.At("obligationMeta", contractjson.At("paymentMethodRef", fmt.Errorf("paymentMethodRef %q contradicts entry cardId %q", m.PaymentMethodRef, e.CardID)))
+			}
+		} else if e.CardID != "" {
+			return contractjson.At("obligationMeta", contractjson.At("paymentMethodRef", fmt.Errorf("paymentMethodRef %q cannot reference an account when entry cardId %q is set", m.PaymentMethodRef, e.CardID)))
+		}
+	}
+	if m.PortalURL != "" {
+		if err := validateObligationPortalURL(m.PortalURL); err != nil {
+			return contractjson.At("obligationMeta", contractjson.At("portalUrl", err))
+		}
+	}
+	if m.Notes != "" {
+		if !utf8.ValidString(m.Notes) {
+			return contractjson.At("obligationMeta", contractjson.At("notes", errors.New("notes must be valid UTF-8")))
+		}
+		if len(m.Notes) > maxObligationNotesBytes {
+			return contractjson.At("obligationMeta", contractjson.At("notes", fmt.Errorf("notes must be at most %d UTF-8 bytes", maxObligationNotesBytes)))
+		}
+		for _, r := range m.Notes {
+			if unicode.IsControl(r) && r != '\n' && r != '\t' {
+				return contractjson.At("obligationMeta", contractjson.At("notes", errors.New("notes must not contain control characters other than newline and tab")))
+			}
+		}
+	}
+	return nil
+}
+
+func validateObligationPortalURL(raw string) error {
+	if !utf8.ValidString(raw) {
+		return errors.New("portalUrl must be valid UTF-8")
+	}
+	if len(raw) > maxObligationPortalURLBytes {
+		return fmt.Errorf("portalUrl must be at most %d UTF-8 bytes", maxObligationPortalURLBytes)
+	}
+	for _, r := range raw {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return errors.New("portalUrl must not contain whitespace or control characters")
+		}
+	}
+	if !strings.HasPrefix(raw, "https://") {
+		return errors.New("portalUrl must use an https:// URL")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("portalUrl must be a valid https:// URL")
+	}
+	if u.Scheme != "https" || u.Opaque != "" {
+		return errors.New("portalUrl must use an https:// URL")
+	}
+	if u.User != nil {
+		return errors.New("portalUrl must not contain embedded credentials")
+	}
+	if u.Hostname() == "" {
+		return errors.New("portalUrl must include a non-empty hostname")
 	}
 	return nil
 }

@@ -365,6 +365,7 @@ internal/budget/balance.go
 internal/budget/calendar_data.go
 internal/budget/cards.go
 internal/budget/cards_test.go
+internal/budget/obligation_card_meta_test.go
 internal/budget/comparison.go
 internal/budget/comparison_test.go
 internal/budget/demo.go
@@ -770,6 +771,7 @@ cmd/planfi/card_register_test.go
 cmd/planfi/card_statements_test.go
 planning/card_liability.go
 planning/card_statements.go
+planning/obligation_card_meta_test.go
 examples/benchmarks/gnucash/card-observed.json
 examples/benchmarks/gnucash/card-register.py
 cmd/planfi/qualified_charity_test.go
