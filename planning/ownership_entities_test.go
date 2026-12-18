@@ -789,3 +789,132 @@ func TestHouseholdEntityFailClosedFutureSchemaVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestHouseholdEntityArchiveAndKindChangeBlockedByActiveInsurancePolicy(t *testing.T) {
+	ctx := t.Context()
+	for _, backend := range ownershipTestBackends() {
+		t.Run(backend.name, func(t *testing.T) {
+			h, st := backend.open(t)
+
+			insuredEnv, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex"},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ownerEnv, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "trust-ilit", Kind: planning.HouseholdEntityTrust, DisplayName: "ILIT"},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			primBenEnv, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "sam", Kind: planning.HouseholdEntityPerson, DisplayName: "Sam"},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			contBenEnv, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "jordan", Kind: planning.HouseholdEntityPerson, DisplayName: "Jordan"},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			polEnv, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:                "term-guard-1",
+					Kind:              planning.InsurancePolicyTermLife,
+					Carrier:           "Acme Life",
+					PolicyNumber:      "TL-GUARD",
+					EmployerSponsored: false,
+					InsuredEntityID:   "alex",
+					OwnerEntityID:     "trust-ilit",
+					CoverageAmount:    planning.USDFromCents(100000000),
+					Deductible:        planning.USDFromCents(0),
+					AnnualPremium:     planning.USDFromCents(150000),
+					RenewalDate:       "2027-06-01",
+					TermEndDate:       "2046-06-01",
+					Beneficiaries: &planning.PolicyBeneficiaries{
+						Primary:    []planning.PolicyBeneficiaryShare{{EntityID: "sam", Bps: 10000}},
+						Contingent: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}},
+					},
+				},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatalf("SaveInsurancePolicy: %v", err)
+			}
+
+			entCountBefore := countCollectionRows(t, st, "v1/householdentity")
+			entRevCountBefore := countCollectionRows(t, st, "v1/householdentityrev")
+
+			// Archiving any entity referenced via insuredEntityId, ownerEntityId, primary, or contingent
+			// must fail atomically with /id JSON Pointer and 0 mutations.
+			for _, tc := range []struct {
+				role string
+				env  planning.VersionedEnvelope[planning.HouseholdEntity]
+			}{
+				{"insured", insuredEnv},
+				{"owner", ownerEnv},
+				{"primary_beneficiary", primBenEnv},
+				{"contingent_beneficiary", contBenEnv},
+			} {
+				t.Run("archive_blocked_"+tc.role, func(t *testing.T) {
+					_, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+						ID:               tc.env.Payload.ID,
+						EffectiveAt:      "2026-06-05",
+						ExpectedRevision: tc.env.Revision,
+					})
+					assertOwnershipInvalidPointer(t, err, "/id")
+					if countCollectionRows(t, st, "v1/householdentity") != entCountBefore || countCollectionRows(t, st, "v1/householdentityrev") != entRevCountBefore {
+						t.Fatalf("blocked archive (%s) mutated household entity tables", tc.role)
+					}
+				})
+			}
+
+			// Changing insured person's kind to trust while active term_life policy requires person -> rejected at /payload/kind with 0 mutations.
+			_, err = h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:          planning.HouseholdEntity{ID: "alex", Kind: planning.HouseholdEntityTrust, DisplayName: "Alex Trust"},
+				EffectiveAt:      "2026-06-05",
+				ExpectedRevision: insuredEnv.Revision,
+			})
+			assertOwnershipInvalidPointer(t, err, "/payload/kind")
+			if countCollectionRows(t, st, "v1/householdentityrev") != entRevCountBefore {
+				t.Fatal("blocked kind change mutated householdentityrev")
+			}
+
+			// Changing owner trust's kind to llc is still allowed because ownerEntityId accepts any active entity kind.
+			ownerRev2, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:          planning.HouseholdEntity{ID: "trust-ilit", Kind: planning.HouseholdEntityLLC, DisplayName: "ILIT LLC"},
+				EffectiveAt:      "2026-06-06",
+				ExpectedRevision: ownerEnv.Revision,
+			})
+			if err != nil {
+				t.Fatalf("allowed owner kind change failed: %v", err)
+			}
+
+			// Once the InsurancePolicy is archived, all 4 referenced entities can be archived cleanly.
+			if _, err := h.ArchiveInsurancePolicy(ctx, planning.ArchiveInsurancePolicyRequest{
+				ID:               "term-guard-1",
+				EffectiveAt:      "2026-06-10",
+				ExpectedRevision: polEnv.Revision,
+			}); err != nil {
+				t.Fatalf("ArchiveInsurancePolicy: %v", err)
+			}
+			for _, env := range []planning.VersionedEnvelope[planning.HouseholdEntity]{insuredEnv, ownerRev2, primBenEnv, contBenEnv} {
+				if _, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+					ID:               env.Payload.ID,
+					EffectiveAt:      "2026-06-11",
+					ExpectedRevision: env.Revision,
+				}); err != nil {
+					t.Fatalf("ArchiveHouseholdEntity(%s) after policy archive: %v", env.Payload.ID, err)
+				}
+			}
+		})
+	}
+}

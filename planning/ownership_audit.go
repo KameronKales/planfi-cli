@@ -31,6 +31,8 @@ type ownershipAuditNativeAssets struct {
 	grants              map[AssetRef]EquityGrant
 	otherAssets         map[AssetRef]OtherAsset
 	archivedOtherAssets map[AssetRef]struct{}
+	policies            map[AssetRef]InsurancePolicy
+	archivedPolicies    map[AssetRef]struct{}
 }
 
 func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (OwnershipAuditResult, error) {
@@ -54,7 +56,7 @@ func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (Owners
 		return OwnershipAuditResult{}, err
 	}
 
-	scopeSet := make(map[AssetRef]struct{}, len(native.accounts)+len(native.properties)+len(native.grants)+len(native.otherAssets)+len(activeEdges))
+	scopeSet := make(map[AssetRef]struct{}, len(native.accounts)+len(native.properties)+len(native.grants)+len(native.otherAssets)+len(native.policies)+len(activeEdges))
 	for ref := range native.accounts {
 		scopeSet[ref] = struct{}{}
 	}
@@ -65,6 +67,9 @@ func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (Owners
 		scopeSet[ref] = struct{}{}
 	}
 	for ref := range native.otherAssets {
+		scopeSet[ref] = struct{}{}
+	}
+	for ref := range native.policies {
 		scopeSet[ref] = struct{}{}
 	}
 	for ref := range activeEdges {
@@ -79,6 +84,20 @@ func auditHouseholdOwnershipTx(ctx context.Context, tx household.Reader) (Owners
 					}
 					if latestRev > 0 {
 						native.archivedOtherAssets[ref] = struct{}{}
+					}
+				}
+			}
+		}
+		if ref.Kind() == AssetRefPolicy {
+			if _, ok := native.policies[ref]; !ok {
+				_, rawID, err := ref.Split()
+				if err == nil && ValidateInsurancePolicyID(rawID) == nil {
+					latestRev, err := storage.LatestRevision(tx, insurancePolicyRevisionCollection, []string{rawID})
+					if err != nil {
+						return OwnershipAuditResult{}, wrapCorruptStoredRecord("insurance_policy_revision", rawID, err)
+					}
+					if latestRev > 0 {
+						native.archivedPolicies[ref] = struct{}{}
 					}
 				}
 			}
@@ -233,6 +252,8 @@ func loadAuditNativeAssets(ctx context.Context, tx household.Reader) (ownershipA
 		grants:              make(map[AssetRef]EquityGrant),
 		otherAssets:         make(map[AssetRef]OtherAsset),
 		archivedOtherAssets: make(map[AssetRef]struct{}),
+		policies:            make(map[AssetRef]InsurancePolicy),
+		archivedPolicies:    make(map[AssetRef]struct{}),
 	}
 
 	if err := scanInvestmentAccounts(tx, func(detail InvestmentAccountDetail) error {
@@ -340,6 +361,38 @@ func loadAuditNativeAssets(ctx context.Context, tx household.Reader) (ownershipA
 			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("other_asset", key, err)
 		}
 		out.otherAssets[ref] = env.Payload
+	}
+
+	policyRows, err := storage.Scan(tx, insurancePolicyCollection)
+	if err != nil {
+		return ownershipAuditNativeAssets{}, err
+	}
+	for _, row := range policyRows {
+		if err := ctx.Err(); err != nil {
+			return ownershipAuditNativeAssets{}, err
+		}
+		if len(row.Parts) != 1 || row.Parts[0] == "" {
+			return ownershipAuditNativeAssets{}, fmt.Errorf("corrupt insurance_policy key %v", row.Parts)
+		}
+		key := row.Parts[0]
+		_, env, err := decodeInsurancePolicyStoredEnvelope(row.Value)
+		if err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("insurance_policy", key, err)
+		}
+		if env.Status != EnvelopeStatusActive {
+			continue
+		}
+		if env.Payload.ID != key {
+			return ownershipAuditNativeAssets{}, fmt.Errorf("corrupt insurance_policy %q (/id): payload id %q does not match key", key, env.Payload.ID)
+		}
+		if err := env.Payload.Validate(); err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("insurance_policy", key, err)
+		}
+		ref, err := env.Payload.Ref()
+		if err != nil {
+			return ownershipAuditNativeAssets{}, wrapCorruptStoredRecord("insurance_policy", key, err)
+		}
+		out.policies[ref] = env.Payload
 	}
 
 	return out, nil
@@ -493,6 +546,9 @@ func evaluateOwnershipEdgeAudit(
 		nativeMissing = !ok
 	case AssetRefOther:
 		_, archived := native.archivedOtherAssets[ref]
+		nativeMissing = archived
+	case AssetRefPolicy:
+		_, archived := native.archivedPolicies[ref]
 		nativeMissing = archived
 	}
 	if nativeMissing {

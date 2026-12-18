@@ -1327,3 +1327,109 @@ func TestOwnershipEdgeFailClosedFutureSchemaVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestOwnershipEdgeNativeInsurancePolicyTargetGuard(t *testing.T) {
+	ctx := t.Context()
+	for _, backend := range ownershipTestBackends() {
+		t.Run(backend.name, func(t *testing.T) {
+			h, st := backend.open(t)
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex"},
+				EffectiveAt: "2026-06-01",
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Create active native InsurancePolicy -> SaveOwnershipEdge succeeds.
+			activePol, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:              "umb-active",
+					Kind:            planning.InsurancePolicyUmbrella,
+					Carrier:         "Shield Mutual",
+					PolicyNumber:    "U-1",
+					InsuredEntityID: "alex",
+					OwnerEntityID:   "alex",
+					CoverageAmount:  planning.USDFromCents(200000000),
+					Deductible:      planning.USDFromCents(0),
+					AnnualPremium:   planning.USDFromCents(50000),
+					RenewalDate:     "2027-06-01",
+				},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatalf("SaveInsurancePolicy(active): %v", err)
+			}
+			if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "policy:" + planning.AssetRef(activePol.Payload.ID),
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+				},
+				EffectiveAt: "2026-06-01",
+			}); err != nil {
+				t.Fatalf("SaveOwnershipEdge(active native policy): %v", err)
+			}
+
+			// Create and archive native InsurancePolicy -> SaveOwnershipEdge fails at /payload/assetRef with 0 mutations.
+			archPol, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:              "umb-archived",
+					Kind:            planning.InsurancePolicyUmbrella,
+					Carrier:         "Shield Mutual",
+					PolicyNumber:    "U-2",
+					InsuredEntityID: "alex",
+					OwnerEntityID:   "alex",
+					CoverageAmount:  planning.USDFromCents(100000000),
+					Deductible:      planning.USDFromCents(0),
+					AnnualPremium:   planning.USDFromCents(35000),
+					RenewalDate:     "2027-06-01",
+				},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatalf("SaveInsurancePolicy(to-archive): %v", err)
+			}
+			if _, err := h.ArchiveInsurancePolicy(ctx, planning.ArchiveInsurancePolicyRequest{
+				ID:               "umb-archived",
+				EffectiveAt:      "2026-06-02",
+				ExpectedRevision: archPol.Revision,
+			}); err != nil {
+				t.Fatalf("ArchiveInsurancePolicy: %v", err)
+			}
+			edgesBefore := countCollectionRows(t, st, "v1/ownershipedge")
+			edgeRevsBefore := countCollectionRows(t, st, "v1/ownershipedgerev")
+			_, err = h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "policy:umb-archived",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+				},
+				EffectiveAt: "2026-06-03",
+			})
+			assertOwnershipInvalidPointer(t, err, "/payload/assetRef")
+			if countCollectionRows(t, st, "v1/ownershipedge") != edgesBefore || countCollectionRows(t, st, "v1/ownershipedgerev") != edgeRevsBefore {
+				t.Fatal("failed SaveOwnershipEdge on archived native policy mutated store")
+			}
+
+			// External declared policy:* refs (slug and non-slug) with no archived native policy remain accepted.
+			for _, ref := range []planning.AssetRef{"policy:declared-ext-1", "policy:External%2FPol%2399"} {
+				if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+					Payload: planning.OwnershipEdge{
+						AssetRef:       ref,
+						CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+						TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+						FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+						Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+					},
+					EffectiveAt: "2026-06-03",
+				}); err != nil {
+					t.Fatalf("SaveOwnershipEdge(external %s): %v", ref, err)
+				}
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/planning"
@@ -24,6 +25,9 @@ func TestOwnershipGoAndBinaryParity(t *testing.T) {
 		t.Helper()
 		h, err := planning.Open(ctx, dbPath)
 		if err != nil {
+			if strings.Contains(err.Error(), "this build omits SQLite") {
+				t.Skip("SQLite disabled under planfi_nosqlite build tag")
+			}
 			t.Fatalf("open %s: %v", dbPath, err)
 		}
 		defer h.Close()
