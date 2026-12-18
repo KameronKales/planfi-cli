@@ -16,11 +16,13 @@ import (
 )
 
 // InventoryRebalanceRequest selects an explicit household policy and statement revisions.
-// Percentages are fractions. Only the selected accounts participate.
+// Percentages are fractions. Only the selected accounts participate. When Targets
+// and/or RebalanceBandPct are omitted, RebalanceWithAccounts inherits defaults from
+// the active HouseholdMandate if one is saved.
 type InventoryRebalanceRequest struct {
 	AccountIDs            []string             `json:"accountIds"`
 	ExpectedRevisions     map[string]Revision  `json:"expectedRevisions,omitempty"`
-	Targets               []RebalancingTargets `json:"targets"`
+	Targets               []RebalancingTargets `json:"targets,omitempty"`
 	FilingStatus          FilingStatus         `json:"filingStatus"`
 	OrdinaryTaxableIncome USD                  `json:"ordinaryTaxableIncome"`
 	MAGI                  *USD                 `json:"magi,omitempty"`
@@ -29,9 +31,10 @@ type InventoryRebalanceRequest struct {
 }
 
 type InventoryRebalanceResult struct {
-	Sources  []InvestmentAccountDetail   `json:"sources"`
-	Missing  []string                    `json:"missing,omitempty"`
-	Proposal *InventoryRebalanceProposal `json:"proposal,omitempty"`
+	Sources        []InvestmentAccountDetail   `json:"sources"`
+	Missing        []string                    `json:"missing,omitempty"`
+	Proposal       *InventoryRebalanceProposal `json:"proposal,omitempty"`
+	MandateApplied *MandateHydrationInfo       `json:"mandateApplied,omitempty"`
 }
 
 type InventoryRebalanceProposal struct {
@@ -107,17 +110,19 @@ func (q InventoryRebalanceRequest) validate() error {
 	if q.OrdinaryTaxableIncome.cents < 0 {
 		return contractjson.At("ordinaryTaxableIncome", errors.New("supply nonnegative income"))
 	}
-	total := 0.
-	seen := map[string]bool{}
-	for i, t := range q.Targets {
-		if !validAssetClass(t.AssetClass) || seen[t.AssetClass] || math.IsNaN(t.TargetPct) || t.TargetPct < 0 || t.TargetPct > 1 {
-			return atItem("targets", i, errors.New("supply a distinct asset class and a target fraction between zero and one"))
+	if q.Targets != nil {
+		total := 0.
+		seen := map[string]bool{}
+		for i, t := range q.Targets {
+			if !validAssetClass(t.AssetClass) || seen[t.AssetClass] || math.IsNaN(t.TargetPct) || t.TargetPct < 0 || t.TargetPct > 1 {
+				return atItem("targets", i, errors.New("supply a distinct asset class and a target fraction between zero and one"))
+			}
+			seen[t.AssetClass] = true
+			total += t.TargetPct
 		}
-		seen[t.AssetClass] = true
-		total += t.TargetPct
-	}
-	if math.Abs(total-1) > 1e-9 {
-		return contractjson.At("targets", errors.New("target fractions must sum to one"))
+		if math.Abs(total-1) > 1e-9 {
+			return contractjson.At("targets", errors.New("target fractions must sum to one"))
+		}
 	}
 	if err := validateExpectedRevisions("expectedRevisions", q.ExpectedRevisions); err != nil {
 		return err
@@ -135,9 +140,67 @@ func (h *Household) RebalanceWithAccounts(ctx context.Context, q InventoryRebala
 	if err := q.validate(); err != nil {
 		return InventoryRebalanceResult{}, err
 	}
-	var washEvidence *householdWashEvidence
+	var (
+		washEvidence          *householdWashEvidence
+		effective             InventoryRebalanceRequest
+		heterogeneousBandNote string
+	)
+	needTargets := q.Targets == nil
+	needBand := q.RebalanceBandPct == nil
 	result, err := transaction(ctx, h.db.View, func(r household.Reader) (InventoryRebalanceResult, error) {
 		var out InventoryRebalanceResult
+		effective = q
+		heterogeneousBandNote = ""
+		if needTargets || needBand {
+			mandateEnv, ok, err := readActiveMandateTx(r)
+			if err != nil {
+				return out, err
+			}
+			if ok {
+				mandate := mandateEnv.Payload
+				var hydratedFields []string
+				if needTargets {
+					targets := make([]RebalancingTargets, len(mandate.AllocationTargets))
+					for i, t := range mandate.AllocationTargets {
+						targets[i] = RebalancingTargets{
+							AssetClass: t.AssetClass,
+							TargetPct:  float64(t.TargetBps) / 10000.0,
+						}
+					}
+					effective.Targets = targets
+					hydratedFields = append(hydratedFields, "targets")
+				}
+				if needBand {
+					minBandBps := mandate.AllocationTargets[0].BandBps
+					maxBandBps := minBandBps
+					for _, t := range mandate.AllocationTargets[1:] {
+						if t.BandBps < minBandBps {
+							minBandBps = t.BandBps
+						}
+						if t.BandBps > maxBandBps {
+							maxBandBps = t.BandBps
+						}
+					}
+					band := float64(minBandBps) / 10000.0
+					effective.RebalanceBandPct = &band
+					hydratedFields = append(hydratedFields, "rebalanceBandPct")
+					if minBandBps != maxBandBps {
+						heterogeneousBandNote = fmt.Sprintf(
+							"HouseholdMandate allocationTargets specify per-asset-class bands from %d bps to %d bps; applied the strictest band (%d bps / %.2f%%) uniformly to portfolio-rebalance.",
+							minBandBps, maxBandBps, minBandBps, float64(minBandBps)/100.0,
+						)
+					}
+				}
+				slices.Sort(hydratedFields)
+				out.MandateApplied = &MandateHydrationInfo{
+					Revision:       mandateEnv.Revision,
+					EffectiveAt:    mandateEnv.EffectiveAt,
+					HydratedFields: hydratedFields,
+				}
+			} else if needTargets {
+				return out, contractjson.At("targets", errors.New("target fractions must sum to one"))
+			}
+		}
 		var asOf string
 		for i, id := range q.AccountIDs {
 			if err := ctx.Err(); err != nil {
@@ -171,7 +234,14 @@ func (h *Household) RebalanceWithAccounts(ctx context.Context, q InventoryRebala
 	if err != nil {
 		return InventoryRebalanceResult{}, err
 	}
-	return q.propose(result, washEvidence)
+	res, err := effective.propose(result, washEvidence)
+	if err != nil {
+		return InventoryRebalanceResult{}, err
+	}
+	if res.Proposal != nil && heterogeneousBandNote != "" {
+		res.Proposal.Assumptions = append(res.Proposal.Assumptions, heterogeneousBandNote)
+	}
+	return res, nil
 }
 
 type statementLot struct {
