@@ -3,6 +3,13 @@ package cli_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/planning"
 )
 
 func init() {
@@ -56,7 +63,44 @@ func runBrokerageOperationContracts(h *contractHarness) {
 	h.run("get-investment-account", object{"account": "Former employer plan"})
 	brokerage := object{"id": "synthetic-joint", "name": "Joint", "kind": "brokerage", "owners": []string{"Finch", "River"}, "institution": "Cinder", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}}
 	h.run("save-investment-account", object{"account": brokerage})
-	h.run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd})
+	rebalRes := h.run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd}).(object)
+	if _, hasMandate := rebalRes["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted on explicit rebalance-with-accounts: %+v", rebalRes)
+	}
+	// Draft 2020-12 schema accepts omitted targets (mandate-hydrated) and explicit rebalanceBandPct: 0.
+	if err := h.validateRequest("rebalance-with-accounts", object{
+		"accountIds": []any{"synthetic-joint"}, "filingStatus": "single", "ordinaryTaxableIncome": usd,
+	}); err != nil {
+		t.Fatalf("rebalance-with-accounts schema rejected omitted targets: %v", err)
+	}
+	if err := h.validateRequest("rebalance-with-accounts", object{
+		"accountIds": []any{"synthetic-joint"}, "filingStatus": "single", "ordinaryTaxableIncome": usd, "rebalanceBandPct": 0.0,
+	}); err != nil {
+		t.Fatalf("rebalance-with-accounts schema rejected omitted targets with explicit 0.0 band: %v", err)
+	}
+	if err := h.validateRequest("rebalance-with-accounts", object{
+		"accountIds": []any{"synthetic-joint"}, "targets": nil, "filingStatus": "single", "ordinaryTaxableIncome": usd,
+	}); err == nil {
+		t.Fatal("rebalance-with-accounts schema accepted null targets")
+	}
+	rebalWithMandate := object{}
+	for k, v := range rebalRes {
+		rebalWithMandate[k] = v
+	}
+	rebalWithMandate["mandateApplied"] = object{
+		"revision":       "1",
+		"effectiveAt":    "2026-01-01",
+		"hydratedFields": []any{"rebalanceBandPct", "targets"},
+	}
+	if err := h.validateResult("rebalance-with-accounts", rebalWithMandate); err != nil {
+		t.Fatalf("rebalance-with-accounts result schema rejected valid mandateApplied: %v", err)
+	}
+	rebalWithMandate["mandateApplied"] = object{
+		"revision": "1", "effectiveAt": "2026-01-01", "hydratedFields": []any{"targets"}, "extra": true,
+	}
+	if err := h.validateResult("rebalance-with-accounts", rebalWithMandate); err == nil {
+		t.Fatal("rebalance-with-accounts result schema accepted unknown field in mandateApplied")
+	}
 
 	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
 	h.run("save-investment-account", object{"account": tradeAccount})
@@ -535,5 +579,142 @@ func runBrokerageOperationContracts(h *contractHarness) {
 		},
 	}); err == nil {
 		t.Fatal("schema accepted zero amount on save-hsa-receipt")
+	}
+}
+
+func TestRebalanceWithAccountsMandateHydrationCLI(t *testing.T) {
+	requireSQLite(t)
+	db := filepath.Join(t.TempDir(), "rebalance-mandate.sqlite")
+	cfg := cli.Config{}
+	reqSchema, resSchema := resolveOpSchemas(t, cfg, "rebalance-with-accounts")
+
+	// $100,000 IRA: 63% US equity ($63k), 37% bonds ($37k) -> +/-3% drift vs 60/40.
+	mustCommand(t, cfg, db, `{
+		"account": {
+			"id": "ira-main",
+			"name": "Main IRA",
+			"kind": "traditional-ira",
+			"owners": ["Alex"],
+			"institution": "Example",
+			"asOf": "2026-01-31",
+			"balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+			"holdings": [
+				{"name": "US Equity", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "63000.00"}},
+				{"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "value": {"currency": "USD", "amount": "37000.00"}}
+			]
+		}
+	}`, "ops", "save-investment-account")
+
+	// Mode 1: No mandate -> omitting targets returns invalid_input at /targets.
+	omittedReq := `{"accountIds":["ira-main"],"filingStatus":"single","ordinaryTaxableIncome":{"currency":"USD","amount":"100000.00"}}`
+	var omittedReqObj any
+	if err := json.Unmarshal([]byte(omittedReq), &omittedReqObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(omittedReqObj); err != nil {
+		t.Fatalf("rebalance-with-accounts schema rejected omitted targets: %v", err)
+	}
+	r, err := command(t, cfg, db, omittedReq, "ops", "rebalance-with-accounts")
+	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Pointer != "/targets" {
+		t.Fatalf("expected invalid_input at /targets without mandate, got err=%v reply=%+v", err, r)
+	}
+
+	// Mode 2: Save active mandate with heterogeneous bandBps (us_equity: 500 bps, bonds: 200 bps).
+	h, err := planning.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveHouseholdMandate(t.Context(), planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(2500000),
+			CashReserveTarget:   planning.USDFromCents(3000000),
+			MonthlyInvestTarget: planning.USDFromCents(200000),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 6000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 4000, BandBps: 200},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 10000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+			AlertMaterialityUSD:         planning.USDFromCents(50000),
+			FamilyPriorities:            []string{"Low-cost index core"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hydrates 60/40 targets + strictest 200 bps (2%) band -> 3% drift exceeds 2% -> $3,000 sell/buy + assumption note.
+	hydratedRaw := mustCommand(t, cfg, db, omittedReq, "ops", "rebalance-with-accounts")
+	var hydratedVal any
+	if err := json.Unmarshal(hydratedRaw, &hydratedVal); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(hydratedVal); err != nil {
+		t.Fatalf("hydrated rebalance-with-accounts failed Draft 2020-12 result schema: %v", err)
+	}
+	var hydrated planning.InventoryRebalanceResult
+	if err := json.Unmarshal(hydratedRaw, &hydrated); err != nil {
+		t.Fatal(err)
+	}
+	if hydrated.MandateApplied == nil || hydrated.MandateApplied.Revision != "1" || hydrated.MandateApplied.EffectiveAt != "2026-01-01" || !slices.Equal(hydrated.MandateApplied.HydratedFields, []string{"rebalanceBandPct", "targets"}) {
+		t.Fatalf("unexpected hydrated mandateApplied: %+v", hydrated.MandateApplied)
+	}
+	if hydrated.Proposal == nil || len(hydrated.Proposal.Trades) != 2 || hydrated.Proposal.Trades[0].Amount.Cents() != 300000 {
+		t.Fatalf("expected $3,000 sell/buy trades from strictest 200 bps band, got %+v", hydrated.Proposal)
+	}
+	var foundHeteroNote bool
+	for _, note := range hydrated.Proposal.Assumptions {
+		if strings.Contains(note, "200 bps") && strings.Contains(note, "500 bps") {
+			foundHeteroNote = true
+		}
+	}
+	if !foundHeteroNote {
+		t.Fatalf("expected heterogeneous band assumption note, got %+v", hydrated.Proposal.Assumptions)
+	}
+
+	// Mode 3a: Partial override (omitted targets + explicit 0.05 band) -> 0 trades, only targets hydrated, no hetero note.
+	partialReq := `{"accountIds":["ira-main"],"filingStatus":"single","ordinaryTaxableIncome":{"currency":"USD","amount":"100000.00"},"rebalanceBandPct":0.05}`
+	partialRaw := mustCommand(t, cfg, db, partialReq, "ops", "rebalance-with-accounts")
+	var partialVal any
+	if err := json.Unmarshal(partialRaw, &partialVal); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(partialVal); err != nil {
+		t.Fatalf("partial override rebalance-with-accounts failed result schema: %v", err)
+	}
+	var partial planning.InventoryRebalanceResult
+	if err := json.Unmarshal(partialRaw, &partial); err != nil {
+		t.Fatal(err)
+	}
+	if partial.Proposal == nil || len(partial.Proposal.Trades) != 0 {
+		t.Fatalf("expected 0 trades under explicit 5%% band, got %+v", partial.Proposal)
+	}
+	if partial.MandateApplied == nil || !slices.Equal(partial.MandateApplied.HydratedFields, []string{"targets"}) {
+		t.Fatalf("expected only targets hydrated, got %+v", partial.MandateApplied)
+	}
+
+	// Mode 3b: Full explicit override (explicit targets + explicit 0.0 band) -> $3,000 trades, mandateApplied omitted.
+	explicitReq := `{"accountIds":["ira-main"],"targets":[{"assetClass":"bonds","targetPct":0.4},{"assetClass":"us_equity","targetPct":0.6}],"filingStatus":"single","ordinaryTaxableIncome":{"currency":"USD","amount":"100000.00"},"rebalanceBandPct":0}`
+	var explicitReqObj any
+	if err := json.Unmarshal([]byte(explicitReq), &explicitReqObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(explicitReqObj); err != nil {
+		t.Fatalf("explicit rebalance-with-accounts failed request schema: %v", err)
+	}
+	explicitRaw := mustCommand(t, cfg, db, explicitReq, "ops", "rebalance-with-accounts")
+	var explicitVal map[string]any
+	if err := json.Unmarshal(explicitRaw, &explicitVal); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(explicitVal); err != nil {
+		t.Fatalf("explicit rebalance-with-accounts failed result schema: %v", err)
+	}
+	if _, hasMandate := explicitVal["mandateApplied"]; hasMandate {
+		t.Fatalf("expected mandateApplied omitted on full explicit override, got %s", explicitRaw)
 	}
 }

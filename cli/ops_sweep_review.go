@@ -41,6 +41,7 @@ func monthEndSweepReviewSchema(root schema, request bool) {
 		fields["month"] = schema{"type": "string", "pattern": monthPattern}
 		fields["throughDate"] = schema{"type": "string", "format": "date"}
 		fields["quoteDate"] = schema{"type": "string", "format": "date"}
+		fields["reserveFloor"].(schema)["description"] = "Optional nonnegative unassigned cash reserve floor in USD. Omit to inherit the active HouseholdMandate cashReserveFloor."
 		fields["shareBps"] = schema{"type": "integer", "minimum": 0, "maximum": 10000, "description": "Percentage in basis points, e.g. 5000 means 50 percent."}
 		return
 	}
@@ -90,4 +91,16 @@ func monthEndSweepReviewSchema(root schema, request bool) {
 	breakdownProps["limitingConstraint"] = schema{"type": "string", "enum": []string{"household", "source", "both"}}
 
 	investableSurplusResultSchema(fields["quote"].(schema), false)
+
+	mandateSchema := fields["mandateApplied"].(schema)
+	mandateSchema["description"] = "Provenance recorded when reserveFloor was hydrated from the active HouseholdMandate; omitted when reserveFloor was supplied explicitly."
+	mandateProps := mandateSchema["properties"].(schema)
+	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
+	mandateProps["effectiveAt"] = schema{"type": "string", "format": "date"}
+	mandateProps["hydratedFields"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"uniqueItems": true,
+		"items":       schema{"type": "string", "enum": []string{"reserveFloor"}},
+	}
 }

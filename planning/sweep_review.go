@@ -14,13 +14,14 @@ import (
 )
 
 // MonthEndSweepReviewRequest configures a read-only month-end brokerage sweep
-// review in PlanFi Budget.
+// review in PlanFi Budget. When ReserveFloor is omitted, MonthEndSweepReview
+// inherits the active HouseholdMandate cashReserveFloor if one is saved.
 type MonthEndSweepReviewRequest struct {
 	Month         string                `json:"month"`
 	ThroughDate   string                `json:"throughDate"`
 	QuoteDate     string                `json:"quoteDate,omitempty"`
 	AccountID     string                `json:"accountId,omitempty"`
-	ReserveFloor  *USD                  `json:"reserveFloor"`
+	ReserveFloor  *USD                  `json:"reserveFloor,omitempty"`
 	ShareBps      *int                  `json:"shareBps"`
 	FundingSource *SurplusFundingSource `json:"fundingSource,omitempty"`
 }
@@ -82,6 +83,7 @@ type MonthEndSweepReviewResult struct {
 	MissingInputs         []string                 `json:"missingInputs"`
 	Breakdown             *MonthEndSweepBreakdown  `json:"breakdown,omitempty"`
 	Quote                 *InvestableSurplusResult `json:"quote,omitempty"`
+	MandateApplied        *MandateHydrationInfo    `json:"mandateApplied,omitempty"`
 }
 
 // MonthEndSweepReview composes month-end closing cash, automatic next-open-month
@@ -96,7 +98,7 @@ func (h *Household) MonthEndSweepReview(ctx context.Context, req MonthEndSweepRe
 	if !validBankDate(req.ThroughDate) {
 		return empty, contractjson.At("throughDate", errors.New("supply YYYY-MM-DD"))
 	}
-	if req.ReserveFloor == nil || req.ReserveFloor.Cents() < 0 {
+	if req.ReserveFloor != nil && req.ReserveFloor.Cents() < 0 {
 		return empty, contractjson.At("reserveFloor", errors.New("supply a nonnegative unassigned cash reserve"))
 	}
 	if req.ShareBps == nil || *req.ShareBps < 0 || *req.ShareBps > 10000 {
@@ -110,6 +112,25 @@ func (h *Household) MonthEndSweepReview(ctx context.Context, req MonthEndSweepRe
 	monthEnd := start.AddDate(0, 1, -1).Format(time.DateOnly)
 
 	return transaction(ctx, h.db.View, func(tx household.Reader) (MonthEndSweepReviewResult, error) {
+		effectiveReserveFloor := req.ReserveFloor
+		var mandateApplied *MandateHydrationInfo
+		if effectiveReserveFloor == nil {
+			mandateEnv, ok, err := readActiveMandateTx(tx)
+			if err != nil {
+				return empty, err
+			}
+			if !ok {
+				return empty, contractjson.At("reserveFloor", errors.New("supply a nonnegative unassigned cash reserve"))
+			}
+			floor := mandateEnv.Payload.CashReserveFloor
+			effectiveReserveFloor = &floor
+			mandateApplied = &MandateHydrationInfo{
+				Revision:       mandateEnv.Revision,
+				EffectiveAt:    mandateEnv.EffectiveAt,
+				HydratedFields: []string{"reserveFloor"},
+			}
+		}
+
 		destination := MonthEndSweepDestination{Status: "missing"}
 		missingInputs := []string{}
 		if req.AccountID != "" {
@@ -200,6 +221,7 @@ func (h *Household) MonthEndSweepReview(ctx context.Context, req MonthEndSweepRe
 			OutstandingStatements: []SurplusCardInput{},
 			CardInputs:            surplusCardInputs(p, quoteDate, req.ThroughDate),
 			MissingInputs:         missingInputs,
+			MandateApplied:        mandateApplied,
 		}
 
 		outstandingStart := quoteDate
@@ -234,7 +256,7 @@ func (h *Household) MonthEndSweepReview(ctx context.Context, req MonthEndSweepRe
 				Date:          quoteDate,
 				ThroughDate:   req.ThroughDate,
 				AccountID:     req.AccountID,
-				ReserveFloor:  req.ReserveFloor,
+				ReserveFloor:  effectiveReserveFloor,
 				ShareBps:      req.ShareBps,
 				FundingSource: req.FundingSource,
 			}
