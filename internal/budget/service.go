@@ -3,7 +3,9 @@ package budget
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -60,14 +62,24 @@ func (s budgetService) saveEntry(ctx context.Context, i saveInput) (receipt, err
 	if err := i.Entry.validate(); err != nil {
 		return receipt{}, contractjson.Invalid(err)
 	}
+	i.Entry.ObligationMeta = i.Entry.ObligationMeta.normalized()
 	saved := SavedEntry{Entry: i.Entry}
-	if i.CardID != "" || i.Revision != "" {
+	var paymentCardID string
+	if i.ObligationMeta != nil {
+		if id, ok := strings.CutPrefix(i.ObligationMeta.PaymentMethodRef, "card:"); ok {
+			paymentCardID = id
+		}
+	}
+	if i.CardID != "" || i.Revision != "" || paymentCardID != "" {
 		p, err := s.load(ctx)
 		if err != nil {
 			return receipt{}, err
 		}
 		if i.CardID != "" && !slices.ContainsFunc(p.Cards, func(c SavedCard) bool { return c.ID == i.CardID }) {
 			return receipt{}, contractjson.Invalid(errors.New("unknown card_id; list the cards or save its schedule first"))
+		}
+		if paymentCardID != "" && !slices.ContainsFunc(p.Cards, func(c SavedCard) bool { return c.ID == paymentCardID }) {
+			return receipt{}, contractjson.At("obligationMeta", contractjson.At("paymentMethodRef", fmt.Errorf("unknown card %q in paymentMethodRef; save the card schedule first", paymentCardID)))
 		}
 		for _, existing := range p.Entries {
 			if existing.ID != i.ID {
@@ -162,8 +174,9 @@ func (s budgetService) saveCard(ctx context.Context, i SavedCard) (receipt, erro
 	if err := i.Card.validate(); err != nil {
 		return receipt{}, err
 	}
-	rev, err := s.save(ctx, "@card/"+i.ID, i.Revision, i.Card)
-	return receipt{i.ID, rev}, err
+	card := i.Card.normalized()
+	rev, err := s.save(ctx, "@card/"+card.ID, i.Revision, card)
+	return receipt{card.ID, rev}, err
 }
 
 func (s budgetService) saveCardStatement(ctx context.Context, i statementInput) (SavedEntry, error) {

@@ -2,18 +2,37 @@ package budget
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
+const maxCardAuthorizedUsers = 20
+
 type Card struct {
-	ID       string `json:"id" jsonschema:"Stable lowercase card slug"`
-	Name     string `json:"name"`
-	CloseDay int    `json:"closing_day" jsonschema:"Monthly statement closing day from 1 to 31"`
-	DueDay   int    `json:"payment_day" jsonschema:"Payment day in the following calendar month from 1 to 31"`
+	ID                       string   `json:"id" jsonschema:"Stable lowercase card slug"`
+	Name                     string   `json:"name"`
+	CloseDay                 int      `json:"closing_day" jsonschema:"Monthly statement closing day from 1 to 31"`
+	DueDay                   int      `json:"payment_day" jsonschema:"Payment day in the following calendar month from 1 to 31"`
+	AutopayAccountID         string   `json:"autopayAccountId,omitempty"`
+	PrimaryHolderEntityRef   string   `json:"primaryHolderEntityRef,omitempty"`
+	AuthorizedUserEntityRefs []string `json:"authorizedUserEntityRefs,omitempty"`
+}
+
+func (c Card) normalized() Card {
+	out := c
+	if len(c.AuthorizedUserEntityRefs) == 0 {
+		out.AuthorizedUserEntityRefs = nil
+	} else {
+		out.AuthorizedUserEntityRefs = slices.Clone(c.AuthorizedUserEntityRefs)
+		slices.Sort(out.AuthorizedUserEntityRefs)
+	}
+	return out
 }
 
 type SavedCard struct {
@@ -57,7 +76,37 @@ func (c Card) validate() error {
 	if c.DueDay < 1 || c.DueDay > 31 {
 		return contractjson.At("paymentDay", errors.New("closing_day and payment_day must be 1–31"))
 	}
+	if c.AutopayAccountID != "" && !refSlug.MatchString(c.AutopayAccountID) {
+		return contractjson.At("autopayAccountId", errors.New("autopayAccountId must match ^[a-z0-9][a-z0-9._-]{0,63}$"))
+	}
+	if c.PrimaryHolderEntityRef != "" && (!strings.HasPrefix(c.PrimaryHolderEntityRef, "entity:") || len(c.PrimaryHolderEntityRef) == len("entity:")) {
+		return contractjson.At("primaryHolderEntityRef", errors.New("primaryHolderEntityRef must be a canonical entity:<id> reference"))
+	}
+	if len(c.AuthorizedUserEntityRefs) > maxCardAuthorizedUsers {
+		return contractjson.At("authorizedUserEntityRefs", fmt.Errorf("authorizedUserEntityRefs exceeds maximum of %d entries", maxCardAuthorizedUsers))
+	}
+	if len(c.AuthorizedUserEntityRefs) > 0 {
+		seen := make(map[string]struct{}, len(c.AuthorizedUserEntityRefs))
+		for i, ref := range c.AuthorizedUserEntityRefs {
+			if !strings.HasPrefix(ref, "entity:") || len(ref) == len("entity:") {
+				return contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), errors.New("authorizedUserEntityRefs entries must be canonical entity:<id> references")))
+			}
+			if c.PrimaryHolderEntityRef != "" && ref == c.PrimaryHolderEntityRef {
+				return contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), fmt.Errorf("authorizedUserEntityRef %q must not duplicate primaryHolderEntityRef", ref)))
+			}
+			if _, dup := seen[ref]; dup {
+				return contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), fmt.Errorf("duplicate authorizedUserEntityRef %q", ref)))
+			}
+			seen[ref] = struct{}{}
+		}
+	}
 	return nil
+}
+
+// Validate checks Card's structural and metadata invariants without performing
+// cross-record storage lookups.
+func (c Card) Validate() error {
+	return c.validate()
 }
 
 func cardDate(month time.Time, day int) time.Time {

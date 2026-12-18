@@ -4,13 +4,17 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
+
+const maxCardAuthorizedUsers = 20
 
 // UpcomingCardStatement identifies a statement's close and payment dates.
 // StatementEntered is true for any booked total, including zero.
@@ -52,11 +56,14 @@ func (h *Household) UpcomingCardStatements(ctx context.Context, paymentMonth str
 // SaveCardRequest creates or updates a Budget card closing and payment schedule.
 // Omit Revision to create; supply the current Revision to edit.
 type SaveCardRequest struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	ClosingDay int      `json:"closingDay"`
-	PaymentDay int      `json:"paymentDay"`
-	Revision   Revision `json:"revision,omitempty"`
+	ID                       string   `json:"id"`
+	Name                     string   `json:"name"`
+	ClosingDay               int      `json:"closingDay"`
+	PaymentDay               int      `json:"paymentDay"`
+	AutopayAccountID         string   `json:"autopayAccountId,omitempty"`
+	PrimaryHolderEntityRef   string   `json:"primaryHolderEntityRef,omitempty"`
+	AuthorizedUserEntityRefs []string `json:"authorizedUserEntityRefs,omitempty"`
+	Revision                 Revision `json:"revision,omitempty"`
 }
 
 func (q *SaveCardRequest) UnmarshalJSON(raw []byte) error {
@@ -66,36 +73,138 @@ func (q *SaveCardRequest) UnmarshalJSON(raw []byte) error {
 
 // SavedCard is a saved Budget card schedule and its current write revision.
 type SavedCard struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	ClosingDay int      `json:"closingDay"`
-	PaymentDay int      `json:"paymentDay"`
-	Revision   Revision `json:"revision"`
+	ID                       string   `json:"id"`
+	Name                     string   `json:"name"`
+	ClosingDay               int      `json:"closingDay"`
+	PaymentDay               int      `json:"paymentDay"`
+	AutopayAccountID         string   `json:"autopayAccountId,omitempty"`
+	PrimaryHolderEntityRef   string   `json:"primaryHolderEntityRef,omitempty"`
+	AuthorizedUserEntityRefs []string `json:"authorizedUserEntityRefs,omitempty"`
+	Revision                 Revision `json:"revision"`
+}
+
+func presentSavedCard(saved budget.SavedCard) SavedCard {
+	var authorized []string
+	if len(saved.AuthorizedUserEntityRefs) > 0 {
+		authorized = slices.Clone(saved.AuthorizedUserEntityRefs)
+		slices.Sort(authorized)
+	}
+	return SavedCard{
+		ID:                       saved.ID,
+		Name:                     saved.Name,
+		ClosingDay:               saved.CloseDay,
+		PaymentDay:               saved.DueDay,
+		AutopayAccountID:         saved.AutopayAccountID,
+		PrimaryHolderEntityRef:   saved.PrimaryHolderEntityRef,
+		AuthorizedUserEntityRefs: authorized,
+		Revision:                 Revision(saved.Revision),
+	}
+}
+
+func validateActivePersonEntity(tx household.Reader, ref AssetRef) error {
+	_, entityID, err := ref.Split()
+	if err != nil {
+		return err
+	}
+	_, env, err := readActiveHouseholdEntity(tx, entityID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return contractjson.Invalid(fmt.Errorf("household entity %q does not exist or is archived", entityID))
+		}
+		return err
+	}
+	if env.Payload.Kind != HouseholdEntityPerson {
+		return contractjson.Invalid(fmt.Errorf("household entity %q has kind %q; card holder must be kind %q", entityID, env.Payload.Kind, HouseholdEntityPerson))
+	}
+	return nil
+}
+
+// ListCards returns all saved Budget cards in ascending card ID order.
+// Returns an empty non-nil slice when no cards exist.
+func (h *Household) ListCards(ctx context.Context) ([]SavedCard, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) ([]SavedCard, error) {
+		plan, err := budget.Records(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]SavedCard, 0, len(plan.Cards))
+		for _, c := range plan.Cards {
+			out = append(out, presentSavedCard(c))
+		}
+		slices.SortFunc(out, func(a, b SavedCard) int {
+			return cmp.Compare(a.ID, b.ID)
+		})
+		return out, nil
+	})
 }
 
 // SaveCard creates or updates a Budget card schedule. Supply the current
 // revision to update an existing card; stale revisions fail with ErrRevisionConflict.
 func (h *Household) SaveCard(ctx context.Context, q SaveCardRequest) (SavedCard, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (SavedCard, error) {
+		card := budget.Card{
+			ID:               q.ID,
+			Name:             q.Name,
+			CloseDay:         q.ClosingDay,
+			DueDay:           q.PaymentDay,
+			AutopayAccountID: q.AutopayAccountID,
+		}
+		if err := card.Validate(); err != nil {
+			return SavedCard{}, err
+		}
+		var primaryRef AssetRef
+		if q.PrimaryHolderEntityRef != "" {
+			canonical, err := validateEntityRef(AssetRef(q.PrimaryHolderEntityRef))
+			if err != nil {
+				return SavedCard{}, contractjson.At("primaryHolderEntityRef", err)
+			}
+			if err := validateActivePersonEntity(tx, canonical); err != nil {
+				if errors.Is(err, ErrInvalidInput) {
+					return SavedCard{}, contractjson.At("primaryHolderEntityRef", err)
+				}
+				return SavedCard{}, err
+			}
+			primaryRef = canonical
+		}
+		if len(q.AuthorizedUserEntityRefs) > maxCardAuthorizedUsers {
+			return SavedCard{}, contractjson.At("authorizedUserEntityRefs", fmt.Errorf("authorizedUserEntityRefs exceeds maximum of %d entries", maxCardAuthorizedUsers))
+		}
+		var authorized []string
+		if len(q.AuthorizedUserEntityRefs) > 0 {
+			seen := make(map[AssetRef]struct{}, len(q.AuthorizedUserEntityRefs))
+			authorized = make([]string, 0, len(q.AuthorizedUserEntityRefs))
+			for i, raw := range q.AuthorizedUserEntityRefs {
+				canonical, err := validateEntityRef(AssetRef(raw))
+				if err != nil {
+					return SavedCard{}, contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), err))
+				}
+				if primaryRef != "" && canonical == primaryRef {
+					return SavedCard{}, contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), fmt.Errorf("authorizedUserEntityRef %q must not duplicate primaryHolderEntityRef", canonical)))
+				}
+				if _, dup := seen[canonical]; dup {
+					return SavedCard{}, contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), fmt.Errorf("duplicate authorizedUserEntityRef %q", canonical)))
+				}
+				if err := validateActivePersonEntity(tx, canonical); err != nil {
+					if errors.Is(err, ErrInvalidInput) {
+						return SavedCard{}, contractjson.At("authorizedUserEntityRefs", contractjson.At(strconv.Itoa(i), err))
+					}
+					return SavedCard{}, err
+				}
+				seen[canonical] = struct{}{}
+				authorized = append(authorized, canonical.String())
+			}
+			slices.Sort(authorized)
+		}
+		card.PrimaryHolderEntityRef = primaryRef.String()
+		card.AuthorizedUserEntityRefs = authorized
 		saved, err := budget.SaveCard(ctx, tx, budget.SavedCard{
-			Card: budget.Card{
-				ID:       q.ID,
-				Name:     q.Name,
-				CloseDay: q.ClosingDay,
-				DueDay:   q.PaymentDay,
-			},
+			Card:     card,
 			Revision: q.Revision.String(),
 		})
 		if err != nil {
 			return SavedCard{}, err
 		}
-		return SavedCard{
-			ID:         saved.ID,
-			Name:       saved.Name,
-			ClosingDay: saved.CloseDay,
-			PaymentDay: saved.DueDay,
-			Revision:   Revision(saved.Revision),
-		}, nil
+		return presentSavedCard(saved), nil
 	})
 }
 

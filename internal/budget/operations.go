@@ -45,6 +45,7 @@ func SaveCard(ctx context.Context, tx storage.Writer, card SavedCard) (SavedCard
 	if err != nil {
 		return SavedCard{}, err
 	}
+	card.Card = card.Card.normalized()
 	card.Revision = r.Revision
 	return card, nil
 }
