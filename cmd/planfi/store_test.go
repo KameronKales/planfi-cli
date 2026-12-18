@@ -5952,3 +5952,297 @@ func TestInsurancePolicyCRUDOwnershipAndReplayStoreParity(t *testing.T) {
 		})
 	}
 }
+
+func TestHouseholdRiskCrossBackendParity(t *testing.T) {
+	ctx := t.Context()
+	intPtr := func(v int) *int { return &v }
+	usdPtr := func(cents int64) *planning.USD { u := planning.USDFromCents(cents); return &u }
+	pricePtr := func(t *testing.T, v string) *planning.UnitPrice {
+		t.Helper()
+		p, err := planning.ParseUnitPrice(v)
+		if err != nil {
+			t.Fatalf("ParseUnitPrice(%q): %v", v, err)
+		}
+		return &p
+	}
+
+	var baselinePayloads map[string][]byte
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			switch backend {
+			case "memory":
+				_, st := registerTestMemoryTarget(t)
+				var err error
+				h, err = planning.WithStore(borrowed{st})
+				if err != nil {
+					t.Fatalf("open memory: %v", err)
+				}
+				t.Cleanup(func() { _ = h.Close() })
+			case "sqlite":
+				target := filepath.Join(t.TempDir(), "c4-household-risk.sqlite")
+				var err error
+				h, err = planning.Open(ctx, target)
+				if err != nil {
+					if strings.Contains(err.Error(), "this build omits SQLite") {
+						t.Skip("SQLite disabled under planfi_nosqlite build tag")
+					}
+					t.Fatalf("open sqlite: %v", err)
+				}
+				t.Cleanup(func() { _ = h.Close() })
+			case "postgres":
+				target := disposablePostgres(t)
+				var err error
+				h, err = planning.Open(ctx, target)
+				if err != nil {
+					t.Fatalf("open postgres: %v", err)
+				}
+				t.Cleanup(func() { _ = h.Close() })
+			}
+
+			// Seed unified R-1..R-4 household (omitting opening cash first to test R-4(d)).
+			for _, ent := range []planning.HouseholdEntity{
+				{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+				{ID: "sam", Kind: planning.HouseholdEntityPerson, DisplayName: "Sam Rivera"},
+			} {
+				if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+					Payload: ent, EffectiveAt: "2020-01-01",
+				}); err != nil {
+					t.Fatalf("SaveHouseholdEntity(%s): %v", ent.ID, err)
+				}
+			}
+
+			for _, e := range []planning.Entry{
+				{ID: "housing", Name: "Housing", Kind: planning.Expense, Amount: planning.USDFromCents(300_000), Frequency: planning.Monthly, StartDate: "2025-01-01"},
+				{ID: "groceries", Name: "Groceries", Kind: planning.Expense, Amount: planning.USDFromCents(80_000), Frequency: planning.Monthly, StartDate: "2025-01-01"},
+				{ID: "term-prem", Name: "Term Life Premium", Kind: planning.Expense, Amount: planning.USDFromCents(240_000), Frequency: planning.Annual, StartDate: "2025-01-01"},
+				{ID: "dining", Name: "Dining", Kind: planning.Expense, Category: "dining", Amount: planning.USDFromCents(60_000), Frequency: planning.Monthly, StartDate: "2025-01-01"},
+				{ID: "travel", Name: "Travel", Kind: planning.Expense, Category: "travel", Amount: planning.USDFromCents(120_000), Frequency: planning.Quarterly, StartDate: "2025-01-01"},
+				{ID: "salary", Name: "Salary", Kind: planning.Income, Amount: planning.USDFromCents(1_500_000), Frequency: planning.Monthly, StartDate: "2025-01-01"},
+			} {
+				if _, err := h.SaveEntry(ctx, e, ""); err != nil {
+					t.Fatalf("SaveEntry(%s): %v", e.ID, err)
+				}
+			}
+
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "taxable-main", Name: "Taxable Brokerage", Owners: []string{"Alex"},
+					Institution: "Vanguard", Kind: "brokerage", AsOf: "2026-06-15",
+					Balance: planning.KnownBalance(planning.USDFromCents(80_000_000)),
+					Holdings: []planning.InvestmentHolding{
+						{Name: "Acme Corp", Symbol: "ACME", Value: planning.USDFromCents(10_000_000)},
+						{Name: "Total Stock", Symbol: "VTI", Value: planning.USDFromCents(70_000_000)},
+					},
+				},
+			}); err != nil {
+				t.Fatalf("SaveInvestmentAccount: %v", err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID: "acme-rsu", Kind: "rsu", Symbol: "ACME", Owner: "Alex", GrantDate: "2024-06-01",
+					TotalShares: planning.WholeShares(2000),
+					VestingSchedule: []planning.EquityVestTranche{
+						{ID: "t1", VestDate: "2025-06-01", Shares: planning.WholeShares(1000)},
+						{ID: "t2", VestDate: "2027-06-01", Shares: planning.WholeShares(1000)},
+					},
+				},
+			}); err != nil {
+				t.Fatalf("SaveEquityGrant(rsu): %v", err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID: "acme-iso", Kind: "iso", Symbol: "ACME", Owner: "Alex", GrantDate: "2024-06-01",
+					ExpirationDate: "2034-06-01", TotalShares: planning.WholeShares(1000), StrikePrice: pricePtr(t, "80.00"),
+				},
+			}); err != nil {
+				t.Fatalf("SaveEquityGrant(iso): %v", err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID: "acme-iso-uw", Kind: "iso", Symbol: "ACME", Owner: "Alex", GrantDate: "2024-06-01",
+					ExpirationDate: "2034-06-01", TotalShares: planning.WholeShares(500), StrikePrice: pricePtr(t, "250.00"),
+				},
+			}); err != nil {
+				t.Fatalf("SaveEquityGrant(iso-uw): %v", err)
+			}
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+				Symbol: "ACME", AsOf: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Price: *pricePtr(t, "150.00"), Source: "test",
+			}}); err != nil {
+				t.Fatalf("SaveQuotes: %v", err)
+			}
+			if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload: planning.OtherAsset{
+					ID: "art-1", Name: "Fine Art", Kind: planning.OtherAssetCollectible,
+					ValuationUSD: usdPtr(10_000_000), ValuedAsOf: "2026-06-01",
+				},
+				EffectiveAt: "2026-06-01",
+			}); err != nil {
+				t.Fatalf("SaveOtherAsset: %v", err)
+			}
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID: "main-home", Name: "Main Home", Kind: "primary_residence", Owner: "Alex",
+					PurchaseDate: "2020-01-01", PurchasePrice: planning.USDFromCents(45_000_000),
+					PrimaryResidenceStartDate: "2020-01-01", PrimaryResidenceEndDate: "2050-01-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveRealEstateProperty: %v", err)
+			}
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID: "mort-1", Date: "2026-06-01",
+				Principal: planning.USDFromCents(40_000_000),
+			}); err != nil {
+				t.Fatalf("SaveLenderLoan: %v", err)
+			}
+
+			ben := &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "sam", Bps: 10000}}}
+			for _, p := range []planning.InsurancePolicy{
+				{
+					ID: "umb-1", Kind: planning.InsurancePolicyUmbrella, Carrier: "SafeCo", PolicyNumber: "UM-9001",
+					EmployerSponsored: false, InsuredEntityID: "alex", OwnerEntityID: "alex",
+					CoverageAmount: planning.USDFromCents(100_000_000), Deductible: planning.USDFromCents(0), AnnualPremium: planning.USDFromCents(0),
+					RenewalDate: "2026-01-01",
+				},
+				{
+					ID: "term-port", Kind: planning.InsurancePolicyTermLife, Carrier: "Acme Life", PolicyNumber: "TL-9002",
+					EmployerSponsored: false, InsuredEntityID: "alex", OwnerEntityID: "alex",
+					LinkedExpenseID: "term-prem", CoverageAmount: planning.USDFromCents(100_000_000),
+					Deductible: planning.USDFromCents(0), AnnualPremium: planning.USDFromCents(240_000),
+					RenewalDate: "2026-01-01", TermEndDate: "2028-06-15", Beneficiaries: ben,
+				},
+				{
+					ID: "term-emp", Kind: planning.InsurancePolicyTermLife, Carrier: "Group Life", PolicyNumber: "GE-9003",
+					EmployerSponsored: true, InsuredEntityID: "alex", OwnerEntityID: "alex",
+					CoverageAmount: planning.USDFromCents(80_000_000), Deductible: planning.USDFromCents(0), AnnualPremium: planning.USDFromCents(0),
+					RenewalDate: "2026-01-01", TermEndDate: "2035-12-31", Beneficiaries: ben,
+				},
+				{
+					ID: "term-exp", Kind: planning.InsurancePolicyTermLife, Carrier: "Old Life", PolicyNumber: "EX-9004",
+					EmployerSponsored: false, InsuredEntityID: "alex", OwnerEntityID: "alex",
+					CoverageAmount: planning.USDFromCents(50_000_000), Deductible: planning.USDFromCents(0), AnnualPremium: planning.USDFromCents(0),
+					RenewalDate: "2025-06-14", TermEndDate: "2026-06-14", Beneficiaries: ben,
+				},
+				{
+					ID: "ltd-emp", Kind: planning.InsurancePolicyDisability, Carrier: "Group LTD", PolicyNumber: "LD-9005",
+					EmployerSponsored: true, InsuredEntityID: "alex", OwnerEntityID: "alex",
+					CoverageAmount: planning.USDFromCents(9_600_000), Deductible: planning.USDFromCents(0), AnnualPremium: planning.USDFromCents(0),
+					RenewalDate: "2026-01-01",
+				},
+			} {
+				if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+					Payload: p, EffectiveAt: "2025-01-01",
+				}); err != nil {
+					t.Fatalf("SaveInsurancePolicy(%s): %v", p.ID, err)
+				}
+			}
+
+			gotPayloads := map[string][]byte{}
+			runAndCheckReadOnly := func(name string, req planning.AssessHouseholdRiskRequest) planning.AssessHouseholdRiskResult {
+				t.Helper()
+				before, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatalf("StateSummary before (%s): %v", name, err)
+				}
+				res, err := h.AssessHouseholdRisk(ctx, req)
+				if err != nil {
+					t.Fatalf("AssessHouseholdRisk(%s): %v", name, err)
+				}
+				after, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatalf("StateSummary after (%s): %v", name, err)
+				}
+				if !reflect.DeepEqual(before, after) {
+					t.Fatalf("AssessHouseholdRisk(%s) mutated store state", name)
+				}
+				raw, err := json.Marshal(res)
+				if err != nil {
+					t.Fatalf("Marshal(%s): %v", name, err)
+				}
+				gotPayloads[name] = raw
+				return res
+			}
+
+			baseReq := planning.AssessHouseholdRiskRequest{
+				AsOf:                      "2026-06-15",
+				RealEstateMarketValues:    map[string]planning.USD{"main-home": planning.USDFromCents(50_000_000)},
+				ExcludeDiversifiedSymbols: []string{"VTI"},
+				DiscretionaryCategories:   []string{"dining", "travel"},
+				TargetRunwayMonths:        intPtr(6),
+			}
+
+			// R-4(d): Omitted cash -> insufficient_input / missing_liquid_cash.
+			resOmitted := runAndCheckReadOnly("r4-omitted", baseReq)
+			if resOmitted.Complete || resOmitted.JobLossRunway.Status != planning.RiskStatusInsufficientInput {
+				t.Fatalf("omitted cash: complete=%v status=%q", resOmitted.Complete, resOmitted.JobLossRunway.Status)
+			}
+
+			// R-4(a) + unified R-1..R-4: $29,999.99 opening cash -> 1-cent shortfall boundary.
+			cashRev, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(2_999_999), "")
+			if err != nil {
+				t.Fatalf("SetOpeningCash($29,999.99): %v", err)
+			}
+			resShort := runAndCheckReadOnly("unified-r1-r4-short", baseReq)
+			if !resShort.Complete {
+				t.Fatalf("expected Complete=true on unified-r1-r4-short")
+			}
+			if resShort.JobLossRunway.BaselineFullMonths == nil || *resShort.JobLossRunway.BaselineFullMonths != 5 ||
+				resShort.JobLossRunway.BaselineRunwayMonthsHundredths == nil || *resShort.JobLossRunway.BaselineRunwayMonthsHundredths != 600 ||
+				resShort.JobLossRunway.MeetsBaselineTarget == nil || *resShort.JobLossRunway.MeetsBaselineTarget {
+				t.Fatalf("unexpected R-4(a) baseline runway: %+v", resShort.JobLossRunway)
+			}
+			if v, ok := resShort.JobLossRunway.BaselineShortfallUSD.Value(); !ok || v.Cents() != 1 {
+				t.Fatalf("R-4(a) baselineShortfallUsd = (%v, %v), want $0.01", v, ok)
+			}
+			if resShort.JobLossRunway.ReducedFullMonths == nil || *resShort.JobLossRunway.ReducedFullMonths != 7 ||
+				resShort.JobLossRunway.ReducedRunwayMonthsHundredths == nil || *resShort.JobLossRunway.ReducedRunwayMonthsHundredths != 750 ||
+				resShort.JobLossRunway.MeetsReducedTarget == nil || !*resShort.JobLossRunway.MeetsReducedTarget {
+				t.Fatalf("unexpected R-4(a) reduced runway: %+v", resShort.JobLossRunway)
+			}
+			if len(resShort.JobLossRunway.LapsedEmployerSponsoredPolicies) != 2 ||
+				resShort.JobLossRunway.LapsedEmployerSponsoredPolicies[0].PolicyID != "ltd-emp" ||
+				resShort.JobLossRunway.LapsedEmployerSponsoredPolicies[1].PolicyID != "term-emp" {
+				t.Fatalf("unexpected lapsedEmployerSponsoredPolicies: %+v", resShort.JobLossRunway.LapsedEmployerSponsoredPolicies)
+			}
+			if resShort.Concentration.EmployerEquityConcentrationBps == nil || *resShort.Concentration.EmployerEquityConcentrationBps != 3137 {
+				t.Fatalf("unexpected R-3 employerEquityConcentrationBps: %+v", resShort.Concentration.EmployerEquityConcentrationBps)
+			}
+
+			// R-4(b): $30,000.00 -> shortfall clears.
+			cashRev, err = h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(3_000_000), cashRev)
+			if err != nil {
+				t.Fatalf("SetOpeningCash($30,000.00): %v", err)
+			}
+			resClean := runAndCheckReadOnly("r4-clean", baseReq)
+			if resClean.JobLossRunway.MeetsBaselineTarget == nil || !*resClean.JobLossRunway.MeetsBaselineTarget {
+				t.Fatalf("R-4(b) meetsBaselineTarget = %v, want true", resClean.JobLossRunway.MeetsBaselineTarget)
+			}
+			if v, ok := resClean.JobLossRunway.BaselineShortfallUSD.Value(); !ok || v.Cents() != 0 {
+				t.Fatalf("R-4(b) baselineShortfallUsd = (%v, %v), want $0.00", v, ok)
+			}
+
+			// R-4(c): known $0.00 -> 0 months and $30,000.00 shortfall.
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(0), cashRev); err != nil {
+				t.Fatalf("SetOpeningCash($0.00): %v", err)
+			}
+			resZero := runAndCheckReadOnly("r4-zero", baseReq)
+			if resZero.JobLossRunway.BaselineFullMonths == nil || *resZero.JobLossRunway.BaselineFullMonths != 0 {
+				t.Fatalf("R-4(c) baselineFullMonths = %v, want 0", resZero.JobLossRunway.BaselineFullMonths)
+			}
+			if v, ok := resZero.JobLossRunway.BaselineShortfallUSD.Value(); !ok || v.Cents() != 3_000_000 {
+				t.Fatalf("R-4(c) baselineShortfallUsd = (%v, %v), want $30,000.00", v, ok)
+			}
+
+			if baselinePayloads == nil {
+				baselinePayloads = gotPayloads
+			} else {
+				for k, want := range baselinePayloads {
+					if !bytes.Equal(gotPayloads[k], want) {
+						t.Fatalf("backend %s mismatch on %s:\ngot:  %s\nwant: %s", backend, k, gotPayloads[k], want)
+					}
+				}
+			}
+		})
+	}
+}
