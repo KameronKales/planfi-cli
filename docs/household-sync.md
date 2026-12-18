@@ -59,6 +59,7 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `ownershipEdges` | Versioned asset ownership titling, shares, and beneficiary designations and revision history | Reload ownership edge records and re-run ownership audits |
 | `documents` | Active versioned `DocumentRef` metadata records (current state only; revision history is not scanned on current-state reads) | Reload document provenance records and re-run document freshness checks |
 | `advisors` | Active versioned `AdvisorContact` records (current state only; revision history is not scanned on current-state reads) | Reload trusted advisor contact records |
+| `otherAssets` | Active versioned `OtherAsset` records (current state only; revision history is not scanned on current-state reads) | Reload alternative/private asset records |
 
 ## Recover from `revision_conflict` across domains
 

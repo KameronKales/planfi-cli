@@ -198,7 +198,8 @@ func TestHouseholdBackends(t *testing.T) {
 					got.EstateInstruments != want.EstateInstruments ||
 					got.OwnershipEdges != want.OwnershipEdges ||
 					got.Documents != want.Documents ||
-					got.Advisors != want.Advisors {
+					got.Advisors != want.Advisors ||
+					got.OtherAssets != want.OtherAssets {
 					t.Fatalf("StateSummary backend %s diverged from baseline:\ngot:  %+v\nwant: %+v", backend, got, want)
 				}
 			}
@@ -3134,6 +3135,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"ownership_edge", "ownership_edge_revision",
 		"document_ref", "document_ref_revision",
 		"advisor_contact", "advisor_contact_revision",
+		"other_asset", "other_asset_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3411,10 +3413,34 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"id":"archived-cpa","role":"cpa","name":"Former CPA","linkedRefs":[]}`); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/advisorcontact",
 					RevisionCollection: "v1/advisorcontactrev",
 					EntityParts:        []string{"archived-cpa"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				// Seed both C3 OtherAsset collections (migration 16) including active rev 1 -> rev 2 and tombstone.
+				if err := writeC1("v1/otherasset", "v1/otherassetrev", "cedar-llc", 1, "2026-02-01", ts1,
+					`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"250000.07"},"valuedAsOf":"2026-02-01","costBasisUsd":{"currency":"USD","amount":"50000.00"},"documentRefIds":["deed-home"]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/otherasset", "v1/otherassetrev", "cedar-llc", 2, "2026-02-02", ts2,
+					`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"275000.13"},"valuedAsOf":"2026-02-02","costBasisUsd":{"currency":"USD","amount":"50000.00"},"documentRefIds":["deed-home"]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/otherasset", "v1/otherassetrev", "sold-car", 1, "2026-02-01", ts1,
+					`{"id":"sold-car","kind":"vehicle","name":"2021 Sedan","valuationUsd":{"currency":"USD","amount":"18500.00"},"valuedAsOf":"2026-02-01"}`); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/otherasset",
+					RevisionCollection: "v1/otherassetrev",
+					EntityParts:        []string{"sold-car"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3428,7 +3454,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 37 logical collections are populated (count > 0).
+			// Confirm ALL 39 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

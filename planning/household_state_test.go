@@ -56,6 +56,7 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"ownershipEdges":    s.OwnershipEdges,
 		"documents":         s.Documents,
 		"advisors":          s.Advisors,
+		"otherAssets":       s.OtherAssets,
 	}
 }
 
@@ -1368,6 +1369,233 @@ func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
 				memFinal = state
 			} else if !reflect.DeepEqual(memFinal, state) {
 				t.Fatalf("memory vs sqlite C2 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
+func TestHouseholdStateAndHouseholdChangesC3OtherAssets(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)
+
+	writeOtherAsset := func(t *testing.T, st household.Store, key string, rev int64, eff string, recorded time.Time, payload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   eff,
+			RecordedAt:    recorded.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(payload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  "v1/otherasset",
+				RevisionCollection: "v1/otherassetrev",
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        eff,
+				RecordedAt:         recorded,
+				Payload:            json.RawMessage(payload),
+			})
+		})
+	}
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c3-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports 0 otherAssets and non-empty deterministic digest.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.OtherAssets.Count != 0 || state.OtherAssets.Digest == "" {
+				t.Fatalf("unexpected empty C3 state: %+v", state)
+			}
+
+			// 2. Legacy pre-C3 HouseholdState JSON token (lacking otherAssets field, pre-C3 digest)
+			// yields deterministic incremental delta and upgrades caller token.
+			stateJSON, err := json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var legacyMap map[string]any
+			if err := json.Unmarshal(stateJSON, &legacyMap); err != nil {
+				t.Fatal(err)
+			}
+			delete(legacyMap, "otherAssets")
+			legacyMap["digest"] = "0000000000000000000000000000000000000000000000000000000000000000"
+			legacyRaw, err := json.Marshal(legacyMap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var legacyToken planning.HouseholdState
+			if err := json.Unmarshal(legacyRaw, &legacyToken); err != nil {
+				t.Fatal(err)
+			}
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || !slices.Equal(legacyDelta.ChangedDomains, []string{"otherAssets"}) {
+				t.Fatalf("legacy pre-C3 token delta = (resync=%v, domains=%v), want (false, [otherAssets])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("legacy pre-C3 token returned mismatched current state")
+			}
+			noopDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyDelta.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if noopDelta.FullResyncRequired || len(noopDelta.ChangedDomains) != 0 {
+				t.Fatalf("repeat poll after legacy token upgrade = (resync=%v, domains=%v), want (false, [])",
+					noopDelta.FullResyncRequired, noopDelta.ChangedDomains)
+			}
+
+			// Stale legacy token triggers fullResyncRequired=true.
+			staleLegacy := legacyToken
+			staleLegacy.BudgetCursor = 99
+			staleRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &staleLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !staleRes.FullResyncRequired || len(staleRes.ChangedDomains) != 0 {
+				t.Fatalf("stale legacy token = (resync=%v, domains=%v), want (true, [])",
+					staleRes.FullResyncRequired, staleRes.ChangedDomains)
+			}
+
+			// 3. Mutating otherasset + otherassetrev advances ONLY otherAssets with Count=1.
+			if err := writeOtherAsset(t, rawStore, "cedar-llc", 1, "2026-06-01", t1,
+				`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"250000.07"},"valuedAsOf":"2026-06-01"}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "otherAssets", state, next)
+			if next.OtherAssets.Count != 1 {
+				t.Fatalf("otherAssets count = %d, want 1 (current rows only)", next.OtherAssets.Count)
+			}
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired || !slices.Equal(delta.ChangedDomains, []string{"otherAssets"}) {
+				t.Fatalf("StateChanges after otherAsset rev 1 = (resync=%v, domains=%v), want (false, [otherAssets])", delta.FullResyncRequired, delta.ChangedDomains)
+			}
+			state = next
+
+			// 4. Superseding cedar-llc to rev 2 advances otherAssets digest while keeping current Count=1.
+			if err := writeOtherAsset(t, rawStore, "cedar-llc", 2, "2026-06-02", t2,
+				`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC","valuationUsd":{"currency":"USD","amount":"275000.13"},"valuedAsOf":"2026-06-02"}`); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "otherAssets", state, next)
+			if next.OtherAssets.Count != 1 {
+				t.Fatalf("otherAssets count after rev 2 = %d, want 1 (current rows only)", next.OtherAssets.Count)
+			}
+			state = next
+
+			// 5. Failed write (revision conflict) leaves HouseholdState unchanged.
+			if err := writeOtherAsset(t, rawStore, "cedar-llc", 2, "2026-06-03", t3,
+				`{"id":"cedar-llc","kind":"private_business","name":"Conflict"}`); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate rev 2, got %v", err)
+			}
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterConflict) {
+				t.Fatalf("failed C3 write mutated HouseholdState")
+			}
+
+			// 6. Tombstoning cedar-llc removes it from current state (Count=0) while preserving 3 revisions in otherassetrev.
+			if err := rawStore.Update(ctx, func(w household.Writer) error {
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/otherasset",
+					RevisionCollection: "v1/otherassetrev",
+					EntityParts:        []string{"cedar-llc"},
+					SchemaVersion:      1,
+					Revision:           3,
+					EffectiveAt:        "2026-06-03",
+					RecordedAt:         t3,
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "otherAssets", state, next)
+			if next.OtherAssets.Count != 0 {
+				t.Fatalf("otherAssets count after tombstone = %d, want 0", next.OtherAssets.Count)
+			}
+			state = next
+
+			// 7. Legacy pre-C3 token combined with a budget mutation produces valid incremental delta.
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget", "otherAssets"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined legacy pre-C3 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget otherAssets], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 8. Prove current-state reads NEVER scan v1/otherassetrev.
+			if n := spy.count("v1/otherassetrev"); n != 0 {
+				t.Fatalf("StateSummary/StateChanges scanned v1/otherassetrev %d times, want 0", n)
+			}
+			if spy.count("v1/otherasset") == 0 {
+				t.Fatalf("expected current-state v1/otherasset scans to run, got 0")
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C3 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

@@ -95,6 +95,8 @@ var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
 	"documentrefrev":      {{field: "envelope_json"}},
 	"advisorcontact":      {{field: "envelope_json"}},
 	"advisorcontactrev":   {{field: "envelope_json"}},
+	"otherasset":          {{field: "envelope_json"}},
+	"otherassetrev":       {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -468,6 +470,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"ownershipedge":    {},
 		"documentref":      {},
 		"advisorcontact":   {},
+		"otherasset":       {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -475,6 +478,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"ownershipedge":    {},
 		"documentref":      {},
 		"advisorcontact":   {},
+		"otherasset":       {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -591,6 +595,8 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 								revPayloadIssues = validateDocumentRefPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "advisorcontactrev":
 								revPayloadIssues = validateAdvisorContactPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "otherassetrev":
+								revPayloadIssues = validateOtherAssetPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							}
 							if len(revPayloadIssues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)
@@ -611,7 +617,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {

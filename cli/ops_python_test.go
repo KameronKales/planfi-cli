@@ -289,6 +289,7 @@ func TestOperationPython(t *testing.T) {
 				"ownershipEdges: ",
 				"documents: ",
 				"advisors: ",
+				"otherAssets: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
