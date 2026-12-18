@@ -72,6 +72,8 @@ var relations = map[string]relation{
 	"v1/advisorcontactrev":   table("advisor_contact_revision", "id revision_key", "revision envelope_json", ""),
 	"v1/otherasset":          table("other_asset", "id", "revision envelope_json", ""),
 	"v1/otherassetrev":       table("other_asset_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/insurancepolicy":     table("insurance_policy", "id", "revision envelope_json", ""),
+	"v1/insurancepolicyrev":  table("insurance_policy_revision", "id revision_key", "revision envelope_json", ""),
 }
 
 type sqliteStore struct{ db *sql.DB }

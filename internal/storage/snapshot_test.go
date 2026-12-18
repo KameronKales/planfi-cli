@@ -524,8 +524,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 39 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 39 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 41 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 41 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -535,8 +535,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 39 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 39 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 41 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 41 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -779,8 +779,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 39 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 39 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 41 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 41 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC2Collections(t, ctx, srcMem)
 
@@ -790,8 +790,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 39 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 39 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 41 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 41 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -1136,6 +1136,231 @@ func TestCopySnapshotVerifyC3OtherAssetsAndLegacyImport(t *testing.T) {
 		dst, _ := registerMemoryStore(t)
 		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
 			t.Fatal("expected snapshot with invalid OtherAsset kind to be rejected")
+		}
+	})
+}
+
+func TestSnapshotAndCopyC4InsurancePolicyRoundTripAndLegacyPreV17Import(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		// Active term_life policy superseded rev 1 -> rev 2.
+		if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 1, "2026-06-01", t1,
+			`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"jordan","bps":10000}]},"documentRefIds":["doc-dec-1"]}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 2, "2026-06-02", t2,
+			`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"trust-family","coverageAmount":{"currency":"USD","amount":"1250000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1625.50"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"casey","bps":4000},{"entityId":"jordan","bps":6000}]},"documentRefIds":["doc-dec-1","doc-dec-2"]}`); err != nil {
+			return err
+		}
+		// Active employer-sponsored disability policy.
+		if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-group-ltd", 1, "2026-06-01", t1,
+			`{"id":"pol-group-ltd","kind":"disability","carrier":"Synthetic Group Benefits","policyNumber":"GRP-LTD-88","employerSponsored":true,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"180000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"0.00"},"renewalDate":"2027-01-01"}`); err != nil {
+			return err
+		}
+		// Archived (tombstoned) auto policy preserving full revision history.
+		if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-old-auto", 1, "2026-06-01", t1,
+			`{"id":"pol-old-auto","kind":"auto","carrier":"Synthetic Auto Mutual","policyNumber":"AU-90","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"300000.00"},"deductible":{"currency":"USD","amount":"1000.00"},"annualPremium":{"currency":"USD","amount":"1400.00"},"renewalDate":"2026-08-01"}`); err != nil {
+			return err
+		}
+		return TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/insurancepolicy",
+			RevisionCollection: "v1/insurancepolicyrev",
+			EntityParts:        []string{"pol-old-auto"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-06-02",
+			RecordedAt:         t2,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dumpC4 := func(t *testing.T, target string) []revisionDumpEntry {
+		t.Helper()
+		var out []revisionDumpEntry
+		if err := InspectRecords(ctx, target, func(r Reader, _ int) error {
+			for _, col := range []string{"insurancepolicy", "insurancepolicyrev"} {
+				rows, err := Scan(r, col)
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					var rec RevisionRecord
+					if err := json.Unmarshal(row.Value, &rec); err != nil {
+						return err
+					}
+					out = append(out, revisionDumpEntry{
+						Collection: col,
+						Parts:      cloneStrings(row.Parts),
+						Revision:   rec.Revision,
+						Envelope:   rec.Envelope,
+					})
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("dumpC4(%s): %v", target, err)
+		}
+		return out
+	}
+
+	// 1. Export HouseholdSnapshot/v1 from memory source.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != Version ||
+		expReceipt.Records["insurance_policy"] != 2 ||
+		expReceipt.Records["insurance_policy_revision"] != 5 {
+		t.Fatalf("unexpected C4 export receipt: %+v", expReceipt)
+	}
+	wantDump := dumpC4(t, srcTarget)
+
+	// 2. Round-trip through HouseholdSnapshot/v1 -> Memory and Copy -> Memory.
+	memSnapDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot -> memory: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, memSnapDst); err != nil || ver.Records["insurance_policy"] != 2 || ver.Records["insurance_policy_revision"] != 5 {
+		t.Fatalf("VerifyStore(memSnapDst): err=%v rec=%+v", err, ver.Records)
+	}
+	if !reflect.DeepEqual(dumpC4(t, memSnapDst), wantDump) {
+		t.Fatalf("memory snapshot round-trip C4 dump mismatch")
+	}
+
+	memCopyDst, _ := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy memory -> memory: %v", err)
+	}
+	if !reflect.DeepEqual(dumpC4(t, memCopyDst), wantDump) {
+		t.Fatalf("memory Copy C4 dump mismatch")
+	}
+
+	// 3. Round-trip through SQLite via both Copy and HouseholdSnapshot/v1 when enabled.
+	if sqliteEnabled {
+		sqlCopyDst := filepath.Join(t.TempDir(), "c4-copy.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyDst); err != nil {
+			t.Fatalf("Copy memory -> sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlCopyDst); err != nil || ver.Records["insurance_policy"] != 2 || ver.Records["insurance_policy_revision"] != 5 {
+			t.Fatalf("Verify(sqlCopyDst): err=%v rec=%+v", err, ver.Records)
+		}
+		if !reflect.DeepEqual(dumpC4(t, sqlCopyDst), wantDump) {
+			t.Fatalf("sqlite Copy C4 dump mismatch")
+		}
+
+		sqlSnapDst := filepath.Join(t.TempDir(), "c4-snap.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot -> sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlSnapDst); err != nil || ver.Records["insurance_policy"] != 2 || ver.Records["insurance_policy_revision"] != 5 {
+			t.Fatalf("Verify(sqlSnapDst): err=%v rec=%+v", err, ver.Records)
+		}
+		if !reflect.DeepEqual(dumpC4(t, sqlSnapDst), wantDump) {
+			t.Fatalf("sqlite snapshot round-trip C4 dump mismatch")
+		}
+	}
+
+	// 4. Legacy pre-C4 (schema_version=16) snapshot omitting insurancepolicy/insurancepolicyrev imports cleanly as empty.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 16
+	c4Set := map[string]bool{"insurancepolicy": true, "insurancepolicyrev": true}
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if !c4Set[sc.Name] {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v17 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil {
+		t.Fatalf("VerifyStore after pre-v17 import: %v", err)
+	} else if ver.Records["insurance_policy"] != 0 || ver.Records["insurance_policy_revision"] != 0 {
+		t.Fatalf("pre-v17 snapshot import populated C4 records: %+v", ver.Records)
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v17.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v17 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil ||
+			ver.Records["insurance_policy"] != 0 || ver.Records["insurance_policy_revision"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v17 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 5. Snapshot import rejects C4 divergence, future schemaVersion, and invalid InsurancePolicy payloads.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejects snapshot with insurancepolicy missing companion insurancepolicyrev", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "insurancepolicyrev" {
+				continue
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot missing insurancepolicyrev to be rejected")
+		}
+	})
+	t.Run("rejects snapshot with invalid InsurancePolicy kind", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "insurancepolicy" || sc.Name == "insurancepolicyrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`term_life`), []byte(`invalid_kind`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with invalid InsurancePolicy kind to be rejected")
+		}
+	})
+	t.Run("rejects snapshot with future schemaVersion on InsurancePolicy", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "insurancepolicy" || sc.Name == "insurancepolicyrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`\"schemaVersion\":1`), []byte(`\"schemaVersion\":2`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with future schemaVersion on InsurancePolicy to be rejected")
 		}
 	})
 }

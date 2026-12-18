@@ -130,6 +130,7 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 		"household-currency-record",
 		"household-entity",
 		"hsa-receipt",
+		"insurance-policy",
 		"other-asset",
 		"ownership-edge",
 		"quote",
@@ -166,6 +167,9 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specMap["other-asset"], []string{"id"}) {
 		t.Fatalf("other-asset key parts = %v, want [id]", specMap["other-asset"])
+	}
+	if !reflect.DeepEqual(specMap["insurance-policy"], []string{"id"}) {
+		t.Fatalf("insurance-policy key parts = %v, want [id]", specMap["insurance-policy"])
 	}
 
 	// Non-envelope collections (Budget, InvestmentAccount) must NOT fabricate audit rows.
@@ -774,6 +778,13 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 				json.RawMessage(`{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC"}`),
 			)
 
+			// 13. insurance-policy (C4 revision collection)
+			seedRawAuditRevision(t, st, "v1/insurancepolicyrev", []string{"pol-term-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "", "",
+				json.RawMessage(`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01"}`),
+			)
+
 			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
 			if err != nil {
 				t.Fatalf("AuditLog(all covered domains): %v", err)
@@ -1256,6 +1267,81 @@ func TestAuditLogOtherAssetRevisionsMetadataOnlyAndFailClosed(t *testing.T) {
 			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
 			if failErr == nil || len(failRes.Entries) != 0 {
 				t.Fatalf("expected fail-closed error on future schemaVersion in otherassetrev, got res=%+v err=%v", failRes, failErr)
+			}
+		})
+	}
+}
+
+func TestAuditLogInsurancePolicyRevisionsMetadataOnlyAndFailClosed(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			seedRawAuditRevision(t, st, "v1/insurancepolicyrev", []string{"pol-term-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-01", "2026-06-01T10:00:00Z",
+				"ren", "doc-policy-dec-2026", "prop-c4-1",
+				json.RawMessage(`{"id":"pol-term-1","kind":"term_life","carrier":"SECRET_CARRIER_MARKER","policyNumber":"SECRET_POL_NUM_9911","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/insurancepolicyrev", []string{"pol-term-1"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T11:30:00Z",
+				"ren", "doc-cancel-2026", "prop-c4-2",
+				nil,
+			)
+
+			res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				TargetRef: &planning.AuditLogTargetRef{
+					Domain:   "insurance-policy",
+					KeyParts: []string{"pol-term-1"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(insurance-policy): %v", err)
+			}
+			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 13 {
+				t.Fatalf("unexpected coveredDomains (want 13 including insurance-policy): %v", res.CoveredDomains)
+			}
+			if len(res.Entries) != 2 {
+				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
+			}
+			if res.Entries[0].TargetRef.Domain != "insurance-policy" || !slices.Equal(res.Entries[0].TargetRef.KeyParts, []string{"pol-term-1"}) ||
+				res.Entries[0].Revision != "1" || res.Entries[0].Status != planning.EnvelopeStatusActive ||
+				res.Entries[0].ActorEntityID != "ren" || res.Entries[0].SourceDocID != "doc-policy-dec-2026" || res.Entries[0].ProposalID != "prop-c4-1" {
+				t.Fatalf("unexpected rev 1 entry: %+v", res.Entries[0])
+			}
+			if res.Entries[1].Revision != "2" || res.Entries[1].Status != planning.EnvelopeStatusTombstoned ||
+				res.Entries[1].SourceDocID != "doc-cancel-2026" {
+				t.Fatalf("unexpected rev 2 entry: %+v", res.Entries[1])
+			}
+
+			// Verify strictly metadata-only serialization: zero carrier/policyNumber/coverage/payload leakage.
+			wire, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forbidden := range []string{"SECRET_CARRIER_MARKER", "SECRET_POL_NUM_9911", "1000000.00", "1450.25", "policyNumber", "payload"} {
+				if strings.Contains(string(wire), forbidden) {
+					t.Fatalf("AuditLog response leaked payload field %q: %s", forbidden, wire)
+				}
+			}
+
+			// Corrupt future schemaVersion=99 in v1/insurancepolicyrev must fail closed with zero partial results.
+			futureEnv := `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-06-03","recordedAt":"2026-06-03T10:00:00Z","payload":{"id":"future-pol"}}`
+			recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: futureEnv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(household.Key{
+					Collection: "v1/insurancepolicyrev",
+					Parts:      []string{"future-pol", storage.FormatRevisionKey(1)},
+				}, recBytes)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
+			if !errors.Is(failErr, planning.ErrUnsupportedSchemaVersion) || len(failRes.Entries) != 0 {
+				t.Fatalf("expected fail-closed ErrUnsupportedSchemaVersion on future schemaVersion in insurancepolicyrev, got res=%+v err=%v", failRes, failErr)
 			}
 		})
 	}

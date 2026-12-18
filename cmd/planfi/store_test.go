@@ -3136,6 +3136,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"document_ref", "document_ref_revision",
 		"advisor_contact", "advisor_contact_revision",
 		"other_asset", "other_asset_revision",
+		"insurance_policy", "insurance_policy_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3437,10 +3438,34 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"id":"sold-car","kind":"vehicle","name":"2021 Sedan","valuationUsd":{"currency":"USD","amount":"18500.00"},"valuedAsOf":"2026-02-01"}`); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/otherasset",
 					RevisionCollection: "v1/otherassetrev",
 					EntityParts:        []string{"sold-car"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				// Seed both C4 InsurancePolicy collections (migration 17) including active rev 1 -> rev 2 and tombstone.
+				if err := writeC1("v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 1, "2026-02-01", ts1,
+					`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"jordan","bps":10000}]},"documentRefIds":["deed-home"]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 2, "2026-02-02", ts2,
+					`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1250000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1625.50"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"jordan","bps":10000}]},"documentRefIds":["deed-home"]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/insurancepolicy", "v1/insurancepolicyrev", "pol-old-auto", 1, "2026-02-01", ts1,
+					`{"id":"pol-old-auto","kind":"auto","carrier":"Synthetic Auto Mutual","policyNumber":"AUTO-200","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"300000.00"},"deductible":{"currency":"USD","amount":"1000.00"},"annualPremium":{"currency":"USD","amount":"1800.00"},"renewalDate":"2026-08-01"}`); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/insurancepolicy",
+					RevisionCollection: "v1/insurancepolicyrev",
+					EntityParts:        []string{"pol-old-auto"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3454,7 +3479,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 39 logical collections are populated (count > 0).
+			// Confirm ALL 41 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
