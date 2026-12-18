@@ -943,6 +943,7 @@ docs/walkthroughs/sinking-fund-targets.md
 docs/walkthroughs/household-ownership.md
 docs/walkthroughs/document-provenance.md
 docs/walkthroughs/other-assets-property-plumbing.md
+docs/walkthroughs/household-risk.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1291,3 +1292,4 @@ planning/household_risk_umbrella_life_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
+examples/financial-cases/groups/household-risk.json

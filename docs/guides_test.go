@@ -227,6 +227,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(property-summary, true) missing other-assets-property-plumbing")
 	}
 
+	exHouseholdRisk, err := Search("assess-household-risk", true)
+	if err != nil {
+		t.Fatalf("Search(assess-household-risk, true): %v", err)
+	}
+	if !hasTopic(exHouseholdRisk, "household-risk") {
+		t.Fatalf("Search(assess-household-risk, true) missing household-risk")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)
