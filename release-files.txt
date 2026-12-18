@@ -1272,6 +1272,8 @@ planning/other_assets_test.go
 planning/other_assets_types_test.go
 planning/property_summary.go
 planning/property_summary_test.go
+planning/insurance_policies_types.go
+planning/insurance_policies_types_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
