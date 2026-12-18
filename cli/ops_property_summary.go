@@ -25,17 +25,19 @@ func init() {
 }
 
 func dispatchPropertySummaryOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
-	if op != "property-summary" {
+	switch op {
+	case "property-summary":
+		var q planning.PropertySummaryRequest
+		if err := decodeContractObjectJSON(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
+			return h.PropertySummary(ctx, q)
+		})
+		return res, err, true
+	default:
 		return nil, nil, false
 	}
-	var q planning.PropertySummaryRequest
-	if err := decodeContractObjectJSON(raw, &q); err != nil {
-		return nil, err, true
-	}
-	res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
-		return h.PropertySummary(ctx, q)
-	})
-	return res, err, true
 }
 
 func propertyDocumentSummarySchema() schema {
