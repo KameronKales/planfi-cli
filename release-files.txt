@@ -1278,6 +1278,9 @@ planning/insurance_policies_test.go
 planning/insurance_policies_types.go
 planning/insurance_policies_types_test.go
 planning/household_risk_types.go
+planning/household_risk.go
+planning/household_risk_runway.go
+planning/household_risk_test.go
 planning/household_risk_concentration.go
 planning/household_risk_concentration_test.go
 planning/household_risk_umbrella_life.go
