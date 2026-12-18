@@ -1280,6 +1280,8 @@ planning/insurance_policies_types_test.go
 planning/household_risk_types.go
 planning/household_risk_concentration.go
 planning/household_risk_concentration_test.go
+planning/household_risk_umbrella_life.go
+planning/household_risk_umbrella_life_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
