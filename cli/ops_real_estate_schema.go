@@ -40,16 +40,20 @@ func realEstatePropertyObjectSchema(saveRequest bool) schema {
 	}
 
 	prop := objectSchema(schema{
-		"id":                        schema{"type": "string", "pattern": realEstateSlugPattern},
-		"name":                      schema{"type": "string", "minLength": 1, "maxLength": 120},
-		"kind":                      schema{"type": "string", "enum": []string{"primary_residence", "rental", "converted_residence"}},
-		"owner":                     schema{"type": "string", "minLength": 1, "maxLength": 120},
-		"purchaseDate":              schema{"type": "string", "format": "date"},
-		"purchasePrice":             positiveUSDSchema(),
-		"closingCosts":              nonNegativeUSDSchema(),
-		"landValue":                 nonNegativeUSDSchema(),
-		"capitalImprovements":       nonNegativeUSDSchema(),
-		"costBasisAdjustmentUsd":    planwire.USDSchema(),
+		"id":                  schema{"type": "string", "pattern": realEstateSlugPattern},
+		"name":                schema{"type": "string", "minLength": 1, "maxLength": 120},
+		"kind":                schema{"type": "string", "enum": []string{"primary_residence", "rental", "converted_residence"}},
+		"owner":               schema{"type": "string", "minLength": 1, "maxLength": 120},
+		"purchaseDate":        schema{"type": "string", "format": "date"},
+		"purchasePrice":       positiveUSDSchema(),
+		"closingCosts":        nonNegativeUSDSchema(),
+		"landValue":           nonNegativeUSDSchema(),
+		"capitalImprovements": nonNegativeUSDSchema(),
+		"costBasisAdjustmentUsd": func() schema {
+			out := planwire.USDSchema()
+			out["description"] = "Optional signed exact-cent IRC §1016/§121 property cost-basis adjustment."
+			return out
+		}(),
 		"inServiceDate":             schema{"type": "string", "format": "date"},
 		"primaryResidenceStartDate": schema{"type": "string", "format": "date"},
 		"primaryResidenceEndDate":   schema{"type": "string", "format": "date"},

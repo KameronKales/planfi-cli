@@ -2299,5 +2299,39 @@
       ]
     },
     "limit": 10
+  },
+  "save-other-asset": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "family-llc-stake",
+      "kind": "private_business",
+      "name": "Example Family Holdings LLC",
+      "valuationUsd": {
+        "currency": "USD",
+        "amount": "25000.07"
+      },
+      "valuedAsOf": "2026-06-01",
+      "costBasisUsd": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "custodyNote": "Operating agreement and K-1 schedule tracked in household vault."
+    }
+  },
+  "get-other-asset": {
+    "id": "family-llc-stake"
+  },
+  "list-other-assets": {
+    "kind": "private_business"
+  },
+  "archive-other-asset": {
+    "id": "family-llc-stake",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "list-cards": {},
+  "property-summary": {
+    "asOf": "2026-06-15",
+    "propertyId": "home-oak-ave"
   }
 }

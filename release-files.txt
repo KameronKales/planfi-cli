@@ -99,9 +99,13 @@ cli/ops_bank_transfer_pair.go
 cli/ops_bank_transfer_pair_test.go
 cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_schema.go
+cli/ops_other_assets.go
+cli/ops_other_assets_test.go
 cli/ops_ownership.go
 cli/ops_ownership_schema.go
 cli/ops_ownership_test.go
+cli/ops_property_summary.go
+cli/ops_property_summary_test.go
 cli/ops_python.go
 cli/ops_python_test.go
 cli/ops_quotes.go
@@ -146,6 +150,7 @@ cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
 cmd/planfi/documents_test.go
+cmd/planfi/other_assets_property_summary_test.go
 cmd/planfi/family_brain_e2e_test.go
 cmd/planfi/family_journey_test.go
 cmd/planfi/financial_acceptance_test.go

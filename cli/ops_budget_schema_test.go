@@ -133,7 +133,8 @@ func runBudgetOperationContracts(h *contractHarness) {
 	h.run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
 
 	savedCard := h.run("save-card", h.examples["save-card"]).(object)
-	h.run("save-card", object{"id": "everyday", "name": "Everyday Rewards", "closingDay": 26, "paymentDay": 20, "revision": savedCard["revision"]})
+	h.run("save-card", object{"id": "everyday", "name": "Everyday Rewards", "closingDay": 26, "paymentDay": 20, "autopayAccountId": "joint-checking", "revision": savedCard["revision"]})
+	h.run("list-cards", h.examples["list-cards"])
 	savedStmt := h.run("save-card-statement", h.examples["save-card-statement"]).(object)
 	h.run("save-card-statement", object{
 		"cardId":       "everyday",

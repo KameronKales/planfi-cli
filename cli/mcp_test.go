@@ -2369,3 +2369,210 @@ func TestMCPDocumentsDiscoveryAndWriteControls(t *testing.T) {
 		t.Fatalf("rejected MCP document mutations appended revisions: before=%d after=%d", len(auditBeforeInvalid.Entries), len(auditAfterInvalid.Entries))
 	}
 }
+
+func TestMCPC3OtherAssetsCardsAndPropertySummaryControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-c3.sqlite")
+
+	sha1 := strings.Repeat("a", 64)
+	sha2 := strings.Repeat("b", 64)
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(10000_00), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	for _, ent := range []planning.HouseholdEntity{
+		{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+		{ID: "ren", Kind: planning.HouseholdEntityPerson, DisplayName: "Ren Rivera"},
+	} {
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-01-01",
+			Payload:     ent,
+		}); err != nil {
+			t.Fatalf("seed entity %s: %v", ent.ID, err)
+		}
+	}
+	adj := planning.USDFromCents(3250_50)
+	if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Property: planning.RealEstateProperty{
+			ID:                        "main-home",
+			Name:                      "Main Street Home",
+			Kind:                      "primary_residence",
+			Owner:                     "Alex & Ren",
+			PurchaseDate:              "2024-06-01",
+			PurchasePrice:             planning.USDFromCents(500000_00),
+			ClosingCosts:              planning.USDFromCents(12500_00),
+			CapitalImprovements:       planning.USDFromCents(15000_00),
+			CostBasisAdjustmentUSD:    &adj,
+			PrimaryResidenceStartDate: "2024-06-01",
+			PrimaryResidenceEndDate:   "2026-06-15",
+		},
+	}); err != nil {
+		t.Fatalf("seed property: %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DocumentRef{
+			ID:            "main-deed",
+			Kind:          planning.DocumentKindDeed,
+			Title:         "Main Home Recorded Deed",
+			URI:           "file:///demo/main-deed.pdf",
+			SHA256:        sha1,
+			EffectiveDate: "2024-06-01",
+			VerifiedAt:    "2026-06-01T12:00:00Z",
+			LinkedRefs:    []planning.AssetRef{"property:main-home"},
+		},
+	}); err != nil {
+		t.Fatalf("seed deed: %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DocumentRef{
+			ID:            "main-roof",
+			Kind:          planning.DocumentKindCapitalImprovement,
+			Title:         "Main Home Roof Invoice",
+			URI:           "file:///demo/main-roof.pdf",
+			SHA256:        sha2,
+			EffectiveDate: "2025-05-01",
+			VerifiedAt:    "2026-06-01T12:00:00Z",
+			LinkedRefs:    []planning.AssetRef{"property:main-home"},
+		},
+	}); err != nil {
+		t.Fatalf("seed improvement doc: %v", err)
+	}
+	if _, err := h.SaveCard(ctx, planning.SaveCardRequest{
+		ID:                       "everyday",
+		Name:                     "Everyday Rewards",
+		ClosingDay:               25,
+		PaymentDay:               18,
+		AutopayAccountID:         "joint-checking",
+		PrimaryHolderEntityRef:   "entity:alex",
+		AuthorizedUserEntityRefs: []string{"entity:ren"},
+	}); err != nil {
+		t.Fatalf("seed card: %v", err)
+	}
+	val := planning.USDFromCents(25000_07)
+	if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+		EffectiveAt: "2026-03-01",
+		Payload: planning.OtherAsset{
+			ID:           "llc-1",
+			Kind:         planning.OtherAssetPrivateBusiness,
+			Name:         "Family Holdings LLC",
+			ValuationUSD: &val,
+			ValuedAsOf:   "2026-03-01",
+		},
+	}); err != nil {
+		t.Fatalf("seed other asset: %v", err)
+	}
+	initialState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("initial state summary: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	initialBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read initial db bytes: %v", err)
+	}
+
+	// 1. Default read-only MCP session (without --allow-writes):
+	//    - Read ops get-other-asset, list-other-assets, list-cards, property-summary succeed
+	//      with zero DocumentRef.uri leakage.
+	//    - Write ops save-other-asset, archive-other-asset, save-entry, save-card,
+	//      save-lender-loan, save-real-estate-property are blocked with mcpWriteBlockedMessage
+	//      and leave DB bytes and StateSummary identical.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-other-asset","request":{"id":"llc-1"}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-other-assets","request":{"kind":"private_business"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-cards","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"property-summary","request":{"asOf":"2026-06-15","propertyId":"main-home"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-other-asset","request":{"effectiveAt":"2026-06-02","payload":{"id":"blocked-boat","kind":"boat","name":"Blocked Boat"}}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-other-asset","request":{"id":"llc-1","effectiveAt":"2026-06-02","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-entry","request":{"entry":{"id":"blocked-bill","name":"Blocked Electric","kind":"expense","frequency":"monthly","startDate":"2026-01-01","amount":{"currency":"USD","amount":"149.99"},"obligationMeta":{"linkedPropertyId":"main-home"}}}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-card","request":{"id":"blocked-card","name":"Blocked","closingDay":20,"paymentDay":15,"autopayAccountId":"joint-checking"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-lender-loan","request":{"id":"blocked-mtg","date":"2024-06-01","principal":{"currency":"USD","amount":"400000.00"},"propertyId":"main-home"}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-real-estate-property","request":{"property":{"id":"blocked-cabin","name":"Blocked Cabin","kind":"primary_residence","owner":"Alex","purchaseDate":"2024-01-01","purchasePrice":{"currency":"USD","amount":"200000.00"},"primaryResidenceStartDate":"2024-01-01","primaryResidenceEndDate":"2026-06-15"}}}}}`,
+	)
+	if len(roResps) != 11 {
+		t.Fatalf("read-only C3 MCP session got %d responses, want 11", len(roResps))
+	}
+
+	for idx := 1; idx <= 4; idx++ {
+		callRes, obj := decodeCallToolResult(t, roResps[idx])
+		if callRes.IsError {
+			t.Fatalf("read-only C3 op[%d] failed: %+v", idx, obj)
+		}
+		if idx == 4 {
+			text := callRes.Content[0].Text
+			if strings.Contains(text, "file:///") || strings.Contains(text, `"uri"`) {
+				t.Fatalf("MCP property-summary leaked raw DocumentRef.uri: %s", text)
+			}
+		}
+	}
+
+	blockedOps := []struct {
+		idx int
+		op  string
+	}{
+		{5, "save-other-asset"},
+		{6, "archive-other-asset"},
+		{7, "save-entry"},
+		{8, "save-card"},
+		{9, "save-lender-loan"},
+		{10, "save-real-estate-property"},
+	}
+	for _, tc := range blockedOps {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != tc.op || obj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only %s = isError:%v %+v, want write_not_permitted with mcpWriteBlockedMessage", tc.op, callRes.IsError, obj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read db bytes after read-only session: %v", err)
+	}
+	if !bytes.Equal(initialBytes, afterROBytes) {
+		t.Fatal("default read-only MCP session mutated SQLite database bytes")
+	}
+
+	// 2. --allow-writes MCP session permits C3 writes cleanly.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-other-asset","request":{"effectiveAt":"2026-04-01","payload":{"id":"boat-1","kind":"boat","name":"Lake Skiff","valuationUsd":{"currency":"USD","amount":"0.00"},"valuedAsOf":"2026-04-01"}}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-lender-loan","request":{"id":"main-mtg","date":"2024-06-01","principal":{"currency":"USD","amount":"400000.00"},"propertyId":"main-home","autopayAccountId":"joint-checking"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-entry","request":{"entry":{"id":"electric","name":"City Electric","kind":"expense","category":"utilities","cardId":"everyday","frequency":"monthly","startDate":"2026-01-01","amount":{"currency":"USD","amount":"149.99"},"obligationMeta":{"linkedPropertyId":"main-home","provider":"City Power","accountNumberLast4":"4821","autopay":true,"paymentMethodRef":"card:everyday","portalUrl":"https://power.example.invalid/pay"}}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-other-asset","request":{"id":"boat-1","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"property-summary","request":{"asOf":"2026-06-15","propertyId":"main-home"}}}}`,
+	)
+	if len(rwResps) != 6 {
+		t.Fatalf("allow-writes C3 MCP session got %d responses, want 6", len(rwResps))
+	}
+	for idx := 1; idx <= 5; idx++ {
+		callRes, obj := decodeCallToolResult(t, rwResps[idx])
+		if callRes.IsError {
+			t.Fatalf("allow-writes C3 op[%d] failed: %+v", idx, obj)
+		}
+	}
+
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	afterState, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterState.Digest == initialState.Digest {
+		t.Fatal("expected StateSummary digest to advance after --allow-writes C3 writes")
+	}
+}
