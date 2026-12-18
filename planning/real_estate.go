@@ -33,6 +33,7 @@ type RealEstateProperty struct {
 	ClosingCosts              USD    `json:"closingCosts,omitempty"`
 	LandValue                 USD    `json:"landValue,omitempty"`
 	CapitalImprovements       USD    `json:"capitalImprovements,omitempty"`
+	CostBasisAdjustmentUSD    *USD   `json:"costBasisAdjustmentUsd,omitempty"`
 	InServiceDate             string `json:"inServiceDate,omitempty"`
 	PrimaryResidenceStartDate string `json:"primaryResidenceStartDate,omitempty"`
 	PrimaryResidenceEndDate   string `json:"primaryResidenceEndDate,omitempty"`
@@ -129,8 +130,21 @@ func normalizeAndValidateRealEstateProperty(p RealEstateProperty) (RealEstatePro
 	if err != nil {
 		return RealEstateProperty{}, contractjson.At("closingCosts", errors.New("purchasePrice plus closingCosts overflows signed 64-bit cents"))
 	}
-	if _, err := checkedAdd64(purchaseAndClosing, p.CapitalImprovements.Cents()); err != nil {
+	baseBasis, err := checkedAdd64(purchaseAndClosing, p.CapitalImprovements.Cents())
+	if err != nil {
 		return RealEstateProperty{}, contractjson.At("capitalImprovements", errors.New("total property basis overflows signed 64-bit cents"))
+	}
+	var costBasisAdj *USD
+	if p.CostBasisAdjustmentUSD != nil {
+		adjustedBasis, err := checkedAdd64(baseBasis, p.CostBasisAdjustmentUSD.Cents())
+		if err != nil {
+			return RealEstateProperty{}, contractjson.At("costBasisAdjustmentUsd", errors.New("total property basis with costBasisAdjustmentUsd overflows signed 64-bit cents"))
+		}
+		if adjustedBasis < 0 {
+			return RealEstateProperty{}, contractjson.At("costBasisAdjustmentUsd", errors.New("total property basis after costBasisAdjustmentUsd must be nonnegative"))
+		}
+		adj := *p.CostBasisAdjustmentUSD
+		costBasisAdj = &adj
 	}
 
 	switch p.Kind {
@@ -180,6 +194,7 @@ func normalizeAndValidateRealEstateProperty(p RealEstateProperty) (RealEstatePro
 		ClosingCosts:              p.ClosingCosts,
 		LandValue:                 p.LandValue,
 		CapitalImprovements:       p.CapitalImprovements,
+		CostBasisAdjustmentUSD:    costBasisAdj,
 		InServiceDate:             p.InServiceDate,
 		PrimaryResidenceStartDate: p.PrimaryResidenceStartDate,
 		PrimaryResidenceEndDate:   p.PrimaryResidenceEndDate,
@@ -320,6 +335,9 @@ func (h *Household) SaveRealEstateProperty(ctx context.Context, req SaveRealEsta
 			}
 			if loan.Archived {
 				return RealEstatePropertyRecord{}, contractjson.At("property", contractjson.At("lenderLoanId", fmt.Errorf("lender loan %q is archived and cannot be linked", loan.ID)))
+			}
+			if loan.PropertyID != "" && loan.PropertyID != prop.ID {
+				return RealEstatePropertyRecord{}, contractjson.At("property", contractjson.At("lenderLoanId", fmt.Errorf("lender loan %q is already linked to property %q", loan.ID, loan.PropertyID)))
 			}
 		}
 		stored := realEstateStoredRecord{Revision: nextRev, Document: string(raw)}

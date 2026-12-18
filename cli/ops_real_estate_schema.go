@@ -49,6 +49,7 @@ func realEstatePropertyObjectSchema(saveRequest bool) schema {
 		"closingCosts":              nonNegativeUSDSchema(),
 		"landValue":                 nonNegativeUSDSchema(),
 		"capitalImprovements":       nonNegativeUSDSchema(),
+		"costBasisAdjustmentUsd":    planwire.USDSchema(),
 		"inServiceDate":             schema{"type": "string", "format": "date"},
 		"primaryResidenceStartDate": schema{"type": "string", "format": "date"},
 		"primaryResidenceEndDate":   schema{"type": "string", "format": "date"},

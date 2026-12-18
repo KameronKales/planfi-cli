@@ -26,6 +26,8 @@ type LenderLoan struct {
 	OriginalTermMonths   *int     `json:",omitempty"`
 	MonthlyPI            *int64   `json:",omitempty"`
 	PMI                  *LoanPMI `json:",omitempty"`
+	PropertyID           string   `json:",omitempty"`
+	AutopayAccountID     string   `json:",omitempty"`
 	Archived             bool     `json:",omitempty"`
 	Revision             string   `json:"-"`
 }
