@@ -82,6 +82,7 @@ func TestReviewHTMLCLILiveKnownZeroUnavailableAndArchived(t *testing.T) {
 		`<details class="completeness" id="domain-completeness">`,
 		`data-section="cash_calendar"`,
 		`data-section="healthcare_bridge"`,
+		`data-section="household_risk"`,
 	} {
 		if !strings.Contains(htmlMissing, want) {
 			t.Fatalf("missing-cash HTML missing %q", want)
@@ -160,7 +161,7 @@ func TestReviewHTMLCLILiveKnownZeroUnavailableAndArchived(t *testing.T) {
 		`id="archived-banner"`,
 		`Archived Snapshot View (-show 2024-11-15)`,
 		`Live monthly cash flow and 30-day reserve health queries are omitted`,
-		`Live 11-domain opportunity brief is omitted for archived review snapshots`,
+		`Live 12-domain opportunity brief is omitted for archived review snapshots`,
 	} {
 		if !strings.Contains(showHTML, want) {
 			t.Fatalf("-show HTML missing %q", want)
@@ -265,5 +266,35 @@ func TestReviewHTMLCLIScenarioBriefAndXSS(t *testing.T) {
 	outText := c.must("", "review", "-plan", "alt-plan", "-as-of", "2024-11-15")
 	if strings.Contains(outText, "ambiguous_scenario") {
 		t.Fatalf("live text review failed to pass resolved scenario ID into OpportunityBrief:\n%s", outText)
+	}
+}
+
+func TestReviewHTMLCLIHouseholdRiskBrief(t *testing.T) {
+	c := isolatedCLI(t)
+	c.must("", "data", "migrate", c.write("plan.json", example(t)))
+	c.must(`{"as_of":"2026-06-01","cash_cents":1000000}`, "budget", "set-starting-cash", "-")
+	c.must(`{"id":"salary","kind":"income","name":"Salary","amount_cents":1500000,"frequency":"monthly","start_date":"2026-01-01"}`, "budget", "save-entry", "-")
+	c.must(`{"id":"housing","kind":"expense","name":"Housing","amount_cents":500000,"frequency":"monthly","start_date":"2026-01-01"}`, "budget", "save-entry", "-")
+	c.must(`{"effectiveAt":"2026-01-01","payload":{"id":"alex","kind":"person","displayName":"Alex"}}`, "--json", "ops", "save-household-entity")
+	c.must(`{"effectiveAt":"2026-01-01","payload":{"id":"jordan","kind":"person","displayName":"Jordan"}}`, "--json", "ops", "save-household-entity")
+	c.must(`{"effectiveAt":"2026-01-01","payload":{"id":"term-port","kind":"term_life","carrier":"TermCo","policyNumber":"TL-001","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"0.00"},"renewalDate":"2027-01-01","termEndDate":"2028-06-15","beneficiaries":{"primary":[{"entityId":"jordan","bps":10000}]}}}`, "--json", "ops", "save-insurance-policy")
+
+	htmlOut := c.must("", "review", "--html", "-as-of", "2026-06-15")
+	for _, want := range []string{
+		reviewHTMLStrictCSP,
+		`Live 12-Domain Opportunity Brief`,
+		`data-priority-tier="liquidity_risk"`,
+		`data-priority-tier="risk_protection"`,
+		`<strong>Risk Protection</strong>`,
+		`data-section="household_risk" data-status="ready"`,
+		`<strong>Household Risk</strong>`,
+		`planfi --json ops assess-household-risk`,
+	} {
+		if !strings.Contains(htmlOut, want) {
+			t.Fatalf("household_risk review --html missing %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(htmlOut), "<script") || strings.Contains(htmlOut, "http://") || strings.Contains(htmlOut, "https://") {
+		t.Fatalf("household_risk review --html violated zero-script / zero-external-URL security posture")
 	}
 }

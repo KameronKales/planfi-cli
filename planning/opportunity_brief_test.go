@@ -62,6 +62,7 @@ func assertBriefCanonicalSectionsAndNoNulls(t *testing.T, res planning.Opportuni
 		"education_529",
 		"hsa_strategy",
 		"healthcare_bridge",
+		"household_risk",
 	}
 	if len(res.Sections) != len(wantOrder) {
 		t.Fatalf("expected %d sections, got %d", len(wantOrder), len(res.Sections))
@@ -3348,6 +3349,45 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// 12. Household risk (DB-native activation via saved entity, annual non-June income/expense, and active umbrella policy)
+		for _, e := range []planning.Entry{
+			{ID: "annual-salary", Name: "Annual Salary", Kind: planning.Income, Frequency: planning.Annual, StartDate: "2026-01-15", Amount: usd(t, "120000.00")},
+			{ID: "umbrella-prem", Name: "Umbrella Premium", Kind: planning.Expense, Frequency: planning.Annual, StartDate: "2026-01-15", Amount: usd(t, "300.00")},
+		} {
+			if _, err := h.SaveEntry(ctx, e, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-01-01",
+			Payload: planning.HouseholdEntity{
+				ID:          "alex",
+				Kind:        planning.HouseholdEntityPerson,
+				DisplayName: "Alex",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+			EffectiveAt: "2026-01-15",
+			Payload: planning.InsurancePolicy{
+				ID:                "umb-1",
+				Kind:              planning.InsurancePolicyUmbrella,
+				Carrier:           "Example Mutual",
+				PolicyNumber:      "UMB-2026-001",
+				EmployerSponsored: false,
+				InsuredEntityID:   "alex",
+				OwnerEntityID:     "alex",
+				LinkedExpenseID:   "umbrella-prem",
+				CoverageAmount:    usd(t, "1000000.00"),
+				Deductible:        usd(t, "0.00"),
+				AnnualPremium:     usd(t, "300.00"),
+				RenewalDate:       "2027-01-15",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
 		stateBefore, err := h.StateSummary(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -3368,14 +3408,14 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 		raw1, _ := json.Marshal(res1)
 		raw2, _ := json.Marshal(res2)
 		if string(raw1) != string(raw2) {
-			t.Fatalf("11-domain brief is non-deterministic")
+			t.Fatalf("12-domain brief is non-deterministic")
 		}
 
-		// Verify all 11/11 domains hydrated (zero not_configured diagnostics anywhere).
+		// Verify all 12/12 domains hydrated (zero not_configured diagnostics anywhere).
 		for _, sec := range res1.Sections {
 			for _, d := range sec.Diagnostics {
 				if d.Code == "not_configured" {
-					t.Fatalf("section %q unexpectedly reported not_configured in full 11-domain household: %+v", sec.Section, sec)
+					t.Fatalf("section %q unexpectedly reported not_configured in full 12-domain household: %+v", sec.Section, sec)
 				}
 			}
 		}
@@ -3392,6 +3432,7 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			"education_529":       "not_applicable", // account_under_15_years
 			"hsa_strategy":        "ready",
 			"healthcare_bridge":   "ready",
+			"household_risk":      "ready",
 		}
 		for name, wantStatus := range wantStatuses {
 			if sec := findBriefSection(t, res1, name); sec.Status != wantStatus {
@@ -3404,7 +3445,471 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(stateBefore, stateAfter) {
-			t.Fatalf("11-domain OpportunityBrief mutated household state")
+			t.Fatalf("12-domain OpportunityBrief mutated household state")
+		}
+	})
+}
+
+func TestOpportunityBriefHouseholdRiskCaseR6(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+		const asOf = "2026-06-15"
+
+		// Set up baseline household records (R-1..R-4) WITHOUT any insurance policies first
+		// to verify Case R-6(a) zero-policy backward compatibility.
+		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "29999.99"), ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []planning.Entry{
+			{ID: "salary", Name: "Salary", Kind: planning.Income, Frequency: planning.Monthly, StartDate: "2026-01-01", Amount: usd(t, "15000.00")},
+			{ID: "housing", Name: "Housing", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-01", Category: "housing", Amount: usd(t, "3000.00")},
+			{ID: "groceries", Name: "Groceries", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-01", Category: "groceries", Amount: usd(t, "800.00")},
+			{ID: "term-prem", Name: "Term Life Premium", Kind: planning.Expense, Frequency: planning.Annual, StartDate: "2026-01-15", Category: "insurance", Amount: usd(t, "2400.00")},
+			{ID: "dining", Name: "Dining", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-01", Category: "dining", Amount: usd(t, "600.00")},
+			{ID: "travel", Name: "Travel", Kind: planning.Expense, Frequency: planning.Quarterly, StartDate: "2026-01-15", Category: "travel", Amount: usd(t, "1200.00")},
+		} {
+			if _, err := h.SaveEntry(ctx, e, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Brokerage holdings + unsettled equity grants (Case R-3).
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "taxable-main", Name: "Taxable Brokerage", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "brokerage", AsOf: asOf, Balance: planning.KnownBalance(usd(t, "800000.00")),
+				Holdings: []planning.InvestmentHolding{
+					{Name: "ACME Corp", Symbol: "ACME", AssetClass: "us_equity", Value: usd(t, "100000.00")},
+					{Name: "Total Stock ETF", Symbol: "VTI", AssetClass: "us_equity", Value: usd(t, "700000.00")},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+			Symbol: "ACME", Price: mustUnitPrice(t, "150.00"), AsOf: time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC), Source: "test",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+			Grant: planning.EquityGrant{
+				ID: "acme-rsu", Kind: "rsu", Symbol: "ACME", Owner: "Alex", Employer: "Acme Corp",
+				GrantDate: "2024-06-01", TotalShares: mustShareQty(t, "2000"),
+				VestingSchedule: []planning.EquityVestTranche{
+					{ID: "tr-1", VestDate: "2025-06-01", Shares: mustShareQty(t, "1000")},
+					{ID: "tr-2", VestDate: "2027-06-01", Shares: mustShareQty(t, "1000")},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		strike80 := mustUnitPrice(t, "80.00")
+		if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+			Grant: planning.EquityGrant{
+				ID: "acme-iso", Kind: "iso", Symbol: "ACME", Owner: "Alex", Employer: "Acme Corp",
+				GrantDate: "2024-06-01", TotalShares: mustShareQty(t, "1000"),
+				StrikePrice: &strike80, ExpirationDate: "2034-06-01",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		strike250 := mustUnitPrice(t, "250.00")
+		if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+			Grant: planning.EquityGrant{
+				ID: "acme-iso-uw", Kind: "iso", Symbol: "ACME", Owner: "Alex", Employer: "Acme Corp",
+				GrantDate: "2024-06-01", TotalShares: mustShareQty(t, "500"),
+				StrikePrice: &strike250, ExpirationDate: "2034-06-01",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// OtherAsset + RealEstateProperty + Mortgage (Case R-1).
+		otherVal := usd(t, "100000.00")
+		if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+			EffectiveAt: "2026-01-01",
+			Payload: planning.OtherAsset{
+				ID: "treasury-i-bonds", Kind: planning.OtherAssetNote, Name: "I-Bonds",
+				ValuationUSD: &otherVal, ValuedAsOf: "2026-06-01",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+			Property: planning.RealEstateProperty{
+				ID: "main-home", Name: "Main Home", Kind: "primary_residence", Owner: "Alex",
+				PurchaseDate: "2022-01-15", PurchasePrice: usd(t, "450000.00"),
+				PrimaryResidenceStartDate: "2022-01-15", PrimaryResidenceEndDate: "2052-01-15",
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "main-mtg", Date: "2022-01-15", Principal: usd(t, "400000.00"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Case R-6(a): 0 policies and HouseholdRisk == nil -> sections[11] is household_risk
+		// with status=insufficient_input, opportunityCount=0, diagnostic code=not_configured,
+		// and zero household_risk opportunities.
+		briefBefore, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, briefBefore)
+		secZero := briefBefore.Sections[11]
+		if secZero.Section != "household_risk" || secZero.Status != "insufficient_input" ||
+			secZero.OpportunityCount != 0 || secZero.HeadlineMetric != nil ||
+			secZero.DetailOp != "assess-household-risk" ||
+			len(secZero.Diagnostics) != 1 || secZero.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("Case R-6(a) zero-policy household_risk = %+v, want insufficient_input/not_configured", secZero)
+		}
+		for _, opp := range briefBefore.Opportunities {
+			if opp.Section == "household_risk" {
+				t.Fatalf("Case R-6(a) unexpectedly emitted household_risk item: %+v", opp)
+			}
+		}
+
+		// Save C1 entities and R-1..R-4 policies.
+		for _, ent := range []planning.HouseholdEntity{
+			{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex"},
+			{ID: "jordan", Kind: planning.HouseholdEntityPerson, DisplayName: "Jordan"},
+		} {
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				EffectiveAt: "2026-01-01",
+				Payload:     ent,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Expired-only policy with HouseholdRisk == nil must still keep household_risk not_configured.
+		if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+			EffectiveAt: "2025-01-01",
+			Payload: planning.InsurancePolicy{
+				ID: "term-exp", Kind: planning.InsurancePolicyTermLife, Carrier: "Legacy Life",
+				PolicyNumber: "TL-EXP-001", EmployerSponsored: false,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "500000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "400.00"),
+				RenewalDate: "2026-01-01", TermEndDate: "2026-06-14",
+				Beneficiaries: &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		briefExpiredOnly, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := briefExpiredOnly.Sections[11]; s.Status != "insufficient_input" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("expired-only household_risk = %+v, want not_configured", s)
+		}
+
+		// Save active policies (umb-1, term-port, term-emp, ltd-emp).
+		for _, pol := range []planning.InsurancePolicy{
+			{
+				ID: "umb-1", Kind: planning.InsurancePolicyUmbrella, Carrier: "Shield Mutual",
+				PolicyNumber: "UMB-001", EmployerSponsored: false,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "1000000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "0.00"),
+				RenewalDate: "2027-01-01",
+			},
+			{
+				ID: "term-port", Kind: planning.InsurancePolicyTermLife, Carrier: "TermCo",
+				PolicyNumber: "TL-PORT-001", EmployerSponsored: false,
+				InsuredEntityID: "alex", OwnerEntityID: "alex", LinkedExpenseID: "term-prem",
+				CoverageAmount: usd(t, "1000000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "2400.00"),
+				RenewalDate: "2027-01-15", TermEndDate: "2028-06-15",
+				Beneficiaries: &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}}},
+			},
+			{
+				ID: "term-emp", Kind: planning.InsurancePolicyTermLife, Carrier: "Employer Group",
+				PolicyNumber: "TL-EMP-001", EmployerSponsored: true,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "800000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "0.00"),
+				RenewalDate: "2027-01-01", TermEndDate: "2035-12-31",
+				Beneficiaries: &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}}},
+			},
+			{
+				ID: "ltd-emp", Kind: planning.InsurancePolicyDisability, Carrier: "Employer Group",
+				PolicyNumber: "LTD-EMP-001", EmployerSponsored: true,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "96000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "0.00"),
+				RenewalDate: "2027-01-01",
+			},
+		} {
+			if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				EffectiveAt: "2026-01-01",
+				Payload:     pol,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Case R-6(b) part 1: pure DB-native activation with HouseholdRisk == nil.
+		// main-home is unvalued -> umbrella incomplete -> section status=incomplete,
+		// while runway ($0.01), term-life expiry ($1M), portable life gap ($800k),
+		// and ACME/VTI concentration activate with exact-cent parity to AssessHouseholdRisk.
+		directDB, err := h.AssessHouseholdRisk(ctx, planning.AssessHouseholdRiskRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		briefDB, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, briefDB)
+		secDB := briefDB.Sections[11]
+		if secDB.Section != "household_risk" || secDB.Status != "incomplete" || secDB.DetailOp != "assess-household-risk" {
+			t.Fatalf("DB-native household_risk = %+v, want incomplete", secDB)
+		}
+		hasUnvaluedDiag := false
+		for _, d := range secDB.Diagnostics {
+			if d.Code == "missing_real_estate_valuation" {
+				hasUnvaluedDiag = true
+				break
+			}
+		}
+		if !hasUnvaluedDiag {
+			t.Fatalf("DB-native household_risk diagnostics missing missing_real_estate_valuation: %+v", secDB.Diagnostics)
+		}
+		if secDB.HeadlineMetric == nil || secDB.HeadlineMetric.Kind != "emergency_runway_shortfall" {
+			t.Fatalf("DB-native household_risk headlineMetric = %+v, want emergency_runway_shortfall", secDB.HeadlineMetric)
+		}
+		if got, ok := secDB.HeadlineMetric.Value.Value(); !ok || got != usd(t, "0.01") {
+			t.Fatalf("DB-native headlineMetric value = (%s, %v), want $0.01", got, ok)
+		}
+		directShortfall, _ := directDB.JobLossRunway.BaselineShortfallUSD.Value()
+		if directShortfall != usd(t, "0.01") {
+			t.Fatalf("AssessHouseholdRisk baseline shortfall = %s, want $0.01", directShortfall)
+		}
+
+		// Case R-6(b) part 2: full ready R-1..R-4 with realEstateMarketValues,
+		// excludeDiversifiedSymbols, discretionaryCategories, AND cashCalendar reserveFloor
+		// breach so we verify Rank 1 ordering (cash breach < emergency runway shortfall)
+		// and Rank 6 deterministic ordering.
+		riskInput := &planning.HouseholdRiskBriefInput{
+			RealEstateMarketValues:    map[string]planning.USD{"main-home": usd(t, "500000.00")},
+			ExcludeDiversifiedSymbols: []string{"VTI"},
+			DiscretionaryCategories:   []string{"dining", "travel"},
+		}
+		directFull, err := h.AssessHouseholdRisk(ctx, planning.AssessHouseholdRiskRequest{
+			AsOf:                      asOf,
+			RealEstateMarketValues:    riskInput.RealEstateMarketValues,
+			ExcludeDiversifiedSymbols: riskInput.ExcludeDiversifiedSymbols,
+			DiscretionaryCategories:   riskInput.DiscretionaryCategories,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !directFull.Complete {
+			t.Fatalf("expected directFull.Complete == true, got diags=%+v", directFull.Diagnostics)
+		}
+
+		floor := usd(t, "42000.00")
+		briefFull, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:          asOf,
+			CashCalendar:  &planning.CashCalendarBriefOptions{ReserveFloor: &floor},
+			HouseholdRisk: riskInput,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, briefFull)
+		secFull := briefFull.Sections[11]
+		if secFull.Status != "ready" || secFull.OpportunityCount != 5 {
+			t.Fatalf("full ready household_risk = %+v, want ready with 5 items", secFull)
+		}
+		if secFull.HeadlineMetric == nil || secFull.HeadlineMetric.Kind != "emergency_runway_shortfall" {
+			t.Fatalf("full headlineMetric = %+v, want emergency_runway_shortfall", secFull.HeadlineMetric)
+		}
+		if got, ok := secFull.HeadlineMetric.Value.Value(); !ok || got != usd(t, "0.01") {
+			t.Fatalf("full headlineMetric value = (%s, %v), want $0.01", got, ok)
+		}
+
+		// Verify Rank 1 ordering: cash_calendar reserve breach precedes risk_emergency_runway_shortfall.
+		var rank1IDs []string
+		var rank6Items []planning.OpportunityItem
+		for _, opp := range briefFull.Opportunities {
+			if opp.PriorityRank == 1 {
+				if opp.PriorityTier != "liquidity_risk" {
+					t.Fatalf("rank 1 item has tier %q, want liquidity_risk", opp.PriorityTier)
+				}
+				rank1IDs = append(rank1IDs, opp.ID)
+			}
+			if opp.PriorityRank == 6 {
+				if opp.PriorityTier != "risk_protection" {
+					t.Fatalf("rank 6 item has tier %q, want risk_protection", opp.PriorityTier)
+				}
+				rank6Items = append(rank6Items, opp)
+			}
+		}
+		if len(rank1IDs) < 2 || !strings.HasPrefix(rank1IDs[0], "cash_calendar:breach:") || rank1IDs[len(rank1IDs)-1] != "household_risk:emergency_runway_shortfall" {
+			t.Fatalf("Rank 1 ordering = %v, want cash_calendar breach before household_risk:emergency_runway_shortfall", rank1IDs)
+		}
+
+		// Verify Rank 6 exact ordering and exact-cent parity with AssessHouseholdRisk.
+		wantRank6IDs := []string{
+			"household_risk:term_life_expiring:term-port",
+			"household_risk:life_coverage_gap",
+			"household_risk:umbrella_liability_gap",
+			"household_risk:equity_concentration:ACME",
+		}
+		if len(rank6Items) != len(wantRank6IDs) {
+			t.Fatalf("Rank 6 items = %+v, want %v", rank6Items, wantRank6IDs)
+		}
+		for i, wantID := range wantRank6IDs {
+			if rank6Items[i].ID != wantID {
+				t.Fatalf("Rank 6[%d].ID = %q, want %q (all=%+v)", i, rank6Items[i].ID, wantID, rank6Items)
+			}
+		}
+		// Exact-cent parity assertions:
+		if got, ok := rank6Items[0].Metric.Value.Value(); !ok || got != usd(t, "1000000.00") || rank6Items[0].Date != "2028-06-15" {
+			t.Fatalf("term_life_expiring item = %+v, want $1,000,000.00 on 2028-06-15", rank6Items[0])
+		}
+		wantPortLifeGap, _ := directFull.LifeAndExpiry.PortableLifeCoverageGapUSD.Value()
+		if got, ok := rank6Items[1].Metric.Value.Value(); !ok || got != wantPortLifeGap || !slices.Contains(rank6Items[1].Caveats, "employer_dependent_life_coverage") {
+			t.Fatalf("life_coverage_gap item = %+v, want %s with employer_dependent_life_coverage caveat", rank6Items[1], wantPortLifeGap)
+		}
+		wantUmbGap, _ := directFull.Umbrella.RecommendedGapUSD.Value()
+		if got, ok := rank6Items[2].Metric.Value.Value(); !ok || got != wantUmbGap {
+			t.Fatalf("umbrella_liability_gap item = %+v, want %s", rank6Items[2], wantUmbGap)
+		}
+		if got, ok := rank6Items[3].Metric.Value.Value(); !ok || got != directFull.Concentration.Positions[1].CombinedValueUSD || got != usd(t, "320000.00") {
+			t.Fatalf("equity_concentration item = %+v, want ACME $320,000.00", rank6Items[3])
+		}
+
+		// Verify Rank 6 tie-breaking within term_life_expiring (earliest date -> descending coverage -> ascending id).
+		for _, extra := range []planning.InsurancePolicy{
+			{
+				ID: "term-earlier", Kind: planning.InsurancePolicyTermLife, Carrier: "EarlyCo",
+				PolicyNumber: "TL-EARLY-1", EmployerSponsored: false,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "250000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "0.00"),
+				RenewalDate: "2026-12-01", TermEndDate: "2027-01-15",
+				Beneficiaries: &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}}},
+			},
+			{
+				ID: "term-same-bigger", Kind: planning.InsurancePolicyTermLife, Carrier: "BigCo",
+				PolicyNumber: "TL-BIG-1", EmployerSponsored: false,
+				InsuredEntityID: "alex", OwnerEntityID: "alex",
+				CoverageAmount: usd(t, "1500000.00"), Deductible: usd(t, "0.00"), AnnualPremium: usd(t, "0.00"),
+				RenewalDate: "2027-01-15", TermEndDate: "2028-06-15",
+				Beneficiaries: &planning.PolicyBeneficiaries{Primary: []planning.PolicyBeneficiaryShare{{EntityID: "jordan", Bps: 10000}}},
+			},
+		} {
+			if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				EffectiveAt: "2026-01-01",
+				Payload:     extra,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Override liquid cash to $30,000.00 so runway shortfall clears -> headline falls through
+		// to term_life_expiring_coverage picking earliest expiring policy (term-earlier, $250k).
+		cash30k := usd(t, "30000.00")
+		briefTermHeadline, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: asOf,
+			HouseholdRisk: &planning.HouseholdRiskBriefInput{
+				RealEstateMarketValues:    map[string]planning.USD{"main-home": usd(t, "500000.00")},
+				ExcludeDiversifiedSymbols: []string{"VTI"},
+				LiquidCashOverrideUSD:     &cash30k,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := briefTermHeadline.Sections[11]; sec.HeadlineMetric == nil || sec.HeadlineMetric.Kind != "term_life_expiring_coverage" {
+			t.Fatalf("headline without runway shortfall = %+v, want term_life_expiring_coverage", sec.HeadlineMetric)
+		} else if got, ok := sec.HeadlineMetric.Value.Value(); !ok || got != usd(t, "250000.00") {
+			t.Fatalf("headline term_life_expiring_coverage = (%s, %v), want $250,000.00 (earliest date)", got, ok)
+		}
+		var expiringOrder []string
+		for _, opp := range briefTermHeadline.Opportunities {
+			if opp.Kind == "risk_term_life_expiring" {
+				expiringOrder = append(expiringOrder, opp.ID)
+			}
+		}
+		wantExpiring := []string{
+			"household_risk:term_life_expiring:term-earlier",
+			"household_risk:term_life_expiring:term-same-bigger",
+			"household_risk:term_life_expiring:term-port",
+		}
+		if !slices.Equal(expiringOrder, wantExpiring) {
+			t.Fatalf("expiring term-life ordering = %v, want %v", expiringOrder, wantExpiring)
+		}
+
+		// Verify remaining headline precedence rungs + ready zero-gap $0.00 + incomplete unknown Balance{}.
+		// Set warning months to 1 so no term policy is expiring soon -> next rung is umbrella_liability_gap
+		// (since portable life coverage is now $2.75M >= $1.8M target, life gap is $0).
+		warn1 := 1
+		briefUmbHeadline, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: asOf,
+			HouseholdRisk: &planning.HouseholdRiskBriefInput{
+				RealEstateMarketValues:    map[string]planning.USD{"main-home": usd(t, "500000.00")},
+				ExcludeDiversifiedSymbols: []string{"VTI"},
+				LiquidCashOverrideUSD:     &cash30k,
+				TermExpiryWarningMonths:   &warn1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := briefUmbHeadline.Sections[11]; sec.HeadlineMetric == nil || sec.HeadlineMetric.Kind != "umbrella_liability_gap" {
+			t.Fatalf("headline at umbrella rung = %+v, want umbrella_liability_gap", sec.HeadlineMetric)
+		}
+
+		// Zero-gap ready -> KnownBalance($0.00); zero-gap incomplete -> unknown Balance{}.
+		nw500k := usd(t, "500000.00")
+		briefZeroGapReady, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: asOf,
+			HouseholdRisk: &planning.HouseholdRiskBriefInput{
+				NetWorthOverrideUSD:        &nw500k,
+				ExcludeDiversifiedSymbols:  []string{"VTI", "ACME"},
+				EmployerEquityThresholdBps: func() *int { v := 10000; return &v }(),
+				LiquidCashOverrideUSD:      &cash30k,
+				TermExpiryWarningMonths:    &warn1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := briefZeroGapReady.Sections[11]; sec.Status != "ready" || sec.OpportunityCount != 0 || sec.HeadlineMetric == nil {
+			t.Fatalf("zero-gap ready household_risk = %+v, want ready with 0 items and $0.00 headline", sec)
+		} else if got, ok := sec.HeadlineMetric.Value.Value(); !ok || got.Cents() != 0 {
+			t.Fatalf("zero-gap ready headline value = (%s, %v), want known $0.00", got, ok)
+		}
+
+		// Omit realEstateMarketValues while clearing all other gaps -> incomplete with unknown Balance{}.
+		briefZeroGapIncomplete, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: asOf,
+			HouseholdRisk: &planning.HouseholdRiskBriefInput{
+				ExcludeDiversifiedSymbols:  []string{"VTI", "ACME"},
+				EmployerEquityThresholdBps: func() *int { v := 10000; return &v }(),
+				LiquidCashOverrideUSD:      &cash30k,
+				TermExpiryWarningMonths:    &warn1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := briefZeroGapIncomplete.Sections[11]; sec.Status != "incomplete" || sec.OpportunityCount != 0 || sec.HeadlineMetric == nil {
+			t.Fatalf("zero-gap incomplete household_risk = %+v, want incomplete with 0 items and unknown headline", sec)
+		} else if _, ok := sec.HeadlineMetric.Value.Value(); ok {
+			t.Fatalf("zero-gap incomplete headline must be unknown Balance{}, got %+v", sec.HeadlineMetric)
+		}
+
+		// Verify strict JSON validation on HouseholdRiskBriefInput.
+		for _, rawReq := range []string{
+			`{"asOf":"2026-06-15","householdRisk":{"unknownField":1}}`,
+			`{"asOf":"2026-06-15","householdRisk":{"targetRunwayMonths":0}}`,
+			`{"asOf":"2026-06-15","householdRisk":{"annualHouseholdIncomeUsd":{"currency":"USD","amount":"100000.00"},"insuredAnnualIncomes":{"alex":{"currency":"USD","amount":"100000.00"}}}}`,
+		} {
+			var decoded planning.OpportunityBriefRequest
+			if err := json.Unmarshal([]byte(rawReq), &decoded); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("json.Unmarshal(%s) err = %v, want ErrInvalidInput", rawReq, err)
+			}
 		}
 	})
 }

@@ -566,8 +566,8 @@ func TestFamilyCentralBrainEndToEndCrossStoreAndSurfaces(t *testing.T) {
 			if !bytes.Equal(goBriefJSON, cliBriefJSON) {
 				t.Fatalf("Go API vs CLI JSON opportunity brief mismatch:\nGo:  %s\nCLI: %s", goBriefJSON, cliBriefJSON)
 			}
-			if len(goBrief.Sections) != 11 {
-				t.Fatalf("expected 11 canonical sections, got %d", len(goBrief.Sections))
+			if len(goBrief.Sections) != 12 {
+				t.Fatalf("expected 12 canonical sections, got %d", len(goBrief.Sections))
 			}
 
 			// Verify every domain's expected auto-hydration status and key numerical invariants.
@@ -583,6 +583,7 @@ func TestFamilyCentralBrainEndToEndCrossStoreAndSurfaces(t *testing.T) {
 				"education_529":       "not_applicable",
 				"hsa_strategy":        "ready",
 				"healthcare_bridge":   "ready",
+				"household_risk":      "insufficient_input",
 			}
 			for secName, wantStatus := range wantStatuses {
 				sec := findSectionByName(t, goBrief, secName)
@@ -690,6 +691,7 @@ func TestFamilyCentralBrainEndToEndCrossStoreAndSurfaces(t *testing.T) {
 				`<details class="completeness" id="domain-completeness">`,
 				`data-section="cash_calendar"`,
 				`data-section="healthcare_bridge"`,
+				`data-section="household_risk"`,
 			} {
 				if !strings.Contains(htmlDigest, want) {
 					t.Fatalf("HTML digest missing %q", want)

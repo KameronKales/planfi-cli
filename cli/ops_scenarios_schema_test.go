@@ -81,8 +81,8 @@ func runScenariosOperationContracts(h *contractHarness) {
 	}
 
 	briefRes := h.run("household-opportunity-brief", h.examples["household-opportunity-brief"]).(object)
-	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 11 {
-		t.Fatalf("expected 11 opportunity brief sections, got %+v", briefRes)
+	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 12 {
+		t.Fatalf("expected 12 opportunity brief sections, got %+v", briefRes)
 	}
 	h.run("household-opportunity-brief", object{
 		"asOf": "2026-06-15",
@@ -152,9 +152,21 @@ func runScenariosOperationContracts(h *contractHarness) {
 				"annualOtherSpending": object{"currency": "USD", "amount": "0.00"},
 			},
 		},
+		"householdRisk": object{
+			"netWorthOverrideUsd":      object{"currency": "USD", "amount": "1500000.00"},
+			"annualHouseholdIncomeUsd": object{"currency": "USD", "amount": "180000.00"},
+			"liquidCashOverrideUsd":    object{"currency": "USD", "amount": "20000.00"},
+			"baselineMonthlySpendUsd":  object{"currency": "USD", "amount": "5000.00"},
+		},
 	})
 	if err := h.validateRequest("household-opportunity-brief", object{"asOf": "2026-06-15", "extra": true}); err == nil {
 		t.Fatal("schema accepted unknown field in household-opportunity-brief request")
+	}
+	if err := h.validateRequest("household-opportunity-brief", object{"asOf": "2026-06-15", "householdRisk": object{"asOf": "2026-06-15"}}); err == nil {
+		t.Fatal("schema accepted asOf inside household-opportunity-brief householdRisk")
+	}
+	if err := h.validateRequest("household-opportunity-brief", object{"asOf": "2026-06-15", "householdRisk": object{"targetRunwayMonths": 0}}); err == nil {
+		t.Fatal("schema accepted out-of-range targetRunwayMonths in household-opportunity-brief householdRisk")
 	}
 	if err := h.validateRequest("household-opportunity-brief", object{"asOf": "2026-06-15", "scenario": "   "}); err == nil {
 		t.Fatal("schema accepted whitespace-only scenario in household-opportunity-brief request")

@@ -154,7 +154,7 @@ func registerMCPAdvisorTools(server *mcp.Server, opts mcpOptions) {
 
 	server.RegisterTool(mcp.Tool{
 		Name:        "planfi_opportunity_brief",
-		Description: "Run the read-only, single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides.",
+		Description: "Run the read-only, single-snapshot, DB-native 12-domain household opportunity brief with optional scenario selection and per-domain overrides.",
 		InputSchema: briefContract.Request,
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "PlanFi Opportunity Brief",
