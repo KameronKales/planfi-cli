@@ -3081,7 +3081,7 @@ func verifyUpgradeCorpusReceipts(t *testing.T, root string) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if len(keys) != 39 {
-		t.Fatalf("expected 39 logical collections in v0.1.0-schema12 verify manifest, got %d (%v)", len(keys), keys)
+	if len(keys) != 41 {
+		t.Fatalf("expected 41 logical collections in v0.1.0-schema12 verify manifest, got %d (%v)", len(keys), keys)
 	}
 }

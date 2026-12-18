@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add SQLite migration `017.sql` (`storage.Version = 17`) provisioning additive `STRICT` dual-table C4 `InsurancePolicy` collections (`insurance_policy` / `insurance_policy_revision`, logical collections `v1/insurancepolicy` / `v1/insurancepolicyrev`) with full parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` (preserving pre-v17 legacy snapshot import compatibility), `VerifyReader` / `verify-household` (catching orphan revisions, bad `%020d` keys, tombstone/current divergence, unsupported future `schemaVersion`, and malformed `InsurancePolicy/v1` payloads including explicit `employerSponsored` bool, exact-cent USD, kind-specific `termEndDate`, and exact-`10000`-bps beneficiaries while accepting valid tombstones), `planning.HouseholdState` / `planning.HouseholdChanges` (additive `insurancePolicies` current-state-only domain digest without scanning `insurancepolicyrev`, plus legacy pre-C4 token resync), and `planning.AuditLog` (`insurance-policy` as the 13th canonical domain in `coveredDomains`, fail-closed on future `schemaVersion`, metadata-only) (slice of capability `#775`, `#856`).
+
+Calculation impact: None. Migration `017.sql` is strictly additive with zero existing table alterations, zero historical row rewrites, and exact 0-cent replay delta across all frozen upgrade-corpus databases; all existing decision conformance cases, negative controls, and peer benchmarks remain unchanged (only the deterministic `audit-log` `coveredDomains` registry list adds `insurance-policy`).

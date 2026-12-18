@@ -156,6 +156,9 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	if since.HouseholdEntities != now.HouseholdEntities {
 		changed = append(changed, "householdEntities")
 	}
+	if since.InsurancePolicies != now.InsurancePolicies {
+		changed = append(changed, "insurancePolicies")
+	}
 	if since.Loans != now.Loans {
 		changed = append(changed, "loans")
 	}

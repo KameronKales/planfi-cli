@@ -18,6 +18,10 @@ const (
 	// for InsurancePolicy payloads.
 	InsurancePolicySchemaVersion = 1
 
+	insurancePolicyCollection         = "insurancepolicy"
+	insurancePolicyCurrentCollection  = "v1/insurancepolicy"
+	insurancePolicyRevisionCollection = "v1/insurancepolicyrev"
+
 	// InsurancePolicyMaxCoverageCents is the inclusive upper bound ($1,000,000,000.00)
 	// for exact-cent USD coverageAmount on InsurancePolicy.
 	InsurancePolicyMaxCoverageCents int64 = 100_000_000_000

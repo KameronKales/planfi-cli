@@ -72,7 +72,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -123,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,13 +723,13 @@ func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
 		}
 	}
 
-	// Verify post-upgrade storage.Verify succeeds with 0 issues and exact 39-collection counts.
+	// Verify post-upgrade storage.Verify succeeds with 0 issues and exact 41-collection counts.
 	receipt, err := Verify(ctx, path)
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if receipt.SchemaVersion != Version || len(receipt.Records) != 39 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 39 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
+	if receipt.SchemaVersion != Version || len(receipt.Records) != 41 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 41 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
 	}
 	for col, want := range map[string]int64{
 		"quote_observation":             2,
@@ -1271,9 +1271,9 @@ func TestUpgradeV13ToV14OwnershipTablesAndConstraints(t *testing.T) {
 		db.Close()
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 39 {
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 41 {
 		db.Close()
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 39 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 41 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"household_entity", "household_entity_revision",
@@ -1691,8 +1691,8 @@ func TestMigration15C2DocumentRefAndAdvisorContactTablesAndConstraints(t *testin
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 39 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 39 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 41 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 41 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"document_ref", "document_ref_revision",
@@ -2017,8 +2017,8 @@ func TestMigration16C3OtherAssetTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 39 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 39 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 41 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 41 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"other_asset", "other_asset_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2211,6 +2211,287 @@ func TestVerifyReaderC3OtherAssetIntegrity(t *testing.T) {
 		for _, want := range required {
 			if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
 				t.Fatalf("missing expected C3 issue %+v\nall got issues: %+v", want, got)
+			}
+		}
+	})
+}
+
+func TestMigration17C4InsurancePolicyTablesAndConstraints(t *testing.T) {
+	if !sqliteEnabled {
+		t.Skip("SQLite disabled")
+	}
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "pre-v17.sqlite")
+
+	// Build a clean schema v16 database containing budget, C1, C2, and C3 rows.
+	rawDB, err := connect(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 16; i++ {
+		if _, err := rawDB.ExecContext(ctx, migrations[i]); err != nil {
+			rawDB.Close()
+			t.Fatalf("apply migration %d: %v", i+1, err)
+		}
+	}
+	const sha1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if _, err := rawDB.ExecContext(ctx, fmt.Sprintf(`
+		INSERT INTO plan(id, revision, payload) VALUES('@cash', 'r1', '{"cash_cents":1007,"as_of":"2026-05-01"}');
+		INSERT INTO household_entity(id, revision, envelope_json) VALUES('ren', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"ren","kind":"person","displayName":"Ren"}}');
+		INSERT INTO household_entity_revision(id, revision_key, revision, envelope_json) VALUES('ren', '00000000000000000001', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"ren","kind":"person","displayName":"Ren"}}');
+		INSERT INTO document_ref(id, revision, envelope_json) VALUES('deed-a', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"deed-a","kind":"deed","title":"Home Deed","uri":"file:///demo/home.pdf","sha256":"%s","effectiveDate":"2026-05-01","linkedRefs":[]}}');
+		INSERT INTO document_ref_revision(id, revision_key, revision, envelope_json) VALUES('deed-a', '00000000000000000001', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"deed-a","kind":"deed","title":"Home Deed","uri":"file:///demo/home.pdf","sha256":"%s","effectiveDate":"2026-05-01","linkedRefs":[]}}');
+		INSERT INTO other_asset(id, revision, envelope_json) VALUES('cedar-llc', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC"}}');
+		INSERT INTO other_asset_revision(id, revision_key, revision, envelope_json) VALUES('cedar-llc', '00000000000000000001', 1, '{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"cedar-llc","kind":"private_business","name":"Cedar Holdings LLC"}}');
+		PRAGMA application_id=%d;
+		PRAGMA user_version=16;
+	`, sha1, sha1, applicationID)); err != nil {
+		rawDB.Close()
+		t.Fatal(err)
+	}
+	if err := rawDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read-only pre-upgrade inspection reports v16 and 39 collections without mutating file.
+	preVerify, err := Verify(ctx, path)
+	if err != nil {
+		t.Fatalf("pre-upgrade Verify: %v", err)
+	}
+	if preVerify.SchemaVersion != 16 || len(preVerify.Records) != 39 {
+		t.Fatalf("pre-upgrade Verify = (v%d, %d cols), want (v16, 39 cols)", preVerify.SchemaVersion, len(preVerify.Records))
+	}
+
+	// Open upgrades cleanly to storage.Version (17) with empty insurance_policy tables and preserves prior rows.
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open v16->v%d: %v", Version, err)
+	}
+	defer db.Close()
+	var ver int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != Version {
+		t.Fatalf("upgraded user_version = (%d, %v), want %d", ver, err, Version)
+	}
+
+	postVerify, err := Verify(ctx, path)
+	if err != nil {
+		t.Fatalf("post-upgrade Verify: %v", err)
+	}
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 41 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 41 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	}
+	for _, col := range []string{"insurance_policy", "insurance_policy_revision"} {
+		if postVerify.Records[col] != 0 {
+			t.Fatalf("initial %s count = %d, want 0", col, postVerify.Records[col])
+		}
+	}
+	if postVerify.Records["plan"] != 1 || postVerify.Records["household_entity"] != 1 || postVerify.Records["document_ref"] != 1 || postVerify.Records["other_asset"] != 1 {
+		t.Fatalf("upgrade altered pre-v17 counts: %+v", postVerify.Records)
+	}
+
+	// Verify STRICT, CHECK (revision > 0), CHECK (json_valid(envelope_json)), and no ON DELETE CASCADE.
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy(id, revision, envelope_json) VALUES('bad', 0, '{}')`); err == nil {
+		t.Fatal("insurance_policy accepted revision=0")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy(id, revision, envelope_json) VALUES('bad', 1, 'not-json')`); err == nil {
+		t.Fatal("insurance_policy accepted invalid JSON")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy(id, revision, envelope_json) VALUES('bad', 'bad-int', '{}')`); err == nil {
+		t.Fatal("insurance_policy violated STRICT integer check")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy_revision(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000000', 0, '{}')`); err == nil {
+		t.Fatal("insurance_policy_revision accepted revision=0")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy_revision(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 1, 'not-json')`); err == nil {
+		t.Fatal("insurance_policy_revision accepted invalid JSON")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy_revision(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 'bad-int', '{}')`); err == nil {
+		t.Fatal("insurance_policy_revision violated STRICT integer check")
+	}
+
+	// DELETE on current row must preserve revision history (no ON DELETE CASCADE).
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy(id, revision, envelope_json) VALUES('keep-hist', 1, '{}')`); err != nil {
+		t.Fatalf("insert insurance_policy: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO insurance_policy_revision(id, revision_key, revision, envelope_json) VALUES('keep-hist', '00000000000000000001', 1, '{}')`); err != nil {
+		t.Fatalf("insert insurance_policy_revision: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM insurance_policy WHERE id='keep-hist'`); err != nil {
+		t.Fatalf("delete insurance_policy: %v", err)
+	}
+	var remaining int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM insurance_policy_revision WHERE id='keep-hist'`).Scan(&remaining); err != nil || remaining != 1 {
+		t.Fatalf("deleting insurance_policy cascaded to insurance_policy_revision: remaining=%d err=%v", remaining, err)
+	}
+}
+
+func TestVerifyReaderC4InsurancePolicyIntegrity(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+
+	t.Run("accepts active, superseded, employerSponsored true/false, zero-deductible, and tombstoned InsurancePolicy records", func(t *testing.T) {
+		mem := memory.New()
+		defer mem.Close()
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			// Active term_life superseded from rev 1 to rev 2 with primary + contingent beneficiaries totaling 10000 bps.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 1, "2026-06-01", t1,
+				`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","linkedExpenseId":"exp-life","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"casey","bps":4000},{"entityId":"jordan","bps":6000}],"contingent":[{"entityId":"trust-family","bps":10000}]},"documentRefIds":["doc-dec-1"]}`); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-term-1", 2, "2026-06-02", t2,
+				`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"trust-family","linkedExpenseId":"exp-life","coverageAmount":{"currency":"USD","amount":"1250000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1625.50"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01","beneficiaries":{"primary":[{"entityId":"casey","bps":4000},{"entityId":"jordan","bps":6000}]},"documentRefIds":["doc-dec-1","doc-dec-2"]}`); err != nil {
+				return err
+			}
+			// Active employer-sponsored group disability policy ($0.00 annualPremium and deductible).
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-group-ltd", 1, "2026-06-01", t1,
+				`{"id":"pol-group-ltd","kind":"disability","carrier":"Synthetic Group Benefits","policyNumber":"GRP-LTD-88","employerSponsored":true,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"180000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"0.00"},"renewalDate":"2027-01-01"}`); err != nil {
+				return err
+			}
+			// Active perm_life (no termEndDate) and home policy linked to property:primary-home.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-perm-1", 1, "2026-06-01", t1,
+				`{"id":"pol-perm-1","kind":"perm_life","carrier":"Synthetic Whole Life","policyNumber":"WL-77","employerSponsored":false,"insuredEntityId":"jordan","ownerEntityId":"jordan","coverageAmount":{"currency":"USD","amount":"250000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"4200.00"},"renewalDate":"2026-12-01"}`); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-home-1", 1, "2026-06-01", t1,
+				`{"id":"pol-home-1","kind":"home","carrier":"Synthetic Property Mutual","policyNumber":"HO-300","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","linkedAssetRef":"property:primary-home","coverageAmount":{"currency":"USD","amount":"850000.00"},"deductible":{"currency":"USD","amount":"2500.00"},"annualPremium":{"currency":"USD","amount":"2150.75"},"renewalDate":"2026-09-15"}`); err != nil {
+				return err
+			}
+			// Archived (tombstoned) auto policy: current row deleted, 2 revision rows preserved.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "pol-old-auto", 1, "2026-06-01", t1,
+				`{"id":"pol-old-auto","kind":"auto","carrier":"Synthetic Auto Mutual","policyNumber":"AU-90","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"300000.00"},"deductible":{"currency":"USD","amount":"1000.00"},"annualPremium":{"currency":"USD","amount":"1400.00"},"renewalDate":"2026-08-01"}`); err != nil {
+				return err
+			}
+			return TombstoneDual(w, DualWriteRequest{
+				CurrentCollection:  "v1/insurancepolicy",
+				RevisionCollection: "v1/insurancepolicyrev",
+				EntityParts:        []string{"pol-old-auto"},
+				SchemaVersion:      1,
+				Revision:           2,
+				EffectiveAt:        "2026-06-02",
+				RecordedAt:         t2,
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := mem.View(ctx, func(r household.Reader) error {
+			counts, issues, err := VerifyReader(r, Version)
+			if err != nil {
+				return err
+			}
+			if len(issues) != 0 {
+				t.Fatalf("unexpected issues on valid C4 store: %+v", issues)
+			}
+			if counts["insurance_policy"] != 4 || counts["insurance_policy_revision"] != 7 {
+				t.Fatalf("unexpected C4 counts: %+v", counts)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("detects orphan revisions, bad keys, tombstone divergence, future schemaVersion, and malformed InsurancePolicy payloads", func(t *testing.T) {
+		mem := memory.New()
+		defer mem.Close()
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			validHomePayload := `{"id":"orphan-pol","kind":"home","carrier":"Carrier","policyNumber":"P-1","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"500000.00"},"deductible":{"currency":"USD","amount":"1000.00"},"annualPremium":{"currency":"USD","amount":"1200.00"},"renewalDate":"2026-10-01"}`
+			// 1. Orphan revision without current row.
+			orphanEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":` + validHomePayload + `}`
+			if err := w.Put(K("insurancepolicyrev", "orphan-pol", FormatRevisionKey(1)), makeC1RowBytes(t, 1, orphanEnv)); err != nil {
+				return err
+			}
+
+			// 2. Corrupt non-%020d revision_key.
+			badKeyEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":{"id":"bad-key-pol","kind":"auto","carrier":"Carrier","policyNumber":"P-2","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"100000.00"},"deductible":{"currency":"USD","amount":"500.00"},"annualPremium":{"currency":"USD","amount":"900.00"},"renewalDate":"2026-10-01"}}`
+			if err := w.Put(K("insurancepolicyrev", "bad-key-pol", "not-20-digits"), makeC1RowBytes(t, 1, badKeyEnv)); err != nil {
+				return err
+			}
+
+			// 3. Tombstoned latest revision with leftover current row.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "zombie-pol", 1, "2026-06-01", t1,
+				`{"id":"zombie-pol","kind":"umbrella","carrier":"Carrier","policyNumber":"P-3","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"2000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"450.00"},"renewalDate":"2026-10-01"}`); err != nil {
+				return err
+			}
+			tombEnv := `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-06-02","recordedAt":"2026-06-02T12:00:00Z","payload":null}`
+			if err := w.Put(K("insurancepolicyrev", "zombie-pol", FormatRevisionKey(2)), makeC1RowBytes(t, 2, tombEnv)); err != nil {
+				return err
+			}
+
+			// 4. Divergent current vs revision envelope_json.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "div-pol", 1, "2026-06-01", t1,
+				`{"id":"div-pol","kind":"umbrella","carrier":"Carrier A","policyNumber":"P-4","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"300.00"},"renewalDate":"2026-10-01"}`); err != nil {
+				return err
+			}
+			tamperedEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":{"id":"div-pol","kind":"umbrella","carrier":"Carrier Tampered","policyNumber":"P-4","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"300.00"},"renewalDate":"2026-10-01"}}`
+			if err := w.Put(K("insurancepolicy", "div-pol"), makeC1RowBytes(t, 1, tamperedEnv)); err != nil {
+				return err
+			}
+
+			// 5. Unsupported future schemaVersion=2 on active current + revision rows.
+			futureEnv := `{"schemaVersion":2,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":{"id":"future-pol"}}`
+			if err := w.Put(K("insurancepolicy", "future-pol"), makeC1RowBytes(t, 1, futureEnv)); err != nil {
+				return err
+			}
+			if err := w.Put(K("insurancepolicyrev", "future-pol", FormatRevisionKey(1)), makeC1RowBytes(t, 1, futureEnv)); err != nil {
+				return err
+			}
+
+			// 6. Invalid term_life payload: missing employerSponsored, missing termEndDate, $0.00 coverageAmount, bad beneficiaries sum (9000 bps), unknown field, duplicate docRefIds.
+			if err := writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "bad-term", 1, "2026-06-01", t1,
+				`{"id":"bad-term","kind":"term_life","carrier":"Carrier","policyNumber":"P-5","insuredEntityId":"alex","ownerEntityId":"alex","linkedAssetRef":"policy:self","coverageAmount":{"currency":"USD","amount":"0.00"},"deductible":{"currency":"USD","amount":"-1.00"},"annualPremium":{"currency":"USD","amount":"100.00"},"renewalDate":"2026-10-01","beneficiaries":{"primary":[{"entityId":"jordan","bps":9000}]},"documentRefIds":["doc-1","doc-1"],"extraField":"nope"}`); err != nil {
+				return err
+			}
+
+			// 7. Invalid perm_life payload: termEndDate must be omitted for perm_life.
+			return writeC1Dual(t, w, "v1/insurancepolicy", "v1/insurancepolicyrev", "bad-perm", 1, "2026-06-01", t1,
+				`{"id":"bad-perm","kind":"perm_life","carrier":"Carrier","policyNumber":"P-6","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"500000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"5000.00"},"renewalDate":"2026-10-01","termEndDate":"2040-10-01"}`)
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var got []IntegrityIssue
+		if err := mem.View(ctx, func(r household.Reader) error {
+			var err error
+			_, got, err = VerifyReader(r, Version)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		hasIssue := func(collection, key, code, field, target, targetKey string) bool {
+			for _, g := range got {
+				if g.Collection == collection && formatTargetKey(g.Key) == key && g.Code == code && g.Field == field && g.Target == target && g.TargetKey == targetKey {
+					return true
+				}
+			}
+			return false
+		}
+		required := []struct {
+			collection, key, code, field, target, targetKey string
+		}{
+			{"insurance_policy_revision", "orphan-pol/00000000000000000001", "orphan_reference", "", "insurance_policy", "orphan-pol"},
+			{"insurance_policy_revision", "bad-key-pol/not-20-digits", "invalid_key", "", "", ""},
+			{"insurance_policy_revision", "zombie-pol/00000000000000000002", "tombstone_current_mismatch", "", "insurance_policy", "zombie-pol"},
+			{"insurance_policy", "div-pol", "invalid_json", "envelope_json", "insurance_policy_revision", "div-pol/00000000000000000001"},
+			{"insurance_policy", "future-pol", "invalid_json", "envelope_json", "", ""},
+			{"insurance_policy_revision", "future-pol/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "employerSponsored", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "linkedAssetRef", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "coverageAmount", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "deductible", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "termEndDate", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "beneficiaries.primary", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "documentRefIds[1]", "", ""},
+			{"insurance_policy", "bad-term", "invalid_json", "extraField", "", ""},
+			{"insurance_policy_revision", "bad-term/00000000000000000001", "invalid_json", "employerSponsored", "", ""},
+			{"insurance_policy", "bad-perm", "invalid_json", "termEndDate", "", ""},
+			{"insurance_policy_revision", "bad-perm/00000000000000000001", "invalid_json", "termEndDate", "", ""},
+		}
+		for _, want := range required {
+			if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
+				t.Fatalf("missing expected C4 issue %+v\nall got issues: %+v", want, got)
 			}
 		}
 	})

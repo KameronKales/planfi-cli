@@ -2,10 +2,10 @@
   "snapshotId": "legacy-pre-v1",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 0,
-  "expectedUpgradedSchemaVersion": 16,
+  "expectedUpgradedSchemaVersion": 17,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 16,
+    "schemaVersion": 17,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -27,6 +27,8 @@
       "hsa_receipt": 0,
       "hsa_receipt_revision": 0,
       "import_receipt": 0,
+      "insurance_policy": 0,
+      "insurance_policy_revision": 0,
       "investment_account": 0,
       "investment_flow": 0,
       "investment_valuation": 0,
