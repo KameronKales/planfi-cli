@@ -450,6 +450,7 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 			AsOf: "2026-06-15",
 			// Intentionally supply items out of tier order to confirm canonical grouping.
 			Opportunities: []planning.OpportunityItem{
+				{ID: "p1", Section: "household_risk", Kind: "risk_umbrella_liability_gap", PriorityTier: "risk_protection", PriorityRank: 6, Title: "Umbrella liability coverage gap", Summary: "Umbrella limit is $1,000,000.00 below recommended.", Metric: planning.OpportunityMetric{Kind: "umbrella_liability_gap", Value: planning.KnownBalance(planning.USDFromCents(100000000))}, DetailOp: "assess-household-risk"},
 				{ID: "d1", Section: "debt_payoff", PriorityTier: "debt_optimization", Title: "Avalanche savings", Summary: "Save interest.", Metric: planning.OpportunityMetric{Kind: "interest_savings", Value: planning.KnownBalance(planning.USDFromCents(45000))}, DetailOp: "compare-debt-payoff"},
 				{ID: "t1", Section: "tax_loss_harvesting", PriorityTier: "tax_optimization", Title: "Harvest VTI loss", Summary: "Realize $3,000 loss.", Metric: planning.OpportunityMetric{Kind: "harvestable_loss", Value: planning.KnownBalance(planning.USDFromCents(300000))}, DetailOp: "screen-tax-loss-harvesting"},
 				{ID: "v1", Section: "bill_variance", PriorityTier: "cash_flow_variance", Title: "Internet over budget", Summary: "+$15.07 over schedule.", Metric: planning.OpportunityMetric{Kind: "bill_variance", Value: planning.KnownBalance(planning.USDFromCents(1507))}, DetailOp: "bill-variance"},
@@ -468,6 +469,7 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 				{Section: "education_529", Status: "incomplete", DetailOp: "compare-529-funding"},
 				{Section: "hsa_strategy", Status: "unsupported", DetailOp: "compare-hsa-strategy"},
 				{Section: "healthcare_bridge", Status: "not_connected", DetailOp: "compare-healthcare-bridge"},
+				{Section: "household_risk", Status: "ready", OpportunityCount: 1, HeadlineMetric: &planning.OpportunityMetric{Kind: "umbrella_liability_gap", Value: planning.KnownBalance(planning.USDFromCents(100000000))}, DetailOp: "assess-household-risk"},
 			},
 		},
 	}
@@ -496,9 +498,12 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 		`Review the $1,200.00 spending shortfall in month 240`,
 		`Test reducing annual portfolio withdrawals by $3,000.00 to $57,000.00`,
 		`Review College Fund (partially funded). Shortfall of $8,000.00.`,
-		// Collapsible 11-section checklist
+		// Collapsible 12-section checklist
 		`<details class="completeness" id="domain-completeness">`,
-		`Domain Completeness Checklist (5 of 11 ready)`,
+		`Domain Completeness Checklist (6 of 12 ready)`,
+		`<strong>Household Risk</strong>`,
+		`<strong>Risk Protection</strong>`,
+		`planfi --json ops assess-household-risk`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("digest missing expected content %q", want)
@@ -519,6 +524,7 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 		`data-priority-tier="cash_flow_variance"`,
 		`data-priority-tier="tax_optimization"`,
 		`data-priority-tier="debt_optimization"`,
+		`data-priority-tier="risk_protection"`,
 	}
 	prevIdx := -1
 	for _, marker := range tiers {
@@ -532,11 +538,11 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 		prevIdx = idx
 	}
 
-	// Verify all 11 sections appear in the checklist.
+	// Verify all 12 sections appear in the checklist.
 	for _, sec := range []string{
 		"cash_calendar", "bill_variance", "tax_loss_harvesting", "roth_conversion",
 		"debt_payoff", "mortgage_refinance", "rmd_qcd", "social_security",
-		"education_529", "hsa_strategy", "healthcare_bridge",
+		"education_529", "hsa_strategy", "healthcare_bridge", "household_risk",
 	} {
 		if !strings.Contains(out, `data-section="`+sec+`"`) {
 			t.Fatalf("checklist missing domain section %q", sec)
@@ -567,7 +573,7 @@ func TestReviewHTMLArchivedAndNoBriefModes(t *testing.T) {
 			`id="archived-banner"`,
 			`Archived Snapshot View (-show 2024-10-31)`,
 			`Live monthly cash flow and 30-day reserve health queries are omitted`,
-			`Live 11-domain opportunity brief is omitted for archived review snapshots`,
+			`Live 12-domain opportunity brief is omitted for archived review snapshots`,
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("archived -show missing %q", want)

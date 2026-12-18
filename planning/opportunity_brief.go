@@ -3,6 +3,7 @@ package planning
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -29,6 +30,7 @@ type OpportunityBriefRequest struct {
 	Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
 	HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
 	HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
+	HouseholdRisk     *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
@@ -44,6 +46,7 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
 		HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
 		HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
+		HouseholdRisk     *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -67,6 +70,7 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		Education529:      wire.Education529,
 		HSAStrategy:       wire.HSAStrategy,
 		HealthcareBridge:  wire.HealthcareBridge,
+		HouseholdRisk:     wire.HouseholdRisk,
 	}
 	return nil
 }
@@ -246,6 +250,166 @@ func (i *RMDBriefInput) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// HouseholdRiskBriefInput configures optional overrides for the DB-native
+// household_risk section of OpportunityBrief, mirroring AssessHouseholdRiskRequest
+// minus AsOf (which is inherited from the top-level OpportunityBriefRequest.AsOf).
+type HouseholdRiskBriefInput struct {
+	RealEstateMarketValues     map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	NetWorthOverrideUSD        *USD                 `json:"netWorthOverrideUsd,omitempty"`
+	UmbrellaMinCoverageUSD     *USD                 `json:"umbrellaMinCoverageUsd,omitempty"`
+	UmbrellaStepUSD            *USD                 `json:"umbrellaStepUsd,omitempty"`
+	AnnualHouseholdIncomeUSD   *USD                 `json:"annualHouseholdIncomeUsd,omitempty"`
+	InsuredAnnualIncomes       map[string]USD       `json:"insuredAnnualIncomes,omitempty"`
+	IncomeReplacementMultiple  *int                 `json:"incomeReplacementMultiple,omitempty"`
+	TargetLifeCoverageUSD      *USD                 `json:"targetLifeCoverageUsd,omitempty"`
+	TermExpiryWarningMonths    *int                 `json:"termExpiryWarningMonths,omitempty"`
+	SymbolPrices               map[string]UnitPrice `json:"symbolPrices,omitempty"`
+	EmployerSymbols            []string             `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols  []string             `json:"excludeDiversifiedSymbols,omitempty"`
+	SingleStockThresholdBps    *int                 `json:"singleStockThresholdBps,omitempty"`
+	EmployerEquityThresholdBps *int                 `json:"employerEquityThresholdBps,omitempty"`
+	LiquidCashOverrideUSD      *USD                 `json:"liquidCashOverrideUsd,omitempty"`
+	BaselineMonthlySpendUSD    *USD                 `json:"baselineMonthlySpendUsd,omitempty"`
+	ReducedMonthlySpendUSD     *USD                 `json:"reducedMonthlySpendUsd,omitempty"`
+	DiscretionaryCategories    []string             `json:"discretionaryCategories,omitempty"`
+	DiscretionaryCutBps        *int                 `json:"discretionaryCutBps,omitempty"`
+	DiscretionaryReductionBps  *int                 `json:"discretionaryReductionBps,omitempty"`
+	TargetRunwayMonths         *int                 `json:"targetRunwayMonths,omitempty"`
+}
+
+func (i HouseholdRiskBriefInput) toAssessHouseholdRiskRequest(asOf string) AssessHouseholdRiskRequest {
+	return AssessHouseholdRiskRequest{
+		AsOf:                       asOf,
+		RealEstateMarketValues:     i.RealEstateMarketValues,
+		NetWorthOverrideUSD:        i.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:     i.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:            i.UmbrellaStepUSD,
+		AnnualHouseholdIncomeUSD:   i.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:       i.InsuredAnnualIncomes,
+		IncomeReplacementMultiple:  i.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:      i.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:    i.TermExpiryWarningMonths,
+		SymbolPrices:               i.SymbolPrices,
+		EmployerSymbols:            i.EmployerSymbols,
+		ExcludeDiversifiedSymbols:  i.ExcludeDiversifiedSymbols,
+		SingleStockThresholdBps:    i.SingleStockThresholdBps,
+		EmployerEquityThresholdBps: i.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:      i.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:    i.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:     i.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:    i.DiscretionaryCategories,
+		DiscretionaryCutBps:        i.DiscretionaryCutBps,
+		DiscretionaryReductionBps:  i.DiscretionaryReductionBps,
+		TargetRunwayMonths:         i.TargetRunwayMonths,
+	}
+}
+
+func (i *HouseholdRiskBriefInput) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		RealEstateMarketValues     json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		NetWorthOverrideUSD        *USD            `json:"netWorthOverrideUsd,omitempty"`
+		UmbrellaMinCoverageUSD     *USD            `json:"umbrellaMinCoverageUsd,omitempty"`
+		UmbrellaStepUSD            *USD            `json:"umbrellaStepUsd,omitempty"`
+		AnnualHouseholdIncomeUSD   *USD            `json:"annualHouseholdIncomeUsd,omitempty"`
+		InsuredAnnualIncomes       json.RawMessage `json:"insuredAnnualIncomes,omitempty"`
+		IncomeReplacementMultiple  *int            `json:"incomeReplacementMultiple,omitempty"`
+		TargetLifeCoverageUSD      *USD            `json:"targetLifeCoverageUsd,omitempty"`
+		TermExpiryWarningMonths    *int            `json:"termExpiryWarningMonths,omitempty"`
+		SymbolPrices               json.RawMessage `json:"symbolPrices,omitempty"`
+		EmployerSymbols            json.RawMessage `json:"employerSymbols,omitempty"`
+		ExcludeDiversifiedSymbols  json.RawMessage `json:"excludeDiversifiedSymbols,omitempty"`
+		SingleStockThresholdBps    *int            `json:"singleStockThresholdBps,omitempty"`
+		EmployerEquityThresholdBps *int            `json:"employerEquityThresholdBps,omitempty"`
+		LiquidCashOverrideUSD      *USD            `json:"liquidCashOverrideUsd,omitempty"`
+		BaselineMonthlySpendUSD    *USD            `json:"baselineMonthlySpendUsd,omitempty"`
+		ReducedMonthlySpendUSD     *USD            `json:"reducedMonthlySpendUsd,omitempty"`
+		DiscretionaryCategories    json.RawMessage `json:"discretionaryCategories,omitempty"`
+		DiscretionaryCutBps        *int            `json:"discretionaryCutBps,omitempty"`
+		DiscretionaryReductionBps  *int            `json:"discretionaryReductionBps,omitempty"`
+		TargetRunwayMonths         *int            `json:"targetRunwayMonths,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+
+	realEstateMarketValues, err := decodeStrictMap[USD](wire.RealEstateMarketValues)
+	if err != nil {
+		return contractjson.At("realEstateMarketValues", err)
+	}
+	insuredAnnualIncomes, err := decodeStrictMap[USD](wire.InsuredAnnualIncomes)
+	if err != nil {
+		return contractjson.At("insuredAnnualIncomes", err)
+	}
+	symbolPrices, err := decodeStrictMap[UnitPrice](wire.SymbolPrices)
+	if err != nil {
+		return contractjson.At("symbolPrices", err)
+	}
+	employerSymbols, err := decodeStrictStringSlice(wire.EmployerSymbols)
+	if err != nil {
+		return contractjson.At("employerSymbols", err)
+	}
+	excludeDiversifiedSymbols, err := decodeStrictStringSlice(wire.ExcludeDiversifiedSymbols)
+	if err != nil {
+		return contractjson.At("excludeDiversifiedSymbols", err)
+	}
+	discretionaryCategories, err := decodeStrictStringSlice(wire.DiscretionaryCategories)
+	if err != nil {
+		return contractjson.At("discretionaryCategories", err)
+	}
+
+	decoded := HouseholdRiskBriefInput{
+		RealEstateMarketValues:     realEstateMarketValues,
+		NetWorthOverrideUSD:        wire.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:     wire.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:            wire.UmbrellaStepUSD,
+		AnnualHouseholdIncomeUSD:   wire.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:       insuredAnnualIncomes,
+		IncomeReplacementMultiple:  wire.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:      wire.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:    wire.TermExpiryWarningMonths,
+		SymbolPrices:               symbolPrices,
+		EmployerSymbols:            employerSymbols,
+		ExcludeDiversifiedSymbols:  excludeDiversifiedSymbols,
+		SingleStockThresholdBps:    wire.SingleStockThresholdBps,
+		EmployerEquityThresholdBps: wire.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:      wire.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:    wire.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:     wire.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:    discretionaryCategories,
+		DiscretionaryCutBps:        wire.DiscretionaryCutBps,
+		DiscretionaryReductionBps:  wire.DiscretionaryReductionBps,
+		TargetRunwayMonths:         wire.TargetRunwayMonths,
+	}
+	canon, err := decoded.toAssessHouseholdRiskRequest("2000-01-01").Canonical()
+	if err != nil {
+		return err
+	}
+	*i = HouseholdRiskBriefInput{
+		RealEstateMarketValues:     canon.RealEstateMarketValues,
+		NetWorthOverrideUSD:        canon.NetWorthOverrideUSD,
+		UmbrellaMinCoverageUSD:     canon.UmbrellaMinCoverageUSD,
+		UmbrellaStepUSD:            canon.UmbrellaStepUSD,
+		AnnualHouseholdIncomeUSD:   canon.AnnualHouseholdIncomeUSD,
+		InsuredAnnualIncomes:       canon.InsuredAnnualIncomes,
+		IncomeReplacementMultiple:  canon.IncomeReplacementMultiple,
+		TargetLifeCoverageUSD:      canon.TargetLifeCoverageUSD,
+		TermExpiryWarningMonths:    canon.TermExpiryWarningMonths,
+		SymbolPrices:               canon.SymbolPrices,
+		EmployerSymbols:            canon.EmployerSymbols,
+		ExcludeDiversifiedSymbols:  canon.ExcludeDiversifiedSymbols,
+		SingleStockThresholdBps:    canon.SingleStockThresholdBps,
+		EmployerEquityThresholdBps: canon.EmployerEquityThresholdBps,
+		LiquidCashOverrideUSD:      canon.LiquidCashOverrideUSD,
+		BaselineMonthlySpendUSD:    canon.BaselineMonthlySpendUSD,
+		ReducedMonthlySpendUSD:     canon.ReducedMonthlySpendUSD,
+		DiscretionaryCategories:    canon.DiscretionaryCategories,
+		DiscretionaryCutBps:        canon.DiscretionaryCutBps,
+		DiscretionaryReductionBps:  canon.DiscretionaryReductionBps,
+		TargetRunwayMonths:         canon.TargetRunwayMonths,
+	}
+	return nil
+}
+
 // OpportunityBriefResult reports snapshot-consistent, urgency-prioritized
 // household opportunities and per-section completeness without summing
 // heterogeneous dollar units across domains.
@@ -364,7 +528,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			return empty, err
 		}
 
-		sections := make([]OpportunitySectionSummary, 0, 11)
+		sections := make([]OpportunitySectionSummary, 0, 12)
 		var work []opportunityWork
 
 		// 1. cash_calendar
@@ -454,6 +618,14 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		}
 		sections = append(sections, secHB)
 		work = append(work, hbItems...)
+
+		// 12. household_risk
+		secRisk, riskItems, err := briefHouseholdRisk(ctx, tx, req.AsOf, req.HouseholdRisk)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secRisk)
+		work = append(work, riskItems...)
 
 		sortOpportunityWork(work)
 		opportunities := make([]OpportunityItem, len(work))
@@ -1662,6 +1834,429 @@ func formatHealthcareBridgeBriefResult(res HealthcareBridgeResult) (OpportunityS
 	return sec, items
 }
 
+func briefHouseholdRisk(ctx context.Context, tx household.Reader, asOf string, in *HouseholdRiskBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+	if in == nil {
+		_, activePolicies, _, err := loadRiskPoliciesAsOfTx(tx, asOf)
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		if len(activePolicies) == 0 {
+			return OpportunitySectionSummary{
+				Section:          "household_risk",
+				Status:           "insufficient_input",
+				OpportunityCount: 0,
+				DetailOp:         "assess-household-risk",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "not_configured",
+					Message: "Save an active insurance policy or supply householdRisk inputs to evaluate household risk diagnostics.",
+				}},
+			}, nil, nil
+		}
+	}
+
+	var riskReq AssessHouseholdRiskRequest
+	if in != nil {
+		riskReq = in.toAssessHouseholdRiskRequest(asOf)
+	} else {
+		riskReq = AssessHouseholdRiskRequest{AsOf: asOf}
+	}
+	res, err := assessHouseholdRiskTx(ctx, tx, riskReq)
+	if err != nil {
+		if in != nil {
+			return OpportunitySectionSummary{}, nil, wrapSubRequestError("householdRisk", err)
+		}
+		return OpportunitySectionSummary{}, nil, err
+	}
+	sec, items := formatHouseholdRiskBriefResult(res)
+	return sec, items, nil
+}
+
+func formatHouseholdRiskBriefResult(res AssessHouseholdRiskResult) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "household_risk",
+		DetailOp:    "assess-household-risk",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	var hasReady, hasIncomplete, hasInsufficient bool
+	for _, st := range []string{
+		res.Umbrella.Status,
+		res.LifeAndExpiry.Status,
+		res.Concentration.Status,
+		res.JobLossRunway.Status,
+	} {
+		switch st {
+		case RiskStatusReady:
+			hasReady = true
+		case RiskStatusIncomplete:
+			hasIncomplete = true
+		case RiskStatusInsufficientInput:
+			hasInsufficient = true
+		}
+	}
+	switch {
+	case !hasIncomplete && !hasInsufficient:
+		if hasReady {
+			sec.Status = "ready"
+		} else {
+			sec.Status = "not_applicable"
+		}
+	case hasIncomplete || hasReady:
+		sec.Status = "incomplete"
+	default:
+		sec.Status = "insufficient_input"
+	}
+
+	seenDiag := make(map[string]struct{}, len(res.Diagnostics))
+	for _, d := range res.Diagnostics {
+		if d.Severity == RiskSeverityAction {
+			continue
+		}
+		key := d.Code + "\x00" + d.Message
+		if _, dup := seenDiag[key]; dup {
+			continue
+		}
+		seenDiag[key] = struct{}{}
+		sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+			Code:    d.Code,
+			Message: d.Message,
+		})
+	}
+
+	var (
+		items                 []opportunityWork
+		headlineRunway        *OpportunityMetric
+		headlineTermExpiring  *OpportunityMetric
+		headlineTermDate      string
+		headlineTermPolicyID  string
+		headlineLifeGap       *OpportunityMetric
+		headlineUmbrellaGap   *OpportunityMetric
+		headlineConcentration *OpportunityMetric
+	)
+
+	// 1. Emergency runway shortfall (Rank 1 liquidity_risk, ranked after cash overdrafts/breaches).
+	if res.JobLossRunway.Status == RiskStatusReady {
+		if shortfall, ok := res.JobLossRunway.BaselineShortfallUSD.Value(); ok && shortfall.Cents() > 0 {
+			liquidCash, _ := res.JobLossRunway.LiquidCashUSD.Value()
+			targetFund, _ := res.JobLossRunway.TargetBaselineFundUSD.Value()
+			fullMonths := 0
+			if res.JobLossRunway.BaselineFullMonths != nil {
+				fullMonths = *res.JobLossRunway.BaselineFullMonths
+			}
+			caveats := []string{}
+			if res.JobLossRunway.MeetsReducedTarget != nil && *res.JobLossRunway.MeetsReducedTarget {
+				caveats = append(caveats, "meets_reduced_discretionary_runway_target")
+			}
+			if len(res.JobLossRunway.LapsedEmployerSponsoredPolicies) > 0 {
+				caveats = append(caveats, "employer_sponsored_coverage_lapses_on_job_loss")
+			}
+			metric := OpportunityMetric{
+				Kind:  "emergency_runway_shortfall",
+				Value: KnownBalance(shortfall),
+			}
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           "household_risk:emergency_runway_shortfall",
+					Section:      "household_risk",
+					Kind:         "risk_emergency_runway_shortfall",
+					PriorityTier: "liquidity_risk",
+					PriorityRank: 1,
+					Title:        fmt.Sprintf("Emergency runway shortfall (%d-month target)", res.JobLossRunway.TargetRunwayMonths),
+					Summary:      fmt.Sprintf("Liquid deposit cash (%s) is %s short of the %d-month baseline emergency fund target (%s; %d full baseline months covered).", formatBriefUSD(liquidCash), formatBriefUSD(shortfall), res.JobLossRunway.TargetRunwayMonths, formatBriefUSD(targetFund), fullMonths),
+					Metric:       metric,
+					Caveats:      caveats,
+					DetailOp:     "assess-household-risk",
+				},
+			})
+			headlineRunway = &metric
+		}
+	}
+
+	// 2. Term life policies expiring within warning window (Rank 6 risk_protection).
+	for _, tp := range res.LifeAndExpiry.TermPolicies {
+		if tp.Status != lifePolicyStatusExpiringSoon {
+			continue
+		}
+		caveats := []string{}
+		if tp.EmployerSponsored {
+			caveats = append(caveats, "employer_sponsored_policy")
+		}
+		metric := OpportunityMetric{
+			Kind:  "term_life_expiring_coverage",
+			Value: KnownBalance(tp.CoverageAmountUSD),
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("household_risk:term_life_expiring:%s", tp.PolicyID),
+				Section:      "household_risk",
+				Kind:         "risk_term_life_expiring",
+				PriorityTier: "risk_protection",
+				PriorityRank: 6,
+				Title:        fmt.Sprintf("Term life policy expiring soon: %s", tp.PolicyID),
+				Summary:      fmt.Sprintf("Term life policy %s (%s, insured %s) for %s expires on %s (%d days remaining).", tp.PolicyID, tp.Carrier, tp.InsuredEntityID, formatBriefUSD(tp.CoverageAmountUSD), tp.TermEndDate, tp.DaysRemaining),
+				Metric:       metric,
+				Date:         tp.TermEndDate,
+				Caveats:      caveats,
+				DetailOp:     "assess-household-risk",
+			},
+		})
+		if headlineTermExpiring == nil {
+			m := metric
+			headlineTermExpiring = &m
+			headlineTermDate = tp.TermEndDate
+			headlineTermPolicyID = tp.PolicyID
+		} else {
+			curVal, _ := headlineTermExpiring.Value.Value()
+			if tp.TermEndDate < headlineTermDate ||
+				(tp.TermEndDate == headlineTermDate && tp.CoverageAmountUSD.Cents() > curVal.Cents()) ||
+				(tp.TermEndDate == headlineTermDate && tp.CoverageAmountUSD.Cents() == curVal.Cents() && tp.PolicyID < headlineTermPolicyID) {
+				m := metric
+				headlineTermExpiring = &m
+				headlineTermDate = tp.TermEndDate
+				headlineTermPolicyID = tp.PolicyID
+			}
+		}
+	}
+
+	// 3. Life coverage gap (total gap or portability-driven employer-dependent gap, Rank 6).
+	if res.LifeAndExpiry.Status == RiskStatusReady {
+		totalGap, hasTotalGap := res.LifeAndExpiry.TotalLifeCoverageGapUSD.Value()
+		portableGap, hasPortableGap := res.LifeAndExpiry.PortableLifeCoverageGapUSD.Value()
+		targetCov, _ := res.LifeAndExpiry.TargetLifeCoverageUSD.Value()
+
+		if hasTotalGap && totalGap.Cents() > 0 {
+			caveats := []string{}
+			summary := fmt.Sprintf("Total active life coverage (%s) is %s below the %s income-replacement target.", formatBriefUSD(res.LifeAndExpiry.TotalLifeCoverageUSD), formatBriefUSD(totalGap), formatBriefUSD(targetCov))
+			if hasPortableGap && portableGap.Cents() > totalGap.Cents() && res.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD.Cents() > 0 {
+				caveats = append(caveats, "employer_dependent_life_coverage")
+				summary = fmt.Sprintf("Total active life coverage (%s) is %s below the %s target (portable gap widens to %s if %s of employer-sponsored coverage lapses).", formatBriefUSD(res.LifeAndExpiry.TotalLifeCoverageUSD), formatBriefUSD(totalGap), formatBriefUSD(targetCov), formatBriefUSD(portableGap), formatBriefUSD(res.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD))
+			}
+			metric := OpportunityMetric{
+				Kind:  "life_coverage_gap",
+				Value: KnownBalance(totalGap),
+			}
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           "household_risk:life_coverage_gap",
+					Section:      "household_risk",
+					Kind:         "risk_life_coverage_gap",
+					PriorityTier: "risk_protection",
+					PriorityRank: 6,
+					Title:        "Life insurance coverage gap",
+					Summary:      summary,
+					Metric:       metric,
+					Caveats:      caveats,
+					DetailOp:     "assess-household-risk",
+				},
+			})
+			headlineLifeGap = &metric
+		} else if hasPortableGap && portableGap.Cents() > 0 && res.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD.Cents() > 0 {
+			metric := OpportunityMetric{
+				Kind:  "life_coverage_gap",
+				Value: KnownBalance(portableGap),
+			}
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           "household_risk:life_coverage_gap",
+					Section:      "household_risk",
+					Kind:         "risk_life_coverage_gap",
+					PriorityTier: "risk_protection",
+					PriorityRank: 6,
+					Title:        "Portable life coverage gap (employer-dependent)",
+					Summary:      fmt.Sprintf("Total active life coverage (%s) meets the %s target, but %s is employer-sponsored leaving a %s portable life coverage gap if employment ends.", formatBriefUSD(res.LifeAndExpiry.TotalLifeCoverageUSD), formatBriefUSD(targetCov), formatBriefUSD(res.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD), formatBriefUSD(portableGap)),
+					Metric:       metric,
+					Caveats:      []string{"employer_dependent_life_coverage"},
+					DetailOp:     "assess-household-risk",
+				},
+			})
+			headlineLifeGap = &metric
+		}
+	}
+
+	// 4. Umbrella liability coverage gap (Rank 6).
+	if res.Umbrella.Status == RiskStatusReady {
+		if recGap, ok := res.Umbrella.RecommendedGapUSD.Value(); ok && recGap.Cents() > 0 {
+			netWorth, _ := res.Umbrella.NetWorthUSD.Value()
+			recCov, _ := res.Umbrella.RecommendedCoverageUSD.Value()
+			rawGap, _ := res.Umbrella.RawNetWorthGapUSD.Value()
+			caveats := []string{}
+			title := "Umbrella liability coverage gap"
+			if res.Umbrella.UmbrellaCoverageUSD.Cents() == 0 {
+				title = "Missing umbrella liability coverage"
+				caveats = append(caveats, "missing_umbrella_policy")
+			}
+			if res.Umbrella.EmployerSponsoredUmbrellaCoverageUSD.Cents() > 0 {
+				caveats = append(caveats, "employer_sponsored_umbrella_coverage")
+			}
+			metric := OpportunityMetric{
+				Kind:  "umbrella_liability_gap",
+				Value: KnownBalance(recGap),
+			}
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           "household_risk:umbrella_liability_gap",
+					Section:      "household_risk",
+					Kind:         "risk_umbrella_liability_gap",
+					PriorityTier: "risk_protection",
+					PriorityRank: 6,
+					Title:        title,
+					Summary:      fmt.Sprintf("Active umbrella coverage (%s) is %s below the recommended %s limit for %s net worth (raw net-worth gap %s).", formatBriefUSD(res.Umbrella.UmbrellaCoverageUSD), formatBriefUSD(recGap), formatBriefUSD(recCov), formatBriefUSD(netWorth), formatBriefUSD(rawGap)),
+					Metric:       metric,
+					Caveats:      caveats,
+					DetailOp:     "assess-household-risk",
+				},
+			})
+			headlineUmbrellaGap = &metric
+		}
+	}
+
+	// 5. Equity concentration breaches (Rank 6).
+	if res.Concentration.Status == RiskStatusReady {
+		emittedEmployerSymbol := false
+		for _, pos := range res.Concentration.Positions {
+			if !pos.BreachesSingleStockThreshold {
+				continue
+			}
+			if pos.IsEmployerEquity {
+				emittedEmployerSymbol = true
+			}
+			bps := 0
+			if pos.ConcentrationBps != nil {
+				bps = *pos.ConcentrationBps
+			}
+			caveats := []string{}
+			if pos.IsEmployerEquity {
+				caveats = append(caveats, "employer_equity_concentration")
+			}
+			if len(res.Concentration.UnitemizedAccountIDs) > 0 {
+				caveats = append(caveats, "unitemized_investment_accounts")
+			}
+			summary := fmt.Sprintf("%s combined exposure (%s) is %d bps of portfolio, exceeding the %d bps single-stock threshold.", pos.Symbol, formatBriefUSD(pos.CombinedValueUSD), bps, res.Concentration.SingleStockThresholdBps)
+			if pos.IsEmployerEquity && res.Concentration.BreachesEmployerEquityThreshold && res.Concentration.EmployerEquityConcentrationBps != nil {
+				summary = fmt.Sprintf("%s employer equity exposure (%s) is %d bps of portfolio, exceeding the %d bps single-stock and %d bps employer-equity thresholds.", pos.Symbol, formatBriefUSD(pos.CombinedValueUSD), bps, res.Concentration.SingleStockThresholdBps, res.Concentration.EmployerEquityThresholdBps)
+			}
+			metric := OpportunityMetric{
+				Kind:  "concentrated_equity_exposure",
+				Value: KnownBalance(pos.CombinedValueUSD),
+			}
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           fmt.Sprintf("household_risk:equity_concentration:%s", pos.Symbol),
+					Section:      "household_risk",
+					Kind:         "risk_equity_concentration",
+					PriorityTier: "risk_protection",
+					PriorityRank: 6,
+					Title:        fmt.Sprintf("Concentrated equity position: %s", pos.Symbol),
+					Summary:      summary,
+					Metric:       metric,
+					Caveats:      caveats,
+					DetailOp:     "assess-household-risk",
+				},
+			})
+			if headlineConcentration == nil {
+				m := metric
+				headlineConcentration = &m
+			}
+		}
+		if res.Concentration.BreachesEmployerEquityThreshold && !emittedEmployerSymbol {
+			if empVal, ok := res.Concentration.TotalEmployerEquityUSD.Value(); ok && empVal.Cents() > 0 {
+				empBps := 0
+				if res.Concentration.EmployerEquityConcentrationBps != nil {
+					empBps = *res.Concentration.EmployerEquityConcentrationBps
+				}
+				caveats := []string{"employer_equity_concentration"}
+				if len(res.Concentration.UnitemizedAccountIDs) > 0 {
+					caveats = append(caveats, "unitemized_investment_accounts")
+				}
+				metric := OpportunityMetric{
+					Kind:  "concentrated_equity_exposure",
+					Value: KnownBalance(empVal),
+				}
+				items = append(items, opportunityWork{
+					item: OpportunityItem{
+						ID:           "household_risk:equity_concentration:employer_equity",
+						Section:      "household_risk",
+						Kind:         "risk_equity_concentration",
+						PriorityTier: "risk_protection",
+						PriorityRank: 6,
+						Title:        "Concentrated employer equity exposure",
+						Summary:      fmt.Sprintf("Combined employer equity exposure (%s) is %d bps of portfolio, exceeding the %d bps employer-equity threshold.", formatBriefUSD(empVal), empBps, res.Concentration.EmployerEquityThresholdBps),
+						Metric:       metric,
+						Caveats:      caveats,
+						DetailOp:     "assess-household-risk",
+					},
+				})
+				if headlineConcentration == nil {
+					m := metric
+					headlineConcentration = &m
+				} else if curVal, ok := headlineConcentration.Value.Value(); !ok || empVal.Cents() > curVal.Cents() {
+					m := metric
+					headlineConcentration = &m
+				}
+			}
+		}
+	}
+
+	// If any actionable item was emitted (for example, an expiring term-life policy
+	// evaluated while income/cash inputs were missing), report partial completeness
+	// rather than insufficient_input so insufficient_input never carries items.
+	if len(items) > 0 && sec.Status == "insufficient_input" {
+		sec.Status = "incomplete"
+	}
+
+	// Headline metric precedence (never summing heterogeneous risks):
+	// emergency_runway_shortfall > term_life_expiring_coverage > life_coverage_gap >
+	// umbrella_liability_gap > concentrated_equity_exposure,
+	// or KnownBalance($0.00) when ready with zero gaps, unknown Balance{} when incomplete.
+	switch {
+	case headlineRunway != nil:
+		sec.HeadlineMetric = headlineRunway
+	case headlineTermExpiring != nil:
+		sec.HeadlineMetric = headlineTermExpiring
+	case headlineLifeGap != nil:
+		sec.HeadlineMetric = headlineLifeGap
+	case headlineUmbrellaGap != nil:
+		sec.HeadlineMetric = headlineUmbrellaGap
+	case headlineConcentration != nil:
+		sec.HeadlineMetric = headlineConcentration
+	case sec.Status == "ready":
+		kind := "emergency_runway_shortfall"
+		switch {
+		case res.JobLossRunway.Status == RiskStatusReady:
+			kind = "emergency_runway_shortfall"
+		case res.LifeAndExpiry.Status == RiskStatusReady:
+			kind = "life_coverage_gap"
+		case res.Umbrella.Status == RiskStatusReady:
+			kind = "umbrella_liability_gap"
+		case res.Concentration.Status == RiskStatusReady:
+			kind = "concentrated_equity_exposure"
+		}
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  kind,
+			Value: KnownBalance(USDFromCents(0)),
+		}
+	case sec.Status == "incomplete":
+		kind := "emergency_runway_shortfall"
+		switch {
+		case riskSubDiagnosticIncomplete(res.JobLossRunway.Status):
+			kind = "emergency_runway_shortfall"
+		case riskSubDiagnosticIncomplete(res.LifeAndExpiry.Status):
+			kind = "life_coverage_gap"
+		case riskSubDiagnosticIncomplete(res.Umbrella.Status):
+			kind = "umbrella_liability_gap"
+		case riskSubDiagnosticIncomplete(res.Concentration.Status):
+			kind = "concentrated_equity_exposure"
+		}
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  kind,
+			Value: Balance{},
+		}
+	}
+
+	sec.OpportunityCount = len(items)
+	return sec, items
+}
+
 func sortOpportunityWork(items []opportunityWork) {
 	slices.SortFunc(items, func(a, b opportunityWork) int {
 		if c := cmp.Compare(a.item.PriorityRank, b.item.PriorityRank); c != 0 {
@@ -1669,11 +2264,17 @@ func sortOpportunityWork(items []opportunityWork) {
 		}
 		switch a.item.PriorityRank {
 		case 1:
-			if a.isOverdraft != b.isOverdraft {
-				if a.isOverdraft {
-					return -1
+			liquidityBucket := func(w opportunityWork) int {
+				if w.isOverdraft {
+					return 0
+				}
+				if w.item.Kind == "risk_emergency_runway_shortfall" {
+					return 2
 				}
 				return 1
+			}
+			if c := cmp.Compare(liquidityBucket(a), liquidityBucket(b)); c != 0 {
+				return c
 			}
 			if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
 				return c
@@ -1769,6 +2370,47 @@ func sortOpportunityWork(items []opportunityWork) {
 				return 1
 			}
 			if aKnownPos && bKnownPos {
+				if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+					return c
+				}
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 6:
+			riskBucket := func(kind string) int {
+				switch kind {
+				case "risk_term_life_expiring":
+					return 0
+				case "risk_life_coverage_gap":
+					return 1
+				case "risk_umbrella_liability_gap":
+					return 2
+				case "risk_equity_concentration":
+					return 3
+				default:
+					return 4
+				}
+			}
+			if c := cmp.Compare(riskBucket(a.item.Kind), riskBucket(b.item.Kind)); c != 0 {
+				return c
+			}
+			if a.item.Date != b.item.Date {
+				if a.item.Date == "" {
+					return 1
+				}
+				if b.item.Date == "" {
+					return -1
+				}
+				return cmp.Compare(a.item.Date, b.item.Date)
+			}
+			va, oka := a.item.Metric.Value.Value()
+			vb, okb := b.item.Metric.Value.Value()
+			if oka != okb {
+				if oka {
+					return -1
+				}
+				return 1
+			}
+			if oka && okb {
 				if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
 					return c
 				}

@@ -280,20 +280,24 @@ func riskDiagnosticSchema() schema {
 
 func refineAssessHouseholdRiskRequestSchema(fields schema) {
 	fields["asOf"] = otherAssetCivilDateSchema()
+	refineHouseholdRiskOptionsSchema(fields, nonNegativeUSDSchema, positiveUSDSchema)
+}
+
+func refineHouseholdRiskOptionsSchema(fields schema, nonNegUSD, posUSD func() schema) {
 	fields["realEstateMarketValues"] = schema{
 		"type":                 "object",
 		"propertyNames":        schema{"pattern": realEstateSlugPattern},
-		"additionalProperties": nonNegativeUSDSchema(),
+		"additionalProperties": nonNegUSD(),
 		"description":          "Optional caller-supplied civil-date market values keyed by saved real estate property slug (never falls back to purchasePrice).",
 	}
-	fields["netWorthOverrideUsd"] = nonNegativeUSDSchema()
-	fields["umbrellaMinCoverageUsd"] = nonNegativeUSDSchema()
-	fields["umbrellaStepUsd"] = positiveUSDSchema()
-	fields["annualHouseholdIncomeUsd"] = nonNegativeUSDSchema()
+	fields["netWorthOverrideUsd"] = nonNegUSD()
+	fields["umbrellaMinCoverageUsd"] = nonNegUSD()
+	fields["umbrellaStepUsd"] = posUSD()
+	fields["annualHouseholdIncomeUsd"] = nonNegUSD()
 	fields["insuredAnnualIncomes"] = schema{
 		"type":                 "object",
 		"propertyNames":        schema{"pattern": realEstateSlugPattern},
-		"additionalProperties": nonNegativeUSDSchema(),
+		"additionalProperties": nonNegUSD(),
 		"description":          "Optional per-insured annual income map keyed by entity slug (mutually exclusive with annualHouseholdIncomeUsd).",
 	}
 	fields["incomeReplacementMultiple"] = schema{
@@ -301,7 +305,7 @@ func refineAssessHouseholdRiskRequestSchema(fields schema) {
 		"minimum": planning.MinIncomeReplacementMultiple,
 		"maximum": planning.MaxIncomeReplacementMultiple,
 	}
-	fields["targetLifeCoverageUsd"] = nonNegativeUSDSchema()
+	fields["targetLifeCoverageUsd"] = nonNegUSD()
 	fields["termExpiryWarningMonths"] = schema{
 		"type":    "integer",
 		"minimum": planning.MinTermExpiryWarningMonths,
@@ -329,9 +333,9 @@ func refineAssessHouseholdRiskRequestSchema(fields schema) {
 		"minimum": planning.MinConcentrationThresholdBps,
 		"maximum": planning.MaxConcentrationThresholdBps,
 	}
-	fields["liquidCashOverrideUsd"] = nonNegativeUSDSchema()
-	fields["baselineMonthlySpendUsd"] = positiveUSDSchema()
-	fields["reducedMonthlySpendUsd"] = positiveUSDSchema()
+	fields["liquidCashOverrideUsd"] = nonNegUSD()
+	fields["baselineMonthlySpendUsd"] = posUSD()
+	fields["reducedMonthlySpendUsd"] = posUSD()
 	fields["discretionaryCategories"] = schema{
 		"type":  "array",
 		"items": schema{"type": "string", "pattern": lenderLoanSlugPattern},

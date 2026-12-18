@@ -267,11 +267,11 @@ func buildReviewDigestDocument(in reviewDigestInput) reviewDigestDoc {
 	case snap.Archived && snap.ArchivedMode == "replay":
 		doc.SnapshotStatus = "Archived snapshot (replayed)"
 		doc.ArchivedBannerTitle = fmt.Sprintf("Archived Snapshot View (-replay %s)", snap.AsOf)
-		doc.ArchivedBannerDetail = "Verified against the saved results using frozen inputs. Live monthly cash flow, upcoming 30-day bills, and live 11-domain opportunity brief are omitted."
+		doc.ArchivedBannerDetail = "Verified against the saved results using frozen inputs. Live monthly cash flow, upcoming 30-day bills, and live 12-domain opportunity brief are omitted."
 	case snap.Archived:
 		doc.SnapshotStatus = "Archived snapshot (read-only)"
 		doc.ArchivedBannerTitle = fmt.Sprintf("Archived Snapshot View (-show %s)", snap.AsOf)
-		doc.ArchivedBannerDetail = "Displaying frozen review balances and decisions captured for this date. Live monthly cash flow, upcoming 30-day bills, and live 11-domain opportunity brief are omitted."
+		doc.ArchivedBannerDetail = "Displaying frozen review balances and decisions captured for this date. Live monthly cash flow, upcoming 30-day bills, and live 12-domain opportunity brief are omitted."
 	case snap.Saved:
 		doc.SnapshotStatus = "Saved immutable review"
 	default:
@@ -536,6 +536,7 @@ var canonicalPriorityTiers = []string{
 	"cash_flow_variance",
 	"tax_optimization",
 	"debt_optimization",
+	"risk_protection",
 }
 
 func buildDigestTierGroups(items []planning.OpportunityItem) []reviewDigestTierGroup {
@@ -735,6 +736,8 @@ func priorityTierClass(tier string) string {
 		return "tier-tax-optimization"
 	case "debt_optimization":
 		return "tier-debt-optimization"
+	case "risk_protection":
+		return "tier-risk-protection"
 	default:
 		return "tier-default"
 	}
@@ -752,6 +755,8 @@ func priorityTierLabel(tier string) string {
 		return "Tax Optimization"
 	case "debt_optimization":
 		return "Debt Optimization"
+	case "risk_protection":
+		return "Risk Protection"
 	default:
 		return humanizeIdentifier(tier)
 	}
@@ -800,6 +805,8 @@ func sectionLabel(section string) string {
 		return "HSA Strategy"
 	case "healthcare_bridge":
 		return "Healthcare Bridge"
+	case "household_risk":
+		return "Household Risk"
 	default:
 		return humanizeIdentifier(section)
 	}

@@ -26,12 +26,19 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 	fields["asOf"] = dateSchema()
 	if request {
+		root["$defs"] = schema{
+			"NonNegativeUSD": nonNegativeUSD(),
+			"PositiveUSD":    positiveUSD(),
+		}
+		nonNegRef := func() schema { return schema{"$ref": "#/$defs/NonNegativeUSD"} }
+		posRef := func() schema { return schema{"$ref": "#/$defs/PositiveUSD"} }
+
 		fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 
 		// cashCalendar
 		cc := fields["cashCalendar"].(schema)["properties"].(schema)
 		cc["throughMonth"] = schema{"type": "string", "pattern": `^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$`}
-		cc["reserveFloor"] = nonNegativeUSD()
+		cc["reserveFloor"] = nonNegRef()
 
 		// rothConversion
 		rothExclusions := []string{"state_tax", "preferential_gains", "niit", "itemized_deductions", "irmaa_appeal"}
@@ -40,7 +47,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		rc["sourceId"] = schema{"type": "string", "minLength": 1}
 		rc["destinationId"] = schema{"type": "string", "minLength": 1}
 		rc["month"] = schema{"type": "integer", "minimum": 1, "maximum": 12}
-		rc["amounts"] = schema{"type": "array", "maxItems": 16, "items": nonNegativeUSD()}
+		rc["amounts"] = schema{"type": "array", "maxItems": 16, "items": nonNegRef()}
 		rc["requiredTaxTreatments"] = schema{"type": "array", "items": schema{"type": "string", "enum": rothExclusions}}
 
 		// debtPayoff
@@ -48,22 +55,22 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		apr := schema{"type": "number", "minimum": 0, "maximum": 1, "multipleOf": 0.000001}
 		dpSchema := fields["debtPayoff"].(schema)
 		dp := dpSchema["properties"].(schema)
-		dp["extraMonthlyPayment"] = nonNegativeUSD()
+		dp["extraMonthlyPayment"] = nonNegRef()
 		saved := dp["savedLoans"].(schema)["items"].(schema)["properties"].(schema)
 		saved["loanId"] = loanID
 		saved["apr"] = apr
-		saved["minPayment"] = nonNegativeUSD()
+		saved["minPayment"] = nonNegRef()
 		inline := dp["inlineLoans"].(schema)["items"].(schema)["properties"].(schema)
 		inline["id"] = loanID
-		inline["balance"] = positiveUSD()
+		inline["balance"] = posRef()
 		inline["apr"] = apr
-		inline["minPayment"] = nonNegativeUSD()
+		inline["minPayment"] = nonNegRef()
 
 		// mortgageRefinance
 		mrSchema := fields["mortgageRefinance"].(schema)
 		mr := mrSchema["properties"].(schema)
 		mr["loanId"] = schema{"type": "string", "minLength": 1}
-		mr["currentBalance"] = nonNegativeUSD()
+		mr["currentBalance"] = nonNegRef()
 		rate := func() schema {
 			return schema{"type": "number", "minimum": 0, "maximum": 1}
 		}
@@ -74,10 +81,10 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		mr["newAnnualRate"] = rate()
 		mr["currentRemainingMonths"] = term()
 		mr["newTermMonths"] = term()
-		mr["currentMonthlyPI"] = positiveUSD()
+		mr["currentMonthlyPI"] = posRef()
 		mr["closingCostMode"] = schema{"type": "string", "enum": []string{"upfront_cash", "rolled_in"}}
-		mr["closingCosts"] = nonNegativeUSD()
-		mr["discountPoints"] = nonNegativeUSD()
+		mr["closingCosts"] = nonNegRef()
+		mr["discountPoints"] = nonNegRef()
 		mr["currentPMI"] = mortgagePMIQuoteSchema()
 		mr["newPMI"] = mortgagePMIQuoteSchema()
 		mr["horizonMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
@@ -110,14 +117,14 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		rmdAcct := rmd["accounts"].(schema)["items"].(schema)["properties"].(schema)
 		rmdAcct["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		rmdAcct["type"] = schema{"type": "string", "enum": []string{"traditional_ira", "workplace_pretax"}}
-		rmdAcct["priorDecemberBalance"] = nonNegativeUSD()
+		rmdAcct["priorDecemberBalance"] = nonNegRef()
 		rmdAcct["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
 		rmdAcct["soleSpouseBirthDate"] = dateSchema()
 		rmd["accounts"].(schema)["minItems"] = 1
 		rmdQCD := rmd["qcdElections"].(schema)["items"].(schema)["properties"].(schema)
 		rmdQCD["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		rmdQCD["date"] = dateSchema()
-		rmdQCD["amount"] = positiveUSD()
+		rmdQCD["amount"] = posRef()
 		rmdQCD["qualification"] = schema{"type": "string", "enum": []string{"direct_eligible_charity_no_offset"}}
 		rmd["specialCircumstances"] = schema{
 			"type":        "array",
@@ -158,6 +165,9 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 		// healthcareBridge
 		healthcareBridgeContractSchema(fields["healthcareBridge"].(schema), true)
+
+		// householdRisk (inherits top-level brief asOf)
+		refineHouseholdRiskOptionsSchema(fields["householdRisk"].(schema)["properties"].(schema), nonNegRef, posRef)
 		return
 	}
 
@@ -165,7 +175,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"cash_calendar", "bill_variance", "tax_loss_harvesting",
 		"roth_conversion", "debt_payoff", "mortgage_refinance",
 		"rmd_qcd", "social_security", "education_529",
-		"hsa_strategy", "healthcare_bridge",
+		"hsa_strategy", "healthcare_bridge", "household_risk",
 	}
 	sectionStatuses := []string{
 		"ready", "incomplete", "insufficient_input",
@@ -177,6 +187,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"horizon_net_worth_savings_nominal", "required_minimum_distribution",
 		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
 		"hsa_net_advantage", "healthcare_bridge_net_savings", "healthcare_bridge_net_premium",
+		"emergency_runway_shortfall", "term_life_expiring_coverage", "life_coverage_gap",
+		"umbrella_liability_gap", "concentrated_equity_exposure",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
@@ -186,6 +198,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
 		"hsa_net_advantage", "healthcare_bridge_net_savings",
 		"healthcare_bridge_cash_shortfall", "healthcare_bridge_cliff_loss",
+		"emergency_runway_shortfall", "term_life_expiring_coverage", "life_coverage_gap",
+		"umbrella_liability_gap", "concentrated_equity_exposure",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
@@ -195,17 +209,20 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"education_529_roth_rollover",
 		"hsa_invest_and_defer", "healthcare_bridge_cash_shortfall",
 		"healthcare_bridge_savings", "healthcare_bridge_fpl_cliff",
+		"risk_emergency_runway_shortfall", "risk_term_life_expiring",
+		"risk_life_coverage_gap", "risk_umbrella_liability_gap",
+		"risk_equity_concentration",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",
-		"tax_optimization", "debt_optimization",
+		"tax_optimization", "debt_optimization", "risk_protection",
 	}
 
 	fields["snapshotDigest"] = schema{"type": "string", "pattern": "^[0-9a-f]{64}$"}
 
 	sectionsSchema := fields["sections"].(schema)
-	sectionsSchema["minItems"] = 11
-	sectionsSchema["maxItems"] = 11
+	sectionsSchema["minItems"] = 12
+	sectionsSchema["maxItems"] = 12
 	secFields := sectionsSchema["items"].(schema)["properties"].(schema)
 	secFields["section"] = schema{"type": "string", "enum": sectionNames}
 	secFields["status"] = schema{"type": "string", "enum": sectionStatuses}
@@ -221,7 +238,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	itemFields["section"] = schema{"type": "string", "enum": sectionNames}
 	itemFields["kind"] = schema{"type": "string", "enum": itemKinds}
 	itemFields["priorityTier"] = schema{"type": "string", "enum": priorityTiers}
-	itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 5}
+	itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 6}
 	itemFields["title"] = schema{"type": "string", "minLength": 1}
 	itemFields["summary"] = schema{"type": "string", "minLength": 1}
 	itemFields["metric"].(schema)["properties"].(schema)["kind"] = schema{"type": "string", "enum": itemMetricKinds}
