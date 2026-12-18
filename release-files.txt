@@ -113,6 +113,8 @@ cli/ops_quotes_schema_test.go
 cli/ops_read_aliases_test.go
 cli/ops_real_estate_schema.go
 cli/ops_retirement_strategy_schema.go
+cli/ops_risk.go
+cli/ops_risk_test.go
 cli/ops_rmd_schema.go
 cli/ops_roth_schema.go
 cli/ops_scenarios.go
@@ -176,6 +178,7 @@ cmd/planfi/rental_tax_test.go
 cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_html_test.go
 cmd/planfi/review_test.go
+cmd/planfi/risk_ops_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/envelopes_test.go
 cmd/planfi/category_spending_plan_test.go

@@ -961,6 +961,135 @@ def main() -> None:
             "unconfigured_bill_autopay",
         ]
 
+        # C4 Risk domain end-to-end integration (5 ops: save/get/list/archive-insurance-policy + assess-household-risk).
+        risk_db = Path(work) / "c4_risk.sqlite"
+        c4 = PlanFiClient(binary=binary, db=str(risk_db))
+        risk_catalog = c4.catalog(domain="risk")
+        assert [op["name"] for op in risk_catalog] == [
+            "archive-insurance-policy",
+            "assess-household-risk",
+            "get-insurance-policy",
+            "list-insurance-policies",
+            "save-insurance-policy",
+        ]
+        c4.call("save-household-entity", {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        c4.call("save-household-entity", {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"},
+        })
+        saved_term = c4.call("save-insurance-policy", {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+                "id": "term-port",
+                "kind": "term_life",
+                "carrier": "Example Mutual Life",
+                "policyNumber": "TL-2026-01",
+                "employerSponsored": False,
+                "insuredEntityId": "alex",
+                "ownerEntityId": "alex",
+                "coverageAmount": usd("1000000.00"),
+                "deductible": usd("0.00"),
+                "annualPremium": usd("960.00"),
+                "renewalDate": "2026-01-01",
+                "termEndDate": "2028-06-15",
+                "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]},
+            },
+        })
+        assert saved_term["status"] == "active" and saved_term["revision"] == "1"
+        assert saved_term["payload"]["employerSponsored"] is False
+        got_term = c4.call("get-insurance-policy", {"id": "term-port"})
+        assert got_term["payload"]["coverageAmount"] == usd("1000000.00")
+
+        c4.call("save-insurance-policy", {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+                "id": "term-emp",
+                "kind": "term_life",
+                "carrier": "Example Group Life",
+                "policyNumber": "GRP-2026-02",
+                "employerSponsored": True,
+                "insuredEntityId": "alex",
+                "ownerEntityId": "alex",
+                "coverageAmount": usd("800000.00"),
+                "deductible": usd("0.00"),
+                "annualPremium": usd("0.00"),
+                "renewalDate": "2026-01-01",
+                "termEndDate": "2035-12-31",
+            },
+        })
+        c4.call("save-insurance-policy", {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+                "id": "umb-1",
+                "kind": "umbrella",
+                "carrier": "Example Excess",
+                "policyNumber": "UMB-2026-01",
+                "employerSponsored": False,
+                "insuredEntityId": "alex",
+                "ownerEntityId": "alex",
+                "coverageAmount": usd("1000000.00"),
+                "deductible": usd("0.00"),
+                "annualPremium": usd("425.00"),
+                "renewalDate": "2026-01-01",
+            },
+        })
+        emp_policies = c4.call("list-insurance-policies", {"employerSponsored": True})
+        assert [p["payload"]["id"] for p in emp_policies] == ["term-emp"]
+
+        risk_res = c4.call("assess-household-risk", {
+            "asOf": "2026-06-15",
+            "netWorthOverrideUsd": usd("1450000.25"),
+            "annualHouseholdIncomeUsd": usd("180000.00"),
+            "liquidCashOverrideUsd": usd("29999.99"),
+            "baselineMonthlySpendUsd": usd("5000.00"),
+            "reducedMonthlySpendUsd": usd("4000.00"),
+        })
+        assert risk_res["complete"] is True
+        assert risk_res["umbrella"]["coverageRatioBps"] == 6897
+        assert risk_res["umbrella"]["rawNetWorthGapUsd"] == {"status": "known", "value": usd("450000.25")}
+        assert risk_res["lifeAndExpiry"]["totalLifeCoverageGapUsd"] == {"status": "known", "value": usd("0.00")}
+        assert risk_res["lifeAndExpiry"]["portableLifeCoverageGapUsd"] == {"status": "known", "value": usd("800000.00")}
+        assert risk_res["jobLossRunway"]["baselineFullMonths"] == 5
+        assert risk_res["jobLossRunway"]["baselineRunwayMonthsHundredths"] == 600
+        assert risk_res["jobLossRunway"]["baselineShortfallUsd"] == {"status": "known", "value": usd("0.01")}
+        assert risk_res["jobLossRunway"]["meetsBaselineTarget"] is False
+        assert risk_res["jobLossRunway"]["meetsReducedTarget"] is True
+
+        # Bad beneficiary bps sum fails closed with JSON Pointer.
+        try:
+            c4.call("save-insurance-policy", {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                    "id": "bad-bps",
+                    "kind": "term_life",
+                    "carrier": "Example Mutual",
+                    "policyNumber": "TL-BAD",
+                    "employerSponsored": False,
+                    "insuredEntityId": "alex",
+                    "ownerEntityId": "alex",
+                    "coverageAmount": usd("500000.00"),
+                    "deductible": usd("0.00"),
+                    "annualPremium": usd("500.00"),
+                    "renewalDate": "2026-06-01",
+                    "termEndDate": "2036-06-01",
+                    "beneficiaries": {"primary": [{"entityId": "sam", "bps": 9999}]},
+                },
+            })
+            raise AssertionError("expected invalid_input for 9999 bps")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/beneficiaries/primary"
+
+        arch_term = c4.call("archive-insurance-policy", {
+            "id": "term-port",
+            "effectiveAt": "2026-06-15",
+            "expectedRevision": "1",
+        })
+        assert arch_term["status"] == "tombstoned" and arch_term["revision"] == "2"
+        assert [p["payload"]["id"] for p in c4.call("list-insurance-policies", {})] == ["term-emp", "umb-1"]
+
         print("PASS Python SDK end-to-end integration")
 
 

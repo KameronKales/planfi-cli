@@ -2576,3 +2576,199 @@ func TestMCPC3OtherAssetsCardsAndPropertySummaryControls(t *testing.T) {
 		t.Fatal("expected StateSummary digest to advance after --allow-writes C3 writes")
 	}
 }
+
+func TestMCPInsurancePolicyAndHouseholdRiskControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-risk.sqlite")
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	for _, person := range []struct{ id, name string }{
+		{"alex", "Alex Example"},
+		{"sam", "Sam Example"},
+	} {
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-06-01",
+			Payload: planning.HouseholdEntity{
+				ID:          person.id,
+				Kind:        planning.HouseholdEntityPerson,
+				DisplayName: person.name,
+			},
+		}); err != nil {
+			t.Fatalf("save entity %s: %v", person.id, err)
+		}
+	}
+	if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.InsurancePolicy{
+			ID:                "term-port",
+			Kind:              planning.InsurancePolicyTermLife,
+			Carrier:           "Example Mutual Life",
+			PolicyNumber:      "TL-2026-0001",
+			EmployerSponsored: false,
+			InsuredEntityID:   "alex",
+			OwnerEntityID:     "alex",
+			CoverageAmount:    planning.USDFromCents(100_000_000),
+			Deductible:        planning.USDFromCents(0),
+			AnnualPremium:     planning.USDFromCents(96_000),
+			RenewalDate:       "2026-06-01",
+			TermEndDate:       "2028-06-15",
+		},
+	}); err != nil {
+		t.Fatalf("save initial policy: %v", err)
+	}
+	wantRisk, err := h.AssessHouseholdRisk(ctx, planning.AssessHouseholdRiskRequest{
+		AsOf:                     "2026-06-15",
+		AnnualHouseholdIncomeUSD: ptrUSD(18_000_000),
+		LiquidCashOverrideUSD:    ptrUSD(2_999_999),
+		BaselineMonthlySpendUSD:  ptrUSD(500_000),
+	})
+	if err != nil {
+		t.Fatalf("Go AssessHouseholdRisk: %v", err)
+	}
+	initialState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("StateSummary: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+
+	initialBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read initial db bytes: %v", err)
+	}
+
+	// 1. Default read-only MCP session executes read ops cleanly and blocks risk writes with zero DB mutation.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-insurance-policy","request":{"id":"term-port"}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-insurance-policies","request":{"kind":"term_life","employerSponsored":false}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-household-risk","request":{"asOf":"2026-06-15","annualHouseholdIncomeUsd":{"currency":"USD","amount":"180000.00"},"liquidCashOverrideUsd":{"currency":"USD","amount":"29999.99"},"baselineMonthlySpendUsd":{"currency":"USD","amount":"5000.00"}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-opportunity-brief","request":{"asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-insurance-policy","request":{"effectiveAt":"2026-06-02","payload":{"id":"umb-1","kind":"umbrella","carrier":"Example Excess","policyNumber":"UMB-1","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"425.00"},"renewalDate":"2026-06-01"}}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-insurance-policy","request":{"id":"term-port","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 7 {
+		t.Fatalf("read-only risk MCP session got %d responses, want 7", len(roResps))
+	}
+
+	// get-insurance-policy
+	getCall, getEnv := decodeCallToolResult(t, roResps[1])
+	getResult, _ := getEnv["result"].(map[string]any)
+	if getCall.IsError || getEnv["operation"] != "get-insurance-policy" || getResult["status"] != "active" || getResult["revision"] != "1" {
+		t.Fatalf("read-only get-insurance-policy failed: isError=%v %+v", getCall.IsError, getEnv)
+	}
+	// list-insurance-policies
+	listCall, listEnv := decodeCallToolResult(t, roResps[2])
+	listedPolicies, _ := listEnv["result"].([]any)
+	if listCall.IsError || listEnv["operation"] != "list-insurance-policies" || len(listedPolicies) != 1 {
+		t.Fatalf("read-only list-insurance-policies failed: isError=%v %+v", listCall.IsError, listEnv)
+	}
+	// assess-household-risk matches Go result byte-for-byte
+	riskCall, _ := decodeCallToolResult(t, roResps[3])
+	if riskCall.IsError {
+		t.Fatalf("read-only assess-household-risk failed: %s", riskCall.Content[0].Text)
+	}
+	var riskWrap struct {
+		Operation string          `json:"operation"`
+		Result    json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(riskCall.Content[0].Text), &riskWrap); err != nil || riskWrap.Operation != "assess-household-risk" {
+		t.Fatalf("decode MCP assess-household-risk envelope: %v (%s)", err, riskCall.Content[0].Text)
+	}
+	wantRiskJSON, err := json.Marshal(wantRisk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.TrimSpace(riskWrap.Result), bytes.TrimSpace(wantRiskJSON)) {
+		t.Fatalf("MCP assess-household-risk differs from Go:\ngot=%s\nwant=%s", string(riskWrap.Result), string(wantRiskJSON))
+	}
+	// household-opportunity-brief
+	briefCall, briefEnv := decodeCallToolResult(t, roResps[4])
+	briefResult, _ := briefEnv["result"].(map[string]any)
+	if briefCall.IsError || briefEnv["operation"] != "household-opportunity-brief" || briefResult["asOf"] != "2026-06-15" {
+		t.Fatalf("read-only household-opportunity-brief failed: isError=%v %+v", briefCall.IsError, briefEnv)
+	}
+
+	// Blocked write operations
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{5, "save-insurance-policy"},
+		{6, "archive-insurance-policy"},
+	} {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != tc.op || obj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only %s = isError:%v %+v, want write_not_permitted with mcpWriteBlockedMessage", tc.op, callRes.IsError, obj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read db bytes after read-only session: %v", err)
+	}
+	if !bytes.Equal(initialBytes, afterROBytes) {
+		t.Fatal("default read-only MCP session mutated SQLite database bytes")
+	}
+
+	// 2. --allow-writes permits save-insurance-policy and archive-insurance-policy cleanly.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-insurance-policy","request":{"effectiveAt":"2026-06-02","payload":{"id":"umb-1","kind":"umbrella","carrier":"Example Excess","policyNumber":"UMB-1","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"425.00"},"renewalDate":"2026-06-01"}}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-insurance-policy","request":{"id":"term-port","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-insurance-policies","request":{}}}}`,
+	)
+	if len(rwResps) != 4 {
+		t.Fatalf("allow-writes risk MCP session got %d responses, want 4", len(rwResps))
+	}
+	saveCall, saveEnv := decodeCallToolResult(t, rwResps[1])
+	saveResult, _ := saveEnv["result"].(map[string]any)
+	if saveCall.IsError || saveEnv["operation"] != "save-insurance-policy" || saveResult["status"] != "active" || saveResult["revision"] != "1" {
+		t.Fatalf("allow-writes save-insurance-policy failed: isError=%v %+v", saveCall.IsError, saveEnv)
+	}
+	archCall, archEnv := decodeCallToolResult(t, rwResps[2])
+	archResult, _ := archEnv["result"].(map[string]any)
+	if archCall.IsError || archEnv["operation"] != "archive-insurance-policy" || archResult["status"] != "tombstoned" || archResult["revision"] != "2" {
+		t.Fatalf("allow-writes archive-insurance-policy failed: isError=%v %+v", archCall.IsError, archEnv)
+	}
+	afterListCall, _ := decodeCallToolResult(t, rwResps[3])
+	if afterListCall.IsError {
+		t.Fatalf("allow-writes list-insurance-policies failed: %s", afterListCall.Content[0].Text)
+	}
+	var afterListWrap struct {
+		Operation string `json:"operation"`
+		Result    []struct {
+			Payload struct {
+				ID string `json:"id"`
+			} `json:"payload"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(afterListCall.Content[0].Text), &afterListWrap); err != nil || len(afterListWrap.Result) != 1 || afterListWrap.Result[0].Payload.ID != "umb-1" {
+		t.Fatalf("after allow-writes list-insurance-policies = %s (err=%v), want [umb-1]", afterListCall.Content[0].Text, err)
+	}
+
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	afterState, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterState.Digest == initialState.Digest {
+		t.Fatal("expected StateSummary digest to advance after --allow-writes risk writes")
+	}
+}
+
+func ptrUSD(cents int64) *planning.USD {
+	v := planning.USDFromCents(cents)
+	return &v
+}

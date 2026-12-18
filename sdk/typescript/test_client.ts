@@ -1364,6 +1364,173 @@ async function main(): Promise<void> {
       ],
     );
 
+    // C4 Risk domain end-to-end integration (5 ops: save/get/list/archive-insurance-policy + assess-household-risk).
+    const riskDb = path.join(work, "c4-risk.sqlite");
+    const c4 = new PlanFiClient({ binary, db: riskDb });
+    const riskCatalog = await c4.catalog({ domain: "risk" });
+    assert.deepEqual(
+      riskCatalog.map((op) => op.name),
+      [
+        "archive-insurance-policy",
+        "assess-household-risk",
+        "get-insurance-policy",
+        "list-insurance-policies",
+        "save-insurance-policy",
+      ],
+    );
+    await c4.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await c4.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "sam", kind: "person", displayName: "Sam Rivera" },
+    });
+    const savedTerm = await c4.call<
+      Record<string, unknown>,
+      { status: string; revision: string; payload: { employerSponsored: boolean; coverageAmount: { amount: string } } }
+    >("save-insurance-policy", {
+      effectiveAt: "2026-01-01",
+      payload: {
+        id: "term-port",
+        kind: "term_life",
+        carrier: "Example Mutual Life",
+        policyNumber: "TL-2026-01",
+        employerSponsored: false,
+        insuredEntityId: "alex",
+        ownerEntityId: "alex",
+        coverageAmount: usd("1000000.00"),
+        deductible: usd("0.00"),
+        annualPremium: usd("960.00"),
+        renewalDate: "2026-01-01",
+        termEndDate: "2028-06-15",
+        beneficiaries: { primary: [{ entityId: "sam", bps: 10000 }] },
+      },
+    });
+    assert.equal(savedTerm.status, "active");
+    assert.equal(savedTerm.revision, "1");
+    assert.equal(savedTerm.payload.employerSponsored, false);
+    const gotTerm = await c4.call<{ id: string }, { payload: { coverageAmount: { amount: string } } }>(
+      "get-insurance-policy",
+      { id: "term-port" },
+    );
+    assert.equal(gotTerm.payload.coverageAmount.amount, "1000000.00");
+
+    await c4.call("save-insurance-policy", {
+      effectiveAt: "2026-01-01",
+      payload: {
+        id: "term-emp",
+        kind: "term_life",
+        carrier: "Example Group Life",
+        policyNumber: "GRP-2026-02",
+        employerSponsored: true,
+        insuredEntityId: "alex",
+        ownerEntityId: "alex",
+        coverageAmount: usd("800000.00"),
+        deductible: usd("0.00"),
+        annualPremium: usd("0.00"),
+        renewalDate: "2026-01-01",
+        termEndDate: "2035-12-31",
+      },
+    });
+    await c4.call("save-insurance-policy", {
+      effectiveAt: "2026-01-01",
+      payload: {
+        id: "umb-1",
+        kind: "umbrella",
+        carrier: "Example Excess",
+        policyNumber: "UMB-2026-01",
+        employerSponsored: false,
+        insuredEntityId: "alex",
+        ownerEntityId: "alex",
+        coverageAmount: usd("1000000.00"),
+        deductible: usd("0.00"),
+        annualPremium: usd("425.00"),
+        renewalDate: "2026-01-01",
+      },
+    });
+    const empPolicies = await c4.call<
+      Record<string, unknown>,
+      Array<{ payload: { id: string } }>
+    >("list-insurance-policies", { employerSponsored: true });
+    assert.deepEqual(
+      empPolicies.map((p) => p.payload.id),
+      ["term-emp"],
+    );
+
+    type RiskResult = {
+      complete: boolean;
+      umbrella: { coverageRatioBps?: number; rawNetWorthGapUsd: { status: string; value?: { amount: string } } };
+      lifeAndExpiry: {
+        totalLifeCoverageGapUsd: { status: string; value?: { amount: string } };
+        portableLifeCoverageGapUsd: { status: string; value?: { amount: string } };
+      };
+      jobLossRunway: {
+        baselineFullMonths?: number;
+        baselineRunwayMonthsHundredths?: number;
+        baselineShortfallUsd: { status: string; value?: { amount: string } };
+        meetsBaselineTarget?: boolean;
+        meetsReducedTarget?: boolean;
+      };
+    };
+    const riskRes = await c4.call<Record<string, unknown>, RiskResult>("assess-household-risk", {
+      asOf: "2026-06-15",
+      netWorthOverrideUsd: usd("1450000.25"),
+      annualHouseholdIncomeUsd: usd("180000.00"),
+      liquidCashOverrideUsd: usd("29999.99"),
+      baselineMonthlySpendUsd: usd("5000.00"),
+      reducedMonthlySpendUsd: usd("4000.00"),
+    });
+    assert.equal(riskRes.complete, true);
+    assert.equal(riskRes.umbrella.coverageRatioBps, 6897);
+    assert.equal(riskRes.umbrella.rawNetWorthGapUsd.value?.amount, "450000.25");
+    assert.equal(riskRes.lifeAndExpiry.totalLifeCoverageGapUsd.value?.amount, "0.00");
+    assert.equal(riskRes.lifeAndExpiry.portableLifeCoverageGapUsd.value?.amount, "800000.00");
+    assert.equal(riskRes.jobLossRunway.baselineFullMonths, 5);
+    assert.equal(riskRes.jobLossRunway.baselineRunwayMonthsHundredths, 600);
+    assert.equal(riskRes.jobLossRunway.baselineShortfallUsd.value?.amount, "0.01");
+    assert.equal(riskRes.jobLossRunway.meetsBaselineTarget, false);
+    assert.equal(riskRes.jobLossRunway.meetsReducedTarget, true);
+
+    await expectPlanFiError(
+      () =>
+        c4.call("save-insurance-policy", {
+          effectiveAt: "2026-06-01",
+          payload: {
+            id: "bad-bps",
+            kind: "term_life",
+            carrier: "Example Mutual",
+            policyNumber: "TL-BAD",
+            employerSponsored: false,
+            insuredEntityId: "alex",
+            ownerEntityId: "alex",
+            coverageAmount: usd("500000.00"),
+            deductible: usd("0.00"),
+            annualPremium: usd("500.00"),
+            renewalDate: "2026-06-01",
+            termEndDate: "2036-06-01",
+            beneficiaries: { primary: [{ entityId: "sam", bps: 9999 }] },
+          },
+        }),
+      "invalid_input",
+      "/payload/beneficiaries/primary",
+    );
+
+    const archTerm = await c4.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-insurance-policy",
+      { id: "term-port", effectiveAt: "2026-06-15", expectedRevision: "1" },
+    );
+    assert.equal(archTerm.status, "tombstoned");
+    assert.equal(archTerm.revision, "2");
+    const afterPolicies = await c4.call<Record<string, unknown>, Array<{ payload: { id: string } }>>(
+      "list-insurance-policies",
+      {},
+    );
+    assert.deepEqual(
+      afterPolicies.map((p) => p.payload.id),
+      ["term-emp", "umb-1"],
+    );
+
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });

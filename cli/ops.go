@@ -49,6 +49,7 @@ var opsUsageDomainOrder = []string{
 	"currency",
 	"ownership",
 	"documents",
+	"risk",
 }
 
 var opsUsageFootnotes = map[string][]string{
