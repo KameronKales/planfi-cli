@@ -3139,6 +3139,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"advisor_contact", "advisor_contact_revision",
 		"other_asset", "other_asset_revision",
 		"insurance_policy", "insurance_policy_revision",
+		"household_mandate", "household_mandate_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3464,7 +3465,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"id":"pol-old-auto","kind":"auto","carrier":"Synthetic Auto Mutual","policyNumber":"AUTO-200","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"300000.00"},"deductible":{"currency":"USD","amount":"1000.00"},"annualPremium":{"currency":"USD","amount":"1800.00"},"renewalDate":"2026-08-01"}`); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/insurancepolicy",
 					RevisionCollection: "v1/insurancepolicyrev",
 					EntityParts:        []string{"pol-old-auto"},
@@ -3472,7 +3473,16 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
 					RecordedAt:         ts2,
-				})
+				}); err != nil {
+					return err
+				}
+				// Seed both C5 HouseholdMandate singleton collections (migration 18) including rev 1 -> rev 2.
+				if err := writeC1("v1/householdmandate", "v1/householdmandaterev", "default", 1, "2026-02-01", ts1,
+					`{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":["Keep six months of runway"]}`); err != nil {
+					return err
+				}
+				return writeC1("v1/householdmandate", "v1/householdmandaterev", "default", 2, "2026-02-02", ts2,
+					`{"cashReserveFloor":{"currency":"USD","amount":"30000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":2500,"bandBps":400},{"assetClass":"intl_equity","targetBps":1500,"bandBps":400},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","roth_ira","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"750.00"},"familyPriorities":["Keep six months of runway","Fund college savings"]}`)
 			}); err != nil {
 				bfStore.Close()
 				t.Fatal(err)
@@ -3481,7 +3491,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 41 logical collections are populated (count > 0).
+			// Confirm ALL 43 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

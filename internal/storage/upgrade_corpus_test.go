@@ -243,6 +243,15 @@ func TestUpgradeCorpusStorage(t *testing.T) {
 					t.Fatalf("FX rate document %s does not contain expected rate %s", doc, manifest.ExpectedTotals.FXRate)
 				}
 			}
+			// Verify additive v18 household_mandate singleton CHECK (id = 'default') constraint on upgraded corpus DB.
+			if _, err := db.ExecContext(ctx, `INSERT INTO household_mandate(id, revision, envelope_json) VALUES('non-default', 1, '{}')`); err == nil {
+				db.Close()
+				t.Fatalf("upgraded %s household_mandate accepted non-default id", tc.dir)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO household_mandate_revision(id, revision_key, revision, envelope_json) VALUES('non-default', '00000000000000000001', 1, '{}')`); err == nil {
+				db.Close()
+				t.Fatalf("upgraded %s household_mandate_revision accepted non-default id", tc.dir)
+			}
 			if err := db.Close(); err != nil {
 				t.Fatalf("close upgraded db: %v", err)
 			}

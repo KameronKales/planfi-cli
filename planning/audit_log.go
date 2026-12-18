@@ -38,8 +38,8 @@ type auditLogSource struct {
 
 // auditLogSources is the authoritative static registry of every C0-format
 // revision collection landed across C0 (#771), C1 (#772), C2 (#773), C3
-// (#774), and C4 (#775), ordered canonically by public domain ID. Non-envelope
-// collections are intentionally excluded without fabricating history.
+// (#774), C4 (#775), and C5 (#776), ordered canonically by public domain ID.
+// Non-envelope collections are intentionally excluded without fabricating history.
 var auditLogSources = []auditLogSource{
 	{
 		domain:             "advisor-contact",
@@ -76,6 +76,12 @@ var auditLogSources = []auditLogSource{
 		revisionCollection: householdEntityRevisionCollection,
 		keyPartNames:       []string{"id"},
 		targetVersion:      ownershipSchemaVersion,
+	},
+	{
+		domain:             "household-mandate",
+		revisionCollection: householdMandateRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      HouseholdMandateSchemaVersion,
 	},
 	{
 		domain:             "hsa-receipt",
@@ -493,7 +499,7 @@ func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Tim
 }
 
 // AuditLog deterministically queries immutable C0 revision envelopes across
-// every registered C0, C1, C2, C3, and C4 household domain inside one
+// every registered C0, C1, C2, C3, C4, and C5 household domain inside one
 // read-only snapshot transaction.
 //
 // Results apply all supplied filters conjunctively (verbatim targetRef,

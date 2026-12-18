@@ -61,6 +61,7 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `advisors` | Active versioned `AdvisorContact` records (current state only; revision history is not scanned on current-state reads) | Reload trusted advisor contact records |
 | `otherAssets` | Active versioned `OtherAsset` records (current state only; revision history is not scanned on current-state reads) | Reload alternative/private asset records |
 | `insurancePolicies` | Active versioned `InsurancePolicy` records (current state only; revision history is not scanned on current-state reads) | Reload household insurance policy records |
+| `householdMandate` | Active singleton versioned `HouseholdMandate` record (current state only; revision history is not scanned on current-state reads) | Reload household mandate and policy compliance evaluation |
 
 ## Recover from `revision_conflict` across domains
 

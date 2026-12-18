@@ -2,10 +2,10 @@
   "snapshotId": "legacy-pre-v1",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 0,
-  "expectedUpgradedSchemaVersion": 17,
+  "expectedUpgradedSchemaVersion": 18,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 17,
+    "schemaVersion": 18,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -23,6 +23,8 @@
       "household_currency_revision": 0,
       "household_entity": 0,
       "household_entity_revision": 0,
+      "household_mandate": 0,
+      "household_mandate_revision": 0,
       "household_review": 0,
       "hsa_receipt": 0,
       "hsa_receipt_revision": 0,

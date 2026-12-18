@@ -73,14 +73,18 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 	}
 
 	changedDomains := diffHouseholdDomains(*since, now)
-	if since.Digest != now.Digest && len(changedDomains) == 0 {
+	digestMatches := since.Digest == now.Digest
+	if !digestMatches && since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState {
+		digestMatches = since.Digest == preC5OverallDigest(now)
+	}
+	if !digestMatches && len(changedDomains) == 0 {
 		return emptyHouseholdChanges(now, true), nil
 	}
 
 	changedScenarios, removedScenarios := diffRevisionMap(since.ScenarioRevisions, now.ScenarioRevisions)
 	changedAccounts, removedAccounts := diffRevisionMap(since.AccountRevisions, now.AccountRevisions)
 
-	if since.Digest == now.Digest && len(changedDomains) == 0 {
+	if digestMatches && len(changedDomains) == 0 {
 		if len(changedScenarios) > 0 || len(removedScenarios) > 0 || len(changedAccounts) > 0 || len(removedAccounts) > 0 {
 			return emptyHouseholdChanges(now, true), nil
 		}
@@ -156,6 +160,9 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	if since.HouseholdEntities != now.HouseholdEntities {
 		changed = append(changed, "householdEntities")
 	}
+	if householdMandateChanged(since.HouseholdMandate, now.HouseholdMandate) {
+		changed = append(changed, "householdMandate")
+	}
 	if since.InsurancePolicies != now.InsurancePolicies {
 		changed = append(changed, "insurancePolicies")
 	}
@@ -182,6 +189,13 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	}
 	slices.Sort(changed)
 	return changed
+}
+
+func householdMandateChanged(since, now DomainState) bool {
+	if since == (DomainState{}) && now == emptyDomainState {
+		return false
+	}
+	return since != now
 }
 
 func budgetDomainChanged(since, now HouseholdState) bool {

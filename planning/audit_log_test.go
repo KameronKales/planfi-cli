@@ -129,6 +129,7 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 		"estate-instrument",
 		"household-currency-record",
 		"household-entity",
+		"household-mandate",
 		"hsa-receipt",
 		"insurance-policy",
 		"other-asset",
@@ -170,6 +171,9 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specMap["insurance-policy"], []string{"id"}) {
 		t.Fatalf("insurance-policy key parts = %v, want [id]", specMap["insurance-policy"])
+	}
+	if !reflect.DeepEqual(specMap["household-mandate"], []string{"id"}) {
+		t.Fatalf("household-mandate key parts = %v, want [id]", specMap["household-mandate"])
 	}
 
 	// Non-envelope collections (Budget, InvestmentAccount) must NOT fabricate audit rows.
@@ -785,6 +789,13 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 				json.RawMessage(`{"id":"pol-term-1","kind":"term_life","carrier":"Synthetic Mutual Life","policyNumber":"POL-TERM-100","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1000000.00"},"deductible":{"currency":"USD","amount":"0.00"},"annualPremium":{"currency":"USD","amount":"1450.25"},"renewalDate":"2026-10-01","termEndDate":"2041-10-01"}`),
 			)
 
+			// 14. household-mandate (C5 singleton revision collection)
+			seedRawAuditRevision(t, st, "v1/householdmandaterev", []string{planning.HouseholdMandateDefaultID}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "", "",
+				json.RawMessage(`{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":[]}`),
+			)
+
 			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
 			if err != nil {
 				t.Fatalf("AuditLog(all covered domains): %v", err)
@@ -1298,8 +1309,8 @@ func TestAuditLogInsurancePolicyRevisionsMetadataOnlyAndFailClosed(t *testing.T)
 			if err != nil {
 				t.Fatalf("AuditLog(insurance-policy): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 13 {
-				t.Fatalf("unexpected coveredDomains (want 13 including insurance-policy): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 14 {
+				t.Fatalf("unexpected coveredDomains (want 14 including insurance-policy): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1342,6 +1353,81 @@ func TestAuditLogInsurancePolicyRevisionsMetadataOnlyAndFailClosed(t *testing.T)
 			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
 			if !errors.Is(failErr, planning.ErrUnsupportedSchemaVersion) || len(failRes.Entries) != 0 {
 				t.Fatalf("expected fail-closed ErrUnsupportedSchemaVersion on future schemaVersion in insurancepolicyrev, got res=%+v err=%v", failRes, failErr)
+			}
+		})
+	}
+}
+
+func TestAuditLogHouseholdMandateRevisionsMetadataOnlyAndFailClosed(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			seedRawAuditRevision(t, st, "v1/householdmandaterev", []string{planning.HouseholdMandateDefaultID}, 1,
+				storage.EnvelopeStatusActive, "2026-06-01", "2026-06-01T10:00:00Z",
+				"ren", "doc-ips-2026", "prop-c5-1",
+				json.RawMessage(`{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":["SECRET_FAMILY_PRIORITY_MARKER"]}`),
+			)
+			seedRawAuditRevision(t, st, "v1/householdmandaterev", []string{planning.HouseholdMandateDefaultID}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T11:30:00Z",
+				"ren", "doc-ips-retire-2026", "prop-c5-2",
+				nil,
+			)
+
+			res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				TargetRef: &planning.AuditLogTargetRef{
+					Domain:   "household-mandate",
+					KeyParts: []string{planning.HouseholdMandateDefaultID},
+				},
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(household-mandate): %v", err)
+			}
+			if !slices.Contains(res.CoveredDomains, "household-mandate") || len(res.CoveredDomains) != 14 {
+				t.Fatalf("unexpected coveredDomains (want 14 including household-mandate): %v", res.CoveredDomains)
+			}
+			if len(res.Entries) != 2 {
+				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
+			}
+			if res.Entries[0].TargetRef.Domain != "household-mandate" || !slices.Equal(res.Entries[0].TargetRef.KeyParts, []string{"default"}) ||
+				res.Entries[0].Revision != "1" || res.Entries[0].Status != planning.EnvelopeStatusActive ||
+				res.Entries[0].ActorEntityID != "ren" || res.Entries[0].SourceDocID != "doc-ips-2026" || res.Entries[0].ProposalID != "prop-c5-1" {
+				t.Fatalf("unexpected rev 1 entry: %+v", res.Entries[0])
+			}
+			if res.Entries[1].Revision != "2" || res.Entries[1].Status != planning.EnvelopeStatusTombstoned ||
+				res.Entries[1].SourceDocID != "doc-ips-retire-2026" {
+				t.Fatalf("unexpected rev 2 entry: %+v", res.Entries[1])
+			}
+
+			// Verify strictly metadata-only serialization: zero payload values leaked.
+			wire, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forbidden := range []string{"SECRET_FAMILY_PRIORITY_MARKER", "25000.00", "40000.00", "cashReserveFloor", "familyPriorities", "payload"} {
+				if strings.Contains(string(wire), forbidden) {
+					t.Fatalf("AuditLog response leaked payload field %q: %s", forbidden, wire)
+				}
+			}
+
+			// Future schemaVersion=2 in v1/householdmandaterev must fail closed with zero partial results.
+			futureEnv := `{"schemaVersion":2,"revision":"3","status":"active","effectiveAt":"2026-06-03","recordedAt":"2026-06-03T10:00:00Z","payload":{}}`
+			recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 3, Envelope: futureEnv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(household.Key{
+					Collection: "v1/householdmandaterev",
+					Parts:      []string{planning.HouseholdMandateDefaultID, storage.FormatRevisionKey(3)},
+				}, recBytes)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
+			if !errors.Is(failErr, planning.ErrUnsupportedSchemaVersion) || len(failRes.Entries) != 0 {
+				t.Fatalf("expected fail-closed ErrUnsupportedSchemaVersion on future schemaVersion in householdmandaterev, got res=%+v err=%v", failRes, failErr)
 			}
 		})
 	}
