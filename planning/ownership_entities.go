@@ -234,6 +234,15 @@ func ensureHouseholdEntityUnreferenced(tx household.Reader, id string) error {
 			return contractjson.At("id", fmt.Errorf("cannot archive household entity %q: referenced by active ownership edge %q", id, env.Payload.AssetRef))
 		}
 	}
+	policies, err := listActiveInsurancePoliciesTx(tx, ListInsurancePoliciesRequest{})
+	if err != nil {
+		return err
+	}
+	for _, env := range policies {
+		if insurancePolicyReferencesEntity(env.Payload, id) {
+			return contractjson.At("id", fmt.Errorf("cannot archive household entity %q: referenced by active insurance policy %q", id, env.Payload.ID))
+		}
+	}
 	return nil
 }
 
@@ -300,6 +309,19 @@ func ensureHouseholdEntityKindChangeAllowed(tx household.Reader, id string, oldK
 			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
 				"cannot change household entity %q kind from %q to %q: referenced as target %s custodian in active ownership edge %q",
 				id, oldKind, newKind, edge.TargetTitling.Kind, edge.AssetRef,
+			)))
+		}
+	}
+	policies, err := listActiveInsurancePoliciesTx(tx, ListInsurancePoliciesRequest{})
+	if err != nil {
+		return err
+	}
+	for _, env := range policies {
+		policy := env.Payload
+		if policy.InsuredEntityID == id && policy.Kind.RequiresPersonInsured() && newKind != HouseholdEntityPerson {
+			return contractjson.At("payload", contractjson.At("kind", fmt.Errorf(
+				"cannot change household entity %q kind from %q to %q: insured by active %s insurance policy %q which requires person",
+				id, oldKind, newKind, policy.Kind, policy.ID,
 			)))
 		}
 	}
@@ -440,7 +462,8 @@ func (h *Household) ListHouseholdEntities(ctx context.Context) ([]VersionedEnvel
 // ArchiveHouseholdEntity tombstones an active HouseholdEntity at its observed
 // revision, removing it from v1/householdentity while preserving immutable
 // revision history and reserving its ID. Archival fails atomically if any active
-// EstateInstrument or active OwnershipEdge still references the entity.
+// EstateInstrument, active OwnershipEdge, or active InsurancePolicy still
+// references the entity.
 func (h *Household) ArchiveHouseholdEntity(ctx context.Context, req ArchiveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
 	var zero VersionedEnvelope[HouseholdEntity]
 	if !inventoryLabel(req.ID) {

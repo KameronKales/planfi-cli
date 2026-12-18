@@ -1595,6 +1595,13 @@ func TestAuditHouseholdOwnershipFailClosedCorruptionAndFutureVersions(t *testing
 					payload:    `{"assetRef":"policy:future-edge","currentTitling":{"kind":"individual","holderRefs":["entity:alex"]},"targetTitling":{"kind":"individual","holderRefs":["entity:alex"]},"fundingStatus":"intentionally_outside","owners":[{"entityRef":"entity:alex","bps":10000}]}`,
 					wantLoc:    "ownership_edge",
 				},
+				{
+					name:       "future_insurance_policy",
+					collection: "insurancepolicy",
+					key:        "future-pol",
+					payload:    `{"id":"future-pol","kind":"umbrella","carrier":"FutureCo","policyNumber":"F-1","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":"$1,000,000.00","deductible":"$0.00","annualPremium":"$500.00","renewalDate":"2027-01-01"}`,
+					wantLoc:    "insurance_policy",
+				},
 			}
 			for _, tc := range futureCases {
 				t.Run(tc.name, func(t *testing.T) {
@@ -1625,6 +1632,130 @@ func TestAuditHouseholdOwnershipFailClosedCorruptionAndFutureVersions(t *testing
 					t.Fatalf("canceled audit err = %v, want context.Canceled", err)
 				}
 			})
+		})
+	}
+}
+
+func TestOwnershipAuditNativeInsurancePolicyAndExternalCompat(t *testing.T) {
+	ctx := t.Context()
+	for _, backend := range ownershipTestBackends() {
+		t.Run(backend.name, func(t *testing.T) {
+			h, _ := backend.open(t)
+			seedAuditBaseEntities(t, ctx, h)
+
+			// 1. Pre-existing household-declared external policy:* edges (both slug and non-slug)
+			// remain valid without triggering unresolved_asset.
+			for _, ref := range []planning.AssetRef{"policy:external-legacy-1", "policy:Carrier%2FEXT%2342"} {
+				if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+					Payload: planning.OwnershipEdge{
+						AssetRef:       ref,
+						CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+						TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+						FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+						Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+						Beneficiaries: planning.BeneficiaryDesignations{
+							Applicability: planning.BeneficiaryApplicabilityDesignated,
+							Primary:       []planning.OwnershipShare{{EntityRef: "entity:ren", Bps: 10000}},
+							Contingent:    []planning.OwnershipShare{{EntityRef: "entity:elm", Bps: 10000}},
+						},
+						VerifiedAsOf: "2026-06-01",
+					},
+					EffectiveAt: "2026-06-01",
+				}); err != nil {
+					t.Fatalf("SaveOwnershipEdge(%s): %v", ref, err)
+				}
+			}
+			extAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership(external): %v", err)
+			}
+			if !extAudit.Complete || extAudit.AssetsReviewed != 2 || len(extAudit.Findings) != 0 {
+				t.Fatalf("external policy:* audit = %+v, want complete with 2 assets and 0 findings", extAudit)
+			}
+
+			// 2. Saving a native InsurancePolicy without an OwnershipEdge emits missing_ownership_edge.
+			polEnv, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:                "term-native-1",
+					Kind:              planning.InsurancePolicyTermLife,
+					Carrier:           "Acme Life",
+					PolicyNumber:      "TL-100",
+					EmployerSponsored: false,
+					InsuredEntityID:   "alex",
+					OwnerEntityID:     "alex",
+					CoverageAmount:    planning.USDFromCents(100000000),
+					Deductible:        planning.USDFromCents(0),
+					AnnualPremium:     planning.USDFromCents(180000),
+					RenewalDate:       "2027-06-01",
+					TermEndDate:       "2046-06-01",
+				},
+				EffectiveAt: "2026-06-01",
+			})
+			if err != nil {
+				t.Fatalf("SaveInsurancePolicy: %v", err)
+			}
+			uncoveredAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership(uncovered): %v", err)
+			}
+			if uncoveredAudit.Complete || uncoveredAudit.AssetsReviewed != 3 {
+				t.Fatalf("uncovered audit = %+v, want incomplete with 3 assets", uncoveredAudit)
+			}
+			wantMissing := []planning.OwnershipAuditFinding{
+				{Ref: "policy:term-native-1", Code: planning.OwnershipFindingMissingEdge, Path: ""},
+			}
+			if !reflect.DeepEqual(uncoveredAudit.Findings, wantMissing) {
+				t.Fatalf("uncovered findings = %+v, want %+v", uncoveredAudit.Findings, wantMissing)
+			}
+
+			// 3. Adding a verified OwnershipEdge for policy:term-native-1 clears missing_ownership_edge.
+			if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "policy:term-native-1",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleIndividual, HolderRefs: []planning.AssetRef{"entity:alex"}},
+					FundingStatus:  planning.OwnershipFundingIntentionallyOutside,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:alex", Bps: 10000}},
+					Beneficiaries: planning.BeneficiaryDesignations{
+						Applicability: planning.BeneficiaryApplicabilityDesignated,
+						Primary:       []planning.OwnershipShare{{EntityRef: "entity:ren", Bps: 10000}},
+						Contingent:    []planning.OwnershipShare{{EntityRef: "entity:elm", Bps: 10000}},
+					},
+					VerifiedAsOf: "2026-06-02",
+				},
+				EffectiveAt: "2026-06-02",
+			}); err != nil {
+				t.Fatalf("SaveOwnershipEdge(policy:term-native-1): %v", err)
+			}
+			coveredAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership(covered): %v", err)
+			}
+			if !coveredAudit.Complete || coveredAudit.AssetsReviewed != 3 || len(coveredAudit.Findings) != 0 {
+				t.Fatalf("covered audit = %+v, want complete with 3 assets and 0 findings", coveredAudit)
+			}
+
+			// 4. Archiving the native InsurancePolicy while the OwnershipEdge remains active emits unresolved_asset.
+			if _, err := h.ArchiveInsurancePolicy(ctx, planning.ArchiveInsurancePolicyRequest{
+				ID:               "term-native-1",
+				EffectiveAt:      "2026-06-05",
+				ExpectedRevision: polEnv.Revision,
+			}); err != nil {
+				t.Fatalf("ArchiveInsurancePolicy: %v", err)
+			}
+			archivedAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership(archived): %v", err)
+			}
+			if archivedAudit.Complete || archivedAudit.AssetsReviewed != 3 {
+				t.Fatalf("archived audit = %+v, want incomplete with 3 assets", archivedAudit)
+			}
+			wantUnresolved := []planning.OwnershipAuditFinding{
+				{Ref: "policy:term-native-1", Code: planning.OwnershipFindingUnresolvedAsset, Path: "/assetRef"},
+			}
+			if !reflect.DeepEqual(archivedAudit.Findings, wantUnresolved) {
+				t.Fatalf("archived findings = %+v, want %+v", archivedAudit.Findings, wantUnresolved)
+			}
 		})
 	}
 }

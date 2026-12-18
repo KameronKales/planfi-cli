@@ -21,10 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/household/postgres"
 	"github.com/KameronKales/planfi-cli/household/storetest"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
@@ -5497,6 +5499,437 @@ func TestOtherAssetCRUDNetWorthOwnershipStoreParity(t *testing.T) {
 				}
 				gotAudit, err := dh.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
 				if err != nil || !reflect.DeepEqual(gotAudit, archAudit) {
+					t.Fatalf("%s audit mismatch: got=%+v err=%v", label, gotAudit, err)
+				}
+			}
+
+			copyMem, _ := registerTestMemoryTarget(t)
+			if err := storage.Copy(ctx, target, copyMem); err != nil {
+				t.Fatalf("storage.Copy(%s->memory): %v", backend, err)
+			}
+			verifyCopied(backend+"-copy->memory", copyMem)
+
+			var snap bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &snap); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", backend, err)
+			}
+			snapMem, _ := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, snapMem, bytes.NewReader(snap.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s->memory): %v", backend, err)
+			}
+			verifyCopied(backend+"-snapshot->memory", snapMem)
+		})
+	}
+}
+
+func TestInsurancePolicyCRUDOwnershipAndReplayStoreParity(t *testing.T) {
+	ctx := t.Context()
+
+	const docSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	boolPtr := func(v bool) *bool { return &v }
+
+	var baselineAudit *planning.OwnershipAuditResult
+	var baselineBudget *planning.BudgetMonth
+	var baselineCalendar *planning.CashCalendar
+	var baselineReview *planning.Review
+	var baselineForecast []planning.MonthBalance
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			openBackend := func(t *testing.T, label string) (string, *planning.Household) {
+				t.Helper()
+				switch backend {
+				case "memory":
+					target, st := registerTestMemoryTarget(t)
+					h, err := planning.WithStore(borrowed{st})
+					if err != nil {
+						t.Fatalf("open memory (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "sqlite":
+					target := filepath.Join(t.TempDir(), label+".sqlite")
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						if strings.Contains(err.Error(), "this build omits SQLite") {
+							t.Skip("SQLite disabled under planfi_nosqlite build tag")
+						}
+						t.Fatalf("open sqlite (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "postgres":
+					target := disposablePostgres(t)
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						t.Fatalf("open postgres (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				default:
+					t.Fatalf("unknown backend %q", backend)
+					return "", nil
+				}
+			}
+
+			target, h := openBackend(t, "c4-insurance-policy")
+
+			// Seed Case R-5 baseline: $1,000.07 opening cash, recurring term-prem ($2,400/yr),
+			// Invest scenario linked to Budget cash, C1 entities, active property, and C2 policy_dec doc.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100007), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID:        "term-prem",
+				Name:      "Term Life Premium",
+				Kind:      planning.Expense,
+				Frequency: planning.Annual,
+				StartDate: "2026-05-15",
+				Amount:    planning.USDFromCents(240000),
+			}, ""); err != nil {
+				t.Fatalf("SaveEntry(term-prem): %v", err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID:        "salary",
+				Name:      "Monthly Salary",
+				Kind:      planning.Income,
+				Frequency: planning.Monthly,
+				StartDate: "2026-05-01",
+				Amount:    planning.USDFromCents(600000),
+			}, ""); err != nil {
+				t.Fatalf("SaveEntry(salary): %v", err)
+			}
+			scenInfo, err := h.CreateScenarioDocument(ctx, "baseline", []byte(examples.Plan))
+			if err != nil {
+				t.Fatalf("CreateScenarioDocument: %v", err)
+			}
+			if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+				Scenario: "baseline",
+				Action:   planning.LinkBudgetCash,
+				Month:    "2026-05",
+				Revision: scenInfo.Revision,
+			}); err != nil {
+				t.Fatalf("UseBudgetCash: %v", err)
+			}
+			alexEnv, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+				EffectiveAt: "2026-01-15",
+			})
+			if err != nil {
+				t.Fatalf("SaveHouseholdEntity(alex): %v", err)
+			}
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "sam", Kind: planning.HouseholdEntityPerson, DisplayName: "Sam Rivera"},
+				EffectiveAt: "2026-01-15",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity(sam): %v", err)
+			}
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "trust-1", Kind: planning.HouseholdEntityTrust, DisplayName: "Rivera Trust"},
+				EffectiveAt: "2026-01-15",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity(trust-1): %v", err)
+			}
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID:                        "main-home",
+					Name:                      "Main Home",
+					Kind:                      "primary_residence",
+					Owner:                     "Alex",
+					PurchaseDate:              "2021-06-01",
+					PurchasePrice:             planning.USDFromCents(45000000),
+					PrimaryResidenceStartDate: "2021-06-01",
+					PrimaryResidenceEndDate:   "2026-06-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveRealEstateProperty: %v", err)
+			}
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload: planning.DocumentRef{
+					ID:            "term-dec",
+					Kind:          planning.DocumentKindPolicyDec,
+					Title:         "Term Life Declarations",
+					URI:           "file:///vault/term-dec.pdf",
+					SHA256:        docSHA,
+					EffectiveDate: "2026-01-15",
+				},
+				EffectiveAt: "2026-01-15",
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef: %v", err)
+			}
+
+			// Capture baseline Case R-5 outputs before any InsurancePolicy writes.
+			bmBefore, err := h.MonthlyBudget(ctx, "2026-05")
+			if err != nil {
+				t.Fatalf("MonthlyBudget before: %v", err)
+			}
+			calBefore, err := h.CashCalendar(ctx, planning.CashCalendarPeriod{
+				Month: "2026-05", ThroughMonth: "2026-06", ReserveFloor: planning.USDFromCents(50000),
+			})
+			if err != nil {
+				t.Fatalf("CashCalendar before: %v", err)
+			}
+			revBefore, err := h.Review(ctx, "baseline", "2026-05-31")
+			if err != nil {
+				t.Fatalf("Review before: %v", err)
+			}
+			fcBefore, err := h.Forecast(ctx, "baseline", 12)
+			if err != nil {
+				t.Fatalf("Forecast before: %v", err)
+			}
+
+			// Invalid cross-domain reference (non-person insured on term_life) fails atomically with JSON pointer.
+			if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:              "bad-insured",
+					Kind:            planning.InsurancePolicyTermLife,
+					Carrier:         "Acme Life",
+					PolicyNumber:    "BAD-1",
+					InsuredEntityID: "trust-1",
+					OwnerEntityID:   "trust-1",
+					CoverageAmount:  planning.USDFromCents(100000000),
+					Deductible:      planning.USDFromCents(0),
+					AnnualPremium:   planning.USDFromCents(240000),
+					RenewalDate:     "2027-05-15",
+					TermEndDate:     "2046-05-15",
+				},
+				EffectiveAt: "2026-05-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("non-person insured err = %v, want ErrInvalidInput", err)
+			} else if ptr, ok := contractjson.Pointer(err); !ok || ptr != "/payload/insuredEntityId" {
+				t.Fatalf("non-person insured pointer = (%q, %v), want /payload/insuredEntityId", ptr, ok)
+			}
+
+			// Save portable term_life linked to term-prem and policy_dec, plus employer disability policy.
+			termPayload := planning.InsurancePolicy{
+				ID:                "term-port",
+				Kind:              planning.InsurancePolicyTermLife,
+				Carrier:           "Acme Life",
+				PolicyNumber:      "TL-100",
+				EmployerSponsored: false,
+				InsuredEntityID:   "alex",
+				OwnerEntityID:     "trust-1",
+				LinkedAssetRef:    "property:main-home",
+				LinkedExpenseID:   "term-prem",
+				CoverageAmount:    planning.USDFromCents(100000000),
+				Deductible:        planning.USDFromCents(0),
+				AnnualPremium:     planning.USDFromCents(240000),
+				RenewalDate:       "2027-05-15",
+				TermEndDate:       "2046-05-15",
+				Beneficiaries: &planning.PolicyBeneficiaries{
+					Primary: []planning.PolicyBeneficiaryShare{{EntityID: "sam", Bps: 10000}},
+				},
+				DocumentRefIDs: []string{"term-dec"},
+			}
+			polRev1, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload:     termPayload,
+				EffectiveAt: "2026-05-01",
+			})
+			if err != nil || polRev1.Revision != "1" {
+				t.Fatalf("SaveInsurancePolicy(term-port) = (%+v, %v)", polRev1, err)
+			}
+			if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload: planning.InsurancePolicy{
+					ID:                "a-ltd-emp",
+					Kind:              planning.InsurancePolicyDisability,
+					Carrier:           "Group LTD",
+					PolicyNumber:      "LTD-1",
+					EmployerSponsored: true,
+					InsuredEntityID:   "alex",
+					OwnerEntityID:     "alex",
+					CoverageAmount:    planning.USDFromCents(9600000),
+					Deductible:        planning.USDFromCents(0),
+					AnnualPremium:     planning.USDFromCents(0),
+					RenewalDate:       "2027-01-01",
+				},
+				EffectiveAt: "2026-05-01",
+			}); err != nil {
+				t.Fatalf("SaveInsurancePolicy(a-ltd-emp): %v", err)
+			}
+
+			// Guarded no-op returns exact rev1 without appending a revision.
+			noopEnv, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload:          termPayload,
+				EffectiveAt:      "2026-05-01",
+				ExpectedRevision: "1",
+			})
+			if err != nil || !reflect.DeepEqual(noopEnv, polRev1) {
+				t.Fatalf("guarded no-op = (%+v, %v), want %+v", noopEnv, err, polRev1)
+			}
+
+			// Concurrent edits on revision "1": one wins (rev "2"), one returns ErrRevisionConflict.
+			var wg sync.WaitGroup
+			gate := make(chan struct{})
+			type res struct {
+				env planning.VersionedEnvelope[planning.InsurancePolicy]
+				err error
+			}
+			out := make([]res, 2)
+			for i := 0; i < 2; i++ {
+				wg.Add(1)
+				go func(idx int) {
+					defer wg.Done()
+					p := termPayload
+					p.AnnualPremium = planning.USDFromCents(245000 + int64(idx)*500)
+					<-gate
+					env, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+						Payload:          p,
+						EffectiveAt:      "2026-05-05",
+						ExpectedRevision: "1",
+					})
+					out[idx] = res{env: env, err: err}
+				}(i)
+			}
+			close(gate)
+			wg.Wait()
+			var wins, conflicts int
+			var polRev2 planning.VersionedEnvelope[planning.InsurancePolicy]
+			for _, r := range out {
+				switch {
+				case r.err == nil:
+					wins++
+					polRev2 = r.env
+				case errors.Is(r.err, planning.ErrRevisionConflict):
+					conflicts++
+				default:
+					t.Fatalf("concurrent SaveInsurancePolicy error: %v", r.err)
+				}
+			}
+			if wins != 1 || conflicts != 1 || polRev2.Revision != "2" {
+				t.Fatalf("concurrent race: wins=%d conflicts=%d rev=%q", wins, conflicts, polRev2.Revision)
+			}
+
+			// List conjunctive filter & ascending ID order.
+			filtered, err := h.ListInsurancePolicies(ctx, planning.ListInsurancePoliciesRequest{
+				InsuredEntityID:   "alex",
+				EmployerSponsored: boolPtr(true),
+			})
+			if err != nil || len(filtered) != 1 || filtered[0].Payload.ID != "a-ltd-emp" {
+				t.Fatalf("filtered ListInsurancePolicies = (%+v, %v)", filtered, err)
+			}
+
+			// C1 Entity archive guard blocks archiving alex while referenced by active policies.
+			if _, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+				ID:               "alex",
+				EffectiveAt:      "2026-05-10",
+				ExpectedRevision: alexEnv.Revision,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("ArchiveHouseholdEntity(alex) err = %v, want ErrInvalidInput", err)
+			}
+
+			// C1 Ownership audit: active policies produce missing_ownership_edge; adding verified edge clears it;
+			// archiving term-port leaves unresolved_asset on policy:term-port.
+			if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+				Payload: planning.OwnershipEdge{
+					AssetRef:       "policy:term-port",
+					CurrentTitling: planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:trust-1"}},
+					TargetTitling:  planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:trust-1"}},
+					FundingStatus:  planning.OwnershipFundingFunded,
+					Owners:         []planning.OwnershipShare{{EntityRef: "entity:trust-1", Bps: 10000}},
+					Beneficiaries: planning.BeneficiaryDesignations{
+						Applicability: planning.BeneficiaryApplicabilityDesignated,
+						Primary:       []planning.OwnershipShare{{EntityRef: "entity:sam", Bps: 10000}},
+						Contingent:    []planning.OwnershipShare{{EntityRef: "entity:trust-1", Bps: 10000}},
+					},
+					VerifiedAsOf: "2026-05-10",
+				},
+				EffectiveAt: "2026-05-10",
+			}); err != nil {
+				t.Fatalf("SaveOwnershipEdge(policy:term-port): %v", err)
+			}
+
+			// Archive term-port -> tombstone rev 3, permanently reserves ID, produces unresolved_asset in audit.
+			tomb, err := h.ArchiveInsurancePolicy(ctx, planning.ArchiveInsurancePolicyRequest{
+				ID:               "term-port",
+				EffectiveAt:      "2026-05-15",
+				ExpectedRevision: polRev2.Revision,
+			})
+			if err != nil || tomb.Revision != "3" || tomb.Status != planning.EnvelopeStatusTombstoned {
+				t.Fatalf("ArchiveInsurancePolicy = (%+v, %v)", tomb, err)
+			}
+			if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+				Payload:     termPayload,
+				EffectiveAt: "2026-05-20",
+			}); !errors.Is(err, planning.ErrAlreadyExists) {
+				t.Fatalf("recreate archived ID err = %v, want ErrAlreadyExists", err)
+			}
+
+			audit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership: %v", err)
+			}
+			var sawMissingLtd, sawUnresolvedTerm bool
+			for _, f := range audit.Findings {
+				if f.Ref == "policy:a-ltd-emp" && f.Code == planning.OwnershipFindingMissingEdge {
+					sawMissingLtd = true
+				}
+				if f.Ref == "policy:term-port" && f.Code == planning.OwnershipFindingUnresolvedAsset {
+					sawUnresolvedTerm = true
+				}
+			}
+			if !sawMissingLtd || !sawUnresolvedTerm {
+				t.Fatalf("unexpected audit findings: %+v", audit.Findings)
+			}
+
+			// Verify Case R-5 exact 0-cent replay delta after save, edit, and archive.
+			bmAfter, err := h.MonthlyBudget(ctx, "2026-05")
+			if err != nil || !reflect.DeepEqual(bmAfter, bmBefore) {
+				t.Fatalf("BudgetMonth diverged: err=%v before=%+v after=%+v", err, bmBefore, bmAfter)
+			}
+			calAfter, err := h.CashCalendar(ctx, planning.CashCalendarPeriod{
+				Month: "2026-05", ThroughMonth: "2026-06", ReserveFloor: planning.USDFromCents(50000),
+			})
+			if err != nil || !reflect.DeepEqual(calAfter, calBefore) {
+				t.Fatalf("CashCalendar diverged: err=%v", err)
+			}
+			revAfter, err := h.Review(ctx, "baseline", "2026-05-31")
+			if err != nil || !reflect.DeepEqual(revAfter, revBefore) {
+				t.Fatalf("Review diverged: err=%v", err)
+			}
+			fcAfter, err := h.Forecast(ctx, "baseline", 12)
+			if err != nil || !reflect.DeepEqual(fcAfter, fcBefore) {
+				t.Fatalf("Forecast diverged: err=%v", err)
+			}
+
+			// Verify cross-backend parity across memory, sqlite, and postgres.
+			if baselineAudit == nil {
+				cpA := audit
+				cpB := bmAfter
+				cpC := calAfter
+				cpR := revAfter
+				baselineAudit = &cpA
+				baselineBudget = &cpB
+				baselineCalendar = &cpC
+				baselineReview = &cpR
+				baselineForecast = fcAfter
+			} else {
+				if !reflect.DeepEqual(audit, *baselineAudit) {
+					t.Fatalf("backend %s audit mismatch:\ngot =%+v\nwant=%+v", backend, audit, *baselineAudit)
+				}
+				if !reflect.DeepEqual(bmAfter, *baselineBudget) || !reflect.DeepEqual(calAfter, *baselineCalendar) ||
+					!reflect.DeepEqual(revAfter, *baselineReview) || !reflect.DeepEqual(fcAfter, baselineForecast) {
+					t.Fatalf("backend %s Case R-5 replay mismatch", backend)
+				}
+			}
+
+			// Verify storage.Copy and HouseholdSnapshot/v1 preserve active & archived policies and audit identically.
+			verifyCopied := func(label, dst string) {
+				t.Helper()
+				dh, err := planning.Open(ctx, dst)
+				if err != nil {
+					t.Fatalf("open %s: %v", label, err)
+				}
+				defer dh.Close()
+				gotList, err := dh.ListInsurancePolicies(ctx, planning.ListInsurancePoliciesRequest{})
+				if err != nil || len(gotList) != 1 || gotList[0].Payload.ID != "a-ltd-emp" {
+					t.Fatalf("%s ListInsurancePolicies = (%+v, %v)", label, gotList, err)
+				}
+				if _, err := dh.GetInsurancePolicy(ctx, "term-port"); !errors.Is(err, planning.ErrNotFound) {
+					t.Fatalf("%s GetInsurancePolicy(archived) = %v, want ErrNotFound", label, err)
+				}
+				gotAudit, err := dh.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+				if err != nil || !reflect.DeepEqual(gotAudit, audit) {
 					t.Fatalf("%s audit mismatch: got=%+v err=%v", label, gotAudit, err)
 				}
 			}

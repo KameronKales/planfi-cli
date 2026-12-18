@@ -193,7 +193,22 @@ func resolveOwnershipEdgeTarget(tx household.Reader, assetRef AssetRef) error {
 		}
 		return nil
 	case AssetRefPolicy:
-		// Household-declared external assets are stored verbatim without dereferencing URIs.
+		if ValidateInsurancePolicyID(rawID) != nil {
+			// Household-declared external policy:<id> refs with non-slug IDs remain allowed.
+			return nil
+		}
+		if _, _, err := readActiveInsurancePolicy(tx, rawID); err != nil {
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			latestRev, histErr := storage.LatestRevision(tx, insurancePolicyRevisionCollection, []string{rawID})
+			if histErr != nil {
+				return histErr
+			}
+			if latestRev > 0 {
+				return contractjson.At("payload", contractjson.At("assetRef", fmt.Errorf("native insurance policy %q is archived", rawID)))
+			}
+		}
 		return nil
 	case AssetRefOther:
 		if ValidateOtherAssetID(rawID) != nil {
@@ -307,11 +322,12 @@ func resolveOwnershipEdgeEntities(tx household.Reader, edge OwnershipEdge) error
 
 // SaveOwnershipEdge creates or replaces an OwnershipEdge keyed by canonical
 // assetRef in one transaction, resolving active native targets (account:,
-// property:, grant:) and active HouseholdEntity references with required entity
-// kinds before writing both v1/ownershipedge and append-only v1/ownershipedgerev.
-// Policy/other assets are accepted as household-declared external assets without
-// URI dereferencing; doc: provenance is accepted without requiring a document
-// registry. Archived assetRefs remain reserved.
+// property:, grant:, and archived-guard checks for native policy: and other:)
+// and active HouseholdEntity references with required entity kinds before
+// writing both v1/ownershipedge and append-only v1/ownershipedgerev.
+// Household-declared external policy:/other: refs without an archived native
+// record remain allowed without URI dereferencing; doc: provenance is accepted
+// without requiring a document registry. Archived assetRefs remain reserved.
 func (h *Household) SaveOwnershipEdge(ctx context.Context, req SaveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
 	var zero VersionedEnvelope[OwnershipEdge]
 	payload := cloneNormalizedOwnershipEdge(req.Payload)
