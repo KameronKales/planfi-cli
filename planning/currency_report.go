@@ -504,6 +504,47 @@ func (b *currencyReportBuilder) investments(tx household.Reader) error {
 	})
 }
 
+func (b *currencyReportBuilder) otherAssets(tx household.Reader) error {
+	records, err := ScanAsOf[OtherAsset](
+		tx,
+		otherAssetRevisionCollection,
+		nil,
+		AsOfQuery{EffectiveDate: b.result.AsOf},
+		OtherAssetSchemaVersion,
+		nil,
+	)
+	if err != nil {
+		return err
+	}
+	for _, rec := range records {
+		if len(rec.EntityParts) != 1 || rec.EntityParts[0] == "" {
+			return fmt.Errorf("unexpected other asset entity key %v", rec.EntityParts)
+		}
+		a := rec.Envelope.Payload
+		if a.ID != rec.EntityParts[0] {
+			return fmt.Errorf("stored other asset payload id %q does not match key %q", a.ID, rec.EntityParts[0])
+		}
+		if err := a.Validate(); err != nil {
+			return fmt.Errorf("corrupt other asset %q: %s", a.ID, err.Error())
+		}
+		if a.ValuationUSD != nil && a.ValuedAsOf != "" && a.ValuedAsOf <= b.result.AsOf {
+			m := currencyAmount("USD", a.ValuationUSD.Cents())
+			if err := b.addAccount("other-asset", a.ID, a.ValuedAsOf, &m); err != nil {
+				return err
+			}
+			continue
+		}
+		b.result.Accounts = append(b.result.Accounts, CurrencyAccountValue{
+			Source:   "other-asset",
+			ID:       a.ID,
+			Date:     a.ValuedAsOf,
+			Native:   nil,
+			Reported: missingCurrency("missing-valuation"),
+		})
+	}
+	return nil
+}
+
 type currencyTotal struct {
 	minor   int64
 	unknown bool
@@ -656,6 +697,9 @@ func (h *Household) HouseholdCurrencyReport(ctx context.Context, q HouseholdCurr
 			return empty, err
 		}
 		if err = b.investments(tx); err != nil {
+			return empty, err
+		}
+		if err = b.otherAssets(tx); err != nil {
 			return empty, err
 		}
 		if err = b.finish(); err != nil {

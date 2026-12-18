@@ -5213,3 +5213,284 @@ func TestDocumentAndAdvisorContactAC1StoreParity(t *testing.T) {
 		})
 	}
 }
+
+func TestOtherAssetCRUDNetWorthOwnershipStoreParity(t *testing.T) {
+	ctx := t.Context()
+
+	const (
+		docSHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		bip39  = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	)
+
+	usdPtr := func(cents int64) *planning.USD {
+		v := planning.USDFromCents(cents)
+		return &v
+	}
+
+	var baselineUSDReport *planning.HouseholdCurrencyReport
+	var baselineEURReport *planning.HouseholdCurrencyReport
+	var baselineAudit *planning.OwnershipAuditResult
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			openBackend := func(t *testing.T, label string) (string, *planning.Household) {
+				t.Helper()
+				switch backend {
+				case "memory":
+					target, st := registerTestMemoryTarget(t)
+					h, err := planning.WithStore(borrowed{st})
+					if err != nil {
+						t.Fatalf("open memory (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "sqlite":
+					target := filepath.Join(t.TempDir(), label+".sqlite")
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						if strings.Contains(err.Error(), "this build omits SQLite") {
+							t.Skip("SQLite disabled under planfi_nosqlite build tag")
+						}
+						t.Fatalf("open sqlite (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				case "postgres":
+					target := disposablePostgres(t)
+					h, err := planning.Open(ctx, target)
+					if err != nil {
+						t.Fatalf("open postgres (%s): %v", label, err)
+					}
+					t.Cleanup(func() { _ = h.Close() })
+					return target, h
+				default:
+					t.Fatalf("unknown backend %q", backend)
+					return "", nil
+				}
+			}
+
+			target, h := openBackend(t, "c3-other-asset")
+
+			// Seed opening cash ($10,000.00), active DocumentRef, and trust HouseholdEntity.
+			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(1000000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload: planning.DocumentRef{
+					ID:            "llc-oa",
+					Kind:          planning.DocumentKindStatement,
+					Title:         "Cedar Holdings Operating Agreement",
+					URI:           "file:///vault/llc-oa.pdf",
+					SHA256:        docSHA,
+					EffectiveDate: "2026-01-15",
+				},
+				EffectiveAt: "2026-01-15",
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef: %v", err)
+			}
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload: planning.HouseholdEntity{
+					ID:          "elm",
+					Kind:        planning.HouseholdEntityTrust,
+					DisplayName: "Elm Revocable Trust",
+				},
+				EffectiveAt: "2026-01-15",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity: %v", err)
+			}
+
+			// Case F-2: Secret rejection writes 0 rows/revisions.
+			if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload: planning.OtherAsset{
+					ID:          "bad-secret",
+					Kind:        planning.OtherAssetCryptoCustody,
+					Name:        "Cold Storage",
+					CustodyNote: bip39,
+				},
+				EffectiveAt: "2026-03-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("secret rejection err = %v, want ErrInvalidInput", err)
+			}
+
+			// Save llc-1 ($25,000.07, costBasis $10,000.00 excluded), boat-1 ($0.00), and unvalued note-1.
+			llcRev1, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload: planning.OtherAsset{
+					ID:             "llc-1",
+					Kind:           planning.OtherAssetPrivateBusiness,
+					Name:           "Cedar Holdings LLC",
+					ValuationUSD:   usdPtr(2500007),
+					ValuedAsOf:     "2026-03-01",
+					CostBasisUSD:   usdPtr(1000000),
+					DocumentRefIDs: []string{"llc-oa"},
+				},
+				EffectiveAt: "2026-03-01",
+			})
+			if err != nil || llcRev1.Revision != "1" {
+				t.Fatalf("SaveOtherAsset(llc-1) = (%+v, %v)", llcRev1, err)
+			}
+			if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload: planning.OtherAsset{
+					ID:           "boat-1",
+					Kind:         planning.OtherAssetBoat,
+					Name:         "Bay Skiff",
+					ValuationUSD: usdPtr(0),
+					ValuedAsOf:   "2026-04-01",
+				},
+				EffectiveAt: "2026-04-01",
+			}); err != nil {
+				t.Fatalf("SaveOtherAsset(boat-1): %v", err)
+			}
+			noteRev1, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload: planning.OtherAsset{
+					ID:   "note-1",
+					Kind: planning.OtherAssetNote,
+					Name: "Family Note",
+				},
+				EffectiveAt: "2026-05-01",
+			})
+			if err != nil {
+				t.Fatalf("SaveOtherAsset(note-1): %v", err)
+			}
+
+			// Guarded no-op leaves revision unchanged.
+			noopNote, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				Payload:          noteRev1.Payload,
+				EffectiveAt:      noteRev1.EffectiveAt,
+				ExpectedRevision: noteRev1.Revision,
+			})
+			if err != nil || !reflect.DeepEqual(noopNote, noteRev1) {
+				t.Fatalf("guarded no-op = (%+v, %v), want %+v", noopNote, err, noteRev1)
+			}
+
+			// Case F-1 (USD): KnownNetWorth = $35,000.07, MissingAccountCount = 1, NetWorth = unknown (incomplete-inputs).
+			usdReport, err := h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-06-30"})
+			if err != nil {
+				t.Fatalf("HouseholdCurrencyReport(USD): %v", err)
+			}
+			if usdReport.KnownNetWorth != (planning.CurrencyAmount{Currency: "USD", Amount: "35000.07"}) ||
+				usdReport.MissingAccountCount != 1 ||
+				usdReport.NetWorth.Status != "unknown" ||
+				usdReport.NetWorth.Reason != "incomplete-inputs" {
+				t.Fatalf("usdReport = %+v", usdReport)
+			}
+			if baselineUSDReport == nil {
+				cp := usdReport
+				baselineUSDReport = &cp
+			} else if !reflect.DeepEqual(usdReport, *baselineUSDReport) {
+				t.Fatalf("backend %s USD report mismatch:\ngot =%+v\nwant=%+v", backend, usdReport, *baselineUSDReport)
+			}
+
+			// Case F-6: C1 OwnershipAudit lifecycle on other:llc-1 (missing -> clean -> unresolved after archive).
+			trustTitle := planning.OwnershipTitle{Kind: planning.OwnershipTitleTrust, HolderRefs: []planning.AssetRef{"entity:elm"}}
+			for _, ref := range []planning.AssetRef{"other:boat-1", "other:llc-1", "other:note-1"} {
+				if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+					EffectiveAt: "2026-06-01",
+					Payload: planning.OwnershipEdge{
+						AssetRef:         ref,
+						CurrentTitling:   trustTitle,
+						TargetTitling:    trustTitle,
+						FundingStatus:    planning.OwnershipFundingFunded,
+						Owners:           []planning.OwnershipShare{{EntityRef: "entity:elm", Bps: 10000}},
+						Beneficiaries:    planning.BeneficiaryDesignations{Applicability: planning.BeneficiaryApplicabilityNotApplicable},
+						TransferEvidence: planning.TransferEvidenceNone,
+						VerifiedAsOf:     "2026-06-01",
+					},
+				}); err != nil {
+					t.Fatalf("SaveOwnershipEdge(%s): %v", ref, err)
+				}
+			}
+			cleanAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil || !cleanAudit.Complete || cleanAudit.AssetsReviewed != 3 || len(cleanAudit.Findings) != 0 {
+				t.Fatalf("cleanAudit = (%+v, %v)", cleanAudit, err)
+			}
+
+			// Archive llc-1 on 2026-07-01 -> AuditHouseholdOwnership emits unresolved_asset; 2026-06-30 EUR report still sees llc-1 (€22,500.06).
+			if _, err := h.ArchiveOtherAsset(ctx, planning.ArchiveOtherAssetRequest{
+				ID:               "llc-1",
+				EffectiveAt:      "2026-07-01",
+				ExpectedRevision: llcRev1.Revision,
+			}); err != nil {
+				t.Fatalf("ArchiveOtherAsset(llc-1): %v", err)
+			}
+			archAudit, err := h.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+			if err != nil {
+				t.Fatalf("AuditHouseholdOwnership(archived): %v", err)
+			}
+			wantAudit := planning.OwnershipAuditResult{
+				Complete:       false,
+				AssetsReviewed: 3,
+				Findings: []planning.OwnershipAuditFinding{
+					{Ref: "other:llc-1", Code: planning.OwnershipFindingUnresolvedAsset, Path: "/assetRef"},
+				},
+			}
+			if !reflect.DeepEqual(archAudit, wantAudit) {
+				t.Fatalf("archAudit = %+v, want %+v", archAudit, wantAudit)
+			}
+			if baselineAudit == nil {
+				cp := archAudit
+				baselineAudit = &cp
+			} else if !reflect.DeepEqual(archAudit, *baselineAudit) {
+				t.Fatalf("backend %s audit mismatch:\ngot =%+v\nwant=%+v", backend, archAudit, *baselineAudit)
+			}
+
+			// Case F-1 (EUR): 1 USD = 0.90 EUR -> llc-1 = €22,500.06, KnownNetWorth = €31,500.06.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatalf("SetReportingCurrency: %v", err)
+			}
+			if _, err := h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{
+				Rates: []planning.StatementQuote{
+					{BaseCurrency: "USD", QuoteCurrency: "EUR", Rate: "0.90", Date: "2026-06-30", Source: "ECB"},
+				},
+			}); err != nil {
+				t.Fatalf("SaveExchangeRates: %v", err)
+			}
+			eurReport, err := h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-06-30"})
+			if err != nil {
+				t.Fatalf("HouseholdCurrencyReport(EUR): %v", err)
+			}
+			if eurReport.KnownNetWorth != (planning.CurrencyAmount{Currency: "EUR", Amount: "31500.06"}) {
+				t.Fatalf("eurReport = %+v", eurReport)
+			}
+			if baselineEURReport == nil {
+				cp := eurReport
+				baselineEURReport = &cp
+			} else if !reflect.DeepEqual(eurReport, *baselineEURReport) {
+				t.Fatalf("backend %s EUR report mismatch:\ngot =%+v\nwant=%+v", backend, eurReport, *baselineEURReport)
+			}
+
+			// Verify storage.Copy and HouseholdSnapshot/v1 preserve EUR report + ownership audit identically.
+			verifyCopied := func(label, dst string) {
+				t.Helper()
+				dh, err := planning.Open(ctx, dst)
+				if err != nil {
+					t.Fatalf("open %s: %v", label, err)
+				}
+				defer dh.Close()
+				gotEUR, err := dh.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-06-30"})
+				if err != nil || !reflect.DeepEqual(gotEUR, eurReport) {
+					t.Fatalf("%s EUR report mismatch: got=%+v err=%v", label, gotEUR, err)
+				}
+				gotAudit, err := dh.AuditHouseholdOwnership(ctx, planning.OwnershipAuditRequest{})
+				if err != nil || !reflect.DeepEqual(gotAudit, archAudit) {
+					t.Fatalf("%s audit mismatch: got=%+v err=%v", label, gotAudit, err)
+				}
+			}
+
+			copyMem, _ := registerTestMemoryTarget(t)
+			if err := storage.Copy(ctx, target, copyMem); err != nil {
+				t.Fatalf("storage.Copy(%s->memory): %v", backend, err)
+			}
+			verifyCopied(backend+"-copy->memory", copyMem)
+
+			var snap bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &snap); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", backend, err)
+			}
+			snapMem, _ := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, snapMem, bytes.NewReader(snap.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s->memory): %v", backend, err)
+			}
+			verifyCopied(backend+"-snapshot->memory", snapMem)
+		})
+	}
+}
