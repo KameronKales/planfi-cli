@@ -100,6 +100,7 @@ cli/ops_bank_transfer_pair_test.go
 cli/ops_mandate.go
 cli/ops_mandate_test.go
 cli/ops_merchant_rules.go
+cli/ops_opportunity_brief_quiet_test.go
 cli/ops_opportunity_brief_schema.go
 cli/ops_other_assets.go
 cli/ops_other_assets_test.go
@@ -613,6 +614,7 @@ planning/household_state.go
 planning/household_state_test.go
 planning/opportunity_brief.go
 planning/opportunity_brief_hydrate.go
+planning/opportunity_brief_quiet_test.go
 planning/opportunity_brief_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
