@@ -2464,5 +2464,157 @@
       "currency": "USD",
       "amount": "1000000.00"
     }
+  },
+  "stage-change-proposal": {
+    "id": "prop-entity-01",
+    "title": "Add spouse entity from CPA onboarding letter",
+    "summary": "Stage spouse HouseholdEntity record for human approval before committing.",
+    "sourceDocumentRefId": "doc-cpa-letter",
+    "proposedBy": "extractor:synthetic",
+    "effectiveAt": "2026-06-01",
+    "operations": [
+      {
+        "op": "save-household-entity",
+        "targetRef": {
+          "domain": "household-entity",
+          "keyParts": [
+            "ren"
+          ]
+        },
+        "payload": {
+          "id": "ren",
+          "kind": "person",
+          "displayName": "Ren Rivera"
+        }
+      }
+    ]
+  },
+  "preview-change-proposal": {
+    "proposalId": "prop-entity-01"
+  },
+  "get-change-proposal": {
+    "id": "prop-entity-01",
+    "asOf": "2026-06-15"
+  },
+  "list-change-proposals": {
+    "status": "pending",
+    "asOf": "2026-06-15"
+  },
+  "commit-change-proposal": {
+    "id": "prop-entity-01",
+    "expectedRevision": "1",
+    "approvedBy": [
+      "alex"
+    ],
+    "actorEntityId": "alex",
+    "effectiveAt": "2026-06-02"
+  },
+  "reject-change-proposal": {
+    "id": "prop-reject-01",
+    "expectedRevision": "1",
+    "rejectedBy": "alex",
+    "rejectionReason": "Superseded by updated synthetic onboarding packet",
+    "effectiveAt": "2026-06-03",
+    "actorEntityId": "alex"
+  },
+  "save-decision-record": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "dec-401k-2026",
+      "title": "Increase 401(k) employee deferral to $1,000 per paycheck",
+      "status": "approved",
+      "category": "retirement",
+      "snapshotDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "summary": "Raise per-paycheck traditional 401(k) deferral to stay on pace for the annual IRS limit.",
+      "rationale": "Household cash reserve exceeds mandate target, allowing higher tax-advantaged payroll deferrals.",
+      "alternatives": [
+        {
+          "title": "Direct surplus to taxable brokerage",
+          "summary": "Invest $1,000 per paycheck in taxable index funds instead.",
+          "rejectedReason": "Higher current federal marginal tax drag compared to pre-tax 401(k)."
+        }
+      ],
+      "approvedBy": [
+        "alex"
+      ],
+      "decidedAt": "2026-06-01",
+      "verificationRule": {
+        "kind": "paycheck_actuals",
+        "windowStart": "2026-06-01",
+        "windowEnd": "2026-06-30",
+        "expectedAmount": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "tolerance": {
+          "currency": "USD",
+          "amount": "25.00"
+        },
+        "matchMode": "single",
+        "earnerId": "alex",
+        "metric": "k401_employee_per_paycheck"
+      }
+    }
+  },
+  "get-decision-record": {
+    "id": "dec-401k-2026",
+    "asOf": "2026-06-15"
+  },
+  "list-decision-records": {
+    "status": "approved",
+    "category": "retirement",
+    "asOf": "2026-06-15"
+  },
+  "archive-decision-record": {
+    "id": "dec-401k-2026",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "verify-decision-execution": {
+    "asOf": "2026-06-15",
+    "decisionId": "dec-401k-2026",
+    "statuses": [
+      "approved",
+      "executed"
+    ],
+    "paycheckObservations": [
+      {
+        "earnerId": "alex",
+        "observedDate": "2026-06-12",
+        "metric": "k401_employee_per_paycheck",
+        "amount": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      }
+    ]
+  },
+  "save-exception-state": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "fingerprint": "mandate:cash_reserve:warn",
+      "status": "snoozed",
+      "snoozedUntil": "2026-09-01",
+      "note": "Waiting for scheduled quarterly bonus deposit before topping up reserve target.",
+      "updatedBy": "alex"
+    }
+  },
+  "get-exception-state": {
+    "fingerprint": "mandate:cash_reserve:warn",
+    "asOf": "2026-06-15"
+  },
+  "list-exception-states": {
+    "status": "snoozed",
+    "prefix": "mandate:",
+    "asOf": "2026-06-15"
+  },
+  "archive-exception-state": {
+    "fingerprint": "mandate:cash_reserve:warn",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
   }
 }

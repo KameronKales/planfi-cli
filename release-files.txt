@@ -99,6 +99,9 @@ cli/ops_bank_transfer_pair.go
 cli/ops_bank_transfer_pair_test.go
 cli/ops_mandate.go
 cli/ops_mandate_test.go
+cli/ops_governance.go
+cli/ops_governance_schema.go
+cli/ops_governance_test.go
 cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_quiet_test.go
 cli/ops_opportunity_brief_schema.go

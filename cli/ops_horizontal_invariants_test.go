@@ -493,13 +493,31 @@ func TestUniformRevisionSchemaType(t *testing.T) {
 				} else if strings.HasSuffix(propName, "Revisions") {
 					revisionsMapsChecked++
 					if !isObj {
-						t.Errorf("%s %s %s: revisions map property must be an object schema, got %#v", opName, side, propPath, rawProp)
+						t.Errorf("%s %s %s: revisions property must be a schema object, got %#v", opName, side, propPath, rawProp)
 					} else {
 						resolved := resolveLocalRef(root, propSchema)
 						gotType, _ := resolved["type"].(string)
-						addl, hasAddl := resolved["additionalProperties"].(map[string]any)
-						if gotType != "object" || !hasAddl || !isStringSchema(root, addl) {
-							t.Errorf("%s %s %s: revisions map property must be type \"object\" with additionalProperties.type == \"string\", got %#v", opName, side, propPath, resolved)
+						switch gotType {
+						case "object":
+							addl, hasAddl := resolved["additionalProperties"].(map[string]any)
+							if !hasAddl || !isStringSchema(root, addl) {
+								t.Errorf("%s %s %s: revisions map property must have additionalProperties.type == \"string\", got %#v", opName, side, propPath, resolved)
+							}
+						case "array":
+							itemSchema, hasItems := resolved["items"].(map[string]any)
+							if !hasItems {
+								t.Errorf("%s %s %s: revisions array property must define items schema, got %#v", opName, side, propPath, resolved)
+							} else {
+								resolvedItem := resolveLocalRef(root, itemSchema)
+								itemType, _ := resolvedItem["type"].(string)
+								itemProps, _ := resolvedItem["properties"].(map[string]any)
+								revProp, hasRev := itemProps["revision"].(map[string]any)
+								if !isStringSchema(root, resolvedItem) && !(itemType == "object" && hasRev && isStringSchema(root, revProp)) {
+									t.Errorf("%s %s %s: revisions array items must be string or object with string revision field, got %#v", opName, side, propPath, resolvedItem)
+								}
+							}
+						default:
+							t.Errorf("%s %s %s: revisions property must be type \"object\" or \"array\", got %#v", opName, side, propPath, resolved)
 						}
 					}
 				}
