@@ -6703,3 +6703,370 @@ func TestHouseholdMandateCRUDAndBiTemporalStoreParity(t *testing.T) {
 		})
 	}
 }
+
+func TestDecisionRecordAndExceptionStateCRUDAndBiTemporalStoreParity(t *testing.T) {
+	ctx := t.Context()
+	const sampleDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	baseDecision := func() planning.DecisionRecord {
+		return planning.DecisionRecord{
+			ID:             "dec-2026-07-auto-invest",
+			Title:          "Automate $2,500 monthly taxable index transfer",
+			Status:         planning.DecisionStatusApproved,
+			Category:       planning.DecisionCategoryInvesting,
+			SnapshotDigest: sampleDigest,
+			ReceiptID:      "sha256:" + sampleDigest,
+			Summary:        "Transfer $2,500.00 monthly from joint checking to taxable brokerage.",
+			Rationale:      "Cash reserve exceeds target floor; deploying surplus maintains target equity band.",
+			Alternatives: []planning.DecisionAlternative{
+				{
+					Title:          "Hold extra cash in HYSA",
+					Summary:        "Leave monthly surplus in savings at 4.0% APY.",
+					RejectedReason: "Exceeds cash reserve target.",
+				},
+			},
+			ApprovedBy: []string{"person-sam", "person-alex"},
+			DecidedAt:  "2026-07-01",
+			VerificationRule: &planning.DecisionVerificationRule{
+				Kind:           planning.DecisionVerificationRuleBankPosting,
+				WindowStart:    "2026-07-01",
+				WindowEnd:      "2026-07-31",
+				ExpectedAmount: planning.USDFromCents(250_000),
+				Tolerance:      planning.USDFromCents(1_000),
+				Direction:      planning.DecisionVerificationDirectionOutflow,
+				Destination:    "joint-checking",
+				PayeeContains:  "Vanguard",
+				Category:       "investing",
+			},
+		}
+	}
+
+	const sampleFP = "bill_variance:missing:rent:2026-07-01"
+	const secondFP = "cash_calendar:breach:2026-07-15"
+
+	var baselineDecision *planning.DecisionRecord
+	var baselineException *planning.ExceptionState
+	var baselineBudget *planning.BudgetMonth
+	var baselineForecast []planning.MonthBalance
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			var target string
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				var st household.Store
+				target, st = registerTestMemoryTarget(t)
+				h, err = planning.WithStore(borrowed{st})
+			case "sqlite":
+				target = filepath.Join(t.TempDir(), "c6-decision-exception.sqlite")
+				h, err = planning.Open(ctx, target)
+				if err != nil && strings.Contains(err.Error(), "this build omits SQLite") {
+					t.Skip("SQLite disabled under planfi_nosqlite build tag")
+				}
+			case "postgres":
+				target = disposablePostgres(t)
+				h, err = planning.Open(ctx, target)
+			}
+			if err != nil {
+				t.Fatalf("open %s: %v", backend, err)
+			}
+			defer h.Close()
+
+			// Seed baseline Budget + Forecast state to assert 0-cent replay delta.
+			if _, err := h.SetOpeningCash(ctx, "2026-07-01", planning.USDFromCents(100007), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID:        "salary",
+				Name:      "Monthly Salary",
+				Kind:      planning.Income,
+				Frequency: planning.Monthly,
+				StartDate: "2026-07-01",
+				Amount:    planning.USDFromCents(600003),
+			}, ""); err != nil {
+				t.Fatalf("SaveEntry: %v", err)
+			}
+			if _, err := h.CreateScenarioDocument(ctx, "baseline", []byte(examples.Plan)); err != nil {
+				t.Fatalf("CreateScenarioDocument: %v", err)
+			}
+			bmBefore, err := h.MonthlyBudget(ctx, "2026-07")
+			if err != nil {
+				t.Fatalf("MonthlyBudget before: %v", err)
+			}
+			fcBefore, err := h.Forecast(ctx, "baseline", 12)
+			if err != nil {
+				t.Fatalf("Forecast before: %v", err)
+			}
+
+			// Seed HouseholdEntities required for DecisionRecord.ApprovedBy.
+			for _, id := range []string{"person-alex", "person-sam"} {
+				if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+					Payload: planning.HouseholdEntity{
+						ID:          id,
+						Kind:        planning.HouseholdEntityPerson,
+						DisplayName: "Entity " + id,
+					},
+					EffectiveAt: "2026-01-01",
+				}); err != nil {
+					t.Fatalf("SaveHouseholdEntity(%s): %v", id, err)
+				}
+			}
+
+			// DecisionRecord: unknown approvedBy entity rejected atomically.
+			badDec := baseDecision()
+			badDec.ApprovedBy = []string{"person-alex", "person-missing"}
+			if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				Payload:     badDec,
+				EffectiveAt: "2026-07-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("missing approvedBy err = %v, want ErrInvalidInput", err)
+			} else if ptr, ok := contractjson.Pointer(err); !ok || ptr != "/payload/approvedBy/1" {
+				t.Fatalf("missing approvedBy ptr = (%q, %v), want /payload/approvedBy/1", ptr, ok)
+			}
+
+			// DecisionRecord rev 1 -> idempotent no-op -> rev 2 -> archive rev 3 -> re-adopt rev 4.
+			decRev1, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				Payload:       baseDecision(),
+				EffectiveAt:   "2026-07-01",
+				ActorEntityID: "person-alex",
+				SourceDocID:   "doc-minutes",
+				ProposalID:    "prop-dec-1",
+			})
+			if err != nil || decRev1.Revision != "1" {
+				t.Fatalf("SaveDecisionRecord(rev1) = (%+v, %v)", decRev1, err)
+			}
+			decNoop, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				Payload:          baseDecision(),
+				EffectiveAt:      "2026-07-01",
+				ExpectedRevision: "1",
+				ActorEntityID:    "person-alex",
+				SourceDocID:      "doc-minutes",
+				ProposalID:       "prop-dec-1",
+			})
+			if err != nil || !reflect.DeepEqual(decNoop, decRev1) {
+				t.Fatalf("DecisionRecord guarded no-op = (%+v, %v), want %+v", decNoop, err, decRev1)
+			}
+			// Archiving approving entity person-sam must succeed and not block household lifecycle.
+			if _, err := h.ArchiveHouseholdEntity(ctx, planning.ArchiveHouseholdEntityRequest{
+				ID:               "person-sam",
+				EffectiveAt:      "2026-07-05",
+				ExpectedRevision: "1",
+			}); err != nil {
+				t.Fatalf("ArchiveHouseholdEntity(person-sam): %v", err)
+			}
+			decP2 := baseDecision()
+			decP2.Status = planning.DecisionStatusExecuted
+			decP2.ApprovedBy = []string{"person-alex"}
+			decRev2, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				Payload:          decP2,
+				EffectiveAt:      "2026-07-15",
+				ExpectedRevision: "1",
+			})
+			if err != nil || decRev2.Revision != "2" {
+				t.Fatalf("SaveDecisionRecord(rev2) = (%+v, %v)", decRev2, err)
+			}
+			if _, err := h.ArchiveDecisionRecord(ctx, planning.ArchiveDecisionRecordRequest{
+				ID:               decP2.ID,
+				EffectiveAt:      "2026-08-01",
+				ExpectedRevision: "2",
+			}); err != nil {
+				t.Fatalf("ArchiveDecisionRecord(rev3): %v", err)
+			}
+			decP4 := decP2
+			decP4.Status = planning.DecisionStatusVerified
+			decP4.VerifiedAt = "2026-09-01"
+			decRev4, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				Payload:          decP4,
+				EffectiveAt:      "2026-09-01",
+				ExpectedRevision: "3",
+			})
+			if err != nil || decRev4.Revision != "4" {
+				t.Fatalf("SaveDecisionRecord(re-adopt rev4) = (%+v, %v)", decRev4, err)
+			}
+
+			// ExceptionState: invalid snoozedUntil rejected; rev 1 -> idempotent no-op -> rev 2 -> archive rev 3 -> re-adopt rev 4.
+			if _, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload:     planning.ExceptionState{Fingerprint: sampleFP, Status: planning.ExceptionStatusSnoozed},
+				EffectiveAt: "2026-07-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("snoozed without snoozedUntil err = %v, want ErrInvalidInput", err)
+			}
+			excRev1, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload: planning.ExceptionState{
+					Fingerprint:  sampleFP,
+					Status:       planning.ExceptionStatusSnoozed,
+					SnoozedUntil: "2026-07-15",
+					Note:         "Landlord traveling",
+					UpdatedBy:    "person-alex",
+				},
+				EffectiveAt:   "2026-07-01",
+				ActorEntityID: "person-alex",
+			})
+			if err != nil || excRev1.Revision != "1" {
+				t.Fatalf("SaveExceptionState(rev1) = (%+v, %v)", excRev1, err)
+			}
+			excNoop, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload: planning.ExceptionState{
+					Fingerprint:  sampleFP,
+					Status:       planning.ExceptionStatusSnoozed,
+					SnoozedUntil: "2026-07-15",
+					Note:         "  Landlord traveling  ",
+					UpdatedBy:    "person-alex",
+				},
+				EffectiveAt:      "2026-07-01",
+				ExpectedRevision: "1",
+				ActorEntityID:    "person-alex",
+			})
+			if err != nil || !reflect.DeepEqual(excNoop, excRev1) {
+				t.Fatalf("ExceptionState guarded no-op = (%+v, %v), want %+v", excNoop, err, excRev1)
+			}
+			excRev2, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload: planning.ExceptionState{
+					Fingerprint: sampleFP,
+					Status:      planning.ExceptionStatusAcknowledged,
+					Note:        "Follow up next week",
+				},
+				EffectiveAt:      "2026-07-15",
+				ExpectedRevision: "1",
+			})
+			if err != nil || excRev2.Revision != "2" {
+				t.Fatalf("SaveExceptionState(rev2) = (%+v, %v)", excRev2, err)
+			}
+			if _, err := h.ArchiveExceptionState(ctx, planning.ArchiveExceptionStateRequest{
+				Fingerprint:      sampleFP,
+				EffectiveAt:      "2026-08-01",
+				ExpectedRevision: "2",
+			}); err != nil {
+				t.Fatalf("ArchiveExceptionState(rev3): %v", err)
+			}
+			excRev4, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload: planning.ExceptionState{
+					Fingerprint: sampleFP,
+					Status:      planning.ExceptionStatusResolved,
+					Note:        "Rent posted",
+				},
+				EffectiveAt:      "2026-09-01",
+				ExpectedRevision: "3",
+			})
+			if err != nil || excRev4.Revision != "4" {
+				t.Fatalf("SaveExceptionState(re-adopt rev4) = (%+v, %v)", excRev4, err)
+			}
+			if _, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+				Payload: planning.ExceptionState{
+					Fingerprint: secondFP,
+					Status:      planning.ExceptionStatusOpen,
+				},
+				EffectiveAt: "2026-07-01",
+			}); err != nil {
+				t.Fatalf("SaveExceptionState(secondFP): %v", err)
+			}
+
+			checkReads := func(label string, hh *planning.Household) {
+				t.Helper()
+				curDec, err := hh.GetDecisionRecord(ctx, planning.GetDecisionRecordRequest{ID: decRev4.Payload.ID})
+				if err != nil || curDec.Revision != "4" || !reflect.DeepEqual(curDec.Payload, decRev4.Payload) {
+					t.Fatalf("%s GetDecisionRecord(current) = (%+v, %v)", label, curDec, err)
+				}
+				asOfDec1, err := hh.GetDecisionRecord(ctx, planning.GetDecisionRecordRequest{ID: decRev4.Payload.ID, AsOf: "2026-07-10"})
+				if err != nil || asOfDec1.Revision != "1" || !reflect.DeepEqual(asOfDec1.Payload, decRev1.Payload) {
+					t.Fatalf("%s GetDecisionRecord(asOf 2026-07-10) = (%+v, %v)", label, asOfDec1, err)
+				}
+				if _, err := hh.GetDecisionRecord(ctx, planning.GetDecisionRecordRequest{ID: decRev4.Payload.ID, AsOf: "2026-08-15"}); !errors.Is(err, planning.ErrNotFound) {
+					t.Fatalf("%s GetDecisionRecord(tombstoned asOf) err = %v, want ErrNotFound", label, err)
+				}
+				listDec, err := hh.ListDecisionRecords(ctx, planning.ListDecisionRecordsRequest{
+					Status:   planning.DecisionStatusVerified,
+					Category: planning.DecisionCategoryInvesting,
+				})
+				if err != nil || len(listDec) != 1 || listDec[0].Revision != "4" {
+					t.Fatalf("%s ListDecisionRecords = (%+v, %v)", label, listDec, err)
+				}
+
+				curExc, err := hh.GetExceptionState(ctx, planning.GetExceptionStateRequest{Fingerprint: sampleFP})
+				if err != nil || curExc.Revision != "4" || !reflect.DeepEqual(curExc.Payload, excRev4.Payload) {
+					t.Fatalf("%s GetExceptionState(current) = (%+v, %v)", label, curExc, err)
+				}
+				asOfExc1, err := hh.GetExceptionState(ctx, planning.GetExceptionStateRequest{Fingerprint: sampleFP, AsOf: "2026-07-10"})
+				if err != nil || asOfExc1.Revision != "1" || !reflect.DeepEqual(asOfExc1.Payload, excRev1.Payload) {
+					t.Fatalf("%s GetExceptionState(asOf 2026-07-10) = (%+v, %v)", label, asOfExc1, err)
+				}
+				if _, err := hh.GetExceptionState(ctx, planning.GetExceptionStateRequest{Fingerprint: sampleFP, AsOf: "2026-08-15"}); !errors.Is(err, planning.ErrNotFound) {
+					t.Fatalf("%s GetExceptionState(tombstoned asOf) err = %v, want ErrNotFound", label, err)
+				}
+				listExcPrefix, err := hh.ListExceptionStates(ctx, planning.ListExceptionStatesRequest{
+					Prefix: "bill_variance:",
+					Status: planning.ExceptionStatusResolved,
+				})
+				if err != nil || len(listExcPrefix) != 1 || listExcPrefix[0].Payload.Fingerprint != sampleFP {
+					t.Fatalf("%s ListExceptionStates(prefix+status) = (%+v, %v)", label, listExcPrefix, err)
+				}
+				verifyRes, err := hh.Verify(ctx)
+				if err != nil || len(verifyRes.Issues) != 0 {
+					t.Fatalf("%s Verify issues=%+v err=%v", label, verifyRes.Issues, err)
+				}
+			}
+
+			checkReads(backend, h)
+
+			// Verify 0-cent replay delta.
+			bmAfter, err := h.MonthlyBudget(ctx, "2026-07")
+			if err != nil || !reflect.DeepEqual(bmAfter, bmBefore) {
+				t.Fatalf("MonthlyBudget diverged: err=%v", err)
+			}
+			fcAfter, err := h.Forecast(ctx, "baseline", 12)
+			if err != nil || !reflect.DeepEqual(fcAfter, fcBefore) {
+				t.Fatalf("Forecast diverged: err=%v", err)
+			}
+
+			// Verify cross-backend parity across memory, sqlite, and postgres.
+			if baselineDecision == nil {
+				cpD := decRev4.Payload
+				cpE := excRev4.Payload
+				cpB := bmAfter
+				baselineDecision = &cpD
+				baselineException = &cpE
+				baselineBudget = &cpB
+				baselineForecast = fcAfter
+			} else {
+				if !reflect.DeepEqual(decRev4.Payload, *baselineDecision) {
+					t.Fatalf("backend %s DecisionRecord payload mismatch", backend)
+				}
+				if !reflect.DeepEqual(excRev4.Payload, *baselineException) {
+					t.Fatalf("backend %s ExceptionState payload mismatch", backend)
+				}
+				if !reflect.DeepEqual(bmAfter, *baselineBudget) || !reflect.DeepEqual(fcAfter, baselineForecast) {
+					t.Fatalf("backend %s replay mismatch", backend)
+				}
+			}
+
+			// 4-way parity through storage.Copy and HouseholdSnapshot/v1.
+			copyMem, _ := registerTestMemoryTarget(t)
+			if err := storage.Copy(ctx, target, copyMem); err != nil {
+				t.Fatalf("storage.Copy(%s->memory): %v", backend, err)
+			}
+			copiedH, err := planning.Open(ctx, copyMem)
+			if err != nil {
+				t.Fatalf("open copyMem: %v", err)
+			}
+			checkReads(backend+"-copy->memory", copiedH)
+			_ = copiedH.Close()
+
+			var snap bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &snap); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", backend, err)
+			}
+			snapMem, _ := registerTestMemoryTarget(t)
+			if _, err := storage.ImportSnapshot(ctx, snapMem, bytes.NewReader(snap.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s->memory): %v", backend, err)
+			}
+			snappedH, err := planning.Open(ctx, snapMem)
+			if err != nil {
+				t.Fatalf("open snapMem: %v", err)
+			}
+			checkReads(backend+"-snapshot->memory", snappedH)
+			_ = snappedH.Close()
+		})
+	}
+}
