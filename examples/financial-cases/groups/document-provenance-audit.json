@@ -666,9 +666,12 @@
           "expected": {
             "/coveredDomains": [
               "advisor-contact",
+              "change-proposal",
+              "decision-record",
               "document-ref",
               "equity-grant",
               "estate-instrument",
+              "exception-state",
               "household-currency-record",
               "household-entity",
               "household-mandate",

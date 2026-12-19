@@ -62,6 +62,9 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `otherAssets` | Active versioned `OtherAsset` records (current state only; revision history is not scanned on current-state reads) | Reload alternative/private asset records |
 | `insurancePolicies` | Active versioned `InsurancePolicy` records (current state only; revision history is not scanned on current-state reads) | Reload household insurance policy records |
 | `householdMandate` | Active singleton versioned `HouseholdMandate` record (current state only; revision history is not scanned on current-state reads) | Reload household mandate and policy compliance evaluation |
+| `changeProposals` | Active versioned `ChangeProposal` records (current state only; revision history is not scanned on current-state reads) | Reload staged/committed/rejected change proposals |
+| `decisionRecords` | Active versioned `DecisionRecord` records (current state only; revision history is not scanned on current-state reads) | Reload household decision ledger records |
+| `exceptionStates` | Active versioned `ExceptionState` records (current state only; revision history is not scanned on current-state reads) | Reload quiet-mode exception suppression records |
 
 ## Recover from `revision_conflict` across domains
 
