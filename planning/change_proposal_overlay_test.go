@@ -25,6 +25,7 @@ func openOverlayTestStore(t *testing.T, backend string) (household.Store, string
 		t.Cleanup(func() { _ = st.Close() })
 		return st, ""
 	case "sqlite":
+		requireSQLite(t)
 		dbPath := filepath.Join(t.TempDir(), "overlay.db")
 		st, err := storage.OpenStore(t.Context(), dbPath)
 		if err != nil {

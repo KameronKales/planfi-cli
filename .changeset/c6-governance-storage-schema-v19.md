@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add strictly additive SQLite migration `019.sql` (`storage.Version = 19`) creating 6 `STRICT` C0 dual-table collections for C6 governance domains (`change_proposal` / `change_proposal_revision`, `decision_record` / `decision_record_revision`, and `exception_state` / `exception_state_revision`; logical collections `v1/changeproposal`, `v1/changeproposalrev`, `v1/decisionrecord`, `v1/decisionrecordrev`, `v1/exceptionstate`, `v1/exceptionstaterev`) with full parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` (importing pre-v19 `<= 18` snapshots cleanly as empty while failing closed when a C6 current collection omits its companion `*_rev` collection), `VerifyReader` / `verify-household` (enforcing `schemaVersion <= 1` with `ErrUnsupportedSchemaVersion` fail-closed semantics, exact key-to-payload ID/fingerprint equality, valid status/date/digest/operation/snooze invariants, orphan revision and zombie current-row detection, and no unknown fields), frozen upgrade-corpus 0-cent replay delta, and `-tags planfi_nosqlite` builds (slice of capability `#777`, `#896`).
+
+Calculation impact: None. Migration `019.sql` is strictly additive with zero existing table alterations, zero historical row rewrites, and exact 0-cent replay delta across all frozen upgrade-corpus databases; all existing planning calculations, decision conformance cases, negative controls, and peer benchmarks remain unchanged.
