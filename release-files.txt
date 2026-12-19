@@ -1304,6 +1304,9 @@ planning/mandate_eval_test.go
 planning/mandate_sweep_rebalance_test.go
 planning/mandate_risk_brief_test.go
 planning/mandate_paycheck_pace_test.go
+planning/decision_record_types.go
+planning/exception_state_types.go
+planning/decision_exception_types_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
