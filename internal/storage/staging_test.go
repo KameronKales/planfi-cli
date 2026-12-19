@@ -1,0 +1,639 @@
+package storage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/household/postgres"
+)
+
+func stagingEnvelopeRow(t *testing.T, rev int64, payload json.RawMessage) []byte {
+	t.Helper()
+	envJSON, err := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: 1,
+		Revision:      fmt.Sprintf("%d", rev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   "2026-06-01",
+		RecordedAt:    "2026-06-01T12:00:00Z",
+		Payload:       payload,
+	})
+	if err != nil {
+		t.Fatalf("EncodeEnvelope: %v", err)
+	}
+	row, err := json.Marshal(RevisionRecord{
+		Revision: rev,
+		Envelope: string(envJSON),
+	})
+	if err != nil {
+		t.Fatalf("marshal RevisionRecord: %v", err)
+	}
+	return row
+}
+
+func sha256FileHex(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", path, err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestProposalStagingStoreWrapper(t *testing.T) {
+	ctx := t.Context()
+
+	if got := ProposalStagingStore(nil); got != nil {
+		t.Fatalf("ProposalStagingStore(nil) = %v, want nil", got)
+	}
+
+	mem := memory.New()
+	defer mem.Close()
+
+	staged := ProposalStagingStore(mem)
+	if stagedAgain := ProposalStagingStore(staged); stagedAgain != staged {
+		t.Fatal("ProposalStagingStore must be idempotent when wrapping an already wrapped store")
+	}
+
+	// Non-escalation: wrapping a ReadOnlyStore in ProposalStagingStore must never allow writes.
+	roWrapped := ProposalStagingStore(ReadOnlyStore(mem))
+	row := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-ro","status":"pending"}`))
+	if err := roWrapped.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("changeproposal", "prop-ro"), row)
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("ProposalStagingStore(ReadOnlyStore).Update err = %v, want ErrWriteNotPermitted", err)
+	}
+
+	// Wrapping a ProposalStagingStore in ReadOnlyStore must block all writes.
+	stagedThenRO := ReadOnlyStore(staged)
+	if err := stagedThenRO.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("changeproposal", "prop-ro-2"), row)
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("ReadOnlyStore(ProposalStagingStore).Update err = %v, want ErrWriteNotPermitted", err)
+	}
+
+	// View must not expose a concrete Writer via type assertion.
+	if err := staged.View(ctx, func(r Reader) error {
+		if _, ok := r.(Writer); ok {
+			t.Fatal("View exposed a household.Writer via type assertion")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("View: %v", err)
+	}
+}
+
+func TestProposalStagingStoreSecurityFence(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v19",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v19.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+
+			mandateRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"cashReserveFloor":"30000.00"}`))
+			decisionRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"dec-1","status":"approved"}`))
+			exceptionRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"fingerprint":"fp-1","status":"open"}`))
+			seedPropRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-seed","status":"pending"}`))
+
+			// Seed canonical records + an initial proposal via the full store.
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("householdmandate", "default"), mandateRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("householdmandaterev", "default", FormatRevisionKey(1)), mandateRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("decisionrecord", "dec-1"), decisionRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("decisionrecordrev", "dec-1", FormatRevisionKey(1)), decisionRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("exceptionstate", "fp-1"), exceptionRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("exceptionstaterev", "fp-1", FormatRevisionKey(1)), exceptionRow); err != nil {
+					return err
+				}
+				if err := tx.Put(K("changeproposal", "prop-seed"), seedPropRow); err != nil {
+					return err
+				}
+				return tx.Put(K("changeproposalrev", "prop-seed", FormatRevisionKey(1)), seedPropRow)
+			}); err != nil {
+				t.Fatalf("seed full store: %v", err)
+			}
+
+			// 1. View must read any canonical and proposal collection.
+			var mandateBefore []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				for _, k := range []Key{
+					K("householdmandate", "default"),
+					K("decisionrecord", "dec-1"),
+					K("exceptionstate", "fp-1"),
+					K("changeproposal", "prop-seed"),
+					K("changeproposalrev", "prop-seed", FormatRevisionKey(1)),
+				} {
+					raw, err := r.Get(k)
+					if err != nil {
+						return fmt.Errorf("Get(%v): %w", k, err)
+					}
+					if k.Collection == "v1/householdmandate" {
+						mandateBefore = append([]byte(nil), raw...)
+					}
+				}
+				rows, err := Scan(r, "householdmandate")
+				if err != nil || len(rows) != 1 {
+					return fmt.Errorf("Scan(householdmandate) = (%d, %v), want (1, nil)", len(rows), err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View across collections failed: %v", err)
+			}
+
+			// 2. Put strictly to v1/changeproposal and v1/changeproposalrev succeeds.
+			stagedRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-staged","status":"pending"}`))
+			if err := staged.Update(ctx, func(tx Writer) error {
+				// Update callback can also read canonical collections for dry-run validation.
+				if _, err := tx.Get(K("householdmandate", "default")); err != nil {
+					return fmt.Errorf("tx.Get canonical inside Update: %w", err)
+				}
+				if err := tx.Put(K("changeproposal", "prop-staged"), stagedRow); err != nil {
+					return err
+				}
+				return tx.Put(K("changeproposalrev", "prop-staged", FormatRevisionKey(1)), stagedRow)
+			}); err != nil {
+				t.Fatalf("allowed Put to changeproposal/changeproposalrev failed: %v", err)
+			}
+
+			// Verify persisted via View.
+			if err := staged.View(ctx, func(r Reader) error {
+				if _, err := r.Get(K("changeproposal", "prop-staged")); err != nil {
+					return fmt.Errorf("missing staged proposal: %w", err)
+				}
+				if _, err := r.Get(K("changeproposalrev", "prop-staged", FormatRevisionKey(1))); err != nil {
+					return fmt.Errorf("missing staged proposal rev: %w", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("verify staged proposal: %v", err)
+			}
+
+			// 3. Put to EVERY non-proposal collection in relations + near-miss names must fail closed.
+			disallowed := make([]string, 0, len(relations)+8)
+			for coll := range relations {
+				if coll == "v1/changeproposal" || coll == "v1/changeproposalrev" {
+					continue
+				}
+				disallowed = append(disallowed, coll)
+			}
+			sort.Strings(disallowed)
+			disallowed = append(disallowed,
+				"",
+				"changeproposal",
+				"changeproposalrev",
+				"V1/changeproposal",
+				"v1/changeproposal ",
+				"v1/changeproposal/extra",
+				"v1/changeproposal_rev",
+				"v2/changeproposal",
+			)
+			for _, coll := range disallowed {
+				err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(Key{Collection: coll, Parts: []string{"k1"}}, []byte(`{}`))
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%q) err = %v, want ErrWriteNotPermitted", coll, err)
+				}
+			}
+
+			// 4. Staged Put followed by canonical Put in same transaction rolls back BOTH.
+			rollbackRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-rb","status":"pending"}`))
+			evilMandate := stagingEnvelopeRow(t, 2, json.RawMessage(`{"cashReserveFloor":"0.00"}`))
+			err := staged.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("changeproposal", "prop-rb"), rollbackRow); err != nil {
+					t.Fatalf("unexpected error on allowed Put before forbidden Put: %v", err)
+				}
+				if err := tx.Put(K("changeproposalrev", "prop-rb", FormatRevisionKey(1)), rollbackRow); err != nil {
+					t.Fatalf("unexpected error on allowed rev Put before forbidden Put: %v", err)
+				}
+				return tx.Put(K("householdmandate", "default"), evilMandate)
+			})
+			if !errors.Is(err, ErrWriteNotPermitted) {
+				t.Fatalf("mixed staging+canonical Update err = %v, want ErrWriteNotPermitted", err)
+			}
+			if err := staged.View(ctx, func(r Reader) error {
+				if _, err := r.Get(K("changeproposal", "prop-rb")); !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("prop-rb leaked after rollback: err=%v", err)
+				}
+				if _, err := r.Get(K("changeproposalrev", "prop-rb", FormatRevisionKey(1))); !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("prop-rb rev leaked after rollback: err=%v", err)
+				}
+				gotMandate, err := r.Get(K("householdmandate", "default"))
+				if err != nil {
+					return err
+				}
+				if string(gotMandate) != string(mandateBefore) {
+					return fmt.Errorf("canonical mandate mutated after rollback: got %s want %s", string(gotMandate), string(mandateBefore))
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("verify rollback after canonical Put: %v", err)
+			}
+
+			// 5. Swallowed ErrWriteNotPermitted in callback MUST STILL roll back the transaction!
+			swallowRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-swallow","status":"pending"}`))
+			err = staged.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("changeproposal", "prop-swallow"), swallowRow); err != nil {
+					return err
+				}
+				_ = tx.Put(K("householdmandate", "default"), evilMandate) // caller intentionally ignores error
+				return nil
+			})
+			if !errors.Is(err, ErrWriteNotPermitted) {
+				t.Fatalf("swallowed canonical Put err = %v, want ErrWriteNotPermitted", err)
+			}
+			if err := staged.View(ctx, func(r Reader) error {
+				if _, err := r.Get(K("changeproposal", "prop-swallow")); !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("prop-swallow committed despite swallowed violation: err=%v", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("verify swallowed-Put rollback: %v", err)
+			}
+
+			// 6. ALL Deletes fail closed with ErrWriteNotPermitted (including changeproposal, changeproposalrev, missing keys) and roll back.
+			deleteTargets := []Key{
+				K("changeproposal", "prop-seed"),
+				K("changeproposalrev", "prop-seed", FormatRevisionKey(1)),
+				K("changeproposal", "nonexistent-key"),
+				K("householdmandate", "default"),
+				K("decisionrecord", "dec-1"),
+			}
+			for _, target := range deleteTargets {
+				delRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-del-rb","status":"pending"}`))
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", "prop-del-rb"), delRow); err != nil {
+						return err
+					}
+					return tx.Delete(target)
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", target, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", "prop-del-rb")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("prop-del-rb leaked after Delete(%v): err=%v", target, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after Delete(%v): %v", target, err)
+				}
+			}
+
+			// Swallowed Delete error must also fail closed and roll back.
+			err = staged.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("changeproposal", "prop-del-swallow"), swallowRow); err != nil {
+					return err
+				}
+				_ = tx.Delete(K("changeproposal", "prop-seed"))
+				return nil
+			})
+			if !errors.Is(err, ErrWriteNotPermitted) {
+				t.Fatalf("swallowed Delete err = %v, want ErrWriteNotPermitted", err)
+			}
+			if err := staged.View(ctx, func(r Reader) error {
+				if _, err := r.Get(K("changeproposal", "prop-del-swallow")); !errors.Is(err, ErrNotFound) {
+					return fmt.Errorf("prop-del-swallow committed despite swallowed Delete: err=%v", err)
+				}
+				if _, err := r.Get(K("changeproposal", "prop-seed")); err != nil {
+					return fmt.Errorf("prop-seed disappeared after blocked Delete: %w", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("verify swallowed-Delete rollback: %v", err)
+			}
+		})
+	}
+}
+
+func TestOpenProposalStagingStoreSQLiteAndSchemes(t *testing.T) {
+	ctx := t.Context()
+
+	// Cancelled context fails before touching disk.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	missingCancelled := filepath.Join(t.TempDir(), "cancelled.sqlite")
+	if _, err := OpenProposalStagingStore(cancelledCtx, missingCancelled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled OpenProposalStagingStore err = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(missingCancelled); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cancelled OpenProposalStagingStore created file %s", missingCancelled)
+	}
+
+	// Unsupported scheme fails closed.
+	if _, err := OpenProposalStagingStore(ctx, "unknownstagingscheme://household"); err == nil || !strings.Contains(err.Error(), "unsupported household store scheme") {
+		t.Fatalf("unsupported scheme err = %v, want unsupported household store scheme", err)
+	}
+
+	// Invalid PostgreSQL URL fails cleanly without creating anything.
+	if _, err := OpenProposalStagingStore(ctx, "postgres://"); err == nil {
+		t.Fatal("invalid postgres URL expected error, got nil")
+	}
+
+	// Custom registered scheme works cleanly (including under -tags planfi_nosqlite).
+	schemeMem := memory.New()
+	t.Cleanup(func() { _ = schemeMem.Close() })
+	const customScheme = "stagingtestmem"
+	if err := Register(customScheme, func(context.Context, string) (household.Store, error) {
+		return schemeMem, nil
+	}); err != nil && !strings.Contains(err.Error(), "already registered") {
+		t.Fatalf("Register(%s): %v", customScheme, err)
+	}
+	schemeStore, err := OpenProposalStagingStore(ctx, customScheme+"://household-1")
+	if err != nil {
+		t.Fatalf("OpenProposalStagingStore(custom scheme): %v", err)
+	}
+	row := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-scheme","status":"pending"}`))
+	if err := schemeStore.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("changeproposal", "prop-scheme"), row)
+	}); err != nil {
+		t.Fatalf("custom scheme allowed Put failed: %v", err)
+	}
+	if err := schemeStore.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("householdmandate", "default"), row)
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("custom scheme canonical Put err = %v, want ErrWriteNotPermitted", err)
+	}
+	if err := schemeStore.Update(ctx, func(tx Writer) error {
+		return tx.Delete(K("changeproposal", "prop-scheme"))
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("custom scheme Delete err = %v, want ErrWriteNotPermitted", err)
+	}
+
+	// SQLite-specific checks.
+	if !sqliteEnabled {
+		missingNoSQLite := filepath.Join(t.TempDir(), "nosqlite.sqlite")
+		if _, err := OpenProposalStagingStore(ctx, missingNoSQLite); !errors.Is(err, errNoSQLite) {
+			t.Fatalf("planfi_nosqlite OpenProposalStagingStore err = %v, want errNoSQLite", err)
+		}
+		if _, err := os.Stat(missingNoSQLite); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("planfi_nosqlite created unexpected file %s", missingNoSQLite)
+		}
+		return
+	}
+
+	// Missing SQLite file fails closed and MUST NOT create any file or sidecar.
+	tmpDir := t.TempDir()
+	missingPath := filepath.Join(tmpDir, "does-not-exist.sqlite")
+	if _, err := OpenProposalStagingStore(ctx, missingPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing SQLite OpenProposalStagingStore err = %v, want os.ErrNotExist", err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if _, err := os.Stat(missingPath + suffix); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing SQLite created unexpected file %s", missingPath+suffix)
+		}
+	}
+
+	// Empty 0-byte file fails closed without mutating the file.
+	emptyPath := filepath.Join(tmpDir, "empty.sqlite")
+	if err := os.WriteFile(emptyPath, nil, 0600); err != nil {
+		t.Fatalf("WriteFile empty: %v", err)
+	}
+	if _, err := OpenProposalStagingStore(ctx, emptyPath); err == nil {
+		t.Fatal("empty SQLite file expected error, got nil")
+	}
+	if info, err := os.Stat(emptyPath); err != nil || info.Size() != 0 {
+		t.Fatalf("empty file mutated: info=%v err=%v", info, err)
+	}
+
+	// Directory path fails closed.
+	if _, err := OpenProposalStagingStore(ctx, tmpDir); err == nil {
+		t.Fatal("directory path expected error, got nil")
+	}
+
+	// Non-SQLite file fails closed without modifying bytes.
+	garbagePath := filepath.Join(tmpDir, "not-a-db.sqlite")
+	if err := os.WriteFile(garbagePath, []byte("definitely not a sqlite database"), 0600); err != nil {
+		t.Fatalf("WriteFile garbage: %v", err)
+	}
+	beforeGarbage := sha256FileHex(t, garbagePath)
+	if _, err := OpenProposalStagingStore(ctx, garbagePath); err == nil {
+		t.Fatal("garbage file expected error, got nil")
+	}
+	if afterGarbage := sha256FileHex(t, garbagePath); beforeGarbage != afterGarbage {
+		t.Fatalf("garbage file bytes mutated: before=%s after=%s", beforeGarbage, afterGarbage)
+	}
+
+	// Valid v19 SQLite: opening + View only must NOT mutate file bytes or create sidecars.
+	v19Path := filepath.Join(tmpDir, "v19-view-only.sqlite")
+	dbInit, err := OpenStore(ctx, v19Path)
+	if err != nil {
+		t.Fatalf("OpenStore(v19): %v", err)
+	}
+	if err := dbInit.Close(); err != nil {
+		t.Fatalf("Close(v19): %v", err)
+	}
+	beforeV19 := sha256FileHex(t, v19Path)
+	stagedV19, err := OpenProposalStagingStore(ctx, v19Path)
+	if err != nil {
+		t.Fatalf("OpenProposalStagingStore(v19): %v", err)
+	}
+	if err := stagedV19.View(ctx, func(r Reader) error {
+		_, err := Scan(r, "changeproposal")
+		return err
+	}); err != nil {
+		t.Fatalf("View(v19): %v", err)
+	}
+	if err := stagedV19.Close(); err != nil {
+		t.Fatalf("Close staged(v19): %v", err)
+	}
+	if afterV19 := sha256FileHex(t, v19Path); beforeV19 != afterV19 {
+		t.Fatalf("View-only OpenProposalStagingStore mutated SQLite file bytes: before=%s after=%s", beforeV19, afterV19)
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Stat(v19Path + suffix); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("View-only OpenProposalStagingStore left sidecar %s", v19Path+suffix)
+		}
+	}
+
+	// Pre-v19 SQLite (v18): OpenProposalStagingStore must NOT auto-migrate; View works;
+	// canonical Put/Delete fail with ErrWriteNotPermitted; proposal Put fails cleanly with version error.
+	v18Path := filepath.Join(tmpDir, "v18.sqlite")
+	rawV18, err := connect(v18Path, false)
+	if err != nil {
+		t.Fatalf("connect(v18): %v", err)
+	}
+	tx, err := rawV18.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("BeginTx(v18): %v", err)
+	}
+	for i := 0; i < 18; i++ {
+		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=%d", applicationID, i+1)); err != nil {
+			t.Fatalf("pragma %d: %v", i+1, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit v18: %v", err)
+	}
+	if err := rawV18.Close(); err != nil {
+		t.Fatalf("close v18: %v", err)
+	}
+	beforeV18 := sha256FileHex(t, v18Path)
+
+	stagedV18, err := OpenProposalStagingStore(ctx, v18Path)
+	if err != nil {
+		t.Fatalf("OpenProposalStagingStore(v18): %v", err)
+	}
+	if err := stagedV18.View(ctx, func(r Reader) error {
+		rows, err := Scan(r, "changeproposal")
+		if err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			return fmt.Errorf("expected 0 changeproposals on v18, got %d", len(rows))
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("View(v18): %v", err)
+	}
+	if err := stagedV18.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("householdmandate", "default"), row)
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("v18 canonical Put err = %v, want ErrWriteNotPermitted", err)
+	}
+	if err := stagedV18.Update(ctx, func(tx Writer) error {
+		return tx.Delete(K("changeproposal", "prop-1"))
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("v18 Delete err = %v, want ErrWriteNotPermitted", err)
+	}
+	if err := stagedV18.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("changeproposal", "prop-1"), row)
+	}); err == nil || !strings.Contains(err.Error(), "schema version 19") {
+		t.Fatalf("v18 proposal Put err = %v, want schema version 19 error", err)
+	}
+	if err := stagedV18.Close(); err != nil {
+		t.Fatalf("Close(v18): %v", err)
+	}
+	if afterV18 := sha256FileHex(t, v18Path); beforeV18 != afterV18 {
+		t.Fatalf("OpenProposalStagingStore mutated pre-v19 SQLite file: before=%s after=%s", beforeV18, afterV18)
+	}
+}
+
+func TestProposalStagingStoreConcurrentRace(t *testing.T) {
+	ctx := t.Context()
+	mem := memory.New()
+	defer mem.Close()
+	staged := ProposalStagingStore(mem)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := fmt.Sprintf("prop-concurrent-%d", i)
+			row := stagingEnvelopeRow(t, 1, json.RawMessage(fmt.Sprintf(`{"id":%q,"status":"pending"}`, id)))
+			if err := staged.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("changeproposal", id), row); err != nil {
+					return err
+				}
+				return tx.Put(K("changeproposalrev", id, FormatRevisionKey(1)), row)
+			}); err != nil {
+				t.Errorf("concurrent allowed Put %d: %v", i, err)
+			}
+			if err := staged.Update(ctx, func(tx Writer) error {
+				return tx.Put(K("householdmandate", "default"), row)
+			}); !errors.Is(err, ErrWriteNotPermitted) {
+				t.Errorf("concurrent forbidden Put %d err = %v, want ErrWriteNotPermitted", i, err)
+			}
+			if err := staged.View(ctx, func(r Reader) error {
+				_, err := Scan(r, "changeproposal")
+				return err
+			}); err != nil {
+				t.Errorf("concurrent View %d: %v", i, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestOpenProposalStagingStorePostgres(t *testing.T) {
+	target := os.Getenv("PLANFI_TEST_POSTGRES")
+	if target == "" {
+		t.Skip("set PLANFI_TEST_POSTGRES to exercise PostgreSQL proposal staging")
+	}
+	ctx := t.Context()
+	// Opening a non-existent household scope must fail closed without creating it.
+	missingTarget := target + "?household=nonexistent_staging_scope"
+	if strings.Contains(target, "?") {
+		missingTarget = target + "&household=nonexistent_staging_scope"
+	}
+	if _, err := OpenProposalStagingStore(ctx, missingTarget); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("OpenProposalStagingStore(missing postgres household) err = %v, want os.ErrNotExist", err)
+	}
+	// Ensure existing household opens cleanly via postgres.Inspect + ProposalStagingStore.
+	full, err := postgres.Open(ctx, target)
+	if err != nil {
+		t.Fatalf("postgres.Open: %v", err)
+	}
+	defer full.Close()
+	staged, err := OpenProposalStagingStore(ctx, target)
+	if err != nil {
+		t.Fatalf("OpenProposalStagingStore(postgres): %v", err)
+	}
+	defer staged.Close()
+	if err := staged.Update(ctx, func(tx Writer) error {
+		return tx.Put(K("householdmandate", "default"), []byte(`{}`))
+	}); !errors.Is(err, ErrWriteNotPermitted) {
+		t.Fatalf("postgres canonical Put err = %v, want ErrWriteNotPermitted", err)
+	}
+}

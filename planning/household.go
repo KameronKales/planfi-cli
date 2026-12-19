@@ -66,6 +66,25 @@ func OpenReadOnly(ctx context.Context, path string) (*Household, error) {
 	return &Household{db: db, path: storage.Display(path)}, nil
 }
 
+// OpenProposalStaging opens an existing household without creating files or
+// mutating canonical records. View reads any collection while Update permits
+// Put strictly to ChangeProposal staging collections (v1/changeproposal and
+// v1/changeproposalrev); all other writes and all deletes fail with
+// ErrWriteNotPermitted.
+func OpenProposalStaging(ctx context.Context, path string) (*Household, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("supply a household file path or store URL")
+	}
+	db, err := storage.OpenProposalStagingStore(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return &Household{db: db, path: storage.Display(path)}, nil
+}
+
 // Close releases this household's database connections.
 func (h *Household) Close() error { return h.db.Close() }
 

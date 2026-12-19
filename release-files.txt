@@ -544,6 +544,8 @@ internal/storage/snapshot_test.go
 internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
+internal/storage/staging.go
+internal/storage/staging_test.go
 internal/storage/upgrade_corpus_test.go
 internal/validation/AGENTS.md
 internal/validation/marketplace.go
@@ -609,6 +611,7 @@ planning/funding_test.go
 planning/fuzz_test.go
 planning/household.go
 planning/household_review.go
+planning/household_staging_test.go
 planning/household_benefits_test.go
 planning/household_state.go
 planning/household_state_test.go
