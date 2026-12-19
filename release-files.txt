@@ -1318,6 +1318,9 @@ planning/exception_state_test.go
 planning/decision_exception_types_test.go
 planning/change_proposal_types.go
 planning/change_proposal_diff.go
+planning/change_proposal_dispatch.go
+planning/change_proposal.go
+planning/change_proposal_test.go
 planning/change_proposal_types_test.go
 planning/change_proposal_overlay.go
 planning/change_proposal_overlay_test.go
