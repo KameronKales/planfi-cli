@@ -609,3 +609,136 @@ func TestHouseholdStateChangesC5MandateAndPreC5LegacyToken(t *testing.T) {
 	}
 	assertStringSlice(t, "mandate tombstone domains", afterTombstone.ChangedDomains, []string{"householdMandate"})
 }
+
+func TestHouseholdStateChangesC6GovernanceAndPreC6LegacyToken(t *testing.T) {
+	ctx := t.Context()
+
+	st := memory.New()
+	h, err := planning.WithStore(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Seed a C5 mandate so pre-C6 token carries a non-empty householdMandate digest.
+	if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(25_000_00),
+			CashReserveTarget:   planning.USDFromCents(40_000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1000,
+			MinUmbrellaCoverageRatioBps: 10000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+			AlertMaterialityUSD:         planning.USDFromCents(500_00),
+			FamilyPriorities:            []string{},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	base, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preC6 := makePreC6LegacyStateToken(t, base)
+
+	// Empty C6 collections + authentic pre-C6 token -> zero false diffs and zero full resync.
+	noop, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "pre-C6 legacy token with empty C6 collections", noop, false)
+
+	// Mutate DecisionRecord via public API -> emits ["decisionRecords"].
+	decEnv, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DecisionRecord{
+			ID:             "dec-2026-01",
+			Title:          "Hold cash reserve",
+			Status:         planning.DecisionStatusProposed,
+			Category:       planning.DecisionCategoryCashReserve,
+			SnapshotDigest: base.Digest,
+			Summary:        "Keep 6 months of runway",
+			Rationale:      "Matches household mandate",
+			ApprovedBy:     []string{},
+			Alternatives:   []planning.DecisionAlternative{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterDec, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDec.FullResyncRequired {
+		t.Fatalf("expected incremental decisionRecords delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "decision create domains", afterDec.ChangedDomains, []string{"decisionRecords"})
+
+	afterDecFromPreC6, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDecFromPreC6.FullResyncRequired {
+		t.Fatalf("expected incremental decisionRecords delta from pre-C6 token, got fullResyncRequired")
+	}
+	assertStringSlice(t, "decision create from pre-C6 domains", afterDecFromPreC6.ChangedDomains, []string{"decisionRecords"})
+
+	// Mutate ExceptionState via public API -> emits ["exceptionStates"] relative to afterDec, and both relative to preC6.
+	excEnv, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.ExceptionState{
+			Fingerprint: "opp:cash-reserve/2026",
+			Status:      planning.ExceptionStatusAcknowledged,
+			Note:        "Reviewed at monthly check-in",
+			UpdatedBy:   "alex",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterExc, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterDec.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterExc.FullResyncRequired {
+		t.Fatalf("expected incremental exceptionStates delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "exception create domains", afterExc.ChangedDomains, []string{"exceptionStates"})
+
+	// Archive both -> emits both domains relative to afterExc, and zero false diff relative to preC6!
+	if _, err := h.ArchiveDecisionRecord(ctx, planning.ArchiveDecisionRecordRequest{
+		ID:               "dec-2026-01",
+		EffectiveAt:      "2026-06-02",
+		ExpectedRevision: decEnv.Revision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ArchiveExceptionState(ctx, planning.ArchiveExceptionStateRequest{
+		Fingerprint:      "opp:cash-reserve/2026",
+		EffectiveAt:      "2026-06-02",
+		ExpectedRevision: excEnv.Revision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterArchive, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterExc.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterArchive.FullResyncRequired {
+		t.Fatalf("expected incremental archive delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "archive C6 domains", afterArchive.ChangedDomains, []string{"decisionRecords", "exceptionStates"})
+
+	afterArchiveFromPreC6, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "pre-C6 token after C6 records archived back to empty", afterArchiveFromPreC6, false)
+}

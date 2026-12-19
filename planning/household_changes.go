@@ -74,8 +74,15 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 
 	changedDomains := diffHouseholdDomains(*since, now)
 	digestMatches := since.Digest == now.Digest
-	if !digestMatches && since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState {
-		digestMatches = since.Digest == preC5OverallDigest(now)
+	c6Empty := since.ChangeProposals == (DomainState{}) && now.ChangeProposals == emptyDomainState &&
+		since.DecisionRecords == (DomainState{}) && now.DecisionRecords == emptyDomainState &&
+		since.ExceptionStates == (DomainState{}) && now.ExceptionStates == emptyDomainState
+	if !digestMatches && c6Empty {
+		if since.Digest == preC6OverallDigest(now) {
+			digestMatches = true
+		} else if since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState && since.Digest == preC5OverallDigest(now) {
+			digestMatches = true
+		}
 	}
 	if !digestMatches && len(changedDomains) == 0 {
 		return emptyHouseholdChanges(now, true), nil
@@ -145,8 +152,14 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	if since.Budget != now.Budget {
 		changed = append(changed, "budget")
 	}
+	if optionalDomainChanged(since.ChangeProposals, now.ChangeProposals) {
+		changed = append(changed, "changeProposals")
+	}
 	if since.Currency != now.Currency {
 		changed = append(changed, "currency")
+	}
+	if optionalDomainChanged(since.DecisionRecords, now.DecisionRecords) {
+		changed = append(changed, "decisionRecords")
 	}
 	if since.Documents != now.Documents {
 		changed = append(changed, "documents")
@@ -157,10 +170,13 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	if since.EstateInstruments != now.EstateInstruments {
 		changed = append(changed, "estateInstruments")
 	}
+	if optionalDomainChanged(since.ExceptionStates, now.ExceptionStates) {
+		changed = append(changed, "exceptionStates")
+	}
 	if since.HouseholdEntities != now.HouseholdEntities {
 		changed = append(changed, "householdEntities")
 	}
-	if householdMandateChanged(since.HouseholdMandate, now.HouseholdMandate) {
+	if optionalDomainChanged(since.HouseholdMandate, now.HouseholdMandate) {
 		changed = append(changed, "householdMandate")
 	}
 	if since.InsurancePolicies != now.InsurancePolicies {
@@ -191,7 +207,7 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	return changed
 }
 
-func householdMandateChanged(since, now DomainState) bool {
+func optionalDomainChanged(since, now DomainState) bool {
 	if since == (DomainState{}) && now == emptyDomainState {
 		return false
 	}

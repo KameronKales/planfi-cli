@@ -66,8 +66,8 @@ func runDocumentsOperationContracts(h *contractHarness) {
 		t.Fatalf("expected 1 audit-log entry, got %+v", entries)
 	}
 	covered := auditRes["coveredDomains"].([]any)
-	if len(covered) != 14 {
-		t.Fatalf("expected 14 coveredDomains, got %+v", covered)
+	if len(covered) != 17 {
+		t.Fatalf("expected 17 coveredDomains, got %+v", covered)
 	}
 
 	// Archive advisor contact and document ref using published samples.
@@ -192,10 +192,21 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"audit-log limit 0", auditLogReq, object{"limit": 0}},
 		{"audit-log limit 201", auditLogReq, object{"limit": 201}},
 		{"audit-log bad recordedFrom", auditLogReq, object{"recordedFrom": "2026-06-01"}},
+		{"audit-log blank proposalId", auditLogReq, object{"proposalId": "   "}},
 	}
 	for _, tc := range invalidByOp {
 		if err := tc.schema.Validate(tc.body); err == nil {
 			t.Errorf("schema unexpectedly accepted invalid case %q: %+v", tc.name, tc.body)
+		}
+	}
+	for _, validAudit := range []object{
+		{"proposalId": "prop-2026-01"},
+		{"targetRef": object{"domain": "change-proposal", "keyParts": []any{"prop-2026-01"}}},
+		{"targetRef": object{"domain": "decision-record", "keyParts": []any{"dec-2026-01"}}},
+		{"targetRef": object{"domain": "exception-state", "keyParts": []any{"opp:cash-reserve/2026"}}},
+	} {
+		if err := auditLogReq.Validate(validAudit); err != nil {
+			t.Errorf("audit-log schema rejected valid request %+v: %v", validAudit, err)
 		}
 	}
 

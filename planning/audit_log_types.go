@@ -178,6 +178,7 @@ type AuditLogRequest struct {
 	TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
 	ActorEntityID string             `json:"actorEntityId,omitempty"`
 	SourceDocID   string             `json:"sourceDocId,omitempty"`
+	ProposalID    string             `json:"proposalId,omitempty"`
 	RecordedFrom  string             `json:"recordedFrom,omitempty"`
 	RecordedUntil string             `json:"recordedUntil,omitempty"`
 	Limit         int                `json:"limit,omitempty"`
@@ -189,6 +190,7 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 		TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
 		ActorEntityID *string            `json:"actorEntityId,omitempty"`
 		SourceDocID   *string            `json:"sourceDocId,omitempty"`
+		ProposalID    *string            `json:"proposalId,omitempty"`
 		RecordedFrom  *string            `json:"recordedFrom,omitempty"`
 		RecordedUntil *string            `json:"recordedUntil,omitempty"`
 		Limit         *int               `json:"limit,omitempty"`
@@ -202,6 +204,10 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	sourceDocID, err := decodeOptionalNonblankString("sourceDocId", wire.SourceDocID)
+	if err != nil {
+		return err
+	}
+	proposalID, err := decodeOptionalNonblankString("proposalId", wire.ProposalID)
 	if err != nil {
 		return err
 	}
@@ -228,6 +234,7 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 		TargetRef:     wire.TargetRef,
 		ActorEntityID: actorID,
 		SourceDocID:   sourceDocID,
+		ProposalID:    proposalID,
 		RecordedFrom:  recordedFrom,
 		RecordedUntil: recordedUntil,
 		Limit:         limit,
@@ -257,6 +264,9 @@ func (r AuditLogRequest) Validate() error {
 		return err
 	}
 	if err := validateOptionalProvenanceID("sourceDocId", r.SourceDocID); err != nil {
+		return err
+	}
+	if err := validateOptionalProvenanceID("proposalId", r.ProposalID); err != nil {
 		return err
 	}
 	var fromTime, untilTime time.Time

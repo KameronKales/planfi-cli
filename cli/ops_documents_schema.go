@@ -406,6 +406,7 @@ func documentsContractSchema(root schema, name string, request bool) {
 		fields["targetRef"] = auditLogTargetRefSchema()
 		fields["actorEntityId"] = documentIDSchema()
 		fields["sourceDocId"] = documentIDSchema()
+		fields["proposalId"] = documentIDSchema()
 		fields["recordedFrom"] = documentRecordedAtSchema()
 		fields["recordedUntil"] = documentRecordedAtSchema()
 		fields["limit"] = schema{
