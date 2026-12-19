@@ -49,6 +49,21 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		planning.PaycheckWarningProjectedHSAExcessContribution,
 		planning.PaycheckWarningNoRemainingPayPeriodsWithholding,
 	}
+	taxPriorityTokens := []string{
+		planning.TaxPriorityEmergencyCash,
+		planning.TaxPriorityHighInterestDebt,
+		planning.TaxPriority401kMatch,
+		planning.TaxPriorityHSA,
+		planning.TaxPriorityRothIRA,
+		planning.TaxPriority401kMax,
+		planning.TaxPriority529,
+		planning.TaxPriorityTaxableBrokerage,
+	}
+	payrollBucketTokens := []string{
+		planning.TaxPriority401kMatch,
+		planning.TaxPriorityHSA,
+		planning.TaxPriority401kMax,
+	}
 
 	nonNegUSDAmount := schema{"type": "string", "pattern": `^((0|[1-9][0-9]*)(\.[0-9]{1,2})?|-0(\.0{1,2})?)$`}
 	setNonNegUSD := func(props schema, keys ...string) {
@@ -148,6 +163,7 @@ func paycheckPaceContractSchema(root schema, request bool) {
 			"nonrefundableTaxCredits",
 			"refundableTaxCredits",
 			"estimatedTaxPaymentsMade",
+			"alertMaterialityUsd",
 		)
 
 		priorYearProps := fields["priorYear"].(schema)["properties"].(schema)
@@ -157,6 +173,13 @@ func paycheckPaceContractSchema(root schema, request bool) {
 			"type":        "array",
 			"uniqueItems": true,
 			"items":       schema{"type": "string", "enum": treatments},
+		}
+		fields["taxPriorityOrder"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"maxItems":    len(taxPriorityTokens),
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "enum": taxPriorityTokens},
 		}
 
 		// Cross-field filing-status and cardinality constraints without altering
@@ -323,6 +346,36 @@ func paycheckPaceContractSchema(root schema, request bool) {
 	unsupProps["message"] = schema{"type": "string", "minLength": 1}
 	unsupItem["required"] = []string{"code", "pointer", "message"}
 
+	mgSchema := fields["mandateGuidance"].(schema)
+	mgSchema["description"] = "Optional HouseholdMandate-informed materiality and payroll-bucket priority guidance populated whenever alertMaterialityUsd and/or taxPriorityOrder is supplied or hydrated."
+	mgProps := mgSchema["properties"].(schema)
+	setNonNegUSD(mgProps, "alertMaterialityUsd")
+	mgProps["prioritizedPayrollBuckets"] = schema{
+		"type":        "array",
+		"maxItems":    len(payrollBucketTokens),
+		"uniqueItems": true,
+		"items":       schema{"type": "string", "enum": payrollBucketTokens},
+	}
+
+	mandateSchema := fields["mandateApplied"].(schema)
+	mandateSchema["description"] = "Provenance recorded when omitted alertMaterialityUsd and/or taxPriorityOrder fields were hydrated from the active HouseholdMandate; omitted otherwise."
+	mandateProps := mandateSchema["properties"].(schema)
+	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
+	mandateProps["effectiveAt"] = schema{"type": "string", "format": "date", "pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`}
+	mandateProps["hydratedFields"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"maxItems":    2,
+		"uniqueItems": true,
+		"items": schema{
+			"type": "string",
+			"enum": []string{
+				"alertMaterialityUsd",
+				"taxPriorityOrder",
+			},
+		},
+	}
+
 	completeRequired := []string{
 		"federalTax",
 		"safeHarbor",
@@ -331,9 +384,12 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		"assumptions",
 	}
 	claimingStatusFields(root, planning.PaycheckPaceStatusComplete, completeRequired, planning.PaycheckPaceStatusUnsupported, nil)
-	// Forbid householdHsa when status is unsupported while keeping it optional on complete.
+	// Forbid householdHsa, mandateGuidance, and mandateApplied when status is
+	// unsupported while keeping them optional on complete.
 	oneOf := root["oneOf"].([]schema)
 	oneOf[1]["properties"].(schema)["householdHsa"] = false
+	oneOf[1]["properties"].(schema)["mandateGuidance"] = false
+	oneOf[1]["properties"].(schema)["mandateApplied"] = false
 	root["if"] = schema{"properties": schema{"status": schema{"const": planning.PaycheckPaceStatusComplete}}}
 	root["then"] = schema{"properties": schema{
 		"unsupportedElections": schema{"maxItems": 0},

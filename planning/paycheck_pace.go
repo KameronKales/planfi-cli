@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
@@ -571,7 +574,142 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 		Exclusions:           paycheckPaceCanonicalExclusions(),
 		Assumptions:          paycheckPaceAssumptions(taxYear, limits),
 		UnsupportedElections: []PaycheckUnsupportedElection{},
+		MandateGuidance:      buildPaycheckMandateGuidance(req, earnerResults, balanceDue),
 	}, nil
+}
+
+// CheckPaycheckPace evaluates a U.S. W-2 household's mid-year paycheck pace
+// against the household's optional active HouseholdMandate inside a read-only
+// view transaction. When AlertMaterialityUSD and/or TaxPriorityOrder are
+// omitted in req and an active HouseholdMandate exists, CheckPaycheckPace
+// hydrates the omitted fields from the active mandate, populates
+// MandateGuidance, and records MandateApplied provenance. Explicit request
+// overrides (including $0.00 alertMaterialityUsd) take 100% precedence with
+// zero mandate leakage. Statutory IRS §6654/§402(g)/§223 math is identical to
+// stateless CheckPaycheckPace.
+func (h *Household) CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPaceResult, error) {
+	var empty PaycheckPaceResult
+	if h == nil || h.db == nil {
+		return empty, contractjson.Invalid(errors.New("household store is required"))
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+	}
+
+	limits, err := specialist.ResolvePaycheckLimits2026()
+	if err != nil {
+		return empty, fmt.Errorf("resolve 2026 paycheck limits: %w", err)
+	}
+	taxYear, err := validatePaycheckPaceRequest(req, limits)
+	if err != nil {
+		return empty, err
+	}
+	if res, unsupported := evaluatePaycheckPaceUnsupported(req, taxYear, limits.RulesVersion); unsupported {
+		return res, nil
+	}
+
+	effectiveReq := req
+	var mandateApplied *MandateHydrationInfo
+	if req.AlertMaterialityUSD == nil || req.TaxPriorityOrder == nil {
+		mandateEnv, err := transaction(ctx, h.db.View, func(tx household.Reader) (*VersionedEnvelope[HouseholdMandate], error) {
+			env, ok, err := readActiveMandateTx(tx)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return env, nil
+		})
+		if err != nil {
+			return empty, err
+		}
+		if mandateEnv != nil {
+			hydratedFields := make([]string, 0, 2)
+			if effectiveReq.AlertMaterialityUSD == nil {
+				mat := mandateEnv.Payload.AlertMaterialityUSD
+				effectiveReq.AlertMaterialityUSD = &mat
+				hydratedFields = append(hydratedFields, "alertMaterialityUsd")
+			}
+			if effectiveReq.TaxPriorityOrder == nil {
+				effectiveReq.TaxPriorityOrder = slices.Clone(mandateEnv.Payload.TaxPriorityOrder)
+				hydratedFields = append(hydratedFields, "taxPriorityOrder")
+			}
+			if len(hydratedFields) > 0 {
+				slices.Sort(hydratedFields)
+				mandateApplied = &MandateHydrationInfo{
+					Revision:       mandateEnv.Revision,
+					EffectiveAt:    mandateEnv.EffectiveAt,
+					HydratedFields: hydratedFields,
+				}
+			}
+		}
+	}
+
+	res, err := CheckPaycheckPace(ctx, effectiveReq)
+	if err != nil {
+		return empty, err
+	}
+	res.MandateApplied = mandateApplied
+	return res, nil
+}
+
+func buildPaycheckMandateGuidance(
+	req PaycheckPaceRequest,
+	earnerResults []PaycheckEarnerResult,
+	balanceDueCents int64,
+) *PaycheckMandateGuidance {
+	if req.AlertMaterialityUSD == nil && len(req.TaxPriorityOrder) == 0 {
+		return nil
+	}
+
+	guidance := &PaycheckMandateGuidance{
+		PrioritizedPayrollBuckets: []string{},
+	}
+
+	if req.AlertMaterialityUSD != nil {
+		mat := *req.AlertMaterialityUSD
+		guidance.AlertMaterialityUSD = &mat
+		guidance.WithholdingDriftMaterial = balanceDueCents != 0 && isMaterialMandateVariance(balanceDueCents, mat.Cents())
+	} else {
+		guidance.WithholdingDriftMaterial = balanceDueCents != 0
+	}
+
+	if len(req.TaxPriorityOrder) > 0 {
+		has401kMatch := false
+		hasHSA := false
+		has401kMax := false
+		for i, earner := range req.Earners {
+			if earner.K401 != nil {
+				has401kMax = true
+				if earner.K401.EmployerMatch != nil {
+					has401kMatch = true
+				}
+			}
+			if i < len(earnerResults) && earnerResults[i].HSA != nil && earnerResults[i].HSA.TotalLimit.Cents() > 0 {
+				hasHSA = true
+			}
+		}
+		buckets := make([]string, 0, 3)
+		for _, tok := range req.TaxPriorityOrder {
+			switch tok {
+			case TaxPriority401kMatch:
+				if has401kMatch {
+					buckets = append(buckets, tok)
+				}
+			case TaxPriorityHSA:
+				if hasHSA {
+					buckets = append(buckets, tok)
+				}
+			case TaxPriority401kMax:
+				if has401kMax {
+					buckets = append(buckets, tok)
+				}
+			}
+		}
+		guidance.PrioritizedPayrollBuckets = buckets
+	}
+
+	return guidance
 }
 
 func paycheckPaceAssumptions(taxYear int, limits specialist.PaycheckLimits2026) []string {

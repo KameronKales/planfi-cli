@@ -2,13 +2,18 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -328,11 +333,36 @@ func TestPaycheckPaceOperationCatalogAndSchema(t *testing.T) {
 		{"duplicate requiredTaxTreatments", mutate(func(m object) {
 			m["requiredTaxTreatments"] = []any{"state_tax", "state_tax"}
 		})},
+		{"negative alertMaterialityUsd", mutate(func(m object) {
+			m["alertMaterialityUsd"] = usd("-0.01")
+		})},
+		{"empty taxPriorityOrder", mutate(func(m object) {
+			m["taxPriorityOrder"] = []any{}
+		})},
+		{"unknown taxPriorityOrder token", mutate(func(m object) {
+			m["taxPriorityOrder"] = []any{"401k_match", "crypto"}
+		})},
+		{"duplicate taxPriorityOrder token", mutate(func(m object) {
+			m["taxPriorityOrder"] = []any{"hsa", "hsa"}
+		})},
 		{"unknown top-level property", mutate(func(m object) { m["unexpected"] = true })},
 	}
 	for _, tc := range invalidRequests {
 		if err := reqSchema.Validate(tc.body); err == nil {
 			t.Errorf("requestSchema accepted invalid request (%s): %+v", tc.name, tc.body)
+		}
+	}
+
+	// Positive request schema assertions with optional mandate override fields.
+	for _, validBody := range []object{
+		mutate(func(m object) { m["alertMaterialityUsd"] = usd("0.00") }),
+		mutate(func(m object) {
+			m["alertMaterialityUsd"] = usd("500.00")
+			m["taxPriorityOrder"] = []any{"401k_match", "hsa", "401k_max"}
+		}),
+	} {
+		if err := reqSchema.Validate(validBody); err != nil {
+			t.Errorf("requestSchema rejected valid mandate override request: %v", err)
 		}
 	}
 
@@ -362,6 +392,45 @@ func TestPaycheckPaceOperationCatalogAndSchema(t *testing.T) {
 	badUnsupportedWithHSA["householdHsa"] = caseAObj["householdHsa"]
 	if err := resSchema.Validate(badUnsupportedWithHSA); err == nil {
 		t.Error("resultSchema accepted status=unsupported with householdHsa")
+	}
+
+	badUnsupportedWithGuidance := cloneObj(unsupResRaw)
+	badUnsupportedWithGuidance["mandateGuidance"] = object{
+		"alertMaterialityUsd":       usd("500.00"),
+		"withholdingDriftMaterial":  true,
+		"prioritizedPayrollBuckets": []any{"401k_match"},
+	}
+	if err := resSchema.Validate(badUnsupportedWithGuidance); err == nil {
+		t.Error("resultSchema accepted status=unsupported with mandateGuidance")
+	}
+
+	badUnsupportedWithMandateApplied := cloneObj(unsupResRaw)
+	badUnsupportedWithMandateApplied["mandateApplied"] = object{
+		"revision":       "1",
+		"effectiveAt":    "2026-06-01",
+		"hydratedFields": []any{"alertMaterialityUsd"},
+	}
+	if err := resSchema.Validate(badUnsupportedWithMandateApplied); err == nil {
+		t.Error("resultSchema accepted status=unsupported with mandateApplied")
+	}
+
+	badCompleteMandateGuidance := cloneObj(caseARaw)
+	badCompleteMandateGuidance["mandateGuidance"] = object{
+		"withholdingDriftMaterial":  true,
+		"prioritizedPayrollBuckets": []any{"roth_ira"},
+	}
+	if err := resSchema.Validate(badCompleteMandateGuidance); err == nil {
+		t.Error("resultSchema accepted non-payroll bucket in mandateGuidance.prioritizedPayrollBuckets")
+	}
+
+	badCompleteMandateApplied := cloneObj(caseARaw)
+	badCompleteMandateApplied["mandateApplied"] = object{
+		"revision":       "0",
+		"effectiveAt":    "2026-06-01",
+		"hydratedFields": []any{"alertMaterialityUsd"},
+	}
+	if err := resSchema.Validate(badCompleteMandateApplied); err == nil {
+		t.Error("resultSchema accepted revision 0 in mandateApplied")
 	}
 
 	badUnsupportedEmptyList := cloneObj(unsupResRaw)
@@ -650,6 +719,51 @@ func TestPaycheckPaceGoCLICentParityAndPointerErrors(t *testing.T) {
 			}`,
 			wantPointer: "/earners/0/k401",
 		},
+		{
+			name: "negative alertMaterialityUsd",
+			input: `{
+				"filingStatus": "single",
+				"earners": [{
+					"id": "primary", "age": 38, "remainingPayPeriods": 10,
+					"grossPerPaycheck": {"currency": "USD", "amount": "5000.00"},
+					"ytdGross": {"currency": "USD", "amount": "75000.00"},
+					"ytdFederalWithholding": {"currency": "USD", "amount": "6000.00"},
+					"currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "400.00"}
+				}],
+				"alertMaterialityUsd": {"currency": "USD", "amount": "-0.01"}
+			}`,
+			wantPointer: "/alertMaterialityUsd",
+		},
+		{
+			name: "empty taxPriorityOrder rejected",
+			input: `{
+				"filingStatus": "single",
+				"earners": [{
+					"id": "primary", "age": 38, "remainingPayPeriods": 10,
+					"grossPerPaycheck": {"currency": "USD", "amount": "5000.00"},
+					"ytdGross": {"currency": "USD", "amount": "75000.00"},
+					"ytdFederalWithholding": {"currency": "USD", "amount": "6000.00"},
+					"currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "400.00"}
+				}],
+				"taxPriorityOrder": []
+			}`,
+			wantPointer: "/taxPriorityOrder",
+		},
+		{
+			name: "unknown taxPriorityOrder token",
+			input: `{
+				"filingStatus": "single",
+				"earners": [{
+					"id": "primary", "age": 38, "remainingPayPeriods": 10,
+					"grossPerPaycheck": {"currency": "USD", "amount": "5000.00"},
+					"ytdGross": {"currency": "USD", "amount": "75000.00"},
+					"ytdFederalWithholding": {"currency": "USD", "amount": "6000.00"},
+					"currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "400.00"}
+				}],
+				"taxPriorityOrder": ["401k_match", "unknown_bucket"]
+			}`,
+			wantPointer: "/taxPriorityOrder/1",
+		},
 	}
 
 	for _, tc := range pointerCases {
@@ -701,6 +815,13 @@ func TestPaycheckPaceOperationSDKCodegen(t *testing.T) {
 		"safeHarbor",
 		"householdHsa",
 		"unsupportedElections",
+		"alertMaterialityUsd",
+		"taxPriorityOrder",
+		"mandateGuidance",
+		"withholdingDriftMaterial",
+		"prioritizedPayrollBuckets",
+		"mandateApplied",
+		"hydratedFields",
 		`"below_1000_threshold"`,
 		`"current_year_90"`,
 		`"prior_year_100"`,
@@ -730,6 +851,13 @@ func TestPaycheckPaceOperationSDKCodegen(t *testing.T) {
 		"safeHarbor",
 		"householdHsa",
 		"unsupportedElections",
+		"alertMaterialityUsd",
+		"taxPriorityOrder",
+		"mandateGuidance",
+		"withholdingDriftMaterial",
+		"prioritizedPayrollBuckets",
+		"mandateApplied",
+		"hydratedFields",
 		`Literal["complete"]`,
 		`Literal["unsupported"]`,
 		`"below_1000_threshold"`,
@@ -737,6 +865,266 @@ func TestPaycheckPaceOperationSDKCodegen(t *testing.T) {
 	} {
 		if !strings.Contains(pyCode, want) {
 			t.Errorf("Python output missing %q", want)
+		}
+	}
+}
+
+func TestPaycheckPaceCLIMandateHydrationZeroDBAndOverrides(t *testing.T) {
+	cfg := cli.Config{}
+	reqSchema, resSchema := loadPaycheckPaceContract(t, cfg)
+	sampleRaw := mustCommand(t, cfg, "", "", "ops", "sample", "check-paycheck-pace")
+
+	var sampleReq planning.PaycheckPaceRequest
+	if err := json.Unmarshal(sampleRaw, &sampleReq); err != nil {
+		t.Fatalf("unmarshal sample request: %v", err)
+	}
+	statelessGoRes, err := planning.CheckPaycheckPace(t.Context(), sampleReq)
+	if err != nil {
+		t.Fatalf("stateless Go CheckPaycheckPace: %v", err)
+	}
+	statelessGoBytes, err := json.Marshal(statelessGoRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Zero-DB stateless fallback via non-existent --db path and non-existent PLANFI_DB env.
+	nonExistentDB := filepath.Join(t.TempDir(), "never-created.sqlite")
+	statelessCLIRaw := mustCommand(t, cfg, nonExistentDB, string(sampleRaw), "ops", "check-paycheck-pace")
+	if !bytes.Equal(statelessGoBytes, statelessCLIRaw) {
+		t.Fatalf("stateless --db fallback mismatch:\nGo : %s\nCLI: %s", statelessGoBytes, statelessCLIRaw)
+	}
+	if _, err := os.Stat(nonExistentDB); !os.IsNotExist(err) {
+		t.Fatalf("non-existent --db check-paycheck-pace created file: %v", err)
+	}
+
+	envNonExistentDB := filepath.Join(t.TempDir(), "env-never-created.sqlite")
+	t.Setenv("PLANFI_DB", envNonExistentDB)
+	envFallbackRaw := mustCommand(t, cfg, "", string(sampleRaw), "ops", "check-paycheck-pace")
+	if !bytes.Equal(statelessGoBytes, envFallbackRaw) {
+		t.Fatalf("stateless PLANFI_DB fallback mismatch:\nGo : %s\nCLI: %s", statelessGoBytes, envFallbackRaw)
+	}
+	if _, err := os.Stat(envNonExistentDB); !os.IsNotExist(err) {
+		t.Fatalf("non-existent PLANFI_DB check-paycheck-pace created file: %v", err)
+	}
+
+	// 2. Non-file DSN (registered custom scheme) opens read-only and hydrates active mandate.
+	memStore := memory.New()
+	hMem, err := planning.WithStore(memStore)
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	if _, err := hMem.SaveHouseholdMandate(t.Context(), planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(20000_00),
+			CashReserveTarget:   planning.USDFromCents(30000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2000_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1000,
+			MinUmbrellaCoverageRatioBps: 10000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityHSA, planning.TaxPriority401kMatch, planning.TaxPriority401kMax},
+			AlertMaterialityUSD:         planning.USDFromCents(500_00),
+			FamilyPriorities:            []string{"Prioritize HSA"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate(mem): %v", err)
+	}
+	const testScheme = "paycheckmem880"
+	_ = planning.RegisterStore(testScheme, func(context.Context, string) (household.Store, error) {
+		return memStore, nil
+	})
+	dsnRaw := mustCommand(t, cfg, testScheme+"://household", string(sampleRaw), "ops", "check-paycheck-pace")
+	if err := resSchema.Validate(decodeAnyJSON(t, dsnRaw)); err != nil {
+		t.Fatalf("non-file DSN result failed schema validation: %v", err)
+	}
+	var dsnRes planning.PaycheckPaceResult
+	if err := json.Unmarshal(dsnRaw, &dsnRes); err != nil {
+		t.Fatalf("unmarshal DSN result: %v", err)
+	}
+	if dsnRes.MandateApplied == nil || dsnRes.MandateGuidance == nil ||
+		!slices.Equal(dsnRes.MandateGuidance.PrioritizedPayrollBuckets, []string{planning.TaxPriorityHSA, planning.TaxPriority401kMatch, planning.TaxPriority401kMax}) {
+		t.Fatalf("unexpected non-file DSN hydrated result: guidance=%+v applied=%+v", dsnRes.MandateGuidance, dsnRes.MandateApplied)
+	}
+
+	// 3. Existing SQLite DB: Mode 1 (no mandate), Mode 2 (active mandate), Mode 3 (explicit overrides).
+	requireSQLite(t)
+	dbPath := filepath.Join(t.TempDir(), "paycheck-mandate.sqlite")
+	h, err := planning.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("Open(sqlite): %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close(empty): %v", err)
+	}
+
+	// Mode 1: Existing SQLite DB with no mandate -> 0-byte diff vs stateless, DB file bytes untouched.
+	beforeEmpty, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeEmptySum := sha256.Sum256(beforeEmpty)
+	emptyDBRaw := mustCommand(t, cfg, dbPath, string(sampleRaw), "ops", "check-paycheck-pace")
+	if !bytes.Equal(statelessGoBytes, emptyDBRaw) {
+		t.Fatalf("Mode 1 SQLite no-mandate mismatch:\nGo : %s\nCLI: %s", statelessGoBytes, emptyDBRaw)
+	}
+	afterEmpty, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha256.Sum256(afterEmpty) != beforeEmptySum {
+		t.Fatal("Mode 1 read-only CLI call mutated SQLite DB bytes")
+	}
+
+	// Mode 2: Save active mandate ($500.00 materiality, HSA -> 401k_match -> 401k_max).
+	h, err = planning.Open(t.Context(), dbPath)
+	if err != nil {
+		t.Fatalf("Open(sqlite write): %v", err)
+	}
+	savedMandate, err := h.SaveHouseholdMandate(t.Context(), planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(20000_00),
+			CashReserveTarget:   planning.USDFromCents(30000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2000_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1000,
+			MinUmbrellaCoverageRatioBps: 10000,
+			TaxPriorityOrder: []string{
+				planning.TaxPriorityEmergencyCash,
+				planning.TaxPriorityHSA,
+				planning.TaxPriority401kMatch,
+				planning.TaxPriority401kMax,
+			},
+			AlertMaterialityUSD: planning.USDFromCents(500_00),
+			FamilyPriorities:    []string{"Max HSA before 401k match"},
+		},
+	})
+	if err != nil {
+		h.Close()
+		t.Fatalf("SaveHouseholdMandate(sqlite): %v", err)
+	}
+	hydratedGoRes, err := h.CheckPaycheckPace(t.Context(), sampleReq)
+	if err != nil {
+		h.Close()
+		t.Fatalf("Go h.CheckPaycheckPace: %v", err)
+	}
+	hydratedGoBytes, err := json.Marshal(hydratedGoRes)
+	if err != nil {
+		h.Close()
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close(after mandate): %v", err)
+	}
+
+	beforeHydrated, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeHydratedSum := sha256.Sum256(beforeHydrated)
+
+	hydratedCLIRaw := mustCommand(t, cfg, dbPath, string(sampleRaw), "ops", "check-paycheck-pace")
+	if err := resSchema.Validate(decodeAnyJSON(t, hydratedCLIRaw)); err != nil {
+		t.Fatalf("Mode 2 CLI hydrated response failed schema validation: %v", err)
+	}
+	if !bytes.Equal(hydratedGoBytes, hydratedCLIRaw) {
+		t.Fatalf("Mode 2 Go/CLI byte mismatch:\nGo : %s\nCLI: %s", hydratedGoBytes, hydratedCLIRaw)
+	}
+	var hydratedCLI planning.PaycheckPaceResult
+	if err := json.Unmarshal(hydratedCLIRaw, &hydratedCLI); err != nil {
+		t.Fatal(err)
+	}
+	if hydratedCLI.MandateApplied == nil ||
+		hydratedCLI.MandateApplied.Revision != savedMandate.Revision ||
+		hydratedCLI.MandateApplied.EffectiveAt != "2026-06-01" ||
+		!slices.Equal(hydratedCLI.MandateApplied.HydratedFields, []string{"alertMaterialityUsd", "taxPriorityOrder"}) {
+		t.Fatalf("Mode 2 unexpected mandateApplied: %+v", hydratedCLI.MandateApplied)
+	}
+	if hydratedCLI.MandateGuidance == nil ||
+		hydratedCLI.MandateGuidance.AlertMaterialityUSD == nil ||
+		*hydratedCLI.MandateGuidance.AlertMaterialityUSD != planning.USDFromCents(500_00) ||
+		!hydratedCLI.MandateGuidance.WithholdingDriftMaterial ||
+		!slices.Equal(hydratedCLI.MandateGuidance.PrioritizedPayrollBuckets, []string{planning.TaxPriorityHSA, planning.TaxPriority401kMatch, planning.TaxPriority401kMax}) {
+		t.Fatalf("Mode 2 unexpected mandateGuidance: %+v", hydratedCLI.MandateGuidance)
+	}
+
+	// Mode 3a: Full explicit override including $0.00 alertMaterialityUsd -> 100% precedence, mandateApplied omitted.
+	var overrideObj map[string]any
+	if err := json.Unmarshal(sampleRaw, &overrideObj); err != nil {
+		t.Fatal(err)
+	}
+	overrideObj["alertMaterialityUsd"] = map[string]any{"currency": "USD", "amount": "0.00"}
+	overrideObj["taxPriorityOrder"] = []string{planning.TaxPriority401kMax, planning.TaxPriority401kMatch}
+	overrideReqBytes, err := json.Marshal(overrideObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(decodeAnyJSON(t, overrideReqBytes)); err != nil {
+		t.Fatalf("Mode 3a request failed schema validation: %v", err)
+	}
+	overrideCLIRaw := mustCommand(t, cfg, dbPath, string(overrideReqBytes), "ops", "check-paycheck-pace")
+	overrideAny := decodeAnyJSON(t, overrideCLIRaw).(map[string]any)
+	if err := resSchema.Validate(overrideAny); err != nil {
+		t.Fatalf("Mode 3a result failed schema validation: %v", err)
+	}
+	if _, hasApplied := overrideAny["mandateApplied"]; hasApplied {
+		t.Fatalf("Mode 3a expected mandateApplied omitted on full override, got %s", overrideCLIRaw)
+	}
+	var overrideRes planning.PaycheckPaceResult
+	if err := json.Unmarshal(overrideCLIRaw, &overrideRes); err != nil {
+		t.Fatal(err)
+	}
+	if overrideRes.MandateGuidance == nil ||
+		overrideRes.MandateGuidance.AlertMaterialityUSD == nil ||
+		*overrideRes.MandateGuidance.AlertMaterialityUSD != planning.USDFromCents(0) ||
+		!overrideRes.MandateGuidance.WithholdingDriftMaterial ||
+		!slices.Equal(overrideRes.MandateGuidance.PrioritizedPayrollBuckets, []string{planning.TaxPriority401kMax, planning.TaxPriority401kMatch}) {
+		t.Fatalf("Mode 3a unexpected mandateGuidance: %+v", overrideRes.MandateGuidance)
+	}
+
+	// Mode 3b: Partial override (explicit $5,000.00 materiality, omitted taxPriorityOrder) -> drift not material, only taxPriorityOrder hydrated.
+	delete(overrideObj, "taxPriorityOrder")
+	overrideObj["alertMaterialityUsd"] = map[string]any{"currency": "USD", "amount": "5000.00"}
+	partialReqBytes, err := json.Marshal(overrideObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partialCLIRaw := mustCommand(t, cfg, dbPath, string(partialReqBytes), "ops", "check-paycheck-pace")
+	if err := resSchema.Validate(decodeAnyJSON(t, partialCLIRaw)); err != nil {
+		t.Fatalf("Mode 3b result failed schema validation: %v", err)
+	}
+	var partialRes planning.PaycheckPaceResult
+	if err := json.Unmarshal(partialCLIRaw, &partialRes); err != nil {
+		t.Fatal(err)
+	}
+	if partialRes.MandateApplied == nil || !slices.Equal(partialRes.MandateApplied.HydratedFields, []string{"taxPriorityOrder"}) {
+		t.Fatalf("Mode 3b unexpected mandateApplied: %+v", partialRes.MandateApplied)
+	}
+	if partialRes.MandateGuidance == nil ||
+		partialRes.MandateGuidance.AlertMaterialityUSD == nil ||
+		*partialRes.MandateGuidance.AlertMaterialityUSD != planning.USDFromCents(5000_00) ||
+		partialRes.MandateGuidance.WithholdingDriftMaterial ||
+		!slices.Equal(partialRes.MandateGuidance.PrioritizedPayrollBuckets, []string{planning.TaxPriorityHSA, planning.TaxPriority401kMatch, planning.TaxPriority401kMax}) {
+		t.Fatalf("Mode 3b unexpected mandateGuidance: %+v", partialRes.MandateGuidance)
+	}
+
+	// Confirm read-only CLI calls never mutated SQLite DB bytes or created sidecars.
+	afterHydrated, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sha256.Sum256(afterHydrated) != beforeHydratedSum {
+		t.Fatal("read-only CLI check-paycheck-pace mutated SQLite DB bytes")
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, statErr := os.Stat(dbPath + suffix); !os.IsNotExist(statErr) {
+			t.Fatalf("unexpected sidecar %s created during CLI check-paycheck-pace", dbPath+suffix)
 		}
 	}
 }
