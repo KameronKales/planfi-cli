@@ -1338,6 +1338,8 @@ planning/household_balance_sheet_test.go
 planning/household_deadlines_types.go
 planning/household_deadlines_statutory.go
 planning/household_deadlines_statutory_test.go
+planning/household_deadlines.go
+planning/household_deadlines_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
