@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,13 +287,51 @@ func TestOpenProposalStagingSecurityFence(t *testing.T) {
 				t.Fatalf("ListChangeProposals = (%d, %v), want (1, nil)", len(props), err)
 			}
 
-			// Canonical records and StateSummary must be unchanged after staging.
+			// Staging writes ONLY changeProposals; every canonical domain must remain unchanged.
 			stateAfterStage, err := staged.StateSummary(ctx)
 			if err != nil {
 				t.Fatalf("StateSummary(after stage): %v", err)
 			}
-			if stateBefore.Digest != stateAfterStage.Digest {
-				t.Fatalf("canonical StateSummary digest changed after staging: before=%s after=%s", stateBefore.Digest, stateAfterStage.Digest)
+			if stateAfterStage.ChangeProposals.Count != stateBefore.ChangeProposals.Count+1 ||
+				stateAfterStage.ChangeProposals.Digest == stateBefore.ChangeProposals.Digest {
+				t.Fatalf("changeProposals domain did not advance after staging: before=%+v after=%+v", stateBefore.ChangeProposals, stateAfterStage.ChangeProposals)
+			}
+			if stateAfterStage.Digest == stateBefore.Digest {
+				t.Fatalf("overall StateSummary digest did not reflect staged changeProposal: %s", stateAfterStage.Digest)
+			}
+			if stateBefore.Budget != stateAfterStage.Budget ||
+				stateBefore.BudgetCursor != stateAfterStage.BudgetCursor ||
+				stateBefore.Bank != stateAfterStage.Bank ||
+				stateBefore.Envelopes != stateAfterStage.Envelopes ||
+				stateBefore.Loans != stateAfterStage.Loans ||
+				stateBefore.Scenarios != stateAfterStage.Scenarios ||
+				!maps.Equal(stateBefore.ScenarioRevisions, stateAfterStage.ScenarioRevisions) ||
+				stateBefore.Accounts != stateAfterStage.Accounts ||
+				!maps.Equal(stateBefore.AccountRevisions, stateAfterStage.AccountRevisions) ||
+				stateBefore.Quotes != stateAfterStage.Quotes ||
+				stateBefore.Currency != stateAfterStage.Currency ||
+				stateBefore.ReportingCurrency != stateAfterStage.ReportingCurrency ||
+				stateBefore.Reference != stateAfterStage.Reference ||
+				stateBefore.Reviews != stateAfterStage.Reviews ||
+				stateBefore.HouseholdEntities != stateAfterStage.HouseholdEntities ||
+				stateBefore.EstateInstruments != stateAfterStage.EstateInstruments ||
+				stateBefore.OwnershipEdges != stateAfterStage.OwnershipEdges ||
+				stateBefore.Documents != stateAfterStage.Documents ||
+				stateBefore.Advisors != stateAfterStage.Advisors ||
+				stateBefore.OtherAssets != stateAfterStage.OtherAssets ||
+				stateBefore.InsurancePolicies != stateAfterStage.InsurancePolicies ||
+				stateBefore.HouseholdMandate != stateAfterStage.HouseholdMandate ||
+				stateBefore.DecisionRecords != stateAfterStage.DecisionRecords ||
+				stateBefore.ExceptionStates != stateAfterStage.ExceptionStates {
+				t.Fatalf("canonical domains changed after staging:\nbefore=%+v\nafter=%+v", stateBefore, stateAfterStage)
+			}
+			changesAfterStage, err := staged.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &stateBefore})
+			if err != nil {
+				t.Fatalf("StateChanges(after stage): %v", err)
+			}
+			if changesAfterStage.FullResyncRequired || !slices.Equal(changesAfterStage.ChangedDomains, []string{"changeProposals"}) {
+				t.Fatalf("StateChanges after staging = (fullResync=%v, changedDomains=%v), want (false, [changeProposals])",
+					changesAfterStage.FullResyncRequired, changesAfterStage.ChangedDomains)
 			}
 
 			// 3. Direct canonical writes MUST fail closed with planning.ErrWriteNotPermitted.
