@@ -328,93 +328,117 @@ func ensureHouseholdEntityKindChangeAllowed(tx household.Reader, id string, oldK
 	return nil
 }
 
-// SaveHouseholdEntity creates or replaces a HouseholdEntity in one transaction,
-// writing both v1/householdentity and append-only v1/householdentityrev using C0
-// VersionedEnvelope dual-write helpers. Archived IDs remain reserved.
-func (h *Household) SaveHouseholdEntity(ctx context.Context, req SaveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
-	var zero VersionedEnvelope[HouseholdEntity]
+func normalizeTxNow(now time.Time) time.Time {
+	if now.IsZero() {
+		return time.Now().UTC()
+	}
+	return now.UTC()
+}
+
+func validateSaveHouseholdEntityRequest(req SaveHouseholdEntityRequest) error {
 	if err := req.Payload.Validate(); err != nil {
-		return zero, contractjson.At("payload", err)
+		return contractjson.At("payload", err)
 	}
 	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
+		return contractjson.At("effectiveAt", err)
 	}
 	if err := validateCreateOrEditCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
+		return err
 	}
 	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return err
+	}
+	return nil
+}
+
+func saveHouseholdEntityTx(tx household.Writer, now time.Time, req SaveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
+	var zero VersionedEnvelope[HouseholdEntity]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := validateSaveHouseholdEntityRequest(req); err != nil {
 		return zero, err
 	}
 
 	id := req.Payload.ID
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdEntity], error) {
-		var nextRev int64
-		curRev, curEnv, err := readActiveHouseholdEntity(tx, id)
-		switch {
-		case err == nil:
-			if req.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("household entity %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("household entity %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			if err := ensureHouseholdEntityKindChangeAllowed(tx, id, curEnv.Payload.Kind, req.Payload.Kind); err != nil {
-				return zero, err
-			}
-		case errors.Is(err, ErrNotFound):
-			_, hasHistory, histErr := latestOwnershipRevision[HouseholdEntity](tx, householdEntityRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if req.ExpectedRevision == "" {
-				if hasHistory {
-					return zero, errAlreadyExists(fmt.Sprintf("household entity %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("household entity %q not found", id))
-			}
-		default:
-			return zero, err
+	var nextRev int64
+	curRev, curEnv, err := readActiveHouseholdEntity(tx, id)
+	switch {
+	case err == nil:
+		if req.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("household entity %q already exists", id))
 		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[HouseholdEntity]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       req.Payload,
-		}
-		currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
 		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("household entity %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
 			return zero, err
 		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  householdEntityCurrentCollection,
-			RevisionCollection: householdEntityRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
+		if err := ensureHouseholdEntityKindChangeAllowed(tx, id, curEnv.Payload.Kind, req.Payload.Kind); err != nil {
 			return zero, err
 		}
-		return env, nil
+	case errors.Is(err, ErrNotFound):
+		_, hasHistory, histErr := latestOwnershipRevision[HouseholdEntity](tx, householdEntityRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if req.ExpectedRevision == "" {
+			if hasHistory {
+				return zero, errAlreadyExists(fmt.Sprintf("household entity %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("household entity %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[HouseholdEntity]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       req.Payload,
+	}
+	currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  householdEntityCurrentCollection,
+		RevisionCollection: householdEntityRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
+// SaveHouseholdEntity creates or replaces a HouseholdEntity in one transaction,
+// writing both v1/householdentity and append-only v1/householdentityrev using C0
+// VersionedEnvelope dual-write helpers. Archived IDs remain reserved.
+func (h *Household) SaveHouseholdEntity(ctx context.Context, req SaveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
+	if err := validateSaveHouseholdEntityRequest(req); err != nil {
+		return VersionedEnvelope[HouseholdEntity]{}, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdEntity], error) {
+		return saveHouseholdEntityTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -459,72 +483,89 @@ func (h *Household) ListHouseholdEntities(ctx context.Context) ([]VersionedEnvel
 	})
 }
 
+func validateArchiveHouseholdEntityRequest(req ArchiveHouseholdEntityRequest) error {
+	if !inventoryLabel(req.ID) {
+		return contractjson.At("id", errors.New("id must be a nonempty label without surrounding whitespace or control characters"))
+	}
+	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
+		return contractjson.At("effectiveAt", err)
+	}
+	if err := validateRequiredCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
+		return err
+	}
+	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return err
+	}
+	return nil
+}
+
+func archiveHouseholdEntityTx(tx household.Writer, now time.Time, req ArchiveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
+	var zero VersionedEnvelope[HouseholdEntity]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := validateArchiveHouseholdEntityRequest(req); err != nil {
+		return zero, err
+	}
+
+	curRev, curEnv, err := readActiveHouseholdEntity(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("household entity %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
+		}
+		return zero, err
+	}
+	if err := ensureHouseholdEntityUnreferenced(tx, req.ID); err != nil {
+		return zero, err
+	}
+
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  householdEntityCurrentCollection,
+		RevisionCollection: householdEntityRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[HouseholdEntity]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
 // ArchiveHouseholdEntity tombstones an active HouseholdEntity at its observed
 // revision, removing it from v1/householdentity while preserving immutable
 // revision history and reserving its ID. Archival fails atomically if any active
 // EstateInstrument, active OwnershipEdge, or active InsurancePolicy still
 // references the entity.
 func (h *Household) ArchiveHouseholdEntity(ctx context.Context, req ArchiveHouseholdEntityRequest) (VersionedEnvelope[HouseholdEntity], error) {
-	var zero VersionedEnvelope[HouseholdEntity]
-	if !inventoryLabel(req.ID) {
-		return zero, contractjson.At("id", errors.New("id must be a nonempty label without surrounding whitespace or control characters"))
+	if err := validateArchiveHouseholdEntityRequest(req); err != nil {
+		return VersionedEnvelope[HouseholdEntity]{}, err
 	}
-	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
-	}
-	if err := validateRequiredCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
-	}
-	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
-		return zero, err
-	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdEntity], error) {
-		curRev, curEnv, err := readActiveHouseholdEntity(tx, req.ID)
-		if err != nil {
-			return zero, err
-		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("household entity %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
-		if err := ensureHouseholdEntityUnreferenced(tx, req.ID); err != nil {
-			return zero, err
-		}
-
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  householdEntityCurrentCollection,
-			RevisionCollection: householdEntityRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[HouseholdEntity]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+		return archiveHouseholdEntityTx(tx, time.Now().UTC(), req)
 	})
 }

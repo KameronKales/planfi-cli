@@ -157,6 +157,96 @@ func resolveOtherAssetDocumentRefs(tx household.Reader, origDocRefIDs []string) 
 	return nil
 }
 
+func saveOtherAssetTx(tx household.Writer, now time.Time, req SaveOtherAssetRequest) (VersionedEnvelope[OtherAsset], error) {
+	var zero VersionedEnvelope[OtherAsset]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	origDocRefIDs := slices.Clone(req.Payload.DocumentRefIDs)
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	payload := cloneNormalizedOtherAsset(canonReq.Payload)
+	id := payload.ID
+
+	var nextRev int64
+	curRev, curEnv, err := readActiveOtherAsset(tx, id)
+	switch {
+	case err == nil:
+		if canonReq.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("other asset %q already exists", id))
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("other asset %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+		if otherAssetsEqual(payload, curEnv.Payload) &&
+			canonReq.EffectiveAt == curEnv.EffectiveAt &&
+			canonReq.ActorEntityID == curEnv.ActorEntityID &&
+			canonReq.SourceDocID == curEnv.SourceDocID &&
+			canonReq.ProposalID == curEnv.ProposalID {
+			return curEnv, nil
+		}
+	case errors.Is(err, ErrNotFound):
+		latestRev, histErr := storage.LatestRevision(tx, otherAssetRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if canonReq.ExpectedRevision == "" {
+			if latestRev > 0 {
+				return zero, errAlreadyExists(fmt.Sprintf("other asset %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("other asset %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveOtherAssetDocumentRefs(tx, origDocRefIDs); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[OtherAsset]{
+		SchemaVersion: OtherAssetSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   canonReq.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   canonReq.SourceDocID,
+		ProposalID:    canonReq.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeOtherAssetCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  otherAssetCurrentCollection,
+		RevisionCollection: otherAssetRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      OtherAssetSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        canonReq.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      canonReq.ActorEntityID,
+		SourceDocID:        canonReq.SourceDocID,
+		ProposalID:         canonReq.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveOtherAsset creates or replaces an OtherAsset in one transaction over
 // v1/otherasset and append-only v1/otherassetrev using C0 WriteDual.
 //
@@ -168,91 +258,11 @@ func resolveOtherAssetDocumentRefs(tx household.Reader, origDocRefIDs []string) 
 // ErrRevisionConflict on mismatch with zero revisions appended, or returning
 // the current envelope unchanged on a guarded no-op).
 func (h *Household) SaveOtherAsset(ctx context.Context, req SaveOtherAssetRequest) (VersionedEnvelope[OtherAsset], error) {
-	var zero VersionedEnvelope[OtherAsset]
-	origDocRefIDs := slices.Clone(req.Payload.DocumentRefIDs)
-	canonReq, err := req.Canonical()
-	if err != nil {
-		return zero, err
+	if _, err := req.Canonical(); err != nil {
+		return VersionedEnvelope[OtherAsset]{}, err
 	}
-	payload := cloneNormalizedOtherAsset(canonReq.Payload)
-	id := payload.ID
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OtherAsset], error) {
-		var nextRev int64
-		curRev, curEnv, err := readActiveOtherAsset(tx, id)
-		switch {
-		case err == nil:
-			if canonReq.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("other asset %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("other asset %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			if otherAssetsEqual(payload, curEnv.Payload) &&
-				canonReq.EffectiveAt == curEnv.EffectiveAt &&
-				canonReq.ActorEntityID == curEnv.ActorEntityID &&
-				canonReq.SourceDocID == curEnv.SourceDocID &&
-				canonReq.ProposalID == curEnv.ProposalID {
-				return curEnv, nil
-			}
-		case errors.Is(err, ErrNotFound):
-			latestRev, histErr := storage.LatestRevision(tx, otherAssetRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if canonReq.ExpectedRevision == "" {
-				if latestRev > 0 {
-					return zero, errAlreadyExists(fmt.Sprintf("other asset %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("other asset %q not found", id))
-			}
-		default:
-			return zero, err
-		}
-
-		if err := resolveOtherAssetDocumentRefs(tx, origDocRefIDs); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[OtherAsset]{
-			SchemaVersion: OtherAssetSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   canonReq.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   canonReq.SourceDocID,
-			ProposalID:    canonReq.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeOtherAssetCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  otherAssetCurrentCollection,
-			RevisionCollection: otherAssetRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      OtherAssetSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        canonReq.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      canonReq.ActorEntityID,
-			SourceDocID:        canonReq.SourceDocID,
-			ProposalID:         canonReq.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveOtherAssetTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -280,58 +290,68 @@ func (h *Household) ListOtherAssets(ctx context.Context, req ListOtherAssetsRequ
 	})
 }
 
-// ArchiveOtherAsset tombstones an active OtherAsset at its observed revision in
-// one transaction using C0 TombstoneDual, removing it from active reads and
-// listings while preserving immutable revision history and reserving its ID.
-func (h *Household) ArchiveOtherAsset(ctx context.Context, req ArchiveOtherAssetRequest) (VersionedEnvelope[OtherAsset], error) {
+func archiveOtherAssetTx(tx household.Writer, now time.Time, req ArchiveOtherAssetRequest) (VersionedEnvelope[OtherAsset], error) {
 	var zero VersionedEnvelope[OtherAsset]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
 	if err := req.Validate(); err != nil {
 		return zero, err
 	}
 
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OtherAsset], error) {
-		curRev, curEnv, err := readActiveOtherAsset(tx, req.ID)
-		if err != nil {
-			return zero, err
+	curRev, curEnv, err := readActiveOtherAsset(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("other asset %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
 		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("other asset %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
+		return zero, err
+	}
 
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  otherAssetCurrentCollection,
-			RevisionCollection: otherAssetRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      OtherAssetSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[OtherAsset]{
-			SchemaVersion: OtherAssetSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  otherAssetCurrentCollection,
+		RevisionCollection: otherAssetRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      OtherAssetSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[OtherAsset]{
+		SchemaVersion: OtherAssetSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
+// ArchiveOtherAsset tombstones an active OtherAsset at its observed revision in
+// one transaction using C0 TombstoneDual, removing it from active reads and
+// listings while preserving immutable revision history and reserving its ID.
+func (h *Household) ArchiveOtherAsset(ctx context.Context, req ArchiveOtherAssetRequest) (VersionedEnvelope[OtherAsset], error) {
+	if err := req.Validate(); err != nil {
+		return VersionedEnvelope[OtherAsset]{}, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OtherAsset], error) {
+		return archiveOtherAssetTx(tx, time.Now().UTC(), req)
 	})
 }
