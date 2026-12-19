@@ -13,7 +13,7 @@ planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
 
 ## Check the installed CLI
 
-Filter by domain with `planfi --json ops catalog -domain quotes`, by household access mode with `planfi --json ops catalog -access read` (`none`, `read`, `write`, `action-dependent`), or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Add `-exclude-deprecated` to omit legacy aliases whose `deprecatedFor` field is set (for example `planfi --json ops catalog -access read -exclude-deprecated`). Combine any of these flags to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
+Filter by domain with `planfi --json ops catalog -domain quotes`, by household access mode with `planfi --json ops catalog -access read` (`none`, `read`, `write`, `action-dependent`), or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Add `-exclude-deprecated` to omit legacy aliases whose `deprecatedFor` field is set (for example `planfi --json ops catalog -access read -exclude-deprecated`). Combine any of these flags to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `documents`, `envelopes`, `forecast`, `governance`, `loans`, `mandate`, `ownership`, `quotes`, `risk`, `scenarios`.
 
 
 Start with the executable your application will invoke. Use `./planfi` (or `.\planfi.exe` in PowerShell) if it is in the current directory. Run `planfi guide integration` for the guide bundled with that build. Older binaries include an earlier edition of the guide. To search embedded documentation offline by keyword (case-insensitively across topic, title, and body), run `planfi guide -search TEXT` or `planfi guide example -search TEXT`. For programmatic discovery, `planfi --json guide [-search TEXT]` (and `planfi --json guide example [-search TEXT]`) returns an `apiVersion: 1` index (`{"kind":"guide"|"example","guides":[{"topic":...,"title":...}]}`), and `planfi --json guide TOPIC` returns `{"kind":"guide"|"example","topic":...,"title":...,"markdown":...}` (or `error.code: "invalid_input"` for an unknown or invalid topic) without opening a household database.
@@ -169,11 +169,12 @@ JSON
 
 `planfi mcp` runs an offline, stdio Model Context Protocol (MCP) JSON-RPC 2.0 server backed by one household store. It reads newline-delimited JSON-RPC 2.0 frames from stdin and writes JSON-RPC responses to stdout, with no network calls and no non-JSON-RPC text on stdout.
 
-By default, `planfi mcp` starts in **read-only mode**:
+By default, `planfi mcp` starts in **read-only mode with safe proposal staging**:
 
-- Existing SQLite files are opened read-only (`mode=ro`) and all storage write transactions are blocked.
-- Write operations and mutating `use-budget-cash` actions fail with `isError: true` and `code: "write_not_permitted"` without modifying the database.
-- Pass `--allow-writes` explicitly only when you want the connected client to persist household edits.
+- Existing SQLite files are opened read-only (`mode=ro`) for every read tool and read operation, blocking canonical write transactions.
+- **2-layer safe proposal staging:** Strictly `stage-change-proposal` is permitted via `planfi_run_op` in default read-only mode so an AI assistant or document extractor can validate a multi-record C1–C5 batch, compute its deterministic `diffPreview`, and stage a `pending` `ChangeProposal` for human review without touching any canonical household table. Layer 1 (`cli/mcp.go`) rejects `commit-change-proposal`, `reject-change-proposal`, `save-decision-record`, `archive-decision-record`, `save-exception-state`, `archive-exception-state`, all other canonical write operations, and mutating `use-budget-cash` actions with `isError: true` and `code: "write_not_permitted"`. Layer 2 (`storage.ProposalStagingStore` / `planning.OpenProposalStaging`) enforces at the storage transaction boundary that only `v1/changeproposal` and `v1/changeproposalrev` may be written (rolling back any other `Put` or any `Delete` with `write_not_permitted`) and refuses to auto-create missing SQLite files.
+- In read-only mode, `planfi_ops_catalog` keeps `householdAccess: "write"` and omits write operations by default when `includeWriteOps` is omitted or `false`; passing `includeWriteOps: true` (or inspecting `planfi_ops_schema` / `planfi_ops_sample`) reports `permitted: true` strictly for `stage-change-proposal` among write operations.
+- Pass `--allow-writes` explicitly only when you want the connected client to commit staged proposals (`commit-change-proposal`) or persist canonical household edits directly.
 
 Point `--db` (or `PLANFI_DB`) at a temporary or explicitly authorized household file:
 
@@ -188,19 +189,23 @@ Point `--db` (or `PLANFI_DB`) at a temporary or explicitly authorized household 
 }
 ```
 
-To enable write operations, append `"--allow-writes"` to `args` (or run `planfi --db "$book" mcp --allow-writes`).
+To enable write operations (including `commit-change-proposal`), append `"--allow-writes"` to `args` (or run `planfi --db "$book" mcp --allow-writes`). See the [governance offline walkthrough](walkthroughs/governance-proposals-decisions.md) (`planfi guide example governance-proposals-decisions`) for a complete read-only staging and `--allow-writes` commit session.
 
 ### Curated MCP tool surface
 
 | Tool | Purpose | Key arguments | Read-only mode |
 | --- | --- | --- | --- |
 | `planfi_household_review` | Single-snapshot review combining dated Invest review, current-month `BudgetMonth`, and 30-day upcoming bills. | Optional `asOf` (`YYYY-MM-DD`), optional `scenario` | Permitted |
-| `planfi_opportunity_brief` | Single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides. | `asOf`, optional `scenario`, optional per-domain override objects | Permitted |
-| `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `access` (`none`, `read`, `write`, `action-dependent`), `search`, `includeWriteOps`, `excludeDeprecated` | Permitted (hides write ops by default; `access: "write"` still requires `includeWriteOps: true` or `--allow-writes`) |
+| `planfi_opportunity_brief` | Single-snapshot, DB-native 12-domain household opportunity brief with optional scenario selection, per-domain overrides, and quiet-mode filtering (`quietMode`, `includeSuppressed`). | `asOf`, optional `scenario`, `quietMode`, `includeSuppressed`, `alertMaterialityUsd`, optional per-domain override objects | Permitted |
+| `planfi_ops_catalog` | Discover registered PlanFi operations with `permitted` status for the active server mode. | Optional `domain`, `access` (`none`, `read`, `write`, `action-dependent`), `search`, `includeWriteOps`, `excludeDeprecated` | Permitted (hides write ops by default; with `includeWriteOps: true`, reports `permitted: true` for read ops and `stage-change-proposal` only) |
 | `planfi_ops_schema` | Fetch Draft 2020-12 request/result JSON Schemas and optional synthetic example for one operation. | `operation`, optional `compact`, `includeExample` | Permitted |
 | `planfi_ops_sample` | Return the canonical synthetic request JSON sample for one named operation (matching `planfi ops sample NAME`), annotated with `permitted` status. | `name` | Permitted (works offline without `--db` or `--allow-writes`) |
-| `planfi_run_op` | Execute any registered typed operation against the configured store. | `operation`, optional `request` | Read-only and `use-budget-cash` `status` permitted; writes rejected unless `--allow-writes` |
+| `planfi_run_op` | Execute any registered typed operation against the configured store. | `operation`, optional `request` | Read-only ops, `use-budget-cash` `status`, and fenced `stage-change-proposal` permitted; commits and canonical writes rejected unless `--allow-writes` |
 | `planfi_guide` | List or read PlanFi's embedded offline Markdown reference guides and worked CLI walkthrough examples (matching `planfi guide`). | Optional `topic`, optional `example` | Permitted (works offline without `--db` or `--allow-writes`) |
+
+### Quiet OpportunityBrief filtering (`quietMode`)
+
+Pass `quietMode: true` (and optionally `includeSuppressed: true` to inspect suppressed items with their exact reasons) to `planfi_opportunity_brief` or `ops household-opportunity-brief` to suppress acknowledged, resolved, or actively snoozed `ExceptionState` alerts (`asOf < snoozedUntil`; expired snoozes automatically wake up on `asOf >= snoozedUntil`) and sub-materiality items below `alertMaterialityUsd` (hydrated from an active `HouseholdMandate` or supplied explicitly). Projected cash overdrafts (`lowestCash < $0.00`) are never suppressed by `alertMaterialityUsd`—only by an explicit `ExceptionState`. Omitting `quietMode` (or passing `quietMode: false`) returns the unfiltered 12-domain brief with `quietSummary` and `suppressedOpportunities` omitted.
 
 ## Generate an offline HTML family digest (`planfi review --html`)
 

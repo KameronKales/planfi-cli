@@ -243,6 +243,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(evaluate-mandate, true) missing household-mandate")
 	}
 
+	exGovernance, err := Search("stage-change-proposal", true)
+	if err != nil {
+		t.Fatalf("Search(stage-change-proposal, true): %v", err)
+	}
+	if !hasTopic(exGovernance, "governance-proposals-decisions") {
+		t.Fatalf("Search(stage-change-proposal, true) missing governance-proposals-decisions")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)

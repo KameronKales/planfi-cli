@@ -42,7 +42,37 @@ def differences(path, expected, actual):
         yield f"{path}: expected {expected!r}, got {actual!r}"
 
 
+def run_mcp_session(binary, work, command, messages=None, *, stdin=None, expect_error=False):
+    raw_in = stdin if stdin is not None else "\n".join(json.dumps(m) for m in (messages or [])) + "\n"
+    proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), *command],
+                          input=raw_in, capture_output=True, text=True, cwd=work, timeout=30)
+    if expect_error:
+        if proc.returncode == 0:
+            raise ValueError(f"{' '.join(command)} expected error, got exit 0")
+        return {"returncode": proc.returncode, "stderr": proc.stderr, "stdout": proc.stdout}
+    if proc.returncode != 0:
+        raise ValueError(f"{' '.join(command)} exit {proc.returncode}: {proc.stderr or proc.stdout}")
+    responses = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        msg = json.loads(line)
+        res = msg.get("result")
+        if isinstance(res, dict):
+            content = res.get("content")
+            if isinstance(content, list) and content and isinstance(content[0], dict) and content[0].get("type") == "text":
+                try:
+                    res["decoded"] = json.loads(content[0]["text"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+        responses.append(msg)
+    return responses
+
+
 def run_request(binary, work, command, request=None, *, stdin=None, expect_error=False):
+    if command and command[0] == "mcp":
+        return run_mcp_session(binary, work, command, request, stdin=stdin, expect_error=expect_error)
     proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *command],
                           input=stdin if stdin is not None else json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
     reply = json.loads(proc.stdout)
@@ -68,7 +98,7 @@ def check_expectations(expected_map, actual_root):
 
 
 def check(binary, work, group, case):
-    request = copy.deepcopy(group["input"])
+    request = copy.deepcopy(case.get("input", group["input"]))
     for pointer in case.get("omit", []):
         path = keys(pointer)
         parent = lookup(request, path[:-1])
@@ -85,6 +115,8 @@ def check(binary, work, group, case):
         expect_err = step.get("expect_error")
         if "stdin" in step:
             step_res = run_request(binary, work, step["command"], stdin=step["stdin"], expect_error=bool(expect_err))
+        elif "command" in step:
+            step_res = run_request(binary, work, step["command"], copy.deepcopy(step.get("input")), expect_error=bool(expect_err))
         else:
             step_request = copy.deepcopy(step["input"])
             for field, pointer in step.get("fromPrevious", {}).items():
@@ -98,7 +130,8 @@ def check(binary, work, group, case):
             previous = step_res
     for field, pointer in case.get("fromPrevious", {}).items():
         request[field] = lookup(previous, keys(pointer))
-    result = run_request(binary, work, group["command"], request, expect_error=bool(case.get("expect_error")))
+    command = case.get("command", group["command"])
+    result = run_request(binary, work, command, request, expect_error=bool(case.get("expect_error")))
     if not case["expected"]:
         raise ValueError("A supported case requires at least one expected result")
     failures = check_expectations(case["expected"], result)
