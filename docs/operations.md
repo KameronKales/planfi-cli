@@ -520,6 +520,26 @@ Run `./planfi guide example household-mandate` (or read the [worked offline walk
 
 - **Offline and non-execution limits:** PlanFi stores and evaluates `HouseholdMandate/v1` 100% offline. It never submits brokerage orders, never initiates ACH bank transfers, never parses natural-language or LLM policy prose inside Go, and never mutates stored household state during compliance or advisor reads. See [C5 storage schema v18 compatibility](storage.md#c5-household-mandate-schema-v18) for persistence, backup/snapshot, and verification guarantees.
 
+### Governance
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `archive-decision-record` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveDecisionRecord(ctx, planning.ArchiveDecisionRecordRequest{…})` | Tombstoned `VersionedEnvelope[DecisionRecord]` with incremented `revision` |
+| `archive-exception-state` | `fingerprint`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveExceptionState(ctx, planning.ArchiveExceptionStateRequest{…})` | Tombstoned `VersionedEnvelope[ExceptionState]` with incremented `revision` |
+| `commit-change-proposal` | `id`, `expectedRevision`, `approvedBy` (optional `actorEntityId`, `effectiveAt`) | `h.CommitChangeProposal(ctx, planning.CommitChangeProposalRequest{…})` | `CommitChangeProposalResult` with committed `proposal` envelope and per-operation `committedRevisions` |
+| `get-change-proposal` | `id` (optional `asOf`) | `h.GetChangeProposal(ctx, planning.GetChangeProposalRequest{…})` | Active `VersionedEnvelope[ChangeProposal]` (current or bi-temporally resolved as of `asOf`) |
+| `get-decision-record` | `id` (optional `asOf`) | `h.GetDecisionRecord(ctx, planning.GetDecisionRecordRequest{…})` | Active `VersionedEnvelope[DecisionRecord]` (current or bi-temporally resolved as of `asOf`) |
+| `get-exception-state` | `fingerprint` (optional `asOf`) | `h.GetExceptionState(ctx, planning.GetExceptionStateRequest{…})` | Active `VersionedEnvelope[ExceptionState]` (current or bi-temporally resolved as of `asOf`) |
+| `list-change-proposals` | Optional `status`, `sourceDocumentRefId`, `asOf` | `h.ListChangeProposals(ctx, planning.ListChangeProposalsRequest{…})` | Array of active `VersionedEnvelope[ChangeProposal]` ordered by ascending `id` |
+| `list-decision-records` | Optional `status`, `category`, `asOf` | `h.ListDecisionRecords(ctx, planning.ListDecisionRecordsRequest{…})` | Array of active `VersionedEnvelope[DecisionRecord]` ordered by ascending `id` |
+| `list-exception-states` | Optional `status`, `prefix`, `asOf` | `h.ListExceptionStates(ctx, planning.ListExceptionStatesRequest{…})` | Array of active `VersionedEnvelope[ExceptionState]` ordered by ascending `fingerprint` |
+| `preview-change-proposal` | Mutually exclusive `proposalId` or inline `draft` | `h.PreviewChangeProposal(ctx, planning.PreviewChangeProposalRequest{…})` | `ChangeProposalDiffPreview` with `valid`, `operationCount`, deterministic RFC 6901 `operations`, and `validationErrors` |
+| `reject-change-proposal` | `id`, `expectedRevision`, `rejectedBy` (optional `rejectionReason`, `effectiveAt`, `actorEntityId`) | `h.RejectChangeProposal(ctx, planning.RejectChangeProposalRequest{…})` | Active `VersionedEnvelope[ChangeProposal]` transitioned to `status: "rejected"` |
+| `save-decision-record` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{…})` | Active `VersionedEnvelope[DecisionRecord]` |
+| `save-exception-state` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{…})` | Active `VersionedEnvelope[ExceptionState]` |
+| `stage-change-proposal` | `id`, `title`, `proposedBy`, `effectiveAt`, `operations` (optional `summary`, `sourceDocumentRefId`, `actorEntityId`) | `h.StageChangeProposal(ctx, planning.StageChangeProposalRequest{…})` | `StageChangeProposalResult` with pending `proposal` envelope and valid `diffPreview` |
+| `verify-decision-execution` | `asOf` (optional `decisionId`, `statuses`, `paycheckObservations`) | `h.VerifyDecisionExecution(ctx, planning.VerifyDecisionExecutionRequest{…})` | `VerifyDecisionExecutionResult` with `asOf`, `snapshotDigest`, exact-cent `items`, and reconciled `summary` |
+
 Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
 
 For applications upgrading from an earlier release candidate, see the [upgrade guide](upgrading.md).
