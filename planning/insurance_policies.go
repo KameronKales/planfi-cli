@@ -310,11 +310,11 @@ func resolveInsurancePolicyLinkedAssetRef(tx household.Reader, linkedAssetRef st
 	}
 }
 
-func resolveInsurancePolicyLinkedExpense(ctx context.Context, tx household.Reader, linkedExpenseID string) error {
+func resolveInsurancePolicyLinkedExpense(tx household.Reader, linkedExpenseID string) error {
 	if linkedExpenseID == "" {
 		return nil
 	}
-	plan, err := budget.Records(ctx, tx)
+	plan, err := budget.Records(context.Background(), tx)
 	if err != nil {
 		return err
 	}
@@ -351,6 +351,111 @@ func resolveInsurancePolicyDocumentRefs(tx household.Reader, origDocRefIDs []str
 	return nil
 }
 
+func saveInsurancePolicyTx(tx household.Writer, now time.Time, req SaveInsurancePolicyRequest) (VersionedEnvelope[InsurancePolicy], error) {
+	var zero VersionedEnvelope[InsurancePolicy]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	var origPrimary, origContingent []PolicyBeneficiaryShare
+	if req.Payload.Beneficiaries != nil {
+		origPrimary = slices.Clone(req.Payload.Beneficiaries.Primary)
+		origContingent = slices.Clone(req.Payload.Beneficiaries.Contingent)
+	}
+	origDocRefIDs := slices.Clone(req.Payload.DocumentRefIDs)
+
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	payload := cloneNormalizedInsurancePolicy(canonReq.Payload)
+	id := payload.ID
+
+	var nextRev int64
+	curRev, curEnv, err := readActiveInsurancePolicy(tx, id)
+	switch {
+	case err == nil:
+		if canonReq.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("insurance policy %q already exists", id))
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("insurance policy %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+		if insurancePoliciesEqual(payload, curEnv.Payload) &&
+			canonReq.EffectiveAt == curEnv.EffectiveAt &&
+			canonReq.ActorEntityID == curEnv.ActorEntityID &&
+			canonReq.SourceDocID == curEnv.SourceDocID &&
+			canonReq.ProposalID == curEnv.ProposalID {
+			return curEnv, nil
+		}
+	case errors.Is(err, ErrNotFound):
+		latestRev, histErr := storage.LatestRevision(tx, insurancePolicyRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if canonReq.ExpectedRevision == "" {
+			if latestRev > 0 {
+				return zero, errAlreadyExists(fmt.Sprintf("insurance policy %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("insurance policy %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveInsurancePolicyEntities(tx, payload, origPrimary, origContingent); err != nil {
+		return zero, err
+	}
+	if err := resolveInsurancePolicyLinkedAssetRef(tx, payload.LinkedAssetRef); err != nil {
+		return zero, err
+	}
+	if err := resolveInsurancePolicyLinkedExpense(tx, payload.LinkedExpenseID); err != nil {
+		return zero, err
+	}
+	if err := resolveInsurancePolicyDocumentRefs(tx, origDocRefIDs); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[InsurancePolicy]{
+		SchemaVersion: InsurancePolicySchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   canonReq.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   canonReq.SourceDocID,
+		ProposalID:    canonReq.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeInsurancePolicyCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  insurancePolicyCurrentCollection,
+		RevisionCollection: insurancePolicyRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      InsurancePolicySchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        canonReq.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      canonReq.ActorEntityID,
+		SourceDocID:        canonReq.SourceDocID,
+		ProposalID:         canonReq.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveInsurancePolicy creates or replaces an InsurancePolicy in one atomic
 // transaction over v1/insurancepolicy and append-only v1/insurancepolicyrev
 // using C0 WriteDual.
@@ -366,106 +471,11 @@ func resolveInsurancePolicyDocumentRefs(tx household.Reader, origDocRefIDs []str
 // with zero revisions appended, or returning the current envelope unchanged on
 // a guarded no-op).
 func (h *Household) SaveInsurancePolicy(ctx context.Context, req SaveInsurancePolicyRequest) (VersionedEnvelope[InsurancePolicy], error) {
-	var zero VersionedEnvelope[InsurancePolicy]
-	var origPrimary, origContingent []PolicyBeneficiaryShare
-	if req.Payload.Beneficiaries != nil {
-		origPrimary = slices.Clone(req.Payload.Beneficiaries.Primary)
-		origContingent = slices.Clone(req.Payload.Beneficiaries.Contingent)
+	if _, err := req.Canonical(); err != nil {
+		return VersionedEnvelope[InsurancePolicy]{}, err
 	}
-	origDocRefIDs := slices.Clone(req.Payload.DocumentRefIDs)
-
-	canonReq, err := req.Canonical()
-	if err != nil {
-		return zero, err
-	}
-	payload := cloneNormalizedInsurancePolicy(canonReq.Payload)
-	id := payload.ID
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[InsurancePolicy], error) {
-		var nextRev int64
-		curRev, curEnv, err := readActiveInsurancePolicy(tx, id)
-		switch {
-		case err == nil:
-			if canonReq.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("insurance policy %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("insurance policy %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			if insurancePoliciesEqual(payload, curEnv.Payload) &&
-				canonReq.EffectiveAt == curEnv.EffectiveAt &&
-				canonReq.ActorEntityID == curEnv.ActorEntityID &&
-				canonReq.SourceDocID == curEnv.SourceDocID &&
-				canonReq.ProposalID == curEnv.ProposalID {
-				return curEnv, nil
-			}
-		case errors.Is(err, ErrNotFound):
-			latestRev, histErr := storage.LatestRevision(tx, insurancePolicyRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if canonReq.ExpectedRevision == "" {
-				if latestRev > 0 {
-					return zero, errAlreadyExists(fmt.Sprintf("insurance policy %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("insurance policy %q not found", id))
-			}
-		default:
-			return zero, err
-		}
-
-		if err := resolveInsurancePolicyEntities(tx, payload, origPrimary, origContingent); err != nil {
-			return zero, err
-		}
-		if err := resolveInsurancePolicyLinkedAssetRef(tx, payload.LinkedAssetRef); err != nil {
-			return zero, err
-		}
-		if err := resolveInsurancePolicyLinkedExpense(ctx, tx, payload.LinkedExpenseID); err != nil {
-			return zero, err
-		}
-		if err := resolveInsurancePolicyDocumentRefs(tx, origDocRefIDs); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[InsurancePolicy]{
-			SchemaVersion: InsurancePolicySchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   canonReq.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   canonReq.SourceDocID,
-			ProposalID:    canonReq.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeInsurancePolicyCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  insurancePolicyCurrentCollection,
-			RevisionCollection: insurancePolicyRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      InsurancePolicySchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        canonReq.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      canonReq.ActorEntityID,
-			SourceDocID:        canonReq.SourceDocID,
-			ProposalID:         canonReq.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveInsurancePolicyTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -494,59 +504,69 @@ func (h *Household) ListInsurancePolicies(ctx context.Context, req ListInsurance
 	})
 }
 
+func archiveInsurancePolicyTx(tx household.Writer, now time.Time, req ArchiveInsurancePolicyRequest) (VersionedEnvelope[InsurancePolicy], error) {
+	var zero VersionedEnvelope[InsurancePolicy]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := req.Validate(); err != nil {
+		return zero, err
+	}
+
+	curRev, curEnv, err := readActiveInsurancePolicy(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("insurance policy %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
+		}
+		return zero, err
+	}
+
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  insurancePolicyCurrentCollection,
+		RevisionCollection: insurancePolicyRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      InsurancePolicySchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[InsurancePolicy]{
+		SchemaVersion: InsurancePolicySchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
 // ArchiveInsurancePolicy tombstones an active InsurancePolicy at its observed
 // revision in one transaction using C0 TombstoneDual, removing it from active
 // reads and listings while preserving immutable revision history and
 // permanently reserving its ID.
 func (h *Household) ArchiveInsurancePolicy(ctx context.Context, req ArchiveInsurancePolicyRequest) (VersionedEnvelope[InsurancePolicy], error) {
-	var zero VersionedEnvelope[InsurancePolicy]
 	if err := req.Validate(); err != nil {
-		return zero, err
+		return VersionedEnvelope[InsurancePolicy]{}, err
 	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[InsurancePolicy], error) {
-		curRev, curEnv, err := readActiveInsurancePolicy(tx, req.ID)
-		if err != nil {
-			return zero, err
-		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("insurance policy %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
-
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  insurancePolicyCurrentCollection,
-			RevisionCollection: insurancePolicyRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      InsurancePolicySchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[InsurancePolicy]{
-			SchemaVersion: InsurancePolicySchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+		return archiveInsurancePolicyTx(tx, time.Now().UTC(), req)
 	})
 }

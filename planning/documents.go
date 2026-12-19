@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -167,18 +168,11 @@ func listActiveDocumentRefsTx(tx household.Reader, linkedRef AssetRef) ([]Versio
 	return out, nil
 }
 
-// SaveDocumentRef creates or replaces a DocumentRef in one transaction over
-// v1/documentref and append-only v1/documentrefrev using C0 WriteDual.
-// Omit ExpectedRevision to create (returning ErrAlreadyExists for active or
-// archived IDs); supply the current C0 revision to replace (returning
-// ErrRevisionConflict on mismatch with zero revisions appended, or returning
-// the current envelope unchanged on a guarded no-op). Replacing URI or SHA256
-// without a fresh explicit VerifiedAt clears the prior attestation. New links
-// are resolved against active native targets and active DocumentRefs inside the
-// write transaction while preserving declared policy/other refs and existing
-// historical links to archived records.
-func (h *Household) SaveDocumentRef(ctx context.Context, req SaveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
+func saveDocumentRefTx(tx household.Writer, now time.Time, req SaveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
 	var zero VersionedEnvelope[DocumentRef]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
 	origLinkedRefs := slices.Clone(req.Payload.LinkedRefs)
 	canonReq, err := req.Canonical()
 	if err != nil {
@@ -191,85 +185,107 @@ func (h *Household) SaveDocumentRef(ctx context.Context, req SaveDocumentRefRequ
 	}
 
 	id := payload.ID
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
-		var nextRev int64
-		var existingLinks []AssetRef
-		curRev, curEnv, err := readActiveDocumentRef(tx, id)
-		switch {
-		case err == nil:
-			if canonReq.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("document ref %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("document ref %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			payload = applyDocumentAttestationReset(curEnv.Payload, payload)
-			if documentRefsEqual(payload, curEnv.Payload) &&
-				canonReq.EffectiveAt == curEnv.EffectiveAt &&
-				canonReq.ActorEntityID == curEnv.ActorEntityID &&
-				canonReq.SourceDocID == curEnv.SourceDocID &&
-				canonReq.ProposalID == curEnv.ProposalID {
-				return curEnv, nil
-			}
-			existingLinks = curEnv.Payload.LinkedRefs
-		case errors.Is(err, ErrNotFound):
-			latestRev, histErr := storage.LatestRevision(tx, documentRefRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if canonReq.ExpectedRevision == "" {
-				if latestRev > 0 {
-					return zero, errAlreadyExists(fmt.Sprintf("document ref %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("document ref %q not found", id))
-			}
-		default:
-			return zero, err
+	var nextRev int64
+	var existingLinks []AssetRef
+	curRev, curEnv, err := readActiveDocumentRef(tx, id)
+	switch {
+	case err == nil:
+		if canonReq.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("document ref %q already exists", id))
 		}
-
-		if err := resolveNewLinkedRefs(tx, origLinkedRefs, existingLinks, selfRef); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[DocumentRef]{
-			SchemaVersion: documentSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   canonReq.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   canonReq.SourceDocID,
-			ProposalID:    canonReq.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeDocumentCurrentRecord(env, nextRev)
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
 		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("document ref %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
 			return zero, err
 		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  documentRefCurrentCollection,
-			RevisionCollection: documentRefRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      documentSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        canonReq.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      canonReq.ActorEntityID,
-			SourceDocID:        canonReq.SourceDocID,
-			ProposalID:         canonReq.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
+		payload = applyDocumentAttestationReset(curEnv.Payload, payload)
+		if documentRefsEqual(payload, curEnv.Payload) &&
+			canonReq.EffectiveAt == curEnv.EffectiveAt &&
+			canonReq.ActorEntityID == curEnv.ActorEntityID &&
+			canonReq.SourceDocID == curEnv.SourceDocID &&
+			canonReq.ProposalID == curEnv.ProposalID {
+			return curEnv, nil
 		}
-		return env, nil
+		existingLinks = curEnv.Payload.LinkedRefs
+	case errors.Is(err, ErrNotFound):
+		latestRev, histErr := storage.LatestRevision(tx, documentRefRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if canonReq.ExpectedRevision == "" {
+			if latestRev > 0 {
+				return zero, errAlreadyExists(fmt.Sprintf("document ref %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("document ref %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveNewLinkedRefs(tx, origLinkedRefs, existingLinks, selfRef); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[DocumentRef]{
+		SchemaVersion: documentSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   canonReq.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   canonReq.SourceDocID,
+		ProposalID:    canonReq.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeDocumentCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  documentRefCurrentCollection,
+		RevisionCollection: documentRefRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      documentSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        canonReq.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      canonReq.ActorEntityID,
+		SourceDocID:        canonReq.SourceDocID,
+		ProposalID:         canonReq.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
+// SaveDocumentRef creates or replaces a DocumentRef in one transaction over
+// v1/documentref and append-only v1/documentrefrev using C0 WriteDual.
+// Omit ExpectedRevision to create (returning ErrAlreadyExists for active or
+// archived IDs); supply the current C0 revision to replace (returning
+// ErrRevisionConflict on mismatch with zero revisions appended, or returning
+// the current envelope unchanged on a guarded no-op). Replacing URI or SHA256
+// without a fresh explicit VerifiedAt clears the prior attestation. New links
+// are resolved against active native targets and active DocumentRefs inside the
+// write transaction while preserving declared policy/other refs and existing
+// historical links to archived records.
+func (h *Household) SaveDocumentRef(ctx context.Context, req SaveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
+	var zero VersionedEnvelope[DocumentRef]
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	if _, err := cloneNormalizedDocumentRef(canonReq.Payload).Ref(); err != nil {
+		return zero, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
+		return saveDocumentRefTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -297,58 +313,68 @@ func (h *Household) ListDocumentRefs(ctx context.Context, req ListDocumentRefsRe
 	})
 }
 
-// ArchiveDocumentRef tombstones an active DocumentRef at its observed revision
-// in one transaction using C0 TombstoneDual, removing it from active reads and
-// listings while preserving immutable revision history and reserving its ID.
-func (h *Household) ArchiveDocumentRef(ctx context.Context, req ArchiveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
+func archiveDocumentRefTx(tx household.Writer, now time.Time, req ArchiveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
 	var zero VersionedEnvelope[DocumentRef]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
 	if err := req.Validate(); err != nil {
 		return zero, err
 	}
 
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
-		curRev, curEnv, err := readActiveDocumentRef(tx, req.ID)
-		if err != nil {
-			return zero, err
+	curRev, curEnv, err := readActiveDocumentRef(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("document ref %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
 		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("document ref %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
+		return zero, err
+	}
 
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  documentRefCurrentCollection,
-			RevisionCollection: documentRefRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      documentSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[DocumentRef]{
-			SchemaVersion: documentSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  documentRefCurrentCollection,
+		RevisionCollection: documentRefRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      documentSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[DocumentRef]{
+		SchemaVersion: documentSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
+// ArchiveDocumentRef tombstones an active DocumentRef at its observed revision
+// in one transaction using C0 TombstoneDual, removing it from active reads and
+// listings while preserving immutable revision history and reserving its ID.
+func (h *Household) ArchiveDocumentRef(ctx context.Context, req ArchiveDocumentRefRequest) (VersionedEnvelope[DocumentRef], error) {
+	if err := req.Validate(); err != nil {
+		return VersionedEnvelope[DocumentRef]{}, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
+		return archiveDocumentRefTx(tx, time.Now().UTC(), req)
 	})
 }

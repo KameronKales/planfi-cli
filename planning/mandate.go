@@ -141,6 +141,125 @@ func readMandateAsOfTx(tx household.Reader, asOf string) (*VersionedEnvelope[Hou
 	return &env, true, nil
 }
 
+func saveHouseholdMandateTx(tx household.Writer, now time.Time, req SaveHouseholdMandateRequest) (VersionedEnvelope[HouseholdMandate], error) {
+	var zero VersionedEnvelope[HouseholdMandate]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	newPayloadRaw, err := json.Marshal(canonReq.Payload)
+	if err != nil {
+		return zero, err
+	}
+
+	var nextRev int64
+	curRev, curEnv, err := readActiveHouseholdMandate(tx)
+	switch {
+	case err == nil:
+		if canonReq.ExpectedRevision.IsEmpty() {
+			return zero, errAlreadyExists("household mandate already exists")
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("household mandate is at revision %s", RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+		curPayloadRaw, marshalErr := json.Marshal(curEnv.Payload)
+		if marshalErr != nil {
+			return zero, marshalErr
+		}
+		if bytes.Equal(newPayloadRaw, curPayloadRaw) &&
+			canonReq.EffectiveAt == curEnv.EffectiveAt &&
+			canonReq.ActorEntityID == curEnv.ActorEntityID &&
+			canonReq.SourceDocID == curEnv.SourceDocID &&
+			canonReq.ProposalID == curEnv.ProposalID {
+			return curEnv, nil
+		}
+	case errors.Is(err, ErrNotFound):
+		latestRev, histErr := storage.LatestRevision(tx, householdMandateRevisionCollection, []string{HouseholdMandateDefaultID})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if latestRev == 0 {
+			if !canonReq.ExpectedRevision.IsEmpty() {
+				return zero, errNotFound("household mandate not found")
+			}
+			nextRev = 1
+		} else {
+			latestKey := household.Key{
+				Collection: householdMandateRevisionCollection,
+				Parts:      []string{HouseholdMandateDefaultID, storage.FormatRevisionKey(latestRev)},
+			}
+			rawLatest, getErr := tx.Get(latestKey)
+			if getErr != nil {
+				return zero, getErr
+			}
+			_, latestEnv, decErr := decodeHouseholdMandateStoredEnvelope(rawLatest)
+			if decErr != nil {
+				return zero, decErr
+			}
+			if latestEnv.Status != EnvelopeStatusTombstoned {
+				return zero, fmt.Errorf("stored household mandate latest revision %d has status %q without active current row", latestRev, latestEnv.Status)
+			}
+			if canonReq.ExpectedRevision.IsEmpty() {
+				if latestRev == math.MaxInt64 {
+					return zero, contractjson.At("expectedRevision", errors.New("revision exceeds maximum counter value"))
+				}
+				nextRev = latestRev + 1
+			} else {
+				nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, latestRev)
+				if err != nil {
+					if errors.Is(err, ErrRevisionConflict) {
+						return zero, errRevisionConflict(fmt.Sprintf("archived household mandate is at revision %s", RevisionFromInt64(latestRev)))
+					}
+					return zero, err
+				}
+			}
+		}
+	default:
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[HouseholdMandate]{
+		SchemaVersion: HouseholdMandateSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   canonReq.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   canonReq.SourceDocID,
+		ProposalID:    canonReq.ProposalID,
+		Payload:       canonReq.Payload,
+	}
+	currentBytes, payloadRaw, err := encodeHouseholdMandateCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  householdMandateCurrentCollection,
+		RevisionCollection: householdMandateRevisionCollection,
+		EntityParts:        []string{HouseholdMandateDefaultID},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      HouseholdMandateSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        canonReq.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      canonReq.ActorEntityID,
+		SourceDocID:        canonReq.SourceDocID,
+		ProposalID:         canonReq.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveHouseholdMandate creates, replaces, or monotonically re-adopts the
 // singleton "default" HouseholdMandate in one atomic transaction over
 // v1/householdmandate and append-only v1/householdmandaterev using C0
@@ -163,120 +282,11 @@ func readMandateAsOfTx(tx household.Reader, asOf string) (*VersionedEnvelope[Hou
 //     writes active revision N+1 preserving revisions 1..N monotonically; any
 //     other expectedRevision returns ErrRevisionConflict.
 func (h *Household) SaveHouseholdMandate(ctx context.Context, req SaveHouseholdMandateRequest) (VersionedEnvelope[HouseholdMandate], error) {
-	var zero VersionedEnvelope[HouseholdMandate]
-	canonReq, err := req.Canonical()
-	if err != nil {
-		return zero, err
+	if _, err := req.Canonical(); err != nil {
+		return VersionedEnvelope[HouseholdMandate]{}, err
 	}
-	newPayloadRaw, err := json.Marshal(canonReq.Payload)
-	if err != nil {
-		return zero, err
-	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdMandate], error) {
-		var nextRev int64
-		curRev, curEnv, err := readActiveHouseholdMandate(tx)
-		switch {
-		case err == nil:
-			if canonReq.ExpectedRevision.IsEmpty() {
-				return zero, errAlreadyExists("household mandate already exists")
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("household mandate is at revision %s", RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			curPayloadRaw, marshalErr := json.Marshal(curEnv.Payload)
-			if marshalErr != nil {
-				return zero, marshalErr
-			}
-			if bytes.Equal(newPayloadRaw, curPayloadRaw) &&
-				canonReq.EffectiveAt == curEnv.EffectiveAt &&
-				canonReq.ActorEntityID == curEnv.ActorEntityID &&
-				canonReq.SourceDocID == curEnv.SourceDocID &&
-				canonReq.ProposalID == curEnv.ProposalID {
-				return curEnv, nil
-			}
-		case errors.Is(err, ErrNotFound):
-			latestRev, histErr := storage.LatestRevision(tx, householdMandateRevisionCollection, []string{HouseholdMandateDefaultID})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if latestRev == 0 {
-				if !canonReq.ExpectedRevision.IsEmpty() {
-					return zero, errNotFound("household mandate not found")
-				}
-				nextRev = 1
-			} else {
-				latestKey := household.Key{
-					Collection: householdMandateRevisionCollection,
-					Parts:      []string{HouseholdMandateDefaultID, storage.FormatRevisionKey(latestRev)},
-				}
-				rawLatest, getErr := tx.Get(latestKey)
-				if getErr != nil {
-					return zero, getErr
-				}
-				_, latestEnv, decErr := decodeHouseholdMandateStoredEnvelope(rawLatest)
-				if decErr != nil {
-					return zero, decErr
-				}
-				if latestEnv.Status != EnvelopeStatusTombstoned {
-					return zero, fmt.Errorf("stored household mandate latest revision %d has status %q without active current row", latestRev, latestEnv.Status)
-				}
-				if canonReq.ExpectedRevision.IsEmpty() {
-					if latestRev == math.MaxInt64 {
-						return zero, contractjson.At("expectedRevision", errors.New("revision exceeds maximum counter value"))
-					}
-					nextRev = latestRev + 1
-				} else {
-					nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, latestRev)
-					if err != nil {
-						if errors.Is(err, ErrRevisionConflict) {
-							return zero, errRevisionConflict(fmt.Sprintf("archived household mandate is at revision %s", RevisionFromInt64(latestRev)))
-						}
-						return zero, err
-					}
-				}
-			}
-		default:
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[HouseholdMandate]{
-			SchemaVersion: HouseholdMandateSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   canonReq.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   canonReq.SourceDocID,
-			ProposalID:    canonReq.ProposalID,
-			Payload:       canonReq.Payload,
-		}
-		currentBytes, payloadRaw, err := encodeHouseholdMandateCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  householdMandateCurrentCollection,
-			RevisionCollection: householdMandateRevisionCollection,
-			EntityParts:        []string{HouseholdMandateDefaultID},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      HouseholdMandateSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        canonReq.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      canonReq.ActorEntityID,
-			SourceDocID:        canonReq.SourceDocID,
-			ProposalID:         canonReq.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveHouseholdMandateTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -315,60 +325,70 @@ func (h *Household) GetHouseholdMandate(ctx context.Context, req GetHouseholdMan
 	})
 }
 
+func archiveHouseholdMandateTx(tx household.Writer, now time.Time, req ArchiveHouseholdMandateRequest) (VersionedEnvelope[HouseholdMandate], error) {
+	var zero VersionedEnvelope[HouseholdMandate]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := req.Validate(); err != nil {
+		return zero, err
+	}
+
+	curRev, curEnv, err := readActiveHouseholdMandate(tx)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("household mandate is at revision %s", RevisionFromInt64(curRev)))
+		}
+		return zero, err
+	}
+
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  householdMandateCurrentCollection,
+		RevisionCollection: householdMandateRevisionCollection,
+		EntityParts:        []string{HouseholdMandateDefaultID},
+		SchemaVersion:      HouseholdMandateSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[HouseholdMandate]{
+		SchemaVersion: HouseholdMandateSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
 // ArchiveHouseholdMandate tombstones the active singleton HouseholdMandate at
 // req.ExpectedRevision == N in one atomic transaction via storage.TombstoneDual,
 // appending tombstoned revision N+1 to v1/householdmandaterev and deleting the
 // active row from v1/householdmandate while preserving immutable revision
 // history for audit-log and bi-temporal AsOf replay.
 func (h *Household) ArchiveHouseholdMandate(ctx context.Context, req ArchiveHouseholdMandateRequest) (VersionedEnvelope[HouseholdMandate], error) {
-	var zero VersionedEnvelope[HouseholdMandate]
 	if err := req.Validate(); err != nil {
-		return zero, err
+		return VersionedEnvelope[HouseholdMandate]{}, err
 	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdMandate], error) {
-		curRev, curEnv, err := readActiveHouseholdMandate(tx)
-		if err != nil {
-			return zero, err
-		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("household mandate is at revision %s", RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
-
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  householdMandateCurrentCollection,
-			RevisionCollection: householdMandateRevisionCollection,
-			EntityParts:        []string{HouseholdMandateDefaultID},
-			SchemaVersion:      HouseholdMandateSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[HouseholdMandate]{
-			SchemaVersion: HouseholdMandateSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+		return archiveHouseholdMandateTx(tx, time.Now().UTC(), req)
 	})
 }

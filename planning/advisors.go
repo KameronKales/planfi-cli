@@ -190,6 +190,98 @@ func listActiveAdvisorContactsTx(tx household.Reader, filter ListAdvisorContacts
 	return out, nil
 }
 
+func saveAdvisorContactTx(tx household.Writer, now time.Time, req SaveAdvisorContactRequest) (VersionedEnvelope[AdvisorContact], error) {
+	var zero VersionedEnvelope[AdvisorContact]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	origLinkedRefs := slices.Clone(req.Payload.LinkedRefs)
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	payload := cloneNormalizedAdvisorContact(canonReq.Payload)
+
+	id := payload.ID
+	var nextRev int64
+	var existingLinks []AssetRef
+	curRev, curEnv, err := readActiveAdvisorContact(tx, id)
+	switch {
+	case err == nil:
+		if canonReq.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("advisor contact %q already exists", id))
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("advisor contact %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+		if advisorContactsEqual(payload, curEnv.Payload) &&
+			canonReq.EffectiveAt == curEnv.EffectiveAt &&
+			canonReq.ActorEntityID == curEnv.ActorEntityID &&
+			canonReq.SourceDocID == curEnv.SourceDocID &&
+			canonReq.ProposalID == curEnv.ProposalID {
+			return curEnv, nil
+		}
+		existingLinks = curEnv.Payload.LinkedRefs
+	case errors.Is(err, ErrNotFound):
+		latestRev, histErr := storage.LatestRevision(tx, advisorContactRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if canonReq.ExpectedRevision == "" {
+			if latestRev > 0 {
+				return zero, errAlreadyExists(fmt.Sprintf("advisor contact %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("advisor contact %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveNewLinkedRefs(tx, origLinkedRefs, existingLinks, ""); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[AdvisorContact]{
+		SchemaVersion: documentSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   canonReq.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   canonReq.SourceDocID,
+		ProposalID:    canonReq.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeDocumentCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  advisorContactCurrentCollection,
+		RevisionCollection: advisorContactRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      documentSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        canonReq.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      canonReq.ActorEntityID,
+		SourceDocID:        canonReq.SourceDocID,
+		ProposalID:         canonReq.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveAdvisorContact creates or replaces an AdvisorContact in one transaction
 // over v1/advisorcontact and append-only v1/advisorcontactrev using C0
 // WriteDual. Omit ExpectedRevision to create (returning ErrAlreadyExists for
@@ -200,93 +292,11 @@ func listActiveAdvisorContactsTx(tx household.Reader, filter ListAdvisorContacts
 // write transaction while preserving declared policy/other refs and existing
 // historical links to archived records.
 func (h *Household) SaveAdvisorContact(ctx context.Context, req SaveAdvisorContactRequest) (VersionedEnvelope[AdvisorContact], error) {
-	var zero VersionedEnvelope[AdvisorContact]
-	origLinkedRefs := slices.Clone(req.Payload.LinkedRefs)
-	canonReq, err := req.Canonical()
-	if err != nil {
-		return zero, err
+	if _, err := req.Canonical(); err != nil {
+		return VersionedEnvelope[AdvisorContact]{}, err
 	}
-	payload := cloneNormalizedAdvisorContact(canonReq.Payload)
-
-	id := payload.ID
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[AdvisorContact], error) {
-		var nextRev int64
-		var existingLinks []AssetRef
-		curRev, curEnv, err := readActiveAdvisorContact(tx, id)
-		switch {
-		case err == nil:
-			if canonReq.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("advisor contact %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", canonReq.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("advisor contact %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-			if advisorContactsEqual(payload, curEnv.Payload) &&
-				canonReq.EffectiveAt == curEnv.EffectiveAt &&
-				canonReq.ActorEntityID == curEnv.ActorEntityID &&
-				canonReq.SourceDocID == curEnv.SourceDocID &&
-				canonReq.ProposalID == curEnv.ProposalID {
-				return curEnv, nil
-			}
-			existingLinks = curEnv.Payload.LinkedRefs
-		case errors.Is(err, ErrNotFound):
-			latestRev, histErr := storage.LatestRevision(tx, advisorContactRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if canonReq.ExpectedRevision == "" {
-				if latestRev > 0 {
-					return zero, errAlreadyExists(fmt.Sprintf("advisor contact %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("advisor contact %q not found", id))
-			}
-		default:
-			return zero, err
-		}
-
-		if err := resolveNewLinkedRefs(tx, origLinkedRefs, existingLinks, ""); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[AdvisorContact]{
-			SchemaVersion: documentSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   canonReq.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   canonReq.SourceDocID,
-			ProposalID:    canonReq.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeDocumentCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  advisorContactCurrentCollection,
-			RevisionCollection: advisorContactRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      documentSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        canonReq.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      canonReq.ActorEntityID,
-			SourceDocID:        canonReq.SourceDocID,
-			ProposalID:         canonReq.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveAdvisorContactTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -315,59 +325,69 @@ func (h *Household) ListAdvisorContacts(ctx context.Context, req ListAdvisorCont
 	})
 }
 
+func archiveAdvisorContactTx(tx household.Writer, now time.Time, req ArchiveAdvisorContactRequest) (VersionedEnvelope[AdvisorContact], error) {
+	var zero VersionedEnvelope[AdvisorContact]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := req.Validate(); err != nil {
+		return zero, err
+	}
+
+	curRev, curEnv, err := readActiveAdvisorContact(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("advisor contact %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
+		}
+		return zero, err
+	}
+
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  advisorContactCurrentCollection,
+		RevisionCollection: advisorContactRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      documentSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[AdvisorContact]{
+		SchemaVersion: documentSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
 // ArchiveAdvisorContact tombstones an active AdvisorContact at its observed
 // revision in one transaction using C0 TombstoneDual, removing it from active
 // reads and listings while preserving immutable revision history and reserving
 // its ID.
 func (h *Household) ArchiveAdvisorContact(ctx context.Context, req ArchiveAdvisorContactRequest) (VersionedEnvelope[AdvisorContact], error) {
-	var zero VersionedEnvelope[AdvisorContact]
 	if err := req.Validate(); err != nil {
-		return zero, err
+		return VersionedEnvelope[AdvisorContact]{}, err
 	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[AdvisorContact], error) {
-		curRev, curEnv, err := readActiveAdvisorContact(tx, req.ID)
-		if err != nil {
-			return zero, err
-		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("advisor contact %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
-
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  advisorContactCurrentCollection,
-			RevisionCollection: advisorContactRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      documentSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[AdvisorContact]{
-			SchemaVersion: documentSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+		return archiveAdvisorContactTx(tx, time.Now().UTC(), req)
 	})
 }

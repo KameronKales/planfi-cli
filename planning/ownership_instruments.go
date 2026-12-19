@@ -176,96 +176,114 @@ func resolveEstateInstrumentEntities(tx household.Reader, inst EstateInstrument)
 	return nil
 }
 
+func validateSaveEstateInstrumentRequest(req SaveEstateInstrumentRequest) (EstateInstrument, error) {
+	payload := cloneNormalizedEstateInstrument(req.Payload)
+	if err := payload.Validate(); err != nil {
+		return EstateInstrument{}, contractjson.At("payload", err)
+	}
+	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
+		return EstateInstrument{}, contractjson.At("effectiveAt", err)
+	}
+	if err := validateCreateOrEditCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
+		return EstateInstrument{}, err
+	}
+	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return EstateInstrument{}, err
+	}
+	return payload, nil
+}
+
+func saveEstateInstrumentTx(tx household.Writer, now time.Time, req SaveEstateInstrumentRequest) (VersionedEnvelope[EstateInstrument], error) {
+	var zero VersionedEnvelope[EstateInstrument]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	payload, err := validateSaveEstateInstrumentRequest(req)
+	if err != nil {
+		return zero, err
+	}
+
+	id := payload.ID
+	var nextRev int64
+	curRev, _, err := readActiveEstateInstrument(tx, id)
+	switch {
+	case err == nil:
+		if req.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("estate instrument %q already exists", id))
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("estate instrument %q is at revision %s", id, RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+	case errors.Is(err, ErrNotFound):
+		_, hasHistory, histErr := latestOwnershipRevision[EstateInstrument](tx, estateInstrumentRevisionCollection, []string{id})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if req.ExpectedRevision == "" {
+			if hasHistory {
+				return zero, errAlreadyExists(fmt.Sprintf("estate instrument %q is archived and its ID remains reserved", id))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("estate instrument %q not found", id))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveEstateInstrumentEntities(tx, payload); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[EstateInstrument]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  estateInstrumentCurrentCollection,
+		RevisionCollection: estateInstrumentRevisionCollection,
+		EntityParts:        []string{id},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveEstateInstrument creates or replaces an EstateInstrument in one transaction,
 // validating all subjectRefs, appointment entityRefs, and guardian wardRefs against
 // active HouseholdEntity records and required entity kinds before writing both
 // v1/estateinstrument and append-only v1/estateinstrumentrev. Archived IDs remain reserved.
 func (h *Household) SaveEstateInstrument(ctx context.Context, req SaveEstateInstrumentRequest) (VersionedEnvelope[EstateInstrument], error) {
-	var zero VersionedEnvelope[EstateInstrument]
-	payload := cloneNormalizedEstateInstrument(req.Payload)
-	if err := payload.Validate(); err != nil {
-		return zero, contractjson.At("payload", err)
+	if _, err := validateSaveEstateInstrumentRequest(req); err != nil {
+		return VersionedEnvelope[EstateInstrument]{}, err
 	}
-	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
-	}
-	if err := validateCreateOrEditCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
-	}
-	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
-		return zero, err
-	}
-
-	id := payload.ID
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[EstateInstrument], error) {
-		var nextRev int64
-		curRev, _, err := readActiveEstateInstrument(tx, id)
-		switch {
-		case err == nil:
-			if req.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("estate instrument %q already exists", id))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("estate instrument %q is at revision %s", id, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-		case errors.Is(err, ErrNotFound):
-			_, hasHistory, histErr := latestOwnershipRevision[EstateInstrument](tx, estateInstrumentRevisionCollection, []string{id})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if req.ExpectedRevision == "" {
-				if hasHistory {
-					return zero, errAlreadyExists(fmt.Sprintf("estate instrument %q is archived and its ID remains reserved", id))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("estate instrument %q not found", id))
-			}
-		default:
-			return zero, err
-		}
-
-		if err := resolveEstateInstrumentEntities(tx, payload); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[EstateInstrument]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  estateInstrumentCurrentCollection,
-			RevisionCollection: estateInstrumentRevisionCollection,
-			EntityParts:        []string{id},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveEstateInstrumentTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -289,67 +307,84 @@ func (h *Household) ListEstateInstruments(ctx context.Context) ([]VersionedEnvel
 	})
 }
 
+func validateArchiveEstateInstrumentRequest(req ArchiveEstateInstrumentRequest) error {
+	if !inventoryLabel(req.ID) {
+		return contractjson.At("id", errors.New("id must be a nonempty label without surrounding whitespace or control characters"))
+	}
+	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
+		return contractjson.At("effectiveAt", err)
+	}
+	if err := validateRequiredCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
+		return err
+	}
+	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return err
+	}
+	return nil
+}
+
+func archiveEstateInstrumentTx(tx household.Writer, now time.Time, req ArchiveEstateInstrumentRequest) (VersionedEnvelope[EstateInstrument], error) {
+	var zero VersionedEnvelope[EstateInstrument]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	if err := validateArchiveEstateInstrumentRequest(req); err != nil {
+		return zero, err
+	}
+
+	curRev, curEnv, err := readActiveEstateInstrument(tx, req.ID)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("estate instrument %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
+		}
+		return zero, err
+	}
+
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  estateInstrumentCurrentCollection,
+		RevisionCollection: estateInstrumentRevisionCollection,
+		EntityParts:        []string{req.ID},
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[EstateInstrument]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
 // ArchiveEstateInstrument tombstones an active EstateInstrument at its observed
 // revision, removing it from v1/estateinstrument while preserving immutable
 // revision history and reserving its ID.
 func (h *Household) ArchiveEstateInstrument(ctx context.Context, req ArchiveEstateInstrumentRequest) (VersionedEnvelope[EstateInstrument], error) {
-	var zero VersionedEnvelope[EstateInstrument]
-	if !inventoryLabel(req.ID) {
-		return zero, contractjson.At("id", errors.New("id must be a nonempty label without surrounding whitespace or control characters"))
+	if err := validateArchiveEstateInstrumentRequest(req); err != nil {
+		return VersionedEnvelope[EstateInstrument]{}, err
 	}
-	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
-	}
-	if err := validateRequiredCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
-	}
-	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
-		return zero, err
-	}
-
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[EstateInstrument], error) {
-		curRev, curEnv, err := readActiveEstateInstrument(tx, req.ID)
-		if err != nil {
-			return zero, err
-		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("estate instrument %q is at revision %s", req.ID, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
-
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  estateInstrumentCurrentCollection,
-			RevisionCollection: estateInstrumentRevisionCollection,
-			EntityParts:        []string{req.ID},
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[EstateInstrument]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+		return archiveEstateInstrumentTx(tx, time.Now().UTC(), req)
 	})
 }

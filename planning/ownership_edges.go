@@ -320,6 +320,108 @@ func resolveOwnershipEdgeEntities(tx household.Reader, edge OwnershipEdge) error
 	return nil
 }
 
+func validateSaveOwnershipEdgeRequest(req SaveOwnershipEdgeRequest) (OwnershipEdge, error) {
+	payload := cloneNormalizedOwnershipEdge(req.Payload)
+	if err := payload.Validate(); err != nil {
+		return OwnershipEdge{}, contractjson.At("payload", err)
+	}
+	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
+		return OwnershipEdge{}, contractjson.At("effectiveAt", err)
+	}
+	if err := validateCreateOrEditCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
+		return OwnershipEdge{}, err
+	}
+	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return OwnershipEdge{}, err
+	}
+	return payload, nil
+}
+
+func saveOwnershipEdgeTx(tx household.Writer, now time.Time, req SaveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
+	var zero VersionedEnvelope[OwnershipEdge]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	payload, err := validateSaveOwnershipEdgeRequest(req)
+	if err != nil {
+		return zero, err
+	}
+
+	assetRef := payload.AssetRef
+	key := string(assetRef)
+	var nextRev int64
+	curRev, _, err := readActiveOwnershipEdge(tx, assetRef)
+	switch {
+	case err == nil:
+		if req.ExpectedRevision == "" {
+			return zero, errAlreadyExists(fmt.Sprintf("ownership edge %q already exists", key))
+		}
+		nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+		if err != nil {
+			if errors.Is(err, ErrRevisionConflict) {
+				return zero, errRevisionConflict(fmt.Sprintf("ownership edge %q is at revision %s", key, RevisionFromInt64(curRev)))
+			}
+			return zero, err
+		}
+	case errors.Is(err, ErrNotFound):
+		_, hasHistory, histErr := latestOwnershipRevision[OwnershipEdge](tx, ownershipEdgeRevisionCollection, []string{key})
+		if histErr != nil {
+			return zero, histErr
+		}
+		if req.ExpectedRevision == "" {
+			if hasHistory {
+				return zero, errAlreadyExists(fmt.Sprintf("ownership edge %q is archived and its assetRef remains reserved", key))
+			}
+			nextRev = 1
+		} else {
+			return zero, errNotFound(fmt.Sprintf("ownership edge %q not found", key))
+		}
+	default:
+		return zero, err
+	}
+
+	if err := resolveOwnershipEdgeTarget(tx, assetRef); err != nil {
+		return zero, err
+	}
+	if err := resolveOwnershipEdgeEntities(tx, payload); err != nil {
+		return zero, err
+	}
+
+	now = normalizeTxNow(now)
+	env := VersionedEnvelope[OwnershipEdge]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       payload,
+	}
+	currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  ownershipEdgeCurrentCollection,
+		RevisionCollection: ownershipEdgeRevisionCollection,
+		EntityParts:        []string{key},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+	return env, nil
+}
+
 // SaveOwnershipEdge creates or replaces an OwnershipEdge keyed by canonical
 // assetRef in one transaction, resolving active native targets (account:,
 // property:, grant:, and archived-guard checks for native policy: and other:)
@@ -329,95 +431,11 @@ func resolveOwnershipEdgeEntities(tx household.Reader, edge OwnershipEdge) error
 // record remain allowed without URI dereferencing; doc: provenance is accepted
 // without requiring a document registry. Archived assetRefs remain reserved.
 func (h *Household) SaveOwnershipEdge(ctx context.Context, req SaveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
-	var zero VersionedEnvelope[OwnershipEdge]
-	payload := cloneNormalizedOwnershipEdge(req.Payload)
-	if err := payload.Validate(); err != nil {
-		return zero, contractjson.At("payload", err)
+	if _, err := validateSaveOwnershipEdgeRequest(req); err != nil {
+		return VersionedEnvelope[OwnershipEdge]{}, err
 	}
-	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
-	}
-	if err := validateCreateOrEditCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
-	}
-	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
-		return zero, err
-	}
-
-	assetRef := payload.AssetRef
-	key := string(assetRef)
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OwnershipEdge], error) {
-		var nextRev int64
-		curRev, _, err := readActiveOwnershipEdge(tx, assetRef)
-		switch {
-		case err == nil:
-			if req.ExpectedRevision == "" {
-				return zero, errAlreadyExists(fmt.Sprintf("ownership edge %q already exists", key))
-			}
-			nextRev, err = checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-			if err != nil {
-				if errors.Is(err, ErrRevisionConflict) {
-					return zero, errRevisionConflict(fmt.Sprintf("ownership edge %q is at revision %s", key, RevisionFromInt64(curRev)))
-				}
-				return zero, err
-			}
-		case errors.Is(err, ErrNotFound):
-			_, hasHistory, histErr := latestOwnershipRevision[OwnershipEdge](tx, ownershipEdgeRevisionCollection, []string{key})
-			if histErr != nil {
-				return zero, histErr
-			}
-			if req.ExpectedRevision == "" {
-				if hasHistory {
-					return zero, errAlreadyExists(fmt.Sprintf("ownership edge %q is archived and its assetRef remains reserved", key))
-				}
-				nextRev = 1
-			} else {
-				return zero, errNotFound(fmt.Sprintf("ownership edge %q not found", key))
-			}
-		default:
-			return zero, err
-		}
-
-		if err := resolveOwnershipEdgeTarget(tx, assetRef); err != nil {
-			return zero, err
-		}
-		if err := resolveOwnershipEdgeEntities(tx, payload); err != nil {
-			return zero, err
-		}
-
-		now := time.Now().UTC()
-		env := VersionedEnvelope[OwnershipEdge]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       payload,
-		}
-		currentBytes, payloadRaw, err := encodeOwnershipCurrentRecord(env, nextRev)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  ownershipEdgeCurrentCollection,
-			RevisionCollection: ownershipEdgeRevisionCollection,
-			EntityParts:        []string{key},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-		return env, nil
+		return saveOwnershipEdgeTx(tx, time.Now().UTC(), req)
 	})
 }
 
@@ -442,69 +460,87 @@ func (h *Household) ListOwnershipEdges(ctx context.Context) ([]VersionedEnvelope
 	})
 }
 
-// ArchiveOwnershipEdge tombstones an active OwnershipEdge at its observed
-// revision, removing it from v1/ownershipedge while preserving immutable
-// revision history and reserving its canonical assetRef.
-func (h *Household) ArchiveOwnershipEdge(ctx context.Context, req ArchiveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
-	var zero VersionedEnvelope[OwnershipEdge]
+func validateArchiveOwnershipEdgeRequest(req ArchiveOwnershipEdgeRequest) (AssetRef, error) {
 	canonical, err := validateOwnershipEdgeAssetRefKey(req.AssetRef)
 	if err != nil {
-		return zero, err
+		return "", err
 	}
 	if err := storage.ValidateEffectiveAt(req.EffectiveAt); err != nil {
-		return zero, contractjson.At("effectiveAt", err)
+		return "", contractjson.At("effectiveAt", err)
 	}
 	if err := validateRequiredCounterRevision("expectedRevision", req.ExpectedRevision); err != nil {
-		return zero, err
+		return "", err
 	}
 	if err := validateOwnershipProvenance(req.ActorEntityID, req.SourceDocID, req.ProposalID); err != nil {
+		return "", err
+	}
+	return canonical, nil
+}
+
+func archiveOwnershipEdgeTx(tx household.Writer, now time.Time, req ArchiveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
+	var zero VersionedEnvelope[OwnershipEdge]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	canonical, err := validateArchiveOwnershipEdgeRequest(req)
+	if err != nil {
 		return zero, err
 	}
 
 	key := string(canonical)
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OwnershipEdge], error) {
-		curRev, curEnv, err := readActiveOwnershipEdge(tx, canonical)
-		if err != nil {
-			return zero, err
+	curRev, curEnv, err := readActiveOwnershipEdge(tx, canonical)
+	if err != nil {
+		return zero, err
+	}
+	nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
+	if err != nil {
+		if errors.Is(err, ErrRevisionConflict) {
+			return zero, errRevisionConflict(fmt.Sprintf("ownership edge %q is at revision %s", key, RevisionFromInt64(curRev)))
 		}
-		nextRev, err := checkRequiredCounterRevision("expectedRevision", req.ExpectedRevision, curRev)
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) {
-				return zero, errRevisionConflict(fmt.Sprintf("ownership edge %q is at revision %s", key, RevisionFromInt64(curRev)))
-			}
-			return zero, err
-		}
+		return zero, err
+	}
 
-		payloadRaw, err := json.Marshal(curEnv.Payload)
-		if err != nil {
-			return zero, err
-		}
-		now := time.Now().UTC()
-		if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  ownershipEdgeCurrentCollection,
-			RevisionCollection: ownershipEdgeRevisionCollection,
-			EntityParts:        []string{key},
-			SchemaVersion:      ownershipSchemaVersion,
-			Revision:           nextRev,
-			EffectiveAt:        req.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      req.ActorEntityID,
-			SourceDocID:        req.SourceDocID,
-			ProposalID:         req.ProposalID,
-			Payload:            json.RawMessage(payloadRaw),
-		}); err != nil {
-			return zero, err
-		}
-		return VersionedEnvelope[OwnershipEdge]{
-			SchemaVersion: ownershipSchemaVersion,
-			Revision:      RevisionFromInt64(nextRev),
-			Status:        EnvelopeStatusTombstoned,
-			EffectiveAt:   req.EffectiveAt,
-			RecordedAt:    now.Format(time.RFC3339Nano),
-			ActorEntityID: req.ActorEntityID,
-			SourceDocID:   req.SourceDocID,
-			ProposalID:    req.ProposalID,
-			Payload:       curEnv.Payload,
-		}, nil
+	payloadRaw, err := json.Marshal(curEnv.Payload)
+	if err != nil {
+		return zero, err
+	}
+	now = normalizeTxNow(now)
+	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  ownershipEdgeCurrentCollection,
+		RevisionCollection: ownershipEdgeRevisionCollection,
+		EntityParts:        []string{key},
+		SchemaVersion:      ownershipSchemaVersion,
+		Revision:           nextRev,
+		EffectiveAt:        req.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      req.ActorEntityID,
+		SourceDocID:        req.SourceDocID,
+		ProposalID:         req.ProposalID,
+		Payload:            json.RawMessage(payloadRaw),
+	}); err != nil {
+		return zero, err
+	}
+	return VersionedEnvelope[OwnershipEdge]{
+		SchemaVersion: ownershipSchemaVersion,
+		Revision:      RevisionFromInt64(nextRev),
+		Status:        EnvelopeStatusTombstoned,
+		EffectiveAt:   req.EffectiveAt,
+		RecordedAt:    now.Format(time.RFC3339Nano),
+		ActorEntityID: req.ActorEntityID,
+		SourceDocID:   req.SourceDocID,
+		ProposalID:    req.ProposalID,
+		Payload:       curEnv.Payload,
+	}, nil
+}
+
+// ArchiveOwnershipEdge tombstones an active OwnershipEdge at its observed
+// revision, removing it from v1/ownershipedge while preserving immutable
+// revision history and reserving its canonical assetRef.
+func (h *Household) ArchiveOwnershipEdge(ctx context.Context, req ArchiveOwnershipEdgeRequest) (VersionedEnvelope[OwnershipEdge], error) {
+	if _, err := validateArchiveOwnershipEdgeRequest(req); err != nil {
+		return VersionedEnvelope[OwnershipEdge]{}, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OwnershipEdge], error) {
+		return archiveOwnershipEdgeTx(tx, time.Now().UTC(), req)
 	})
 }
