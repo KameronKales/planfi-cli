@@ -23,6 +23,8 @@ type OpportunityBriefRequest struct {
 	AsOf                string                         `json:"asOf"`
 	Scenario            string                         `json:"scenario,omitempty"`
 	AlertMaterialityUSD *USD                           `json:"alertMaterialityUsd,omitempty"`
+	QuietMode           *bool                          `json:"quietMode,omitempty"`
+	IncludeSuppressed   *bool                          `json:"includeSuppressed,omitempty"`
 	CashCalendar        *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
 	RothConversion      *RothConversionBriefInput      `json:"rothConversion,omitempty"`
 	DebtPayoff          *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
@@ -40,6 +42,8 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		AsOf                string                         `json:"asOf"`
 		Scenario            *string                        `json:"scenario,omitempty"`
 		AlertMaterialityUSD *USD                           `json:"alertMaterialityUsd,omitempty"`
+		QuietMode           *bool                          `json:"quietMode,omitempty"`
+		IncludeSuppressed   *bool                          `json:"includeSuppressed,omitempty"`
 		CashCalendar        *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
 		RothConversion      *RothConversionBriefInput      `json:"rothConversion,omitempty"`
 		DebtPayoff          *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
@@ -65,6 +69,8 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		AsOf:                wire.AsOf,
 		Scenario:            scenario,
 		AlertMaterialityUSD: wire.AlertMaterialityUSD,
+		QuietMode:           wire.QuietMode,
+		IncludeSuppressed:   wire.IncludeSuppressed,
 		CashCalendar:        wire.CashCalendar,
 		RothConversion:      wire.RothConversion,
 		DebtPayoff:          wire.DebtPayoff,
@@ -423,11 +429,48 @@ func (i *HouseholdRiskBriefInput) UnmarshalJSON(raw []byte) error {
 // household opportunities and per-section completeness without summing
 // heterogeneous dollar units across domains.
 type OpportunityBriefResult struct {
-	AsOf           string                      `json:"asOf"`
-	SnapshotDigest string                      `json:"snapshotDigest"`
-	Sections       []OpportunitySectionSummary `json:"sections"`
-	Opportunities  []OpportunityItem           `json:"opportunities"`
-	MandateApplied *MandateHydrationInfo       `json:"mandateApplied,omitempty"`
+	AsOf                    string                       `json:"asOf"`
+	SnapshotDigest          string                       `json:"snapshotDigest"`
+	Sections                []OpportunitySectionSummary  `json:"sections"`
+	Opportunities           []OpportunityItem            `json:"opportunities"`
+	MandateApplied          *MandateHydrationInfo        `json:"mandateApplied,omitempty"`
+	QuietSummary            *OpportunityQuietModeSummary `json:"quietSummary,omitempty"`
+	SuppressedOpportunities []SuppressedOpportunityItem  `json:"suppressedOpportunities,omitempty"`
+}
+
+// OpportunitySuppressionReason identifies the mutually exclusive reason an
+// OpportunityItem was suppressed when OpportunityBrief runs with quietMode.
+type OpportunitySuppressionReason string
+
+const (
+	OpportunitySuppressionReasonResolved     OpportunitySuppressionReason = "exception_resolved"
+	OpportunitySuppressionReasonAcknowledged OpportunitySuppressionReason = "exception_acknowledged"
+	OpportunitySuppressionReasonSnoozed      OpportunitySuppressionReason = "exception_snoozed"
+	OpportunitySuppressionReasonMateriality  OpportunitySuppressionReason = "below_materiality"
+)
+
+// OpportunityQuietModeSummary reports deterministic filtering counts when
+// OpportunityBrief runs with quietMode enabled.
+type OpportunityQuietModeSummary struct {
+	Enabled                 bool `json:"enabled"`
+	TotalBeforeFiltering    int  `json:"totalBeforeFiltering"`
+	RemainingCount          int  `json:"remainingCount"`
+	SuppressedCount         int  `json:"suppressedCount"`
+	SuppressedBySnooze      int  `json:"suppressedBySnooze"`
+	SuppressedByAcknowledge int  `json:"suppressedByAcknowledge"`
+	SuppressedByResolve     int  `json:"suppressedByResolve"`
+	SuppressedByMateriality int  `json:"suppressedByMateriality"`
+	MaterialityThresholdUSD *USD `json:"materialityThresholdUsd,omitempty"`
+}
+
+// SuppressedOpportunityItem pairs an OpportunityItem filtered out under
+// quietMode with its mutually exclusive suppression reason and optional
+// exception metadata.
+type SuppressedOpportunityItem struct {
+	Item          OpportunityItem              `json:"item"`
+	Reason        OpportunitySuppressionReason `json:"reason"`
+	SnoozedUntil  string                       `json:"snoozedUntil,omitempty"`
+	ExceptionNote string                       `json:"exceptionNote,omitempty"`
 }
 
 // OpportunitySectionSummary reports one domain's completeness status, count of
@@ -516,6 +559,12 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		return empty, contractjson.At("alertMaterialityUsd", errors.New("alertMaterialityUsd must be nonnegative"))
 	}
 	hasExplicitAlertMateriality := req.AlertMaterialityUSD != nil
+
+	quietMode := req.QuietMode != nil && *req.QuietMode
+	includeSuppressed := req.IncludeSuppressed != nil && *req.IncludeSuppressed
+	if includeSuppressed && !quietMode {
+		return empty, contractjson.At("includeSuppressed", errors.New("includeSuppressed requires quietMode to be true"))
+	}
 
 	if req.Scenario != "" {
 		if err := validScenarioID(req.Scenario); err != nil {
@@ -687,13 +736,92 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		hydratedFields = append(hydratedFields, riskHydrated...)
 
 		sortOpportunityWork(work)
-		opportunities := make([]OpportunityItem, len(work))
-		for i, w := range work {
-			item := w.item
-			if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
-				item.BelowMateriality = true
+
+		var (
+			opportunities           []OpportunityItem
+			quietSummary            *OpportunityQuietModeSummary
+			suppressedOpportunities []SuppressedOpportunityItem
+		)
+		if !quietMode {
+			opportunities = make([]OpportunityItem, len(work))
+			for i, w := range work {
+				item := w.item
+				if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
+					item.BelowMateriality = true
+				}
+				opportunities[i] = item
 			}
-			opportunities[i] = item
+		} else {
+			exceptions, err := readActiveExceptionStatesTx(tx)
+			if err != nil {
+				return empty, err
+			}
+			summary := OpportunityQuietModeSummary{
+				Enabled:              true,
+				TotalBeforeFiltering: len(work),
+			}
+			if effectiveAlertMateriality != nil {
+				m := *effectiveAlertMateriality
+				summary.MaterialityThresholdUSD = &m
+			}
+			opportunities = make([]OpportunityItem, 0, len(work))
+			countsBySection := make(map[string]int, len(sections))
+			for _, w := range work {
+				item := w.item
+				if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
+					item.BelowMateriality = true
+				}
+
+				var (
+					reason        OpportunitySuppressionReason
+					snoozedUntil  string
+					exceptionNote string
+				)
+				if ex, ok := exceptions[item.ID]; ok {
+					switch ex.Status {
+					case ExceptionStatusResolved:
+						reason = OpportunitySuppressionReasonResolved
+						exceptionNote = ex.Note
+						summary.SuppressedByResolve++
+					case ExceptionStatusAcknowledged:
+						reason = OpportunitySuppressionReasonAcknowledged
+						exceptionNote = ex.Note
+						summary.SuppressedByAcknowledge++
+					case ExceptionStatusSnoozed:
+						if req.AsOf < ex.SnoozedUntil {
+							reason = OpportunitySuppressionReasonSnoozed
+							snoozedUntil = ex.SnoozedUntil
+							exceptionNote = ex.Note
+							summary.SuppressedBySnooze++
+						}
+					}
+				}
+				if reason == "" && item.BelowMateriality && !w.isOverdraft {
+					reason = OpportunitySuppressionReasonMateriality
+					summary.SuppressedByMateriality++
+				}
+
+				if reason != "" {
+					summary.SuppressedCount++
+					if includeSuppressed {
+						suppressedOpportunities = append(suppressedOpportunities, SuppressedOpportunityItem{
+							Item:          item,
+							Reason:        reason,
+							SnoozedUntil:  snoozedUntil,
+							ExceptionNote: exceptionNote,
+						})
+					}
+					continue
+				}
+
+				opportunities = append(opportunities, item)
+				countsBySection[item.Section]++
+			}
+			summary.RemainingCount = len(opportunities)
+			for i := range sections {
+				sections[i].OpportunityCount = countsBySection[sections[i].Section]
+			}
+			quietSummary = &summary
 		}
 
 		var mandateApplied *MandateHydrationInfo
@@ -707,11 +835,13 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		}
 
 		return OpportunityBriefResult{
-			AsOf:           req.AsOf,
-			SnapshotDigest: state.Digest,
-			Sections:       sections,
-			Opportunities:  opportunities,
-			MandateApplied: mandateApplied,
+			AsOf:                    req.AsOf,
+			SnapshotDigest:          state.Digest,
+			Sections:                sections,
+			Opportunities:           opportunities,
+			MandateApplied:          mandateApplied,
+			QuietSummary:            quietSummary,
+			SuppressedOpportunities: suppressedOpportunities,
 		}, nil
 	})
 }

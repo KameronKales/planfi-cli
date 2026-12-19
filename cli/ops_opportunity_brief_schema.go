@@ -1,6 +1,9 @@
 package cli
 
-import "github.com/KameronKales/planfi-cli/internal/planwire"
+import (
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/planning"
+)
 
 func init() {
 	registerOperationSchema("household-opportunity-brief", opportunityBriefContractSchema)
@@ -35,6 +38,16 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 		fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		fields["alertMaterialityUsd"] = nonNegRef()
+		fields["quietMode"] = schema{"type": "boolean"}
+		fields["includeSuppressed"] = schema{"type": "boolean"}
+		root["if"] = schema{
+			"properties": schema{"includeSuppressed": schema{"const": true}},
+			"required":   []string{"includeSuppressed"},
+		}
+		root["then"] = schema{
+			"properties": schema{"quietMode": schema{"const": true}},
+			"required":   []string{"quietMode"},
+		}
 
 		// cashCalendar
 		cc := fields["cashCalendar"].(schema)["properties"].(schema)
@@ -234,18 +247,20 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	diagFields["code"] = schema{"type": "string", "minLength": 1}
 	diagFields["message"] = schema{"type": "string", "minLength": 1}
 
-	itemFields := fields["opportunities"].(schema)["items"].(schema)["properties"].(schema)
-	itemFields["id"] = schema{"type": "string", "minLength": 1}
-	itemFields["section"] = schema{"type": "string", "enum": sectionNames}
-	itemFields["kind"] = schema{"type": "string", "enum": itemKinds}
-	itemFields["priorityTier"] = schema{"type": "string", "enum": priorityTiers}
-	itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 6}
-	itemFields["title"] = schema{"type": "string", "minLength": 1}
-	itemFields["summary"] = schema{"type": "string", "minLength": 1}
-	itemFields["metric"].(schema)["properties"].(schema)["kind"] = schema{"type": "string", "enum": itemMetricKinds}
-	itemFields["date"] = dateSchema()
-	itemFields["caveats"] = schema{"type": "array", "items": schema{"type": "string", "minLength": 1}}
-	itemFields["detailOp"] = schema{"type": "string", "minLength": 1}
+	refineOpportunityItem := func(itemFields schema) {
+		itemFields["id"] = schema{"type": "string", "minLength": 1}
+		itemFields["section"] = schema{"type": "string", "enum": sectionNames}
+		itemFields["kind"] = schema{"type": "string", "enum": itemKinds}
+		itemFields["priorityTier"] = schema{"type": "string", "enum": priorityTiers}
+		itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 6}
+		itemFields["title"] = schema{"type": "string", "minLength": 1}
+		itemFields["summary"] = schema{"type": "string", "minLength": 1}
+		itemFields["metric"].(schema)["properties"].(schema)["kind"] = schema{"type": "string", "enum": itemMetricKinds}
+		itemFields["date"] = dateSchema()
+		itemFields["caveats"] = schema{"type": "array", "items": schema{"type": "string", "minLength": 1}}
+		itemFields["detailOp"] = schema{"type": "string", "minLength": 1}
+	}
+	refineOpportunityItem(fields["opportunities"].(schema)["items"].(schema)["properties"].(schema))
 
 	mandateProps := fields["mandateApplied"].(schema)["properties"].(schema)
 	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
@@ -263,5 +278,61 @@ func opportunityBriefContractSchema(root schema, request bool) {
 				"householdRisk.singleStockThresholdBps",
 			},
 		},
+	}
+
+	quietProps := fields["quietSummary"].(schema)["properties"].(schema)
+	quietProps["enabled"] = schema{"type": "boolean", "const": true}
+	quietProps["totalBeforeFiltering"] = schema{"type": "integer", "minimum": 0}
+	quietProps["remainingCount"] = schema{"type": "integer", "minimum": 0}
+	quietProps["suppressedCount"] = schema{"type": "integer", "minimum": 0}
+	quietProps["suppressedBySnooze"] = schema{"type": "integer", "minimum": 0}
+	quietProps["suppressedByAcknowledge"] = schema{"type": "integer", "minimum": 0}
+	quietProps["suppressedByResolve"] = schema{"type": "integer", "minimum": 0}
+	quietProps["suppressedByMateriality"] = schema{"type": "integer", "minimum": 0}
+	quietProps["materialityThresholdUsd"] = nonNegativeUSD()
+
+	suppressedItem := fields["suppressedOpportunities"].(schema)["items"].(schema)
+	suppressedProps := suppressedItem["properties"].(schema)
+	refineOpportunityItem(suppressedProps["item"].(schema)["properties"].(schema))
+	suppressedProps["reason"] = schema{
+		"type": "string",
+		"enum": []string{
+			string(planning.OpportunitySuppressionReasonResolved),
+			string(planning.OpportunitySuppressionReasonAcknowledged),
+			string(planning.OpportunitySuppressionReasonSnoozed),
+			string(planning.OpportunitySuppressionReasonMateriality),
+		},
+	}
+	suppressedProps["snoozedUntil"] = dateSchema()
+	suppressedProps["exceptionNote"] = schema{"type": "string", "minLength": 1}
+	suppressedItem["oneOf"] = []schema{
+		{
+			"properties": schema{
+				"reason":       schema{"const": string(planning.OpportunitySuppressionReasonSnoozed)},
+				"snoozedUntil": dateSchema(),
+			},
+			"required": []string{"reason", "snoozedUntil"},
+		},
+		{
+			"properties": schema{
+				"reason": schema{"enum": []string{
+					string(planning.OpportunitySuppressionReasonResolved),
+					string(planning.OpportunitySuppressionReasonAcknowledged),
+				}},
+				"snoozedUntil": false,
+			},
+			"required": []string{"reason"},
+		},
+		{
+			"properties": schema{
+				"reason":        schema{"const": string(planning.OpportunitySuppressionReasonMateriality)},
+				"snoozedUntil":  false,
+				"exceptionNote": false,
+			},
+			"required": []string{"reason"},
+		},
+	}
+	root["dependentRequired"] = schema{
+		"suppressedOpportunities": []string{"quietSummary"},
 	}
 }
