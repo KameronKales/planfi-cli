@@ -45,6 +45,7 @@ func openBalanceSheetStores(t *testing.T) []struct {
 			name: "sqlite",
 			open: func(t *testing.T) *Household {
 				t.Helper()
+				requireSQLite(t)
 				h, err := Open(context.Background(), filepath.Join(t.TempDir(), "household.db"))
 				if err != nil {
 					t.Fatalf("Open(sqlite): %v", err)
