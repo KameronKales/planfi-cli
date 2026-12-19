@@ -1,0 +1,2001 @@
+{
+  "groups": [
+    {
+      "id": "household-mandate-cash-reserve",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate cash_reserve floor/target/materiality and missing-cash boundaries (v1)",
+      "scope": "Verify ops evaluate-mandate scores exact-cent cash_reserve breaches (with secondaryVarianceUsd vs target), exact >= alertMaterialityUsd materiality threshold boundaries ($500.00 vs $499.99), floor-to-target warn vs pass transitions, missing liquid deposit cash as incomplete (missing_liquid_cash), and separates unsupported automated ACH bank transfers.",
+      "authority": [
+        "PlanFi capability #776 AC-2/AC-4 (Cases M-1a..M-1d) and slice #882",
+        "docs/operations.md#household-mandate",
+        "docs/storage.md#c5-household-mandate-schema-v18"
+      ],
+      "assumptions": "Active HouseholdMandate rev 1 effective 2026-01-01 with cashReserveFloor $20,000.00, cashReserveTarget $30,000.00, alertMaterialityUsd $500.00, monthlyInvestTarget $0.00, allocationTargets us_equity 10000±500, maxSingleStockBps 1000, minUmbrellaCoverageRatioBps 0. Evaluated as of 2026-06-15.",
+      "units": "Exact integer cents formatted as decimal USD strings and explicit Balance known vs unknown statuses.",
+      "derivation": "M-1a: $19,999.99 - $20,000.00 = -$0.01 (breach), secondaryVarianceUsd = $19,999.99 - $30,000.00 = -$10,000.01, |-1| < 50000 -> material: false. M-1b: $19,500.00 -> -$500.00 (50000 >= 50000 -> material: true); $19,500.01 -> -$499.99 (49999 < 50000 -> material: false). M-1c: $20,000.00 -> warn vs $30,000.00 (-$10,000.00, material: true); $29,999.99 -> warn (-$0.01, material: false); $30,000.00 -> pass ($0.00, material: false). M-1d: no opening cash -> incomplete, unknown observedUsd/varianceUsd, diagnostic missing_liquid_cash.",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Maintain 6-month liquid reserve"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-06-15"
+      },
+      "cases": [
+        {
+          "id": "m1a-floor-breach-one-cent-immaterial",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "19999.99"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/month": "2026-06",
+            "/mandateRevision": "1",
+            "/mandateEffectiveAt": "2026-01-01",
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/totalRules": 5,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 0,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "breach",
+            "/rules/0/material": false,
+            "/rules/0/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "19999.99"}},
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "20000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-0.01"}},
+            "/rules/0/secondaryVarianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-10000.01"}},
+            "/rules/0/diagnostics": []
+          }
+        },
+        {
+          "id": "m1b-exact-materiality-threshold-500-material",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "19500.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 1,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "breach",
+            "/rules/0/material": true,
+            "/rules/0/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "19500.00"}},
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "20000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-500.00"}},
+            "/rules/0/secondaryVarianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-10500.00"}}
+          }
+        },
+        {
+          "id": "m1b-one-cent-above-materiality-threshold-immaterial",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "19500.01"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 0,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "breach",
+            "/rules/0/material": false,
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-499.99"}},
+            "/rules/0/secondaryVarianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-10499.99"}}
+          }
+        },
+        {
+          "id": "m1c-at-floor-below-target-warn-material",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "20000.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 1,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "warn",
+            "/rules/0/material": true,
+            "/rules/0/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "20000.00"}},
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-10000.00"}}
+          },
+          "absent": [
+            "/rules/0/secondaryVarianceUsd"
+          ]
+        },
+        {
+          "id": "m1c-one-cent-below-target-warn-immaterial",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "29999.99"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 0,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "warn",
+            "/rules/0/material": false,
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-0.01"}}
+          }
+        },
+        {
+          "id": "m1c-at-target-pass",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-01-01",
+                "amount": {"currency": "USD", "amount": "30000.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "pass",
+            "/complete": true,
+            "/summary/passCount": 1,
+            "/summary/notApplicableCount": 4,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "pass",
+            "/rules/0/material": false,
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "m1d-missing-liquid-cash-incomplete",
+          "missing_input": "Household has no opening cash or deposit balance; evaluate-mandate must mark cash_reserve incomplete with unknown observedUsd/varianceUsd and diagnostic missing_liquid_cash instead of fabricating $0.00.",
+          "changes": {},
+          "expected": {
+            "/overallStatus": "incomplete",
+            "/complete": false,
+            "/summary/incompleteCount": 1,
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "incomplete",
+            "/rules/0/material": false,
+            "/rules/0/observedUsd/status": "unknown",
+            "/rules/0/targetUsd/status": "unknown",
+            "/rules/0/varianceUsd/status": "unknown",
+            "/rules/0/diagnostics/0/code": "missing_liquid_cash"
+          }
+        },
+        {
+          "id": "automated-bank-transfers-unsupported",
+          "unsupported": "Automated ACH bank transfers or sweep execution to cure cash-reserve shortfalls are outside PlanFi's local-first read-only compliance scope.",
+          "expected_behavior": "PlanFi computes exact-cent cash_reserve variances and materiality flags offline without initiating bank transfers."
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-monthly-invest",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate monthly_invest_target mid-month warn vs month-end breach and internal/in-kind anti-double-count (v1)",
+      "scope": "Verify ops evaluate-mandate sums net external InvestmentFlow contributions up to asOf in the target month, excludes internal account-to-account cash transfers and transfer-brokerage-lot in-kind transfers ($0.00 contribution), classifies open-month shortfalls as warn vs month-end shortfalls as breach, and passes once exact target is met.",
+      "authority": [
+        "PlanFi capability #776 AC-2/AC-4 (Cases M-2a..M-2b) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Active HouseholdMandate with monthlyInvestTarget $2,500.00, alertMaterialityUsd $500.00, cashReserveFloor $20,000.00, cashReserveTarget $30,000.00 (opening cash $30,000.00), us_equity 10000±500, maxSingleStockBps 10000, minUmbrellaCoverageRatioBps 0. Two brokerage accounts acct-a (holding 50 shares VTI @ $100.00 = $5,000.00) and acct-b ($0.00). Flows in 2026-06: +$1,500.00 external (06-05), $10,000.00 internal cash transfer acct-a->acct-b (06-10), $5,000.00 in-kind lot transfer via transfer-brokerage-lot acct-a->acct-b (06-12), +$999.99 external (06-20).",
+      "units": "Exact integer cents formatted as decimal USD strings and Gregorian YYYY-MM-DD dates.",
+      "derivation": "M-2a asOf 2026-06-15 (< 2026-06-30): internal $10,000.00 and in-kind $5,000.00 contribute $0.00, 06-20 flow is after asOf -> observed $1,500.00, variance -$1,000.00 -> warn, material: true (|-100000| >= 50000). M-2a asOf 2026-06-30 (month end): observed $1,500.00 + $999.99 = $2,499.99, variance -$0.01 -> breach, material: false (|-1| < 50000). M-2b: adding +$0.01 external inflow on 2026-06-30 brings observed to $2,500.00, variance $0.00 -> pass, material: false.",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 10000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Invest $2,500 monthly"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "30000.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-a",
+              "name": "Brokerage A",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "5000.00"}},
+              "holdings": [
+                {
+                  "name": "Total Stock ETF",
+                  "symbol": "VTI",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "5000.00"},
+                  "costBasis": {"currency": "USD", "amount": "4500.00"},
+                  "lot": {
+                    "id": "lot-vti-1",
+                    "acquired": "2025-01-15",
+                    "shares": 50
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-b",
+              "name": "Brokerage B",
+              "owners": ["Alex"],
+              "institution": "Fidelity",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+              "holdings": []
+            }
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "ext-1",
+            "date": "2026-06-05",
+            "toAccount": "acct-a",
+            "amount": {"currency": "USD", "amount": "1500.00"}
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "int-1",
+            "date": "2026-06-10",
+            "fromAccount": "acct-a",
+            "toAccount": "acct-b",
+            "amount": {"currency": "USD", "amount": "10000.00"}
+          }
+        },
+        {
+          "operation": "transfer-brokerage-lot",
+          "input": {
+            "id": "inkind-1",
+            "date": "2026-06-12",
+            "fromAccount": "acct-a",
+            "fromRevision": "1",
+            "toAccount": "acct-b",
+            "toRevision": "1",
+            "lotId": "lot-vti-1",
+            "shares": 50,
+            "price": {"currency": "USD", "amount": "100.00"}
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "ext-2",
+            "date": "2026-06-20",
+            "toAccount": "acct-a",
+            "amount": {"currency": "USD", "amount": "999.99"}
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-06-15",
+        "excludeDiversifiedSymbols": ["VTI"]
+      },
+      "cases": [
+        {
+          "id": "m2a-mid-month-warn-excludes-internal-and-in-kind",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/month": "2026-06",
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 1,
+            "/rules/1/ruleId": "monthly_invest_target",
+            "/rules/1/status": "warn",
+            "/rules/1/material": true,
+            "/rules/1/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "1500.00"}},
+            "/rules/1/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/rules/1/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-1000.00"}},
+            "/rules/1/diagnostics": []
+          }
+        },
+        {
+          "id": "m2a-month-end-breach-one-cent-immaterial",
+          "changes": {
+            "/asOf": "2026-06-30"
+          },
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/month": "2026-06",
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 0,
+            "/rules/1/ruleId": "monthly_invest_target",
+            "/rules/1/status": "breach",
+            "/rules/1/material": false,
+            "/rules/1/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "2499.99"}},
+            "/rules/1/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/rules/1/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-0.01"}}
+          }
+        },
+        {
+          "id": "m2b-final-cent-meets-target-pass",
+          "setup": [
+            {
+              "operation": "save-investment-flow",
+              "input": {
+                "id": "ext-3",
+                "date": "2026-06-30",
+                "toAccount": "acct-a",
+                "amount": {"currency": "USD", "amount": "0.01"}
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-30"
+          },
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/month": "2026-06",
+            "/overallStatus": "pass",
+            "/complete": true,
+            "/summary/breachCount": 0,
+            "/summary/warnCount": 0,
+            "/rules/1/ruleId": "monthly_invest_target",
+            "/rules/1/status": "pass",
+            "/rules/1/material": false,
+            "/rules/1/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/rules/1/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/rules/1/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-allocation-bands",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate exact rational math/big allocation_targets bands and unmandated asset classes (v1)",
+      "scope": "Verify ops evaluate-mandate evaluates asset-class drift via exact integer cross-multiplication (|observed*10000 - total*targetBps| vs total*bandBps) so $65,000.00 warns while $65,000.01 breaches despite identical rounded 6500 bps, passes below 80% of band ($63,999.99), breaches unmandated asset classes (other $200.00) with implicit targetBps=0/bandBps=0, marks unitemized accounts incomplete, and separates unsupported automated trade execution.",
+      "authority": [
+        "PlanFi capability #776 AC-2/AC-4 (Cases M-3a..M-3c) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Active HouseholdMandate with allocationTargets us_equity 6000±500, intl_equity 2000±500, bonds 2000±500, alertMaterialityUsd $1,000.00, cashReserveFloor/Target $0.00 (opening cash $30,000.00), monthlyInvestTarget $0.00, maxSingleStockBps 10000, minUmbrellaCoverageRatioBps 0. Total itemized portfolio = $100,000.00.",
+      "units": "Exact integer cents formatted as decimal USD strings, exact integer basis points, and exact math/big rational inequalities.",
+      "derivation": "M-3a ($65,000.00): D = |6500000*10000 - 10000000*6000| = 5e9 == B = 10000000*500 = 5e9 -> 100% of band (>=80%, not >) -> warn, varianceUsd +$5,000.00, observedBps 6500, material: true. M-3a ($65,000.01): D = 5,000,010,000 > B = 5,000,000,000 -> breach, varianceUsd +$5,000.01, observedBps 6500, material: true. M-3b ($63,999.99 / $18,000.01 / $18,000.00): 5 * 3,999,990,000 = 19,999,950,000 < 4 * 5,000,000,000 = 20,000,000,000 -> pass, material: false. M-3c (other $200.00): targetBps 0, bandBps 0, D = 200,000,000 > 0 -> breach, subjectRef other, varianceUsd +$200.00, material: false ($200 < $1,000).",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "0.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "0.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                {"assetClass": "intl_equity", "targetBps": 2000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 2000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 10000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "1000.00"},
+              "familyPriorities": ["Maintain 60/20/20 allocation bands"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "30000.00"}
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-06-15",
+        "excludeDiversifiedSymbols": ["VTI", "VXUS", "BND"]
+      },
+      "cases": [
+        {
+          "id": "m3a-exact-band-edge-65000-00-warn-material",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "port-m3",
+                  "name": "Core Portfolio",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "US Total Stock", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "65000.00"}},
+                    {"name": "Intl Stock", "symbol": "VXUS", "assetClass": "intl_equity", "value": {"currency": "USD", "amount": "17500.00"}},
+                    {"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "value": {"currency": "USD", "amount": "17500.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 1,
+            "/rules/2/ruleId": "allocation_targets",
+            "/rules/2/status": "warn",
+            "/rules/2/material": true,
+            "/rules/2/subjectRef": "us_equity",
+            "/rules/2/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "65000.00"}},
+            "/rules/2/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "60000.00"}},
+            "/rules/2/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "5000.00"}},
+            "/rules/2/observedBps": 6500,
+            "/rules/2/targetBps": 6000,
+            "/rules/2/varianceBps": 500
+          }
+        },
+        {
+          "id": "m3a-one-cent-over-band-65000-01-breach-material",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "port-m3",
+                  "name": "Core Portfolio",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "US Total Stock", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "65000.01"}},
+                    {"name": "Intl Stock", "symbol": "VXUS", "assetClass": "intl_equity", "value": {"currency": "USD", "amount": "17499.99"}},
+                    {"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "value": {"currency": "USD", "amount": "17500.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 1,
+            "/rules/2/ruleId": "allocation_targets",
+            "/rules/2/status": "breach",
+            "/rules/2/material": true,
+            "/rules/2/subjectRef": "us_equity",
+            "/rules/2/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "65000.01"}},
+            "/rules/2/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "60000.00"}},
+            "/rules/2/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "5000.01"}},
+            "/rules/2/observedBps": 6500,
+            "/rules/2/targetBps": 6000,
+            "/rules/2/varianceBps": 500
+          }
+        },
+        {
+          "id": "m3b-below-80pct-band-63999-99-pass",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "port-m3",
+                  "name": "Core Portfolio",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "US Total Stock", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "63999.99"}},
+                    {"name": "Intl Stock", "symbol": "VXUS", "assetClass": "intl_equity", "value": {"currency": "USD", "amount": "18000.01"}},
+                    {"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "value": {"currency": "USD", "amount": "18000.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "pass",
+            "/complete": true,
+            "/summary/breachCount": 0,
+            "/summary/warnCount": 0,
+            "/rules/2/ruleId": "allocation_targets",
+            "/rules/2/status": "pass",
+            "/rules/2/material": false,
+            "/rules/2/subjectRef": "us_equity",
+            "/rules/2/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "63999.99"}},
+            "/rules/2/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "3999.99"}}
+          }
+        },
+        {
+          "id": "m3c-unmandated-asset-class-other-200-breach-immaterial",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "port-m3",
+                  "name": "Core Portfolio",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": [
+                    {"name": "US Total Stock", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "59800.00"}},
+                    {"name": "Intl Stock", "symbol": "VXUS", "assetClass": "intl_equity", "value": {"currency": "USD", "amount": "20000.00"}},
+                    {"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "value": {"currency": "USD", "amount": "20000.00"}},
+                    {"name": "Commodity Fund", "symbol": "DJP", "assetClass": "other", "value": {"currency": "USD", "amount": "200.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 0,
+            "/rules/2/ruleId": "allocation_targets",
+            "/rules/2/status": "breach",
+            "/rules/2/material": false,
+            "/rules/2/subjectRef": "other",
+            "/rules/2/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "200.00"}},
+            "/rules/2/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/rules/2/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "200.00"}},
+            "/rules/2/observedBps": 20,
+            "/rules/2/targetBps": 0,
+            "/rules/2/varianceBps": 20
+          }
+        },
+        {
+          "id": "m3-unitemized-account-incomplete",
+          "missing_input": "An active brokerage account with a known positive balance ($100,000.00) and no itemized holdings leaves allocation_targets incomplete with unitemized_investment_accounts rather than fabricating asset classes.",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "port-unitemized",
+                  "name": "Unitemized Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+                  "holdings": []
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "incomplete",
+            "/complete": false,
+            "/summary/incompleteCount": 1,
+            "/rules/2/ruleId": "allocation_targets",
+            "/rules/2/status": "incomplete",
+            "/rules/2/material": false,
+            "/rules/2/observedUsd/status": "unknown",
+            "/rules/2/diagnostics/0/code": "unitemized_investment_accounts"
+          }
+        },
+        {
+          "id": "automated-trade-execution-unsupported",
+          "unsupported": "Automated brokerage trade execution and order routing to cure allocation drift are outside PlanFi's local-first deterministic planning scope.",
+          "expected_behavior": "PlanFi computes exact-cent and exact-bps allocation band compliance offline without submitting brokerage orders."
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-max-single-stock",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate max_single_stock concentration cap, materiality, and settled-RSU anti-double-count (v1)",
+      "scope": "Verify ops evaluate-mandate delegates max_single_stock to C4 concentration (combining brokerage holdings with unsettled unvested RSUs while excluding already-vested settled RSU shares), classifies exact cap (1000 bps) as warn/material, 1001 bps (+$10.00) as breach/immaterial, and 1050 bps (+$500.00) as breach/material.",
+      "authority": [
+        "PlanFi capability #776 AC-2/AC-4 (Case M-4a) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Active HouseholdMandate with maxSingleStockBps 1000, alertMaterialityUsd $500.00, us_equity 10000±500, cashReserveFloor/Target $0.00 (opening cash $30,000.00), monthlyInvestTarget $0.00, minUmbrellaCoverageRatioBps 0. ACME quote $100.00; EquityGrant acme-rsu has 100 vested shares (2025-06-01, excluded) and 20 unvested shares (2027-06-01, $2,000.00 unsettled grant exposure). Total portfolio denominator = $98,000.00 brokerage + $2,000.00 unvested RSU = $100,000.00; VTI excluded via excludeDiversifiedSymbols.",
+      "units": "Exact integer cents formatted as decimal USD strings and exact integer basis points via big.Int roundHalfAwayFromZero.",
+      "derivation": "Vested 100 RSU shares are excluded (zero double-counting). Cap = 1000 bps of $100,000.00 = $10,000.00. (a) Brokerage ACME $8,000.00 + $2,000.00 unvested RSU = $10,000.00 -> 1000 bps (at cap, >=80% -> warn; $10,000.00 >= $500.00 -> material: true, varianceUsd $0.00, varianceBps 0). (b) Brokerage ACME $8,010.00 + $2,000.00 = $10,010.00 -> 1001 bps (> 1000 -> breach, varianceUsd +$10.00, varianceBps +1, $10.00 < $500.00 -> material: false). (c) Brokerage ACME $8,500.00 + $2,000.00 = $10,500.00 -> 1050 bps (> 1000 -> breach, varianceUsd +$500.00, varianceBps +50, $500.00 >= $500.00 -> material: true).",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "0.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "0.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Cap single-stock exposure at 10%"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "30000.00"}
+          }
+        },
+        {
+          "operation": "save-equity-grant",
+          "input": {
+            "grant": {
+              "id": "acme-rsu",
+              "kind": "rsu",
+              "symbol": "ACME",
+              "owner": "Alex",
+              "employer": "Acme Corp",
+              "grantDate": "2024-06-01",
+              "totalShares": 120,
+              "vestingSchedule": [
+                {"id": "tr-vested", "vestDate": "2025-06-01", "shares": 100},
+                {"id": "tr-unvested", "vestDate": "2027-06-01", "shares": 20}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "ACME",
+                "price": {"currency": "USD", "amount": "100.00"},
+                "asOf": "2026-06-15T20:00:00Z",
+                "source": "synthetic"
+              }
+            ]
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-06-15",
+        "excludeDiversifiedSymbols": ["VTI"]
+      },
+      "cases": [
+        {
+          "id": "m4a-exact-1000-bps-cap-warn-material-no-double-count",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-m4",
+                  "name": "Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "98000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "8000.00"}},
+                    {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "90000.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 1,
+            "/rules/3/ruleId": "max_single_stock",
+            "/rules/3/status": "warn",
+            "/rules/3/material": true,
+            "/rules/3/subjectRef": "ACME",
+            "/rules/3/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+            "/rules/3/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+            "/rules/3/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/rules/3/observedBps": 1000,
+            "/rules/3/targetBps": 1000,
+            "/rules/3/varianceBps": 0
+          }
+        },
+        {
+          "id": "m4a-1001-bps-breach-immaterial-10-usd",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-m4",
+                  "name": "Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "98000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "8010.00"}},
+                    {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "89990.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 0,
+            "/rules/3/ruleId": "max_single_stock",
+            "/rules/3/status": "breach",
+            "/rules/3/material": false,
+            "/rules/3/subjectRef": "ACME",
+            "/rules/3/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "10010.00"}},
+            "/rules/3/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+            "/rules/3/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "10.00"}},
+            "/rules/3/observedBps": 1001,
+            "/rules/3/targetBps": 1000,
+            "/rules/3/varianceBps": 1
+          }
+        },
+        {
+          "id": "m4a-1050-bps-breach-material-500-usd",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-m4",
+                  "name": "Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-15",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "98000.00"}},
+                  "holdings": [
+                    {"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "8500.00"}},
+                    {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "89500.00"}}
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 1,
+            "/rules/3/ruleId": "max_single_stock",
+            "/rules/3/status": "breach",
+            "/rules/3/material": true,
+            "/rules/3/subjectRef": "ACME",
+            "/rules/3/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "10500.00"}},
+            "/rules/3/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+            "/rules/3/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "500.00"}},
+            "/rules/3/observedBps": 1050,
+            "/rules/3/targetBps": 1000,
+            "/rules/3/varianceBps": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-umbrella-coverage",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate umbrella_coverage ratio breach, employerSponsored warn, and unvalued real-estate incomplete (v1)",
+      "scope": "Verify ops evaluate-mandate scores minUmbrellaCoverageRatioBps against observed household net worth via C4 umbrella primitives, reporting breach when total umbrella falls short, warn with employer_sponsored_umbrella_dependency when only total (not portable) coverage meets target, pass when portable coverage meets target, and incomplete with missing_real_estate_valuation when active real estate lacks realEstateMarketValues (never substituting purchasePrice).",
+      "authority": [
+        "PlanFi capability #776 AC-2/AC-4 (Cases M-5a..M-5c) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Active HouseholdMandate with minUmbrellaCoverageRatioBps 15000 (1.50x), alertMaterialityUsd $1,000.00, cashReserveFloor/Target $0.00, monthlyInvestTarget $0.00, us_equity 10000±500, maxSingleStockBps 10000. Household assets on 2026-06-15: opening cash $50,000.00, brokerage VTI $550,000.00, primary home main-home (purchasePrice $350,000.00, market value $400,000.00) -> net worth $1,000,000.00; required umbrella = $1,500,000.00. Active portable umbrella umb-port = $1,000,000.00.",
+      "units": "Exact integer cents formatted as decimal USD strings and exact integer basis points via big.Int roundHalfAwayFromZero.",
+      "derivation": "M-5a: net worth = $1,000,000.00, required = scaleByBps(100,000,000, 15000) = $1,500,000.00; total portable $1,000,000.00 -> breach, varianceUsd -$500,000.00, observedBps 10000, targetBps 15000, varianceBps -5000, material: true. M-5b: add employerSponsored umbrella umb-emp $500,000.00 -> total $1,500,000.00 meets target while portable $1,000,000.00 is $500,000.00 short -> warn, varianceUsd -$500,000.00, varianceBps -5000, material: true, diagnostic employer_sponsored_umbrella_dependency. Portable upgrade to $1,500,000.00 -> pass, varianceUsd $0.00, varianceBps 0, material: false. M-5c: omit realEstateMarketValues -> incomplete, unknown observedUsd/varianceUsd, diagnostic missing_real_estate_valuation.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "0.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "0.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 10000,
+              "minUmbrellaCoverageRatioBps": 15000,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "1000.00"},
+              "familyPriorities": ["Maintain 1.5x portable umbrella liability coverage"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "50000.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-m5",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "550000.00"}},
+              "holdings": [
+                {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "550000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "main-home",
+              "name": "Main Residence",
+              "kind": "primary_residence",
+              "owner": "Alex",
+              "purchaseDate": "2022-01-15",
+              "primaryResidenceStartDate": "2022-01-15",
+              "primaryResidenceEndDate": "2026-06-15",
+              "purchasePrice": {"currency": "USD", "amount": "350000.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "umb-port",
+              "kind": "umbrella",
+              "carrier": "Shield Mutual",
+              "policyNumber": "UMB-5001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "420.00"},
+              "renewalDate": "2027-01-01"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-06-15",
+        "realEstateMarketValues": {
+          "main-home": {"currency": "USD", "amount": "400000.00"}
+        },
+        "excludeDiversifiedSymbols": ["VTI"]
+      },
+      "cases": [
+        {
+          "id": "m5a-umbrella-ratio-breach-500k-minus-5000-bps",
+          "changes": {},
+          "expected": {
+            "/overallStatus": "breach",
+            "/complete": true,
+            "/summary/breachCount": 1,
+            "/summary/materialBreachCount": 1,
+            "/rules/4/ruleId": "umbrella_coverage",
+            "/rules/4/status": "breach",
+            "/rules/4/material": true,
+            "/rules/4/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}},
+            "/rules/4/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "1500000.00"}},
+            "/rules/4/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-500000.00"}},
+            "/rules/4/observedBps": 10000,
+            "/rules/4/targetBps": 15000,
+            "/rules/4/varianceBps": -5000,
+            "/rules/4/diagnostics": []
+          }
+        },
+        {
+          "id": "m5b-employer-sponsored-dependency-warn",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "umb-emp",
+                  "kind": "umbrella",
+                  "carrier": "Employer Group Excess",
+                  "policyNumber": "UMB-EMP-5002",
+                  "employerSponsored": true,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "500000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "0.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "warn",
+            "/complete": true,
+            "/summary/warnCount": 1,
+            "/summary/materialWarnCount": 1,
+            "/rules/4/ruleId": "umbrella_coverage",
+            "/rules/4/status": "warn",
+            "/rules/4/material": true,
+            "/rules/4/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}},
+            "/rules/4/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "1500000.00"}},
+            "/rules/4/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-500000.00"}},
+            "/rules/4/observedBps": 10000,
+            "/rules/4/targetBps": 15000,
+            "/rules/4/varianceBps": -5000,
+            "/rules/4/diagnostics/0/code": "employer_sponsored_umbrella_dependency"
+          }
+        },
+        {
+          "id": "m5b-portable-coverage-meets-ratio-pass",
+          "setup": [
+            {
+              "operation": "save-insurance-policy",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "umb-port",
+                  "kind": "umbrella",
+                  "carrier": "Shield Mutual",
+                  "policyNumber": "UMB-5001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "1500000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "560.00"},
+                  "renewalDate": "2027-01-01"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "pass",
+            "/complete": true,
+            "/summary/breachCount": 0,
+            "/summary/warnCount": 0,
+            "/rules/4/ruleId": "umbrella_coverage",
+            "/rules/4/status": "pass",
+            "/rules/4/material": false,
+            "/rules/4/observedUsd": {"status": "known", "value": {"currency": "USD", "amount": "1500000.00"}},
+            "/rules/4/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "1500000.00"}},
+            "/rules/4/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/rules/4/observedBps": 15000,
+            "/rules/4/targetBps": 15000,
+            "/rules/4/varianceBps": 0,
+            "/rules/4/diagnostics": []
+          }
+        },
+        {
+          "id": "m5c-unvalued-real-estate-incomplete",
+          "missing_input": "Active RealEstateProperty main-home omits realEstateMarketValues; umbrella_coverage must remain incomplete with missing_real_estate_valuation instead of substituting purchasePrice $350,000.00.",
+          "omit": ["/realEstateMarketValues"],
+          "changes": {},
+          "expected": {
+            "/overallStatus": "incomplete",
+            "/complete": false,
+            "/summary/incompleteCount": 1,
+            "/rules/4/ruleId": "umbrella_coverage",
+            "/rules/4/status": "incomplete",
+            "/rules/4/material": false,
+            "/rules/4/observedUsd/status": "unknown",
+            "/rules/4/targetUsd/status": "unknown",
+            "/rules/4/varianceUsd/status": "unknown",
+            "/rules/4/diagnostics/0/code": "missing_real_estate_valuation",
+            "/rules/4/diagnostics/0/subjectRef": "property:main-home"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-write-validation",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 HouseholdMandate strict 10000-bps, reserve ordering, and offline secret-material write guards (v1)",
+      "scope": "Verify ops save-household-mandate fails closed with invalid_input and RFC 6901 JSON Pointer errors when allocationTargets sum to 9999 or 10001 bps, when cashReserveTarget < cashReserveFloor, or when familyPriorities embeds a 12-word English BIP-39 mnemonic phrase, and separate unsupported natural-language policy parsing.",
+      "authority": [
+        "PlanFi capability #776 AC-1/AC-4 and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Synthetic HouseholdMandate/v1 write requests violating exact 10000-bps sum, reserve ordering, or secret-material hygiene.",
+      "units": "Integer basis points summing strictly to 10000, exact integer USD cents, and RFC 6901 JSON pointers.",
+      "derivation": "9999 != 10000 and 10001 != 10000 fail at /payload/allocationTargets; cashReserveTarget ($19,999.99) < cashReserveFloor ($20,000.00) fails at /payload/cashReserveTarget; BIP-39 mnemonic in familyPriorities[0] fails at /payload/familyPriorities/0.",
+      "command": ["ops", "save-household-mandate"],
+      "input": {
+        "effectiveAt": "2026-06-01",
+        "payload": {
+          "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+          "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+          "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+          "allocationTargets": [
+            {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+            {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+          ],
+          "maxSingleStockBps": 1000,
+          "minUmbrellaCoverageRatioBps": 15000,
+          "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "401k_max"],
+          "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+          "familyPriorities": ["Maintain 6-month liquid reserve"]
+        }
+      },
+      "cases": [
+        {
+          "id": "allocation-bps-9999-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/allocationTargets/1/targetBps": 3999
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/allocationTargets"
+          }
+        },
+        {
+          "id": "allocation-bps-10001-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/allocationTargets/1/targetBps": 4001
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/allocationTargets"
+          }
+        },
+        {
+          "id": "reserve-target-below-floor-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/cashReserveTarget": {"currency": "USD", "amount": "19999.99"}
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/cashReserveTarget"
+          }
+        },
+        {
+          "id": "secret-bip39-in-family-priorities-rejected",
+          "expect_error": true,
+          "changes": {
+            "/payload/familyPriorities/0": "abandon ability able about above absent absorb abstract absurd abuse access accident"
+          },
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/familyPriorities/0"
+          }
+        },
+        {
+          "id": "natural-language-policy-parsing-unsupported",
+          "unsupported": "Natural-language or LLM-driven policy parsing inside Go is outside PlanFi's deterministic typed JSON contract scope.",
+          "expected_behavior": "PlanFi validates strictly typed HouseholdMandate/v1 JSON contracts offline while leaving natural-language policy drafting to calling applications or MCP clients."
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-bitemporal-evaluation",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 EvaluateMandate bi-temporal AsOf mandate revision resolution (v1)",
+      "scope": "Verify ops evaluate-mandate resolves the historical mandate revision effective on or before asOf (rev 1 on 2026-05-15 vs rev 2 on 2026-06-15) without mutating stored revisions.",
+      "authority": [
+        "PlanFi capability #776 AC-1/AC-2 and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Mandate rev 1 effective 2026-01-01 sets cashReserveFloor $20,000.00 / cashReserveTarget $25,000.00; rev 2 effective 2026-06-01 raises cashReserveFloor to $30,000.00 / cashReserveTarget $35,000.00. Opening cash is $25,000.00 on 2026-01-01.",
+      "units": "Exact integer cents formatted as decimal USD strings and opaque revision strings.",
+      "derivation": "As of 2026-05-15: rev 1 applies, $25,000.00 == $25,000.00 target -> pass (mandateRevision \"1\", mandateEffectiveAt \"2026-01-01\"). As of 2026-06-15: rev 2 applies, $25,000.00 < $30,000.00 floor -> breach -$5,000.00, secondaryVarianceUsd -$10,000.00, material: true (mandateRevision \"2\", mandateEffectiveAt \"2026-06-01\").",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "25000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Initial reserve floor"]
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "expectedRevision": "1",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "35000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["emergency_cash", "401k_match"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Raised reserve floor"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {"currency": "USD", "amount": "25000.00"}
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-mandate"],
+      "input": {
+        "asOf": "2026-05-15"
+      },
+      "cases": [
+        {
+          "id": "historical-asof-resolves-rev1-pass",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-05-15",
+            "/mandateRevision": "1",
+            "/mandateEffectiveAt": "2026-01-01",
+            "/overallStatus": "pass",
+            "/rules/0/status": "pass",
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "25000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "current-asof-resolves-rev2-breach",
+          "changes": {
+            "/asOf": "2026-06-15"
+          },
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/mandateRevision": "2",
+            "/mandateEffectiveAt": "2026-06-01",
+            "/overallStatus": "breach",
+            "/rules/0/status": "breach",
+            "/rules/0/material": true,
+            "/rules/0/targetUsd": {"status": "known", "value": {"currency": "USD", "amount": "30000.00"}},
+            "/rules/0/varianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-5000.00"}},
+            "/rules/0/secondaryVarianceUsd": {"status": "known", "value": {"currency": "USD", "amount": "-10000.00"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-m6-sweep-review",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 Case M-6 MonthEndSweepReview default hydration and 100% explicit-override precedence (v1)",
+      "scope": "Verify ops month-end-sweep-review hydrates omitted reserveFloor from the active HouseholdMandate ($20,000.00) with mandateApplied provenance, honors an explicit $0.00 override 100% with mandateApplied omitted, and fails closed with invalid_input at /reserveFloor when no mandate exists and reserveFloor is omitted.",
+      "authority": [
+        "PlanFi capability #776 AC-3/AC-4 (Case M-6) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Opening cash $25,000.00 on 2026-05-01, month 2026-05 reconciled to $25,000.00, brokerage account taxable-m6, shareBps 5000, throughDate 2026-06-15. Active M-6 mandate sets cashReserveFloor $20,000.00.",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Hydrated reserveFloor $20,000.00: surplus above floor = $25,000.00 - $20,000.00 = $5,000.00; 5000 bps (50%) = $2,500.00 sweep quote with mandateApplied.hydratedFields = [\"reserveFloor\"]. Explicit reserveFloor $0.00 override: surplus = $25,000.00; 5000 bps = $12,500.00 sweep quote with mandateApplied absent. No mandate and omitted reserveFloor -> invalid_input at /reserveFloor.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "operation": "reconcile-month",
+          "input": {
+            "month": "2026-05",
+            "actual": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-m6",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-05-31",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+              "holdings": []
+            }
+          }
+        }
+      ],
+      "command": ["ops", "month-end-sweep-review"],
+      "input": {
+        "month": "2026-05",
+        "throughDate": "2026-06-15",
+        "reserveFloor": {"currency": "USD", "amount": "0.00"},
+        "shareBps": 5000,
+        "accountId": "taxable-m6"
+      },
+      "cases": [
+        {
+          "id": "m6-sweep-hydrates-mandate-reserve-floor",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Protect $20k cash floor"]
+                }
+              }
+            }
+          ],
+          "omit": ["/reserveFloor"],
+          "changes": {},
+          "expected": {
+            "/mandateApplied/revision": "1",
+            "/mandateApplied/effectiveAt": "2026-01-01",
+            "/mandateApplied/hydratedFields": ["reserveFloor"],
+            "/quote/reserveFloor": {"currency": "USD", "amount": "20000.00"},
+            "/quote/surplus": {"currency": "USD", "amount": "5000.00"},
+            "/quote/proposedTransfer": {"currency": "USD", "amount": "2500.00"}
+          }
+        },
+        {
+          "id": "m6-sweep-explicit-zero-override-takes-100pct-precedence",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Protect $20k cash floor"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/quote/reserveFloor": {"currency": "USD", "amount": "0.00"},
+            "/quote/surplus": {"currency": "USD", "amount": "25000.00"},
+            "/quote/proposedTransfer": {"currency": "USD", "amount": "12500.00"}
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        },
+        {
+          "id": "m6-sweep-no-mandate-omitted-reserve-floor-fails-closed",
+          "expect_error": true,
+          "omit": ["/reserveFloor"],
+          "changes": {},
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/reserveFloor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-m6-inventory-rebalance",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 Case M-6 InventoryRebalance default hydration (strictest heterogeneous band) and explicit-override precedence (v1)",
+      "scope": "Verify ops rebalance-with-accounts hydrates omitted targets (60% us_equity / 40% bonds) and rebalanceBandPct (strictest 300 bps = 3.00% band from heterogeneous 500/300 bps targets) with mandateApplied provenance, while honoring explicit targets and rebalanceBandPct overrides 100% with mandateApplied omitted.",
+      "authority": [
+        "PlanFi capability #776 AC-3/AC-4 (Case M-6) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Taxable brokerage account taxable-m6 ($100,000.00: us_equity $64,000.00, bonds $36,000.00; 4.00% drift from 60/40). Active M-6 mandate has us_equity 6000±500 and bonds 4000±300 (strictest band 300 bps = 0.03).",
+      "units": "Exact integer cents formatted as decimal USD strings and decimal allocation fractions.",
+      "derivation": "Hydrated mode: targets = 60/40, strictest band = 0.03 (3.00%); 4.00% drift > 3.00% triggers rebalancing with mandateApplied.hydratedFields = [\"rebalanceBandPct\", \"targets\"]. Explicit override mode: targets = 60/40 and rebalanceBandPct = 0.05 (5.00%) -> 4.00% drift <= 5.00% stays within band (zero trades) and omits mandateApplied.",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+              ],
+              "maxSingleStockBps": 800,
+              "minUmbrellaCoverageRatioBps": 15000,
+              "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Maintain 60/40 portfolio"]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-m6",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+              "holdings": [
+                {"name": "US Total Stock", "symbol": "VTI", "assetClass": "us_equity", "term": "long", "value": {"currency": "USD", "amount": "64000.00"}, "costBasis": {"currency": "USD", "amount": "60000.00"}},
+                {"name": "Total Bond", "symbol": "BND", "assetClass": "bonds", "term": "long", "value": {"currency": "USD", "amount": "36000.00"}, "costBasis": {"currency": "USD", "amount": "36000.00"}}
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "rebalance-with-accounts"],
+      "input": {
+        "accountIds": ["taxable-m6"],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {"currency": "USD", "amount": "120000.00"},
+        "targets": [
+          {"assetClass": "us_equity", "targetPct": 0.6},
+          {"assetClass": "bonds", "targetPct": 0.4}
+        ],
+        "rebalanceBandPct": 0.05
+      },
+      "cases": [
+        {
+          "id": "m6-rebalance-hydrates-targets-and-strictest-300bps-band",
+          "omit": ["/targets", "/rebalanceBandPct"],
+          "changes": {},
+          "expected": {
+            "/mandateApplied/revision": "1",
+            "/mandateApplied/effectiveAt": "2026-01-01",
+            "/mandateApplied/hydratedFields": ["rebalanceBandPct", "targets"],
+            "/proposal/trades/0/assetClass": "us_equity",
+            "/proposal/trades/0/action": "sell",
+            "/proposal/trades/0/amount": {"currency": "USD", "amount": "4000.00"}
+          }
+        },
+        {
+          "id": "m6-rebalance-explicit-targets-and-500bps-band-override",
+          "changes": {},
+          "expected": {
+            "/proposal/trades": [],
+            "/proposal/estimatedTax": {"currency": "USD", "amount": "0.00"}
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-m6-assess-risk",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 Case M-6 AssessHouseholdRisk bi-temporal default hydration and explicit-override precedence (v1)",
+      "scope": "Verify ops assess-household-risk bi-temporally hydrates omitted singleStockThresholdBps (800) and minUmbrellaCoverageRatioBps (15000) from the active HouseholdMandate, honors explicit overrides (1000 / 10000) 100% with mandateApplied absent, and reproduces C4 defaults when no mandate exists.",
+      "authority": [
+        "PlanFi capability #776 AC-3/AC-4 (Case M-6) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Household on 2026-06-15 with brokerage $100,000.00 (ACME $9,000.00 = 900 bps, VTI $91,000.00 excluded), netWorthOverrideUsd $1,000,000.00, portable umbrella $1,000,000.00, annualHouseholdIncomeUsd $180,000.00, liquidCashOverrideUsd $30,000.00, baselineMonthlySpendUsd $5,000.00. Active M-6 mandate sets maxSingleStockBps 800 and minUmbrellaCoverageRatioBps 15000 (1.50x -> $1,500,000.00 raw required -> $2,000,000.00 stepped recommended).",
+      "units": "Exact integer cents formatted as decimal USD strings and exact integer basis points.",
+      "derivation": "Hydrated from mandate: singleStockThresholdBps = 800 (900 bps ACME breaches!), minUmbrellaCoverageRatioBps = 15000 (required = $1,500,000.00 -> recommendedCoverageUsd = $2,000,000.00, recommendedGapUsd = $1,000,000.00; rawNetWorthGapUsd remains $0.00 because umbrella $1,000,000.00 >= 1.0x net worth $1,000,000.00), mandateApplied.hydratedFields = [\"minUmbrellaCoverageRatioBps\", \"singleStockThresholdBps\"]. Explicit override (1000 / 10000) or no mandate: 900 bps ACME is clean, rawNetWorthGapUsd = $0.00, recommendedCoverageUsd = $1,000,000.00, recommendedGapUsd = $0.00, mandateApplied absent.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-m6",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+              "holdings": [
+                {"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "9000.00"}},
+                {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "91000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "umb-m6",
+              "kind": "umbrella",
+              "carrier": "Shield Mutual",
+              "policyNumber": "UMB-6001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "420.00"},
+              "renewalDate": "2027-01-01"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "assess-household-risk"],
+      "input": {
+        "asOf": "2026-06-15",
+        "netWorthOverrideUsd": {"currency": "USD", "amount": "1000000.00"},
+        "annualHouseholdIncomeUsd": {"currency": "USD", "amount": "180000.00"},
+        "liquidCashOverrideUsd": {"currency": "USD", "amount": "30000.00"},
+        "baselineMonthlySpendUsd": {"currency": "USD", "amount": "5000.00"},
+        "excludeDiversifiedSymbols": ["VTI"],
+        "singleStockThresholdBps": 1000,
+        "minUmbrellaCoverageRatioBps": 10000
+      },
+      "cases": [
+        {
+          "id": "m6-risk-hydrates-800bps-cap-and-15000bps-umbrella-ratio",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Strict 8% stock cap and 1.5x umbrella"]
+                }
+              }
+            }
+          ],
+          "omit": ["/singleStockThresholdBps", "/minUmbrellaCoverageRatioBps"],
+          "changes": {},
+          "expected": {
+            "/mandateApplied/revision": "1",
+            "/mandateApplied/effectiveAt": "2026-01-01",
+            "/mandateApplied/hydratedFields": ["minUmbrellaCoverageRatioBps", "singleStockThresholdBps"],
+            "/concentration/singleStockThresholdBps": 800,
+            "/concentration/positions/1/symbol": "ACME",
+            "/concentration/positions/1/breachesSingleStockThreshold": true,
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/recommendedCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "2000000.00"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}}
+          }
+        },
+        {
+          "id": "m6-risk-explicit-override-1000bps-10000bps-omits-mandate-applied",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Strict 8% stock cap and 1.5x umbrella"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/concentration/singleStockThresholdBps": 1000,
+            "/concentration/positions/1/symbol": "ACME",
+            "/concentration/positions/1/breachesSingleStockThreshold": false,
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/recommendedCoverageUsd": {"status": "known", "value": {"currency": "USD", "amount": "1000000.00"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        },
+        {
+          "id": "m6-risk-no-mandate-baseline-preserves-c4-defaults",
+          "omit": ["/singleStockThresholdBps", "/minUmbrellaCoverageRatioBps"],
+          "changes": {},
+          "expected": {
+            "/concentration/singleStockThresholdBps": 1000,
+            "/concentration/positions/1/symbol": "ACME",
+            "/concentration/positions/1/breachesSingleStockThreshold": false,
+            "/umbrella/rawNetWorthGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/umbrella/recommendedGapUsd": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-m6-opportunity-brief",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 Case M-6 OpportunityBrief bi-temporal hydration, belowMateriality tagging, 12-section preservation, and explicit overrides (v1)",
+      "scope": "Verify ops household-opportunity-brief preserves all 12 canonical sections, bi-temporally hydrates cashCalendar.reserveFloor ($20,000.00), alertMaterialityUsd ($500.00), householdRisk.singleStockThresholdBps (800), and householdRisk.minUmbrellaCoverageRatioBps (15000), marks sub-materiality items with belowMateriality: true, and honors explicit overrides 100% with mandateApplied absent.",
+      "authority": [
+        "PlanFi capability #776 AC-3/AC-4 (Case M-6) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "Opening cash $19,900.00 on 2026-06-01 ($100.00 below the $20,000.00 mandate cash floor and below the $500.00 alertMaterialityUsd threshold), active portable umbrella umb-m6 ($1,000,000.00), brokerage $100,000.00 (ACME $9,000.00, VTI $91,000.00), and recurring monthly expense $5,000.00 + salary $15,000.00.",
+      "units": "Exact integer cents formatted as decimal USD strings and canonical 12-section OpportunityBrief structure.",
+      "derivation": "With active M-6 mandate: cashCalendar.reserveFloor hydrates to $20,000.00 -> cash_calendar emits a $100.00 reserve breach tagged belowMateriality: true (since $100.00 < $500.00); household_risk hydrates 800 bps cap and 15000 bps umbrella ratio; mandateApplied lists all 4 hydrated fields; sections length remains exactly 12. With explicit overrides (reserveFloor $0.00, alertMaterialityUsd $0.00, singleStockThresholdBps 1000, minUmbrellaCoverageRatioBps 10000): mandateApplied is absent and cash_calendar has zero reserve breach.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2020-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {"currency": "USD", "amount": "19900.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-m6",
+              "name": "Taxable Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}},
+              "holdings": [
+                {"name": "Acme Corp", "symbol": "ACME", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "9000.00"}},
+                {"name": "Total Stock ETF", "symbol": "VTI", "assetClass": "us_equity", "value": {"currency": "USD", "amount": "91000.00"}}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "umb-m6",
+              "kind": "umbrella",
+              "carrier": "Shield Mutual",
+              "policyNumber": "UMB-6001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "420.00"},
+              "renewalDate": "2027-01-01"
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "term-m6",
+              "kind": "term_life",
+              "carrier": "Acme Life",
+              "policyNumber": "TL-6002",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1800000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "1200.00"},
+              "renewalDate": "2027-01-01",
+              "termEndDate": "2035-12-31",
+              "beneficiaries": {"primary": [{"entityId": "alex", "bps": 10000}]}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-opportunity-brief"],
+      "input": {
+        "asOf": "2026-06-15",
+        "alertMaterialityUsd": {"currency": "USD", "amount": "0.00"},
+        "cashCalendar": {
+          "reserveFloor": {"currency": "USD", "amount": "0.00"}
+        },
+        "householdRisk": {
+          "netWorthOverrideUsd": {"currency": "USD", "amount": "1000000.00"},
+          "annualHouseholdIncomeUsd": {"currency": "USD", "amount": "180000.00"},
+          "liquidCashOverrideUsd": {"currency": "USD", "amount": "30000.00"},
+          "baselineMonthlySpendUsd": {"currency": "USD", "amount": "5000.00"},
+          "excludeDiversifiedSymbols": ["VTI"],
+          "singleStockThresholdBps": 1000,
+          "minUmbrellaCoverageRatioBps": 10000
+        }
+      },
+      "cases": [
+        {
+          "id": "m6-brief-hydrates-4-fields-and-tags-below-materiality",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Unified mandate defaults"]
+                }
+              }
+            }
+          ],
+          "omit": [
+            "/alertMaterialityUsd",
+            "/cashCalendar",
+            "/householdRisk/singleStockThresholdBps",
+            "/householdRisk/minUmbrellaCoverageRatioBps"
+          ],
+          "changes": {},
+          "expected": {
+            "/mandateApplied/revision": "1",
+            "/mandateApplied/effectiveAt": "2026-01-01",
+            "/mandateApplied/hydratedFields": [
+              "alertMaterialityUsd",
+              "cashCalendar.reserveFloor",
+              "householdRisk.minUmbrellaCoverageRatioBps",
+              "householdRisk.singleStockThresholdBps"
+            ],
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/opportunityCount": 1,
+            "/sections/11/section": "household_risk",
+            "/sections/11/status": "ready",
+            "/sections/11/opportunityCount": 2,
+            "/opportunities/0/section": "cash_calendar",
+            "/opportunities/0/metric/value": {"status": "known", "value": {"currency": "USD", "amount": "100.00"}},
+            "/opportunities/0/belowMateriality": true
+          }
+        },
+        {
+          "id": "m6-brief-explicit-overrides-omit-mandate-applied",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Unified mandate defaults"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/opportunityCount": 0,
+            "/sections/11/section": "household_risk",
+            "/sections/11/status": "ready",
+            "/sections/11/opportunityCount": 0
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "household-mandate-m6-paycheck-pace",
+      "kind": "household_policy",
+      "edition": "PlanFi C5 Case M-6 CheckPaycheckPace default hydration, MandateGuidance, explicit-override precedence, and IRS zero-regression (v1)",
+      "scope": "Verify ops check-paycheck-pace hydrates alertMaterialityUsd and taxPriorityOrder from an existing household's active HouseholdMandate into mandateGuidance (withholdingDriftMaterial and prioritizedPayrollBuckets) with mandateApplied provenance, honors explicit overrides 100% with mandateApplied omitted, omits both fields when no mandate exists, and leaves statutory IRS 2026 §6654/§402(g)/§223 math ($2,620.00 projectedBalanceDue) untouched.",
+      "authority": [
+        "PlanFi capability #776 AC-3/AC-4 (Case M-6) and slice #882",
+        "docs/operations.md#household-mandate"
+      ],
+      "assumptions": "2026 single filer age 38, 10 remaining pay periods, $5,000.00 gross/paycheck, $75,000.00 YTD gross, $6,000.00 YTD withholding, $400.00 current withholding/paycheck, 401(k) with 4% match, self-only HSA (10 eligible months), prior-year totalTax $11,500.00 / AGI $110,000.00 -> projectedBalanceDue = $2,620.00. Active M-6 mandate sets alertMaterialityUsd $500.00 and taxPriorityOrder [\"401k_match\", \"hsa\", \"401k_max\"].",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Hydrated: $2,620.00 >= $500.00 -> withholdingDriftMaterial: true, prioritizedPayrollBuckets: [\"401k_match\", \"hsa\", \"401k_max\"], mandateApplied.hydratedFields: [\"alertMaterialityUsd\", \"taxPriorityOrder\"]. Explicit override (alertMaterialityUsd $3,000.00, taxPriorityOrder [\"hsa\", \"401k_match\"]): $2,620.00 < $3,000.00 -> withholdingDriftMaterial: false, prioritizedPayrollBuckets: [\"hsa\", \"401k_match\"], mandateApplied absent. No-mandate household: both mandateGuidance and mandateApplied absent; projectedBalanceDue stays $2,620.00 in all three modes.",
+      "command": ["ops", "check-paycheck-pace"],
+      "input": {
+        "taxYear": 2026,
+        "filingStatus": "single",
+        "earners": [
+          {
+            "id": "primary",
+            "age": 38,
+            "remainingPayPeriods": 10,
+            "grossPerPaycheck": {"currency": "USD", "amount": "5000.00"},
+            "ytdGross": {"currency": "USD", "amount": "75000.00"},
+            "ytdFederalWithholding": {"currency": "USD", "amount": "6000.00"},
+            "currentFederalWithholdingPerPaycheck": {"currency": "USD", "amount": "400.00"},
+            "k401": {
+              "ytdPreTaxDeferral": {"currency": "USD", "amount": "18500.00"},
+              "currentPreTaxPerPaycheck": {"currency": "USD", "amount": "1500.00"},
+              "employerMatch": {
+                "tiers": [{"matchRateBps": 10000, "upToGrossPctBps": 400}],
+                "hasTrueUp": false
+              }
+            },
+            "hsa": {
+              "coverage": "self_only",
+              "eligibleMonths": 10,
+              "ytdEmployee": {"currency": "USD", "amount": "2000.00"},
+              "ytdEmployer": {"currency": "USD", "amount": "500.00"},
+              "currentEmployeePerPaycheck": {"currency": "USD", "amount": "100.00"}
+            }
+          }
+        ],
+        "priorYear": {
+          "returnFiled": true,
+          "totalTax": {"currency": "USD", "amount": "11500.00"},
+          "agi": {"currency": "USD", "amount": "110000.00"}
+        },
+        "alertMaterialityUsd": {"currency": "USD", "amount": "3000.00"},
+        "taxPriorityOrder": ["hsa", "401k_match"]
+      },
+      "cases": [
+        {
+          "id": "m6-paycheck-hydrates-materiality-and-payroll-priority",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Max payroll tax shelters"]
+                }
+              }
+            }
+          ],
+          "omit": ["/alertMaterialityUsd", "/taxPriorityOrder"],
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/federalTax/projectedBalanceDue": {"currency": "USD", "amount": "2620.00"},
+            "/mandateApplied/revision": "1",
+            "/mandateApplied/effectiveAt": "2026-01-01",
+            "/mandateApplied/hydratedFields": ["alertMaterialityUsd", "taxPriorityOrder"],
+            "/mandateGuidance/alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+            "/mandateGuidance/withholdingDriftMaterial": true,
+            "/mandateGuidance/prioritizedPayrollBuckets": ["401k_match", "hsa", "401k_max"]
+          }
+        },
+        {
+          "id": "m6-paycheck-explicit-override-omits-mandate-applied",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "20000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "30000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 800,
+                  "minUmbrellaCoverageRatioBps": 15000,
+                  "taxPriorityOrder": ["401k_match", "hsa", "401k_max"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Max payroll tax shelters"]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/federalTax/projectedBalanceDue": {"currency": "USD", "amount": "2620.00"},
+            "/mandateGuidance/alertMaterialityUsd": {"currency": "USD", "amount": "3000.00"},
+            "/mandateGuidance/withholdingDriftMaterial": false,
+            "/mandateGuidance/prioritizedPayrollBuckets": ["hsa", "401k_match"]
+          },
+          "absent": [
+            "/mandateApplied"
+          ]
+        },
+        {
+          "id": "m6-paycheck-no-mandate-baseline-zero-regression",
+          "omit": ["/alertMaterialityUsd", "/taxPriorityOrder"],
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/federalTax/projectedBalanceDue": {"currency": "USD", "amount": "2620.00"}
+          },
+          "absent": [
+            "/mandateApplied",
+            "/mandateGuidance"
+          ]
+        }
+      ]
+    }
+  ]
+}
