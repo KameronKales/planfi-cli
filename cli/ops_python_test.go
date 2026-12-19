@@ -330,6 +330,84 @@ func TestOperationPython(t *testing.T) {
 			if !strings.Contains(text, "NonNullJson") {
 				t.Fatalf("calculate: missing NonNullJson")
 			}
+		case "audit-log":
+			for _, want := range []string{
+				"proposalId: NotRequired[str]",
+				`"change-proposal"`,
+				`"decision-record"`,
+				`"exception-state"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("audit-log: missing %q\n%s", want, text)
+				}
+			}
+		case "household-opportunity-brief":
+			for _, want := range []string{
+				"quietMode: NotRequired[bool]",
+				"suppressedCount: int",
+				`"exception_snoozed"`,
+				`"below_materiality"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-opportunity-brief: missing %q", want)
+				}
+			}
+		case "stage-change-proposal":
+			for _, want := range []string{
+				"diffPreview:",
+				"sourceDocumentRefId: NotRequired[str]",
+				`"save-household-entity"`,
+				`"archive-household-mandate"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("stage-change-proposal: missing %q\n%s", want, text)
+				}
+			}
+		case "preview-change-proposal":
+			for _, want := range []string{
+				"proposalId: str",
+				"draft: ",
+				"validationErrors: ",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("preview-change-proposal: missing %q\n%s", want, text)
+				}
+			}
+		case "save-decision-record":
+			for _, want := range []string{
+				"snapshotDigest: str",
+				`"bank_posting"`,
+				`"brokerage_flow"`,
+				`"brokerage_trade"`,
+				`"paycheck_actuals"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-decision-record: missing %q\n%s", want, text)
+				}
+			}
+		case "save-exception-state":
+			for _, want := range []string{
+				"snoozedUntil:",
+				`"acknowledged"`,
+				`"snoozed"`,
+				`"resolved"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-exception-state: missing %q\n%s", want, text)
+				}
+			}
+		case "verify-decision-execution":
+			for _, want := range []string{
+				"paycheckObservations:",
+				`"verified"`,
+				`"partial"`,
+				`"variance_exceeded"`,
+				`"overdue"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("verify-decision-execution: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 
@@ -511,6 +589,36 @@ func TestOperationPython(t *testing.T) {
 				t.Fatalf("quotes bundle missing %s", op.Name)
 			}
 		}
+
+		var govCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "governance"), &govCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(govCatalog) != 15 {
+			t.Fatalf("governance catalog len = %d, want 15", len(govCatalog))
+		}
+		var govOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "governance"}, nil, &govOut); err != nil {
+			t.Fatal(err)
+		}
+		govText := govOut.String()
+		if !strings.HasPrefix(govText, "# PlanFi operations (domain: governance). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected governance domain header: %q", govText[:min(120, len(govText))])
+		}
+		if containsTopLevelSymbol(govText, "Plan") {
+			t.Fatal("governance domain bundle must not emit unused Plan type")
+		}
+		if containsTopLevelSymbol(govText, "CurrencyAmount") {
+			t.Fatal("governance domain bundle must not emit unused CurrencyAmount type")
+		}
+		for _, op := range govCatalog {
+			if !strings.Contains(govText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("governance bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(govText, `"budget-records"`) {
+			t.Fatal("governance bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -560,6 +668,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"all.py", []string{"--db", db, "ops", "python", "-all"}, []string{"ops", "catalog"}},
 		{"forecast.py", []string{"--db", db, "ops", "python", "-domain", "forecast"}, []string{"ops", "catalog", "-domain", "forecast"}},
 		{"quotes.py", []string{"--db", db, "ops", "python", "-domain", "quotes"}, []string{"ops", "catalog", "-domain", "quotes"}},
+		{"governance.py", []string{"--db", db, "ops", "python", "-domain", "governance"}, []string{"ops", "catalog", "-domain", "governance"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {
@@ -668,6 +777,9 @@ for bundle_name, ops_list in expected_ops.items():
         assert "Plan" in ns and "USD" in ns, bundle_name
     elif bundle_name == "quotes.py":
         assert "Plan" not in ns and "CurrencyAmount" not in ns, bundle_name
+    elif bundle_name == "governance.py":
+        assert "Plan" not in ns and "CurrencyAmount" not in ns and "USD" in ns, bundle_name
+        assert {"StageChangeProposalRequest", "CommitChangeProposalResult", "SaveDecisionRecordRequest", "SaveExceptionStateRequest", "VerifyDecisionExecutionResult"}.issubset(ns), bundle_name
 `
 	if out, err := exec.CommandContext(t.Context(), python, "-c", script, dir, bundleDir).CombinedOutput(); err != nil {
 		t.Fatalf("python3 validation failed:\n%s\n%v", string(out), err)

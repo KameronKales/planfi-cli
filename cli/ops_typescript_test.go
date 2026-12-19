@@ -125,6 +125,94 @@ func TestOperationTypescript(t *testing.T) {
 					t.Fatalf("compare-retirement-strategy: missing %q\n%s", want, text)
 				}
 			}
+		case "stage-change-proposal":
+			for _, want := range []string{
+				`"diffPreview":`,
+				`"sourceDocumentRefId"?: string`,
+				`"save-household-entity"`,
+				`"archive-household-mandate"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("stage-change-proposal: missing %q\n%s", want, text)
+				}
+			}
+		case "preview-change-proposal":
+			for _, want := range []string{
+				`"proposalId"`,
+				`"draft"`,
+				`"validationErrors"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("preview-change-proposal: missing %q\n%s", want, text)
+				}
+			}
+		case "save-decision-record":
+			for _, want := range []string{
+				`"snapshotDigest": string`,
+				`"bank_posting"`,
+				`"brokerage_flow"`,
+				`"brokerage_trade"`,
+				`"paycheck_actuals"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-decision-record: missing %q\n%s", want, text)
+				}
+			}
+		case "save-exception-state":
+			for _, want := range []string{
+				`"snoozedUntil"`,
+				`"acknowledged"`,
+				`"snoozed"`,
+				`"resolved"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-exception-state: missing %q\n%s", want, text)
+				}
+			}
+		case "verify-decision-execution":
+			for _, want := range []string{
+				`"paycheckObservations"`,
+				`"verified"`,
+				`"partial"`,
+				`"variance_exceeded"`,
+				`"overdue"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("verify-decision-execution: missing %q\n%s", want, text)
+				}
+			}
+		case "household-state":
+			for _, want := range []string{
+				`"changeProposals":`,
+				`"decisionRecords":`,
+				`"exceptionStates":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-state: missing %q\n%s", want, text)
+				}
+			}
+		case "audit-log":
+			for _, want := range []string{
+				`"proposalId"?: string`,
+				`"change-proposal"`,
+				`"decision-record"`,
+				`"exception-state"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("audit-log: missing %q\n%s", want, text)
+				}
+			}
+		case "household-opportunity-brief":
+			for _, want := range []string{
+				`"quietMode"?: boolean`,
+				`"suppressedCount": number`,
+				`"exception_snoozed"`,
+				`"below_materiality"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-opportunity-brief: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
@@ -248,6 +336,33 @@ func TestOperationTypescript(t *testing.T) {
 				t.Fatalf("quotes bundle missing %s", op.Name)
 			}
 		}
+
+		var govCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "governance"), &govCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(govCatalog) != 15 {
+			t.Fatalf("governance catalog len = %d, want 15", len(govCatalog))
+		}
+		var govOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "governance"}, nil, &govOut); err != nil {
+			t.Fatal(err)
+		}
+		govText := govOut.String()
+		if !strings.HasPrefix(govText, "// PlanFi operations (domain: governance). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected governance domain header")
+		}
+		if strings.Contains(govText, "export type Plan = ") {
+			t.Fatal("governance domain bundle must not emit unused Plan type")
+		}
+		for _, op := range govCatalog {
+			if !strings.Contains(govText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("governance bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(govText, `  "budget-records": { request: `) {
+			t.Fatal("governance bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -310,6 +425,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 	}{
 		{"planfi-all.d.ts", []string{"ops", "typescript", "-all"}},
 		{"planfi-forecast.d.ts", []string{"ops", "typescript", "-domain", "forecast"}},
+		{"planfi-governance.d.ts", []string{"ops", "typescript", "-domain", "governance"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {
@@ -359,7 +475,7 @@ declare module "node:util" {
 	if err := os.WriteFile(bundledTarget, bundledConsumer, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), bundledTarget).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), filepath.Join(dir, "planfi-governance.d.ts"), bundledTarget).CombinedOutput(); err != nil {
 		t.Fatalf("tsc (bundled): %s: %v", output, err)
 	}
 
