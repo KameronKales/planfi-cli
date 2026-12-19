@@ -1680,6 +1680,304 @@ async function main(): Promise<void> {
     assert.equal(archMandate.revision, "3");
     await expectPlanFiError(() => c5.call("get-household-mandate", {}), "not_found");
 
+    // C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
+    const govDb = path.join(work, "c6-governance.sqlite");
+    const c6 = new PlanFiClient({ binary, db: govDb });
+    const allCanonical = await c6.catalog({ excludeDeprecated: true });
+    assert.equal(allCanonical.length, 193, `expected 193 canonical ops, got ${allCanonical.length}`);
+    const govCatalog = await c6.catalog({ domain: "governance" });
+    assert.deepEqual(
+      govCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-decision-record", "write"],
+        ["archive-exception-state", "write"],
+        ["commit-change-proposal", "write"],
+        ["get-change-proposal", "read"],
+        ["get-decision-record", "read"],
+        ["get-exception-state", "read"],
+        ["list-change-proposals", "read"],
+        ["list-decision-records", "read"],
+        ["list-exception-states", "read"],
+        ["preview-change-proposal", "read"],
+        ["reject-change-proposal", "write"],
+        ["save-decision-record", "write"],
+        ["save-exception-state", "write"],
+        ["stage-change-proposal", "write"],
+        ["verify-decision-execution", "read"],
+      ],
+    );
+    const govDts = execFileSync(binary, ["ops", "typescript", "-domain", "governance"], {
+      encoding: "utf8",
+    });
+    for (const op of govCatalog) {
+      assert(govDts.includes(`"${op.name}"`), `TypeScript governance declarations missing ${op.name}`);
+    }
+
+    await c6.call("save-household-entity", {
+      effectiveAt: "2026-06-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await c6.call("save-document-ref", {
+      effectiveAt: "2026-06-01",
+      payload: {
+        id: "doc-cpa-letter",
+        kind: "statement",
+        title: "Synthetic CPA Onboarding Letter",
+        uri: "file:///demo/cpa-onboarding-letter.pdf",
+        sha256: "a".repeat(64),
+        effectiveDate: "2026-06-01",
+        linkedRefs: ["entity:alex"],
+      },
+    });
+    type GovState = {
+      digest: string;
+      householdEntities: { count: number; digest: string };
+      changeProposals: { count: number; digest: string };
+      decisionRecords: { count: number; digest: string };
+      exceptionStates: { count: number; digest: string };
+    };
+    const govStateBefore = await c6.call<Record<string, never>, GovState>("household-state");
+
+    const stagedProp = await c6.call<
+      Record<string, unknown>,
+      {
+        proposal: { status: string; revision: string; payload: { id: string; status: string } };
+        diffPreview: { valid: boolean; operationCount: number; operations: Array<Record<string, unknown>> };
+      }
+    >("stage-change-proposal", {
+      id: "prop-sdk-01",
+      title: "Stage Ren Rivera from CPA letter",
+      sourceDocumentRefId: "doc-cpa-letter",
+      proposedBy: "extractor:synthetic",
+      effectiveAt: "2026-06-02",
+      operations: [
+        {
+          op: "save-household-entity",
+          targetRef: { domain: "household-entity", keyParts: ["ren"] },
+          payload: { id: "ren", kind: "person", displayName: "Ren Rivera" },
+        },
+      ],
+    });
+    assert.equal(stagedProp.proposal.status, "active");
+    assert.equal(stagedProp.proposal.revision, "1");
+    assert.equal(stagedProp.proposal.payload.status, "pending");
+    assert.equal(stagedProp.diffPreview.valid, true);
+    assert.equal(stagedProp.diffPreview.operationCount, 1);
+
+    const previewed = await c6.call<
+      Record<string, unknown>,
+      { valid: boolean; proposalId?: string; operationCount: number }
+    >("preview-change-proposal", { proposalId: "prop-sdk-01" });
+    assert.equal(previewed.valid, true);
+    assert.equal(previewed.proposalId, "prop-sdk-01");
+
+    const gotProp = await c6.call<Record<string, unknown>, { revision: string }>(
+      "get-change-proposal",
+      { id: "prop-sdk-01" },
+    );
+    assert.equal(gotProp.revision, "1");
+    const listedProps = await c6.call<Record<string, unknown>, Array<{ payload: { id: string } }>>(
+      "list-change-proposals",
+      { status: "pending" },
+    );
+    assert.deepEqual(
+      listedProps.map((p) => p.payload.id),
+      ["prop-sdk-01"],
+    );
+
+    const govStateStaged = await c6.call<Record<string, never>, GovState>("household-state");
+    assert.equal(govStateStaged.changeProposals.count, 1);
+    assert.equal(govStateStaged.householdEntities.count, govStateBefore.householdEntities.count);
+    assert.equal(govStateStaged.householdEntities.digest, govStateBefore.householdEntities.digest);
+
+    const committedProp = await c6.call<
+      Record<string, unknown>,
+      {
+        proposal: { revision: string; payload: { status: string } };
+        committedRevisions: Array<{ targetRef: { domain: string; keyParts: string[] } }>;
+      }
+    >("commit-change-proposal", {
+      id: "prop-sdk-01",
+      expectedRevision: "1",
+      approvedBy: ["alex"],
+      actorEntityId: "alex",
+      effectiveAt: "2026-06-03",
+    });
+    assert.equal(committedProp.proposal.revision, "2");
+    assert.equal(committedProp.proposal.payload.status, "committed");
+    assert.equal(committedProp.committedRevisions.length, 1);
+
+    const govAudit = await c6.call<
+      Record<string, unknown>,
+      { entries: Array<{ proposalId?: string; sourceDocId?: string }> }
+    >("audit-log", { proposalId: "prop-sdk-01" });
+    assert.ok(govAudit.entries.length >= 1, "audit-log(proposalId) must return committed entries");
+    assert.equal(govAudit.entries[0].proposalId, "prop-sdk-01");
+    assert.equal(govAudit.entries[0].sourceDocId, "doc-cpa-letter");
+
+    await c6.call("stage-change-proposal", {
+      id: "prop-sdk-reject",
+      title: "Reject candidate entity",
+      proposedBy: "extractor:synthetic",
+      effectiveAt: "2026-06-03",
+      operations: [
+        {
+          op: "save-household-entity",
+          targetRef: { domain: "household-entity", keyParts: ["jordan"] },
+          payload: { id: "jordan", kind: "person", displayName: "Jordan Rivera" },
+        },
+      ],
+    });
+    const rejectedProp = await c6.call<
+      Record<string, unknown>,
+      { revision: string; payload: { status: string } }
+    >("reject-change-proposal", {
+      id: "prop-sdk-reject",
+      expectedRevision: "1",
+      rejectedBy: "alex",
+      rejectionReason: "Duplicate intake",
+      actorEntityId: "alex",
+      effectiveAt: "2026-06-04",
+    });
+    assert.equal(rejectedProp.revision, "2");
+    assert.equal(rejectedProp.payload.status, "rejected");
+
+    const govStateCommitted = await c6.call<Record<string, never>, GovState>("household-state");
+    assert.notEqual(govStateCommitted.householdEntities.digest, govStateBefore.householdEntities.digest);
+    assert.equal(govStateCommitted.householdEntities.count, govStateBefore.householdEntities.count + 2);
+
+    const savedDec = await c6.call<Record<string, unknown>, { status: string; revision: string }>(
+      "save-decision-record",
+      {
+        effectiveAt: "2026-06-01",
+        actorEntityId: "alex",
+        payload: {
+          id: "dec-sdk-401k",
+          title: "Increase 401(k) deferral",
+          status: "approved",
+          category: "retirement",
+          snapshotDigest: govStateCommitted.digest,
+          summary: "Increase employee deferral to $1,000 per paycheck.",
+          rationale: "Cash reserve exceeds target.",
+          alternatives: [],
+          approvedBy: ["alex"],
+          decidedAt: "2026-06-01",
+          verificationRule: {
+            kind: "paycheck_actuals",
+            windowStart: "2026-06-01",
+            windowEnd: "2026-06-30",
+            expectedAmount: usd("1000.00"),
+            tolerance: usd("25.00"),
+            matchMode: "single",
+            earnerId: "alex",
+            metric: "k401_employee_per_paycheck",
+          },
+        },
+      },
+    );
+    assert.equal(savedDec.status, "active");
+    assert.equal(savedDec.revision, "1");
+    const gotDec = await c6.call<Record<string, unknown>, { revision: string }>(
+      "get-decision-record",
+      { id: "dec-sdk-401k" },
+    );
+    assert.equal(gotDec.revision, "1");
+    const listedDecs = await c6.call<Record<string, unknown>, Array<{ payload: { id: string } }>>(
+      "list-decision-records",
+      { status: "approved" },
+    );
+    assert.deepEqual(
+      listedDecs.map((d) => d.payload.id),
+      ["dec-sdk-401k"],
+    );
+    const verifiedDec = await c6.call<
+      Record<string, unknown>,
+      { items: Array<{ decisionId: string; status: string }> }
+    >("verify-decision-execution", {
+      asOf: "2026-06-15",
+      decisionId: "dec-sdk-401k",
+      paycheckObservations: [
+        {
+          earnerId: "alex",
+          observedDate: "2026-06-12",
+          metric: "k401_employee_per_paycheck",
+          amount: usd("1000.00"),
+        },
+      ],
+    });
+    assert.equal(verifiedDec.items.length, 1);
+    assert.equal(verifiedDec.items[0].status, "verified");
+
+    const archDec = await c6.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-decision-record",
+      { id: "dec-sdk-401k", expectedRevision: "1", effectiveAt: "2026-06-30", actorEntityId: "alex" },
+    );
+    assert.equal(archDec.status, "tombstoned");
+    assert.equal(archDec.revision, "2");
+
+    const savedExc = await c6.call<Record<string, unknown>, { status: string; revision: string }>(
+      "save-exception-state",
+      {
+        effectiveAt: "2026-06-01",
+        actorEntityId: "alex",
+        payload: {
+          fingerprint: "mandate:cash_reserve:warn",
+          status: "snoozed",
+          snoozedUntil: "2026-09-01",
+          note: "Waiting for bonus deposit.",
+          updatedBy: "alex",
+        },
+      },
+    );
+    assert.equal(savedExc.status, "active");
+    assert.equal(savedExc.revision, "1");
+    const gotExc = await c6.call<Record<string, unknown>, { revision: string }>(
+      "get-exception-state",
+      { fingerprint: "mandate:cash_reserve:warn" },
+    );
+    assert.equal(gotExc.revision, "1");
+    const listedExcs = await c6.call<
+      Record<string, unknown>,
+      Array<{ payload: { fingerprint: string } }>
+    >("list-exception-states", { status: "snoozed" });
+    assert.deepEqual(
+      listedExcs.map((e) => e.payload.fingerprint),
+      ["mandate:cash_reserve:warn"],
+    );
+
+    const quietBrief = await c6.call<
+      Record<string, unknown>,
+      { quietSummary?: { enabled: boolean; suppressedCount: number } }
+    >("household-opportunity-brief", { asOf: "2026-06-15", quietMode: true });
+    assert(quietBrief.quietSummary !== undefined, "quietSummary must be populated when quietMode:true");
+    assert.equal(quietBrief.quietSummary.enabled, true);
+
+    await expectPlanFiError(
+      () =>
+        c6.call("save-exception-state", {
+          effectiveAt: "2026-06-02",
+          payload: {
+            fingerprint: "mandate:cash_reserve:bad",
+            status: "snoozed",
+            note: "Missing snoozedUntil must fail closed",
+          },
+        }),
+      "invalid_input",
+      "/payload/snoozedUntil",
+    );
+
+    const archExc = await c6.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-exception-state",
+      {
+        fingerprint: "mandate:cash_reserve:warn",
+        expectedRevision: "1",
+        effectiveAt: "2026-06-30",
+        actorEntityId: "alex",
+      },
+    );
+    assert.equal(archExc.status, "tombstoned");
+    assert.equal(archExc.revision, "2");
+
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });

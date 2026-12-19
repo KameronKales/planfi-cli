@@ -87,6 +87,7 @@ Run planfi guide operations for the request fields, examples and money contract.
 `
 
 type readOnlyHouseholdKey struct{}
+type proposalStagingHouseholdKey struct{}
 
 func withReadOnlyHousehold(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readOnlyHouseholdKey{}, true)
@@ -95,6 +96,15 @@ func withReadOnlyHousehold(ctx context.Context) context.Context {
 func isReadOnlyHousehold(ctx context.Context) bool {
 	readOnly, _ := ctx.Value(readOnlyHouseholdKey{}).(bool)
 	return readOnly
+}
+
+func withProposalStagingHousehold(ctx context.Context) context.Context {
+	return context.WithValue(ctx, proposalStagingHouseholdKey{}, true)
+}
+
+func isProposalStagingHousehold(ctx context.Context) bool {
+	staging, _ := ctx.Value(proposalStagingHouseholdKey{}).(bool)
+	return staging
 }
 
 func openHousehold(ctx context.Context, path string) (*planning.Household, error) {
@@ -106,6 +116,9 @@ func openHousehold(ctx context.Context, path string) (*planning.Household, error
 	}
 	if isReadOnlyHousehold(ctx) {
 		return planning.OpenReadOnly(ctx, path)
+	}
+	if isProposalStagingHousehold(ctx) {
+		return planning.OpenProposalStaging(ctx, path)
 	}
 	return planning.Open(ctx, path)
 }

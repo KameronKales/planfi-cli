@@ -177,6 +177,9 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 		if !strings.Contains(instructions, "planfi_ops_sample") || !strings.Contains(instructions, "planfi_guide") {
 			t.Fatalf("initialize instructions missing new discovery tools: %q", instructions)
 		}
+		if !allowWrites && !strings.Contains(instructions, mcpStageProposalOperation) {
+			t.Fatalf("read-only initialize instructions missing safe proposal staging note (%s): %q", mcpStageProposalOperation, instructions)
+		}
 
 		// Validate tools/list Draft 2020-12 inputSchemas and annotations.
 		listRaw, _ := json.Marshal(resps[1].Result)
@@ -1423,14 +1426,22 @@ func TestMCPCatalogAccessAndExcludeDeprecatedFilters(t *testing.T) {
 		if len(ops5) == 0 {
 			t.Fatalf("allowWrites=%v (5): expected write ops", allowWrites)
 		}
+		sawStageProposal := false
 		for _, item := range ops5 {
 			m := item.(map[string]any)
 			if m["householdAccess"] != "write" {
 				t.Fatalf("(5) unexpected householdAccess %v on %v", m["householdAccess"], m["name"])
 			}
-			if m["permitted"] != allowWrites {
-				t.Fatalf("(5) allowWrites=%v: expected permitted=%v on %v, got %v", allowWrites, allowWrites, m["name"], m["permitted"])
+			wantPermitted := allowWrites || m["name"] == mcpStageProposalOperation
+			if m["permitted"] != wantPermitted {
+				t.Fatalf("(5) allowWrites=%v: expected permitted=%v on %v, got %v", allowWrites, wantPermitted, m["name"], m["permitted"])
 			}
+			if m["name"] == mcpStageProposalOperation {
+				sawStageProposal = true
+			}
+		}
+		if !sawStageProposal {
+			t.Fatalf("(5) allowWrites=%v: expected %s in access=write includeWriteOps=true", allowWrites, mcpStageProposalOperation)
 		}
 
 		// (6) access:"write", includeWriteOps:false
@@ -1576,7 +1587,7 @@ func TestMCPOpsSampleHappyPathsAndCatalogParity(t *testing.T) {
 			if obj["name"] != op.Name || obj["domain"] != op.Domain || obj["householdAccess"] != op.HouseholdAccess {
 				t.Fatalf("planfi_ops_sample(%q) metadata mismatch: %+v", op.Name, obj)
 			}
-			wantPermitted := mcpOperationPermittedInCatalog(op.HouseholdAccess, allowWrites)
+			wantPermitted := mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, allowWrites)
 			if obj["permitted"] != wantPermitted {
 				t.Fatalf("allowWrites=%v planfi_ops_sample(%q) permitted=%v, want %v", allowWrites, op.Name, obj["permitted"], wantPermitted)
 			}
@@ -1597,6 +1608,10 @@ func TestMCPOpsSampleHappyPathsAndCatalogParity(t *testing.T) {
 			case "save-entry":
 				if obj["householdAccess"] != "write" || obj["permitted"] != allowWrites {
 					t.Fatalf("save-entry sample metadata = %+v, want write & permitted=%v", obj, allowWrites)
+				}
+			case "stage-change-proposal":
+				if obj["householdAccess"] != "write" || obj["permitted"] != true {
+					t.Fatalf("stage-change-proposal sample metadata = %+v, want write & permitted=true", obj)
 				}
 			case "budget-records":
 				if obj["deprecatedFor"] != "list-budget-records" {
@@ -3097,6 +3112,407 @@ func TestMCPHouseholdMandateAndHydratedAdvisorControls(t *testing.T) {
 	}
 	if afterState.Digest == initialState.Digest {
 		t.Fatal("expected StateSummary digest to advance after --allow-writes mandate writes")
+	}
+}
+
+func TestMCPCaseF5GovernanceProposalStagingFence(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "c6-mcp-f5.sqlite")
+
+	// Seed a synthetic household with canonical records across Budget, Invest, Ownership, and Documents.
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	planDoc, err := exampleRequest("forecast")
+	if err != nil {
+		t.Fatalf("forecast example: %v", err)
+	}
+	if _, err := h.CreateScenarioDocument(ctx, "default", planDoc); err != nil {
+		t.Fatalf("create scenario: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(250_000), ""); err != nil {
+		t.Fatalf("set opening cash: %v", err)
+	}
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdEntity{
+			ID:          "alex",
+			Kind:        planning.HouseholdEntityPerson,
+			DisplayName: "Alex Rivera",
+		},
+	}); err != nil {
+		t.Fatalf("save alex entity: %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DocumentRef{
+			ID:            "doc-cpa-letter",
+			Kind:          planning.DocumentKindStatement,
+			Title:         "Synthetic CPA Onboarding Letter",
+			URI:           "file:///demo/cpa-onboarding-letter.pdf",
+			SHA256:        strings.Repeat("a", 64),
+			EffectiveDate: "2026-06-01",
+			LinkedRefs:    []planning.AssetRef{"entity:alex"},
+		},
+	}); err != nil {
+		t.Fatalf("save doc-cpa-letter: %v", err)
+	}
+	beforeState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("StateSummary(before): %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close seeded db: %v", err)
+	}
+
+	// Defense-in-depth Layer 2 check on openHousehold context modes:
+	// - withProposalStagingHousehold opens via ProposalStagingStore and rejects canonical writes.
+	// - withReadOnlyHousehold always wins over withProposalStagingHousehold regardless of nesting order.
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"read-only over staging", withReadOnlyHousehold(withProposalStagingHousehold(ctx))},
+		{"staging over read-only", withProposalStagingHousehold(withReadOnlyHousehold(ctx))},
+	} {
+		hRO, err := openHousehold(tc.ctx, dbPath)
+		if err != nil {
+			t.Fatalf("%s: openHousehold: %v", tc.name, err)
+		}
+		_, stageErr := hRO.StageChangeProposal(ctx, planning.StageChangeProposalRequest{
+			ID:          "prop-ro-blocked",
+			Title:       "Must fail in read-only mode",
+			ProposedBy:  "agent:test",
+			EffectiveAt: "2026-06-02",
+			Operations: []planning.ChangeProposalOperation{
+				{
+					Op:        planning.ChangeProposalOpSaveHouseholdEntity,
+					TargetRef: planning.AuditLogTargetRef{Domain: "household-entity", KeyParts: []string{"blocked"}},
+					Payload:   json.RawMessage(`{"id":"blocked","kind":"person","displayName":"Blocked Person"}`),
+				},
+			},
+		})
+		_ = hRO.Close()
+		if !errors.Is(stageErr, planning.ErrWriteNotPermitted) {
+			t.Fatalf("%s: StageChangeProposal err = %v, want ErrWriteNotPermitted", tc.name, stageErr)
+		}
+	}
+
+	hStage, err := openHousehold(withProposalStagingHousehold(ctx), dbPath)
+	if err != nil {
+		t.Fatalf("openHousehold(staging): %v", err)
+	}
+	_, directEntityErr := hStage.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-06-02",
+		Payload: planning.HouseholdEntity{
+			ID:          "forbidden-canonical",
+			Kind:        planning.HouseholdEntityPerson,
+			DisplayName: "Forbidden Direct Write",
+		},
+	})
+	_, directDecisionErr := hStage.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+		EffectiveAt: "2026-06-02",
+		Payload: planning.DecisionRecord{
+			ID:             "dec-blocked",
+			Title:          "Blocked decision write",
+			Status:         planning.DecisionStatusApproved,
+			Category:       planning.DecisionCategoryOther,
+			SnapshotDigest: beforeState.Digest,
+			Summary:        "Must fail under proposal staging fence.",
+			Rationale:      "Testing Layer 2 fence.",
+			ApprovedBy:     []string{"alex"},
+			DecidedAt:      "2026-06-02",
+		},
+	})
+	_ = hStage.Close()
+	if !errors.Is(directEntityErr, planning.ErrWriteNotPermitted) {
+		t.Fatalf("staging store SaveHouseholdEntity err = %v, want ErrWriteNotPermitted", directEntityErr)
+	}
+	if !errors.Is(directDecisionErr, planning.ErrWriteNotPermitted) {
+		t.Fatalf("staging store SaveDecisionRecord err = %v, want ErrWriteNotPermitted", directDecisionErr)
+	}
+
+	// Non-existent SQLite file must never be auto-created by read-only MCP stage-change-proposal.
+	missingDB := filepath.Join(t.TempDir(), "missing-staging.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":{"id":"prop-missing","title":"Missing DB","proposedBy":"agent:mcp","effectiveAt":"2026-06-02","operations":[{"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["sam"]},"payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}]}}}}`,
+	)
+	missingCall, _ := decodeCallToolResult(t, missingResps[0])
+	if !missingCall.IsError {
+		t.Fatal("expected error staging proposal against missing SQLite file")
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP stage-change-proposal created missing SQLite file: statErr=%v", statErr)
+	}
+
+	// 1. Default read-only planfi mcp session (no --allow-writes):
+	//    - tools/list preserves all 7 curated tools and all 4 operationAccessModes values unchanged
+	//    - catalog/schema/sample report permitted:true for stage-change-proposal while preserving access:"write"
+	//      and omitting write ops by default when includeWriteOps is omitted/false
+	//    - stage-change-proposal succeeds via Layer 1 + Layer 2 ProposalStagingStore, returning diffPreview
+	//      and advancing ONLY changeProposals digest while every canonical domain digest stays bit-identical
+	//    - commit-change-proposal, reject-change-proposal, save/archive-decision-record,
+	//      save/archive-exception-state, and canonical save-household-entity fail with write_not_permitted
+	stageReqJSON := `{"id":"prop-mcp-f5","title":"Add Sam Rivera from CPA letter","sourceDocumentRefId":"doc-cpa-letter","proposedBy":"agent:mcp-readonly","effectiveAt":"2026-06-02","operations":[{"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["sam"]},"payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}]}`
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"governance"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"governance","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"governance","access":"write"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"stage-change-proposal"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_ops_schema","arguments":{"operation":"commit-change-proposal"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"stage-change-proposal"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_ops_sample","arguments":{"name":"commit-change-proposal"}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":`+stageReqJSON+`}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"preview-change-proposal","request":{"proposalId":"prop-mcp-f5"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-change-proposal","request":{"id":"prop-mcp-f5"}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-change-proposals","request":{"status":"pending"}}}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"commit-change-proposal","request":{"id":"prop-mcp-f5","expectedRevision":"1","approvedBy":["alex"],"actorEntityId":"alex","effectiveAt":"2026-06-03"}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"reject-change-proposal","request":{"id":"prop-mcp-f5","expectedRevision":"1","rejectedBy":"alex","rejectionReason":"Not approved","actorEntityId":"alex","effectiveAt":"2026-06-03"}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-decision-record","request":{"effectiveAt":"2026-06-03","actorEntityId":"alex","payload":{"id":"dec-f5","title":"Blocked","status":"approved","category":"other","snapshotDigest":"`+beforeState.Digest+`","summary":"Blocked","rationale":"Blocked","alternatives":[],"approvedBy":["alex"],"decidedAt":"2026-06-03"}}}}}`,
+		`{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-decision-record","request":{"id":"dec-f5","expectedRevision":"1","effectiveAt":"2026-06-03"}}}}`,
+		`{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-exception-state","request":{"effectiveAt":"2026-06-03","actorEntityId":"alex","payload":{"fingerprint":"mandate:cash_reserve:warn","status":"acknowledged","note":"Blocked","updatedBy":"alex"}}}}}`,
+		`{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-exception-state","request":{"fingerprint":"mandate:cash_reserve:warn","expectedRevision":"1","effectiveAt":"2026-06-03"}}}}`,
+		`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":{"effectiveAt":"2026-06-03","payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}}}}`,
+		`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-entity","request":{"id":"sam"}}}}`,
+	)
+	if len(roResps) != 21 {
+		t.Fatalf("read-only F-5 MCP session got %d responses, want 21", len(roResps))
+	}
+
+	// Verify initialize instructions mention stage-change-proposal.
+	initRaw, _ := json.Marshal(roResps[0].Result)
+	var initRes map[string]any
+	if err := json.Unmarshal(initRaw, &initRes); err != nil {
+		t.Fatalf("decode initialize: %v", err)
+	}
+	if instr, _ := initRes["instructions"].(string); !strings.Contains(instr, "stage-change-proposal") {
+		t.Fatalf("initialize instructions missing stage-change-proposal: %q", instr)
+	}
+
+	// Verify tools/list preserves exact 7 curated tools and exact 4 access modes.
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	if len(listRes.Tools) != 7 {
+		t.Fatalf("len(listRes.Tools) = %d, want 7", len(listRes.Tools))
+	}
+	wantAccessModes := []string{"none", "read", "write", "action-dependent"}
+	if !reflect.DeepEqual(operationAccessModes, wantAccessModes) {
+		t.Fatalf("operationAccessModes = %v, want %v", operationAccessModes, wantAccessModes)
+	}
+
+	// Default read-only governance catalog omits write ops (8 read ops only).
+	govDefaultCall, govDefaultObj := decodeCallToolResult(t, roResps[2])
+	if govDefaultCall.IsError {
+		t.Fatalf("governance default catalog error: %+v", govDefaultObj)
+	}
+	govDefaultOps := govDefaultObj["operations"].([]any)
+	if len(govDefaultOps) != 8 {
+		t.Fatalf("governance read-only default catalog len = %d, want 8", len(govDefaultOps))
+	}
+	for _, item := range govDefaultOps {
+		m := item.(map[string]any)
+		if m["householdAccess"] != "read" || m["permitted"] != true {
+			t.Fatalf("unexpected default governance op: %+v", m)
+		}
+	}
+
+	// Governance catalog with includeWriteOps:true returns all 15 ops; ONLY stage-change-proposal has permitted:true among write ops.
+	govAllCall, govAllObj := decodeCallToolResult(t, roResps[3])
+	if govAllCall.IsError {
+		t.Fatalf("governance includeWriteOps catalog error: %+v", govAllObj)
+	}
+	govAllOps := govAllObj["operations"].([]any)
+	if len(govAllOps) != 15 {
+		t.Fatalf("governance includeWriteOps catalog len = %d, want 15", len(govAllOps))
+	}
+	for _, item := range govAllOps {
+		m := item.(map[string]any)
+		name := m["name"].(string)
+		access := m["householdAccess"].(string)
+		wantPerm := access == "read" || name == "stage-change-proposal"
+		if m["permitted"] != wantPerm {
+			t.Fatalf("governance catalog op %s (access=%s) permitted=%v, want %v", name, access, m["permitted"], wantPerm)
+		}
+		if name == "stage-change-proposal" && access != "write" {
+			t.Fatalf("stage-change-proposal householdAccess = %q, want write", access)
+		}
+	}
+
+	// Governance catalog filtered to access:write without includeWriteOps returns [] in read-only mode.
+	govWriteDefaultCall, govWriteDefaultObj := decodeCallToolResult(t, roResps[4])
+	if govWriteDefaultCall.IsError || govWriteDefaultObj["count"] != float64(0) || len(govWriteDefaultObj["operations"].([]any)) != 0 {
+		t.Fatalf("governance access:write default = isError:%v %+v, want count=0 []", govWriteDefaultCall.IsError, govWriteDefaultObj)
+	}
+
+	// planfi_ops_schema and planfi_ops_sample report permitted:true for stage-change-proposal and permitted:false for commit-change-proposal.
+	for _, tc := range []struct {
+		idx      int
+		op       string
+		wantPerm bool
+	}{
+		{5, "stage-change-proposal", true},
+		{6, "commit-change-proposal", false},
+		{7, "stage-change-proposal", true},
+		{8, "commit-change-proposal", false},
+	} {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if callRes.IsError || obj["name"] != tc.op || obj["householdAccess"] != "write" || obj["permitted"] != tc.wantPerm {
+			t.Fatalf("resp[%d] (%s) = isError:%v %+v, want householdAccess=write permitted=%v", tc.idx, tc.op, callRes.IsError, obj, tc.wantPerm)
+		}
+	}
+
+	// stage-change-proposal succeeds in default read-only MCP mode and returns diffPreview.
+	stageCall, stageEnv := decodeCallToolResult(t, roResps[9])
+	if stageCall.IsError {
+		t.Fatalf("read-only stage-change-proposal failed: %+v", stageEnv)
+	}
+	stageRes := stageEnv["result"].(map[string]any)
+	stageProp := stageRes["proposal"].(map[string]any)
+	stageDiff := stageRes["diffPreview"].(map[string]any)
+	if stageProp["status"] != "active" || stageProp["revision"] != "1" {
+		t.Fatalf("unexpected staged proposal envelope: %+v", stageProp)
+	}
+	if stageDiff["valid"] != true || stageDiff["operationCount"] != float64(1) {
+		t.Fatalf("unexpected staged diffPreview: %+v", stageDiff)
+	}
+	if ops, _ := stageDiff["operations"].([]any); len(ops) != 1 {
+		t.Fatalf("expected 1 diffPreview operation entry, got %+v", stageDiff["operations"])
+	}
+
+	// Read-only preview, get, and list observe the staged proposal cleanly.
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{10, "preview-change-proposal"},
+		{11, "get-change-proposal"},
+		{12, "list-change-proposals"},
+	} {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if callRes.IsError || obj["operation"] != tc.op {
+			t.Fatalf("read-only %s failed: isError=%v %+v", tc.op, callRes.IsError, obj)
+		}
+	}
+
+	// Every other governance write op and canonical write op is blocked with code:write_not_permitted.
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{13, "commit-change-proposal"},
+		{14, "reject-change-proposal"},
+		{15, "save-decision-record"},
+		{16, "archive-decision-record"},
+		{17, "save-exception-state"},
+		{18, "archive-exception-state"},
+		{19, "save-household-entity"},
+	} {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != tc.op || obj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only %s = isError:%v %+v, want write_not_permitted", tc.op, callRes.IsError, obj)
+		}
+	}
+
+	// Canonical entity "sam" was NOT created during read-only staging.
+	missingSamCall, missingSamObj := decodeCallToolResult(t, roResps[20])
+	if !missingSamCall.IsError || missingSamObj["code"] != "not_found" {
+		t.Fatalf("expected sam not_found after staging only, got isError=%v %+v", missingSamCall.IsError, missingSamObj)
+	}
+
+	// Verify ONLY changeProposals digest advanced; EVERY canonical domain digest in HouseholdState is bit-identical.
+	hCheck, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open read-only after staging: %v", err)
+	}
+	afterStageState, err := hCheck.StateSummary(ctx)
+	_ = hCheck.Close()
+	if err != nil {
+		t.Fatalf("StateSummary(after stage): %v", err)
+	}
+	if afterStageState.ChangeProposals.Count != beforeState.ChangeProposals.Count+1 {
+		t.Fatalf("ChangeProposals.Count = %d, want %d", afterStageState.ChangeProposals.Count, beforeState.ChangeProposals.Count+1)
+	}
+	if afterStageState.ChangeProposals.Digest == beforeState.ChangeProposals.Digest {
+		t.Fatal("expected ChangeProposals.Digest to advance after read-only staging")
+	}
+	if afterStageState.Digest == beforeState.Digest {
+		t.Fatal("expected overall HouseholdState.Digest to advance after read-only staging")
+	}
+	canonicalExpected := beforeState
+	canonicalExpected.Digest = afterStageState.Digest
+	canonicalExpected.ChangeProposals = afterStageState.ChangeProposals
+	if !reflect.DeepEqual(afterStageState, canonicalExpected) {
+		t.Fatalf("canonical HouseholdState domains mutated during read-only staging!\nbefore=%+v\nafter =%+v", canonicalExpected, afterStageState)
+	}
+
+	// 2. Starting planfi mcp with --allow-writes permits commit-change-proposal (and other governance writes).
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"commit-change-proposal","request":{"id":"prop-mcp-f5","expectedRevision":"1","approvedBy":["alex"],"actorEntityId":"alex","effectiveAt":"2026-06-03"}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-entity","request":{"id":"sam"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"proposalId":"prop-mcp-f5"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-decision-record","request":{"effectiveAt":"2026-06-03","actorEntityId":"alex","payload":{"id":"dec-f5","title":"Approved Sam addition","status":"approved","category":"other","snapshotDigest":"`+afterStageState.Digest+`","summary":"Added Sam Rivera.","rationale":"CPA letter onboarding.","alternatives":[],"approvedBy":["alex"],"decidedAt":"2026-06-03"}}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-exception-state","request":{"effectiveAt":"2026-06-03","actorEntityId":"alex","payload":{"fingerprint":"mandate:cash_reserve:warn","status":"acknowledged","note":"Reviewed in Q2","updatedBy":"alex"}}}}}`,
+	)
+	if len(rwResps) != 6 {
+		t.Fatalf("allow-writes F-5 MCP session got %d responses, want 6", len(rwResps))
+	}
+	commitCall, commitEnv := decodeCallToolResult(t, rwResps[1])
+	if commitCall.IsError {
+		t.Fatalf("allow-writes commit-change-proposal failed: %+v", commitEnv)
+	}
+	commitRes := commitEnv["result"].(map[string]any)
+	commitProp := commitRes["proposal"].(map[string]any)
+	commitPayload := commitProp["payload"].(map[string]any)
+	if commitProp["revision"] != "2" || commitPayload["status"] != "committed" {
+		t.Fatalf("unexpected committed proposal: %+v", commitProp)
+	}
+	samCall, samEnv := decodeCallToolResult(t, rwResps[2])
+	if samCall.IsError {
+		t.Fatalf("get-household-entity(sam) after commit failed: %+v", samEnv)
+	}
+	samPayload := samEnv["result"].(map[string]any)["payload"].(map[string]any)
+	if samPayload["displayName"] != "Sam Rivera" {
+		t.Fatalf("committed sam displayName = %v, want Sam Rivera", samPayload["displayName"])
+	}
+	auditCall, auditEnv := decodeCallToolResult(t, rwResps[3])
+	if auditCall.IsError {
+		t.Fatalf("audit-log(proposalId=prop-mcp-f5) failed: %+v", auditEnv)
+	}
+	auditEntries := auditEnv["result"].(map[string]any)["entries"].([]any)
+	if len(auditEntries) == 0 {
+		t.Fatalf("expected audit-log entries stamped with proposalId prop-mcp-f5, got %+v", auditEnv)
+	}
+	for _, idx := range []int{4, 5} {
+		callRes, obj := decodeCallToolResult(t, rwResps[idx])
+		if callRes.IsError {
+			t.Fatalf("allow-writes resp[%d] failed: %+v", idx, obj)
+		}
+	}
+
+	hAfter, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open read-only after commit: %v", err)
+	}
+	afterCommitState, err := hAfter.StateSummary(ctx)
+	_ = hAfter.Close()
+	if err != nil {
+		t.Fatalf("StateSummary(after commit): %v", err)
+	}
+	if afterCommitState.HouseholdEntities.Digest == beforeState.HouseholdEntities.Digest {
+		t.Fatal("expected HouseholdEntities.Digest to advance after --allow-writes commit-change-proposal")
+	}
+	if afterCommitState.DecisionRecords.Count != 1 || afterCommitState.ExceptionStates.Count != 1 {
+		t.Fatalf("expected 1 DecisionRecord and 1 ExceptionState after --allow-writes, got dec=%d exc=%d", afterCommitState.DecisionRecords.Count, afterCommitState.ExceptionStates.Count)
 	}
 }
 

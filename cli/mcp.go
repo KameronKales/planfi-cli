@@ -28,12 +28,21 @@ responses to stdout. No non-JSON-RPC output is written to stdout.
 
 Options:
   --db TARGET       Household SQLite file or store URL (defaults to PLANFI_DB).
-  --allow-writes    Permit write operations and mutating use-budget-cash actions.
-                    Default is read-only: write operations are rejected and
-                    existing SQLite files are opened read-only (mode=ro).
+  --allow-writes    Permit canonical write operations and mutating use-budget-cash actions.
+                    Default is read-only: canonical write operations are rejected,
+                    stage-change-proposal is permitted strictly through the proposal-staging
+                    fence (zero canonical table mutations), and all other existing SQLite
+                    reads are opened read-only (mode=ro).
 `
 
-const mcpWriteBlockedMessage = "Write operations require starting planfi mcp with --allow-writes."
+const (
+	mcpWriteBlockedMessage    = "Write operations require starting planfi mcp with --allow-writes."
+	mcpStageProposalOperation = "stage-change-proposal"
+)
+
+func isMCPProposalStagingOperation(name string) bool {
+	return name == mcpStageProposalOperation
+}
 
 type mcpOptions struct {
 	dbPath      string
@@ -86,7 +95,7 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 }
 
 func newMCPServer(opts mcpOptions) *mcp.Server {
-	modeNote := "Server is running in read-only mode (default): write operations and mutating use-budget-cash actions are blocked. Start with --allow-writes to permit household mutations."
+	modeNote := "Server is running in read-only mode (default): canonical write operations and mutating use-budget-cash actions are blocked, while stage-change-proposal is permitted through the proposal-staging fence (mutating only ChangeProposal staging collections with zero canonical table writes). Start with --allow-writes to permit canonical household mutations."
 	if opts.allowWrites {
 		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
 	}
@@ -312,7 +321,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			}
 			items = append(items, mcpCatalogOperation{
 				operationInfo: op,
-				Permitted:     mcpOperationPermittedInCatalog(op.HouseholdAccess, opts.allowWrites),
+				Permitted:     mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites),
 			})
 		}
 		return mcp.JSONToolResult(map[string]any{
@@ -373,7 +382,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		}
 		return mcp.JSONToolResult(mcpSchemaResult{
 			operationContract: contract,
-			Permitted:         mcpOperationPermittedInCatalog(contract.HouseholdAccess, opts.allowWrites),
+			Permitted:         mcpOperationPermittedInCatalog(contract.Name, contract.HouseholdAccess, opts.allowWrites),
 		}, false)
 	})
 
@@ -421,14 +430,14 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			Domain:          op.Domain,
 			HouseholdAccess: op.HouseholdAccess,
 			DeprecatedFor:   op.DeprecatedFor,
-			Permitted:       mcpOperationPermittedInCatalog(op.HouseholdAccess, opts.allowWrites),
+			Permitted:       mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites),
 			Sample:          sample,
 		}, false)
 	})
 
 	server.RegisterTool(mcp.Tool{
 		Name:        "planfi_run_op",
-		Description: "Execute a registered typed PlanFi operation subject to the server's read-only gate (unless started with --allow-writes) and configured household database.",
+		Description: "Execute a registered typed PlanFi operation subject to the server's read-only gate (permitting stage-change-proposal through the proposal-staging fence; canonical writes require --allow-writes) and configured household database.",
 		InputSchema: schema{
 			"$schema":              schemaDraft,
 			"type":                 "object",
@@ -480,10 +489,15 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			return mcpToolError("invalid_input", op.Name, "request must be a JSON object")
 		}
 
-		// Layer 2: Storage layer enforcement gate (readOnlyStore + SQLite mode=ro).
+		// Layer 2: Storage layer enforcement gate (ProposalStagingStore for
+		// stage-change-proposal, readOnlyStore + SQLite mode=ro for all other ops).
 		execCtx := ctx
 		if !opts.allowWrites {
-			execCtx = withReadOnlyHousehold(ctx)
+			if isMCPProposalStagingOperation(op.Name) {
+				execCtx = withProposalStagingHousehold(ctx)
+			} else {
+				execCtx = withReadOnlyHousehold(ctx)
+			}
 		}
 
 		res, err := typedOperation(execCtx, opts.dbPath, op.Name, "mcp", reqBytes)
@@ -555,9 +569,12 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 	})
 }
 
-func mcpOperationPermittedInCatalog(access string, allowWrites bool) bool {
+func mcpOperationPermittedInCatalog(opName, access string, allowWrites bool) bool {
 	if allowWrites {
 		return true
+	}
+	if access == "write" {
+		return isMCPProposalStagingOperation(opName)
 	}
 	return access == "none" || access == "read" || access == "action-dependent"
 }
@@ -570,6 +587,9 @@ func checkMCPOperationPolicy(op operationDefinition, reqBytes []byte, allowWrite
 	case "none", "read":
 		return nil
 	case "write":
+		if isMCPProposalStagingOperation(op.Name) {
+			return nil
+		}
 		return mcpWriteBlockedDetail(op.Name)
 	case "action-dependent":
 		if mcpActionDependentPermittedReadOnly(reqBytes) {

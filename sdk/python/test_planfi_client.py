@@ -261,18 +261,21 @@ def main() -> None:
                 assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, op_name  # type: ignore[attr-defined]
                 assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, op_name  # type: ignore[attr-defined]
 
-        # 4b. Generate bundled Python TypedDict declarations via `-all`, `-domain quotes`, `-domain ownership`, and `-domain documents`.
+        # 4b. Generate bundled Python TypedDict declarations via `-all`, `-domain quotes`, `-domain ownership`, `-domain documents`, and `-domain governance`.
         full_catalog = {op["name"] for op in client.catalog()}
         quotes_catalog = {op["name"] for op in client.catalog(domain="quotes")}
         ownership_catalog = {op["name"] for op in client.catalog(domain="ownership")}
         documents_catalog = {op["name"] for op in client.catalog(domain="documents")}
+        governance_catalog = {op["name"] for op in client.catalog(domain="governance")}
         assert len(ownership_catalog) == 13, ownership_catalog
         assert len(documents_catalog) == 10, documents_catalog
+        assert len(governance_catalog) == 15, governance_catalog
         for label, extra_args, expected_names in [
             ("all.py", ["-all"], full_catalog),
             ("quotes.py", ["-domain", "quotes"], quotes_catalog),
             ("ownership.py", ["-domain", "ownership"], ownership_catalog),
             ("documents.py", ["-domain", "documents"], documents_catalog),
+            ("governance.py", ["-domain", "governance"], governance_catalog),
         ]:
             proc = subprocess.run(
                 [str(binary), "--db", str(unused_db), "ops", "python", *extra_args],
@@ -304,6 +307,15 @@ def main() -> None:
                     "SaveAdvisorContactRequest",
                     "CheckDocumentsResult",
                     "AuditLogResult",
+                }.issubset(ns), label
+            elif label == "governance.py":
+                assert {
+                    "StageChangeProposalRequest",
+                    "StageChangeProposalResult",
+                    "CommitChangeProposalResult",
+                    "SaveDecisionRecordRequest",
+                    "SaveExceptionStateRequest",
+                    "VerifyDecisionExecutionResult",
                 }.issubset(ns), label
             else:
                 assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), label  # type: ignore[attr-defined]
@@ -1205,6 +1217,211 @@ def main() -> None:
             raise AssertionError("expected not_found after archive")
         except PlanFiError as err:
             assert err.code == "not_found"
+
+        # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
+        gov_db = Path(work) / "c6_governance.sqlite"
+        c6 = PlanFiClient(binary=binary, db=str(gov_db))
+        assert len(c6.catalog(exclude_deprecated=True)) == 193
+        gov_catalog = c6.catalog(domain="governance")
+        assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
+            ("archive-decision-record", "write"),
+            ("archive-exception-state", "write"),
+            ("commit-change-proposal", "write"),
+            ("get-change-proposal", "read"),
+            ("get-decision-record", "read"),
+            ("get-exception-state", "read"),
+            ("list-change-proposals", "read"),
+            ("list-decision-records", "read"),
+            ("list-exception-states", "read"),
+            ("preview-change-proposal", "read"),
+            ("reject-change-proposal", "write"),
+            ("save-decision-record", "write"),
+            ("save-exception-state", "write"),
+            ("stage-change-proposal", "write"),
+            ("verify-decision-execution", "read"),
+        ]
+
+        c6.call("save-household-entity", {
+            "effectiveAt": "2026-06-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        c6.call("save-document-ref", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "doc-cpa-letter",
+                "kind": "statement",
+                "title": "Synthetic CPA Onboarding Letter",
+                "uri": "file:///demo/cpa-onboarding-letter.pdf",
+                "sha256": "a" * 64,
+                "effectiveDate": "2026-06-01",
+                "linkedRefs": ["entity:alex"],
+            },
+        })
+        gov_state_before = c6.household_state()
+
+        staged_prop = c6.call("stage-change-proposal", {
+            "id": "prop-sdk-01",
+            "title": "Stage Ren Rivera from CPA letter",
+            "sourceDocumentRefId": "doc-cpa-letter",
+            "proposedBy": "extractor:synthetic",
+            "effectiveAt": "2026-06-02",
+            "operations": [
+                {
+                    "op": "save-household-entity",
+                    "targetRef": {"domain": "household-entity", "keyParts": ["ren"]},
+                    "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"},
+                }
+            ],
+        })
+        assert staged_prop["proposal"]["status"] == "active" and staged_prop["proposal"]["revision"] == "1"
+        assert staged_prop["proposal"]["payload"]["status"] == "pending"
+        assert staged_prop["diffPreview"]["valid"] is True and staged_prop["diffPreview"]["operationCount"] == 1
+
+        previewed = c6.call("preview-change-proposal", {"proposalId": "prop-sdk-01"})
+        assert previewed["valid"] is True and previewed["proposalId"] == "prop-sdk-01"
+        assert c6.call("get-change-proposal", {"id": "prop-sdk-01"})["revision"] == "1"
+        assert [p["payload"]["id"] for p in c6.call("list-change-proposals", {"status": "pending"})] == ["prop-sdk-01"]
+
+        gov_state_staged = c6.household_state()
+        assert gov_state_staged["changeProposals"]["count"] == 1
+        assert gov_state_staged["householdEntities"]["count"] == gov_state_before["householdEntities"]["count"]
+        assert gov_state_staged["householdEntities"]["digest"] == gov_state_before["householdEntities"]["digest"]
+
+        committed_prop = c6.call("commit-change-proposal", {
+            "id": "prop-sdk-01",
+            "expectedRevision": "1",
+            "approvedBy": ["alex"],
+            "actorEntityId": "alex",
+            "effectiveAt": "2026-06-03",
+        })
+        assert committed_prop["proposal"]["revision"] == "2"
+        assert committed_prop["proposal"]["payload"]["status"] == "committed"
+        assert len(committed_prop["committedRevisions"]) == 1
+
+        gov_audit = c6.call("audit-log", {"proposalId": "prop-sdk-01"})
+        assert len(gov_audit["entries"]) >= 1
+        assert gov_audit["entries"][0]["proposalId"] == "prop-sdk-01"
+        assert gov_audit["entries"][0]["sourceDocId"] == "doc-cpa-letter"
+
+        c6.call("stage-change-proposal", {
+            "id": "prop-sdk-reject",
+            "title": "Reject candidate entity",
+            "proposedBy": "extractor:synthetic",
+            "effectiveAt": "2026-06-03",
+            "operations": [
+                {
+                    "op": "save-household-entity",
+                    "targetRef": {"domain": "household-entity", "keyParts": ["jordan"]},
+                    "payload": {"id": "jordan", "kind": "person", "displayName": "Jordan Rivera"},
+                }
+            ],
+        })
+        rejected_prop = c6.call("reject-change-proposal", {
+            "id": "prop-sdk-reject",
+            "expectedRevision": "1",
+            "rejectedBy": "alex",
+            "rejectionReason": "Duplicate intake",
+            "actorEntityId": "alex",
+            "effectiveAt": "2026-06-04",
+        })
+        assert rejected_prop["revision"] == "2" and rejected_prop["payload"]["status"] == "rejected"
+
+        gov_state_committed = c6.household_state()
+        assert gov_state_committed["householdEntities"]["digest"] != gov_state_before["householdEntities"]["digest"]
+        assert gov_state_committed["householdEntities"]["count"] == gov_state_before["householdEntities"]["count"] + 2
+
+        saved_dec = c6.call("save-decision-record", {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+                "id": "dec-sdk-401k",
+                "title": "Increase 401(k) deferral",
+                "status": "approved",
+                "category": "retirement",
+                "snapshotDigest": gov_state_committed["digest"],
+                "summary": "Increase employee deferral to $1,000 per paycheck.",
+                "rationale": "Cash reserve exceeds target.",
+                "alternatives": [],
+                "approvedBy": ["alex"],
+                "decidedAt": "2026-06-01",
+                "verificationRule": {
+                    "kind": "paycheck_actuals",
+                    "windowStart": "2026-06-01",
+                    "windowEnd": "2026-06-30",
+                    "expectedAmount": usd("1000.00"),
+                    "tolerance": usd("25.00"),
+                    "matchMode": "single",
+                    "earnerId": "alex",
+                    "metric": "k401_employee_per_paycheck",
+                },
+            },
+        })
+        assert saved_dec["status"] == "active" and saved_dec["revision"] == "1"
+        assert c6.call("get-decision-record", {"id": "dec-sdk-401k"})["revision"] == "1"
+        assert [d["payload"]["id"] for d in c6.call("list-decision-records", {"status": "approved"})] == ["dec-sdk-401k"]
+
+        verified_dec = c6.call("verify-decision-execution", {
+            "asOf": "2026-06-15",
+            "decisionId": "dec-sdk-401k",
+            "paycheckObservations": [
+                {
+                    "earnerId": "alex",
+                    "observedDate": "2026-06-12",
+                    "metric": "k401_employee_per_paycheck",
+                    "amount": usd("1000.00"),
+                }
+            ],
+        })
+        assert len(verified_dec["items"]) == 1 and verified_dec["items"][0]["status"] == "verified"
+
+        arch_dec = c6.call("archive-decision-record", {
+            "id": "dec-sdk-401k",
+            "expectedRevision": "1",
+            "effectiveAt": "2026-06-30",
+            "actorEntityId": "alex",
+        })
+        assert arch_dec["status"] == "tombstoned" and arch_dec["revision"] == "2"
+
+        saved_exc = c6.call("save-exception-state", {
+            "effectiveAt": "2026-06-01",
+            "actorEntityId": "alex",
+            "payload": {
+                "fingerprint": "mandate:cash_reserve:warn",
+                "status": "snoozed",
+                "snoozedUntil": "2026-09-01",
+                "note": "Waiting for bonus deposit.",
+                "updatedBy": "alex",
+            },
+        })
+        assert saved_exc["status"] == "active" and saved_exc["revision"] == "1"
+        assert c6.call("get-exception-state", {"fingerprint": "mandate:cash_reserve:warn"})["revision"] == "1"
+        assert [e["payload"]["fingerprint"] for e in c6.call("list-exception-states", {"status": "snoozed"})] == [
+            "mandate:cash_reserve:warn"
+        ]
+
+        quiet_brief = c6.call("household-opportunity-brief", {"asOf": "2026-06-15", "quietMode": True})
+        assert quiet_brief.get("quietSummary", {}).get("enabled") is True, quiet_brief.get("quietSummary")
+
+        try:
+            c6.call("save-exception-state", {
+                "effectiveAt": "2026-06-02",
+                "payload": {
+                    "fingerprint": "mandate:cash_reserve:bad",
+                    "status": "snoozed",
+                    "note": "Missing snoozedUntil must fail closed",
+                },
+            })
+            raise AssertionError("expected invalid_input for missing snoozedUntil")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/snoozedUntil"
+
+        arch_exc = c6.call("archive-exception-state", {
+            "fingerprint": "mandate:cash_reserve:warn",
+            "expectedRevision": "1",
+            "effectiveAt": "2026-06-30",
+            "actorEntityId": "alex",
+        })
+        assert arch_exc["status"] == "tombstoned" and arch_exc["revision"] == "2"
 
         print("PASS Python SDK end-to-end integration")
 
