@@ -1308,6 +1308,8 @@ planning/mandate_paycheck_pace_test.go
 planning/decision_record_types.go
 planning/decision_record.go
 planning/decision_record_test.go
+planning/decision_verification.go
+planning/decision_verification_test.go
 planning/exception_state_types.go
 planning/exception_state.go
 planning/exception_state_test.go
