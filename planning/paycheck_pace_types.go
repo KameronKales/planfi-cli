@@ -2,6 +2,7 @@ package planning
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -95,6 +96,8 @@ type PaycheckPaceRequest struct {
 	EstimatedTaxPaymentsMade    USD                     `json:"estimatedTaxPaymentsMade,omitempty"`
 	PriorYear                   *PaycheckPriorYearInput `json:"priorYear,omitempty"`
 	RequiredTaxTreatments       []string                `json:"requiredTaxTreatments,omitempty"`
+	AlertMaterialityUSD         *USD                    `json:"alertMaterialityUsd,omitempty"`
+	TaxPriorityOrder            []string                `json:"taxPriorityOrder,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a PaycheckPaceRequest, rejecting unknown or
@@ -118,6 +121,8 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 		EstimatedTaxPaymentsMade    USD                     `json:"estimatedTaxPaymentsMade,omitempty"`
 		PriorYear                   *PaycheckPriorYearInput `json:"priorYear,omitempty"`
 		RequiredTaxTreatments       []string                `json:"requiredTaxTreatments,omitempty"`
+		AlertMaterialityUSD         *USD                    `json:"alertMaterialityUsd,omitempty"`
+		TaxPriorityOrder            json.RawMessage         `json:"taxPriorityOrder,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -128,6 +133,14 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 			return contractjson.At("taxYear", fmt.Errorf("taxYear must be %d (got %d)", PaycheckPaceTaxYear2026, *wire.TaxYear))
 		}
 		taxYear = *wire.TaxYear
+	}
+	var taxPriorityOrder []string
+	if len(wire.TaxPriorityOrder) > 0 {
+		var err error
+		taxPriorityOrder, err = decodeStrictStringSlice(wire.TaxPriorityOrder)
+		if err != nil {
+			return contractjson.At("taxPriorityOrder", err)
+		}
 	}
 	*r = PaycheckPaceRequest{
 		TaxYear:                     taxYear,
@@ -146,6 +159,8 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 		EstimatedTaxPaymentsMade:    wire.EstimatedTaxPaymentsMade,
 		PriorYear:                   wire.PriorYear,
 		RequiredTaxTreatments:       wire.RequiredTaxTreatments,
+		AlertMaterialityUSD:         wire.AlertMaterialityUSD,
+		TaxPriorityOrder:            taxPriorityOrder,
 	}
 	return nil
 }
@@ -423,6 +438,23 @@ type PaycheckPaceResult struct {
 	Exclusions           []string                      `json:"exclusions,omitempty"`
 	Assumptions          []string                      `json:"assumptions,omitempty"`
 	UnsupportedElections []PaycheckUnsupportedElection `json:"unsupportedElections"`
+	MandateGuidance      *PaycheckMandateGuidance      `json:"mandateGuidance,omitempty"`
+	MandateApplied       *MandateHydrationInfo         `json:"mandateApplied,omitempty"`
+}
+
+// PaycheckMandateGuidance surfaces optional HouseholdMandate-informed
+// materiality and payroll-bucket priority guidance alongside a completed
+// paycheck pace evaluation without modifying statutory IRS calculations.
+//
+// WithholdingDriftMaterial is true when the absolute projected federal
+// withholding drift (projectedBalanceDue / projectedOverwithholding) is
+// nonzero and meets or exceeds alertMaterialityUsd (or any nonzero drift when
+// alertMaterialityUsd is omitted). PrioritizedPayrollBuckets lists the
+// applicable subset of 401k_match, hsa, and 401k_max in exact taxPriorityOrder.
+type PaycheckMandateGuidance struct {
+	AlertMaterialityUSD       *USD     `json:"alertMaterialityUsd,omitempty"`
+	WithholdingDriftMaterial  bool     `json:"withholdingDriftMaterial"`
+	PrioritizedPayrollBuckets []string `json:"prioritizedPayrollBuckets"`
 }
 
 // PaycheckTaxSummary reports projected full-year federal income, LTCG, NIIT,
@@ -745,6 +777,17 @@ func validatePaycheckPaceRequest(req PaycheckPaceRequest, limits specialist.Payc
 
 	if err := validatePaycheckRequiredTaxTreatments(req.RequiredTaxTreatments); err != nil {
 		return 0, err
+	}
+
+	if req.AlertMaterialityUSD != nil {
+		if err := validateMandateUSD("alertMaterialityUsd", *req.AlertMaterialityUSD); err != nil {
+			return 0, err
+		}
+	}
+	if req.TaxPriorityOrder != nil {
+		if _, err := canonicalizeTaxPriorityOrder("taxPriorityOrder", req.TaxPriorityOrder); err != nil {
+			return 0, err
+		}
 	}
 
 	return taxYear, nil
