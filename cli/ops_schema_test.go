@@ -348,7 +348,7 @@ func TestOperationReferenceCoverage(t *testing.T) {
 		t.Fatal("missing operation reference")
 	}
 	table, _, _ := strings.Cut(section, "\n### Reload a Budget edit")
-	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk"}
+	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk", "Household Mandate": "mandate"}
 	counts := map[string]int{}
 	domains := map[string]string{}
 	domain := ""
@@ -404,12 +404,12 @@ func TestCatalogDiscovery(t *testing.T) {
 			t.Fatal("unordered catalog", e)
 		}
 	}
-	for _, d := range strings.Fields("bank brokerage budget currency documents envelopes forecast loans ownership quotes risk scenarios") {
+	for _, d := range strings.Fields("bank brokerage budget currency documents envelopes forecast loans mandate ownership quotes risk scenarios") {
 		if !domains[d] {
 			t.Fatal(d)
 		}
 	}
-	if len(domains) != 12 {
+	if len(domains) != 13 {
 		t.Fatal(domains)
 	}
 	quotes := catalog("-domain", "quotes")

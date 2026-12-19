@@ -1531,6 +1531,155 @@ async function main(): Promise<void> {
       ["term-emp", "umb-1"],
     );
 
+    // C5 Mandate domain end-to-end integration (4 ops: save/get/archive-household-mandate + evaluate-mandate).
+    const mandateDb = path.join(work, "c5-mandate.sqlite");
+    const c5 = new PlanFiClient({ binary, db: mandateDb });
+    const mandateCatalog = await c5.catalog({ domain: "mandate" });
+    assert.deepEqual(
+      mandateCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-household-mandate", "write"],
+        ["evaluate-mandate", "read"],
+        ["get-household-mandate", "read"],
+        ["save-household-mandate", "write"],
+      ],
+    );
+    const mandateDts = execFileSync(binary, ["ops", "typescript", "-domain", "mandate"], {
+      encoding: "utf8",
+    });
+    for (const opName of [
+      "save-household-mandate",
+      "get-household-mandate",
+      "archive-household-mandate",
+      "evaluate-mandate",
+    ]) {
+      assert(mandateDts.includes(`"${opName}"`), `TypeScript mandate declarations missing ${opName}`);
+    }
+
+    const savedMandate1 = await c5.call<
+      Record<string, unknown>,
+      {
+        status: string;
+        revision: string;
+        effectiveAt: string;
+        payload: {
+          allocationTargets: Array<{ assetClass: string; targetBps: number; bandBps: number }>;
+          cashReserveFloor: { amount: string };
+        };
+      }
+    >("save-household-mandate", {
+      effectiveAt: "2026-01-01",
+      payload: {
+        cashReserveFloor: usd("20000.00"),
+        cashReserveTarget: usd("30000.00"),
+        monthlyInvestTarget: usd("2000.00"),
+        allocationTargets: [
+          { assetClass: "us_equity", targetBps: 7000, bandBps: 500 },
+          { assetClass: "bonds", targetBps: 3000, bandBps: 500 },
+        ],
+        maxSingleStockBps: 1500,
+        minUmbrellaCoverageRatioBps: 10000,
+        taxPriorityOrder: ["emergency_cash", "401k_match", "hsa"],
+        alertMaterialityUsd: usd("500.00"),
+        familyPriorities: ["Maintain 6-month reserve"],
+      },
+    });
+    assert.equal(savedMandate1.status, "active");
+    assert.equal(savedMandate1.revision, "1");
+    assert.equal(savedMandate1.payload.allocationTargets[0].assetClass, "bonds");
+
+    const savedMandate2 = await c5.call<
+      Record<string, unknown>,
+      { status: string; revision: string; effectiveAt: string }
+    >("save-household-mandate", {
+      effectiveAt: "2026-06-01",
+      expectedRevision: "1",
+      payload: {
+        cashReserveFloor: usd("30000.00"),
+        cashReserveTarget: usd("45000.00"),
+        monthlyInvestTarget: usd("2500.00"),
+        allocationTargets: [
+          { assetClass: "bonds", targetBps: 4000, bandBps: 500 },
+          { assetClass: "us_equity", targetBps: 6000, bandBps: 500 },
+        ],
+        maxSingleStockBps: 1000,
+        minUmbrellaCoverageRatioBps: 15000,
+        taxPriorityOrder: ["emergency_cash", "hsa", "401k_match", "401k_max"],
+        alertMaterialityUsd: usd("500.00"),
+        familyPriorities: [],
+      },
+    });
+    assert.equal(savedMandate2.status, "active");
+    assert.equal(savedMandate2.revision, "2");
+
+    // Bi-temporal get-household-mandate resolves rev 1 in March and rev 2 in June.
+    const gotMar = await c5.call<Record<string, unknown>, { revision: string; effectiveAt: string }>(
+      "get-household-mandate",
+      { asOf: "2026-03-15" },
+    );
+    assert.equal(gotMar.revision, "1");
+    const gotCur = await c5.call<Record<string, unknown>, { revision: string; effectiveAt: string }>(
+      "get-household-mandate",
+      {},
+    );
+    assert.equal(gotCur.revision, "2");
+
+    type MandateEvalResult = {
+      mandateRevision: string;
+      overallStatus: string;
+      complete: boolean;
+      summary: { totalRules: number };
+      rules: Array<{ ruleId: string; status: string }>;
+    };
+    const evalRes = await c5.call<Record<string, unknown>, MandateEvalResult>("evaluate-mandate", {
+      asOf: "2026-06-15",
+      liquidCashOverrideUsd: usd("45000.00"),
+      netWorthOverrideUsd: usd("1000000.00"),
+    });
+    assert.equal(evalRes.mandateRevision, "2");
+    assert.equal(evalRes.complete, true);
+    assert.equal(evalRes.summary.totalRules, 5);
+    assert.deepEqual(
+      evalRes.rules.map((r) => r.ruleId),
+      [
+        "cash_reserve",
+        "monthly_invest_target",
+        "allocation_targets",
+        "max_single_stock",
+        "umbrella_coverage",
+      ],
+    );
+
+    // Invalid allocation bps sum fails closed with JSON Pointer.
+    await expectPlanFiError(
+      () =>
+        c5.call("save-household-mandate", {
+          effectiveAt: "2026-06-02",
+          expectedRevision: "2",
+          payload: {
+            cashReserveFloor: usd("30000.00"),
+            cashReserveTarget: usd("45000.00"),
+            monthlyInvestTarget: usd("2500.00"),
+            allocationTargets: [{ assetClass: "us_equity", targetBps: 9999, bandBps: 500 }],
+            maxSingleStockBps: 1000,
+            minUmbrellaCoverageRatioBps: 10000,
+            taxPriorityOrder: ["emergency_cash"],
+            alertMaterialityUsd: usd("500.00"),
+            familyPriorities: [],
+          },
+        }),
+      "invalid_input",
+      "/payload/allocationTargets",
+    );
+
+    const archMandate = await c5.call<Record<string, unknown>, { status: string; revision: string }>(
+      "archive-household-mandate",
+      { effectiveAt: "2026-06-30", expectedRevision: "2" },
+    );
+    assert.equal(archMandate.status, "tombstoned");
+    assert.equal(archMandate.revision, "3");
+    await expectPlanFiError(() => c5.call("get-household-mandate", {}), "not_found");
+
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });

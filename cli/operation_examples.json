@@ -2394,5 +2394,75 @@
       "currency": "USD",
       "amount": "5000.00"
     }
+  },
+  "save-household-mandate": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "cashReserveFloor": {
+        "currency": "USD",
+        "amount": "30000.00"
+      },
+      "cashReserveTarget": {
+        "currency": "USD",
+        "amount": "45000.00"
+      },
+      "monthlyInvestTarget": {
+        "currency": "USD",
+        "amount": "2500.00"
+      },
+      "allocationTargets": [
+        {
+          "assetClass": "bonds",
+          "targetBps": 2000,
+          "bandBps": 400
+        },
+        {
+          "assetClass": "intl_equity",
+          "targetBps": 2000,
+          "bandBps": 400
+        },
+        {
+          "assetClass": "us_equity",
+          "targetBps": 6000,
+          "bandBps": 500
+        }
+      ],
+      "maxSingleStockBps": 1000,
+      "minUmbrellaCoverageRatioBps": 10000,
+      "taxPriorityOrder": [
+        "emergency_cash",
+        "401k_match",
+        "hsa",
+        "roth_ira",
+        "401k_max",
+        "taxable_brokerage"
+      ],
+      "alertMaterialityUsd": {
+        "currency": "USD",
+        "amount": "500.00"
+      },
+      "familyPriorities": [
+        "Maintain 6-month liquid reserve",
+        "Fund tax-advantaged accounts before taxable brokerage"
+      ]
+    }
+  },
+  "get-household-mandate": {
+    "asOf": "2026-06-15"
+  },
+  "archive-household-mandate": {
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1"
+  },
+  "evaluate-mandate": {
+    "asOf": "2026-06-15",
+    "liquidCashOverrideUsd": {
+      "currency": "USD",
+      "amount": "45000.00"
+    },
+    "netWorthOverrideUsd": {
+      "currency": "USD",
+      "amount": "1000000.00"
+    }
   }
 }

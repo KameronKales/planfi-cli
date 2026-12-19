@@ -1090,6 +1090,122 @@ def main() -> None:
         assert arch_term["status"] == "tombstoned" and arch_term["revision"] == "2"
         assert [p["payload"]["id"] for p in c4.call("list-insurance-policies", {})] == ["term-emp", "umb-1"]
 
+        # C5 Mandate domain end-to-end integration (4 ops: save/get/archive-household-mandate + evaluate-mandate).
+        mandate_db = Path(work) / "c5_mandate.sqlite"
+        c5 = PlanFiClient(binary=binary, db=str(mandate_db))
+        mandate_catalog = c5.catalog(domain="mandate")
+        assert [(op["name"], op["householdAccess"]) for op in mandate_catalog] == [
+            ("archive-household-mandate", "write"),
+            ("evaluate-mandate", "read"),
+            ("get-household-mandate", "read"),
+            ("save-household-mandate", "write"),
+        ]
+        mandate_py = subprocess.run(
+            [str(binary), "ops", "python", "-domain", "mandate"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout
+        ast.parse(mandate_py)
+        for op_name in (
+            "save-household-mandate",
+            "get-household-mandate",
+            "archive-household-mandate",
+            "evaluate-mandate",
+        ):
+            assert f'"{op_name}"' in mandate_py, (op_name, mandate_py[:200])
+
+        saved_m1 = c5.call("save-household-mandate", {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+                "cashReserveFloor": usd("20000.00"),
+                "cashReserveTarget": usd("30000.00"),
+                "monthlyInvestTarget": usd("2000.00"),
+                "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 3000, "bandBps": 500},
+                ],
+                "maxSingleStockBps": 1500,
+                "minUmbrellaCoverageRatioBps": 10000,
+                "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa"],
+                "alertMaterialityUsd": usd("500.00"),
+                "familyPriorities": ["Maintain 6-month reserve"],
+            },
+        })
+        assert saved_m1["status"] == "active" and saved_m1["revision"] == "1"
+        assert saved_m1["payload"]["allocationTargets"][0]["assetClass"] == "bonds"
+
+        saved_m2 = c5.call("save-household-mandate", {
+            "effectiveAt": "2026-06-01",
+            "expectedRevision": "1",
+            "payload": {
+                "cashReserveFloor": usd("30000.00"),
+                "cashReserveTarget": usd("45000.00"),
+                "monthlyInvestTarget": usd("2500.00"),
+                "allocationTargets": [
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500},
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                ],
+                "maxSingleStockBps": 1000,
+                "minUmbrellaCoverageRatioBps": 15000,
+                "taxPriorityOrder": ["emergency_cash", "hsa", "401k_match", "401k_max"],
+                "alertMaterialityUsd": usd("500.00"),
+                "familyPriorities": [],
+            },
+        })
+        assert saved_m2["status"] == "active" and saved_m2["revision"] == "2"
+
+        assert c5.call("get-household-mandate", {"asOf": "2026-03-15"})["revision"] == "1"
+        assert c5.call("get-household-mandate", {})["revision"] == "2"
+
+        eval_res = c5.call("evaluate-mandate", {
+            "asOf": "2026-06-15",
+            "liquidCashOverrideUsd": usd("45000.00"),
+            "netWorthOverrideUsd": usd("1000000.00"),
+        })
+        assert eval_res["mandateRevision"] == "2"
+        assert eval_res["complete"] is True
+        assert eval_res["summary"]["totalRules"] == 5
+        assert [r["ruleId"] for r in eval_res["rules"]] == [
+            "cash_reserve",
+            "monthly_invest_target",
+            "allocation_targets",
+            "max_single_stock",
+            "umbrella_coverage",
+        ]
+
+        try:
+            c5.call("save-household-mandate", {
+                "effectiveAt": "2026-06-02",
+                "expectedRevision": "2",
+                "payload": {
+                    "cashReserveFloor": usd("30000.00"),
+                    "cashReserveTarget": usd("45000.00"),
+                    "monthlyInvestTarget": usd("2500.00"),
+                    "allocationTargets": [{"assetClass": "us_equity", "targetBps": 9999, "bandBps": 500}],
+                    "maxSingleStockBps": 1000,
+                    "minUmbrellaCoverageRatioBps": 10000,
+                    "taxPriorityOrder": ["emergency_cash"],
+                    "alertMaterialityUsd": usd("500.00"),
+                    "familyPriorities": [],
+                },
+            })
+            raise AssertionError("expected invalid_input for 9999 bps")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/payload/allocationTargets"
+
+        arch_m = c5.call("archive-household-mandate", {
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "2",
+        })
+        assert arch_m["status"] == "tombstoned" and arch_m["revision"] == "3"
+        try:
+            c5.call("get-household-mandate", {})
+            raise AssertionError("expected not_found after archive")
+        except PlanFiError as err:
+            assert err.code == "not_found"
+
         print("PASS Python SDK end-to-end integration")
 
 
