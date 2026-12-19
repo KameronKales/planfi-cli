@@ -1,0 +1,1757 @@
+{
+  "groups": [
+    {
+      "id": "governance-change-proposal-atomic",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 ChangeProposal dry-run diffPreview, atomic multi-op commit, provenance stamping, rollback atomicity, and rejection (v1)",
+      "scope": "Verify ops stage-change-proposal, preview-change-proposal, commit-change-proposal, reject-change-proposal, and audit-log (proposalId filter) across Worked Case F-1: deterministic RFC 6901 leaf diffs, atomic multi-op commit stamping proposalId/sourceDocId/actorEntityId onto resulting C0 envelopes, fail-closed validation on invalid 9999-bps beneficiaries, full rollback on stale expectedRevision with zero partial mutation, rejection preserving canonical records, and explicit separation of unsupported non-C0 mutations.",
+      "authority": [
+        "PlanFi capability #777 AC-1/AC-4 (Case F-1) and slice #905",
+        "docs/operations.md#governance",
+        "docs/storage.md#c6-staged-change-proposals-decision-ledger-and-exception-states-schema-v19"
+      ],
+      "assumptions": "Synthetic household with active HouseholdEntity alex, active DocumentRef doc-2026-review, and active HouseholdMandate rev 1 (cashReserveFloor $25,000.00, cashReserveTarget $40,000.00, alertMaterialityUsd $500.00). Proposal prop-2026-01 (sourceDocumentRefId doc-2026-review) proposes two operations: (0) save-household-mandate expectedRevision 1 updating cashReserveFloor to $30,000.00 and alertMaterialityUsd to $400.00, and (1) save-insurance-policy creating umbrella policy umb-1 ($2,000,000.00 coverage).",
+      "units": "Exact integer cents formatted as decimal USD strings, canonical string C0 revisions, integer basis points summing to 10000, and sorted ascending RFC 6901 JSON Pointers.",
+      "derivation": "F-1 dry-run: only alertMaterialityUsd.amount ($500.00 -> $400.00) and cashReserveFloor.amount ($25,000.00 -> $30,000.00) change on mandate rev 1, emitting sorted leaf pointers /alertMaterialityUsd/amount and /cashReserveFloor/amount; umb-1 is absent so op 1 action is create. Atomic commit advances mandate to rev 2, umb-1 to rev 1, and prop-2026-01 to rev 2 (status committed); audit-log filtered by proposalId prop-2026-01 yields exactly 2 canonical revisions (household-mandate rev 2 and insurance-policy umb-1 rev 1) both stamped with proposalId prop-2026-01, sourceDocId doc-2026-review, and actorEntityId alex. Stale expectedRevision or invalid 9999-bps beneficiaries fail closed with zero partial writes.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "doc-2026-review",
+              "kind": "statement",
+              "title": "2026 Annual Household Review",
+              "uri": "file:///demo/2026-annual-review.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-06-01T12:00:00Z",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "25000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "stage-change-proposal"],
+      "input": {
+        "id": "prop-2026-01",
+        "title": "Raise cash reserve floor and add $2M umbrella policy",
+        "summary": "Extracted from 2026 Annual Household Review.",
+        "sourceDocumentRefId": "doc-2026-review",
+        "proposedBy": "agent:annual-review",
+        "effectiveAt": "2026-06-15",
+        "operations": [
+          {
+            "op": "save-household-mandate",
+            "targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+            "expectedRevision": "1",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "400.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          },
+          {
+            "op": "save-insurance-policy",
+            "targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]},
+            "payload": {
+              "id": "umb-1",
+              "kind": "umbrella",
+              "carrier": "Pacific Mutual",
+              "policyNumber": "UMB-2026-001",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "2000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "480.00"},
+              "renewalDate": "2027-06-15"
+            }
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "f1-stage-dry-run-diff-preview",
+          "changes": {},
+          "expected": {
+            "/proposal/revision": "1",
+            "/proposal/status": "active",
+            "/proposal/payload/id": "prop-2026-01",
+            "/proposal/payload/status": "pending",
+            "/proposal/payload/sourceDocumentRefId": "doc-2026-review",
+            "/diffPreview/proposalId": "prop-2026-01",
+            "/diffPreview/valid": true,
+            "/diffPreview/operationCount": 2,
+            "/diffPreview/validationErrors": [],
+            "/diffPreview/operations/0/index": 0,
+            "/diffPreview/operations/0/op": "save-household-mandate",
+            "/diffPreview/operations/0/action": "update",
+            "/diffPreview/operations/0/currentRevision": "1",
+            "/diffPreview/operations/0/expectedRevision": "1",
+            "/diffPreview/operations/0/fieldChanges": [
+              {
+                "pointer": "/alertMaterialityUsd/amount",
+                "kind": "replace",
+                "before": "500.00",
+                "after": "400.00"
+              },
+              {
+                "pointer": "/cashReserveFloor/amount",
+                "kind": "replace",
+                "before": "25000.00",
+                "after": "30000.00"
+              }
+            ],
+            "/diffPreview/operations/1/index": 1,
+            "/diffPreview/operations/1/op": "save-insurance-policy",
+            "/diffPreview/operations/1/action": "create",
+            "/diffPreview/operations/1/targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]}
+          }
+        },
+        {
+          "id": "f1-commit-atomic-revisions",
+          "command": ["ops", "commit-change-proposal"],
+          "input": {
+            "id": "prop-2026-01",
+            "expectedRevision": "1",
+            "approvedBy": ["alex"],
+            "actorEntityId": "alex",
+            "effectiveAt": "2026-06-15"
+          },
+          "setup": [
+            {
+              "operation": "stage-change-proposal",
+              "input": {
+                "id": "prop-2026-01",
+                "title": "Raise cash reserve floor and add $2M umbrella policy",
+                "sourceDocumentRefId": "doc-2026-review",
+                "proposedBy": "agent:annual-review",
+                "effectiveAt": "2026-06-15",
+                "operations": [
+                  {
+                    "op": "save-household-mandate",
+                    "targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+                    "expectedRevision": "1",
+                    "payload": {
+                      "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+                      "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                      "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                      "allocationTargets": [
+                        {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                        {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                      ],
+                      "maxSingleStockBps": 1000,
+                      "minUmbrellaCoverageRatioBps": 10000,
+                      "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                      "alertMaterialityUsd": {"currency": "USD", "amount": "400.00"},
+                      "familyPriorities": ["Maintain liquid cash reserve floor"]
+                    }
+                  },
+                  {
+                    "op": "save-insurance-policy",
+                    "targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]},
+                    "payload": {
+                      "id": "umb-1",
+                      "kind": "umbrella",
+                      "carrier": "Pacific Mutual",
+                      "policyNumber": "UMB-2026-001",
+                      "employerSponsored": false,
+                      "insuredEntityId": "alex",
+                      "ownerEntityId": "alex",
+                      "coverageAmount": {"currency": "USD", "amount": "2000000.00"},
+                      "deductible": {"currency": "USD", "amount": "0.00"},
+                      "annualPremium": {"currency": "USD", "amount": "480.00"},
+                      "renewalDate": "2027-06-15"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/proposal/revision": "2",
+            "/proposal/payload/status": "committed",
+            "/proposal/payload/approvedBy": ["alex"],
+            "/committedRevisions/0/index": 0,
+            "/committedRevisions/0/op": "save-household-mandate",
+            "/committedRevisions/0/targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+            "/committedRevisions/0/revision": "2",
+            "/committedRevisions/0/status": "active",
+            "/committedRevisions/1/index": 1,
+            "/committedRevisions/1/op": "save-insurance-policy",
+            "/committedRevisions/1/targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]},
+            "/committedRevisions/1/revision": "1",
+            "/committedRevisions/1/status": "active"
+          }
+        },
+        {
+          "id": "f1-reject-invalid-9999-bps-beneficiaries",
+          "expect_error": true,
+          "changes": {
+            "/operations/1/payload": {
+              "id": "life-bad",
+              "kind": "term_life",
+              "carrier": "Pacific Mutual",
+              "policyNumber": "TERM-2026-BAD",
+              "employerSponsored": false,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "600.00"},
+              "renewalDate": "2027-06-15",
+              "termEndDate": "2040-06-15",
+              "beneficiaries": {
+                "primary": [{"entityRef": "entity:alex", "bps": 9999}]
+              }
+            },
+            "/operations/1/targetRef": {"domain": "insurance-policy", "keyParts": ["life-bad"]}
+          },
+          "expected": {
+            "/code": "invalid_input"
+          }
+        },
+        {
+          "id": "legacy-non-c0-proposal-mutation-unsupported",
+          "unsupported": "Staging ChangeProposal mutations against legacy non-C0 tables (such as Budget save-entry or save-lender-loan) or running embedded LLM document extraction inside Go is outside ChangeProposal v1 scope.",
+          "expected_behavior": "ChangeProposal v1 validates and atomically commits strictly the 16 pure C1-C5 C0 save-*/archive-* verbs and fails closed on any unsupported operation verb."
+        }
+      ]
+    },
+    {
+      "id": "governance-change-proposal-provenance-rollback",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 ChangeProposal commit provenance in 17-domain audit-log, stale-revision atomic rollback, and rejection (v1)",
+      "scope": "Verify that committing prop-2026-01 stamps proposalId, sourceDocId, and actorEntityId onto both canonical C0 revisions in 17-domain audit-log, that a stale expectedRevision during commit rolls back atomically leaving proposal pending at rev 1 and umb-1 absent, and that reject-change-proposal transitions the proposal to rejected with zero canonical mutations.",
+      "authority": [
+        "PlanFi capability #777 AC-1/AC-4 (Case F-1 provenance & rollback boundary) and slice #905",
+        "docs/operations.md#governance"
+      ],
+      "assumptions": "Same Case F-1 synthetic household (alex, doc-2026-review, HouseholdMandate rev 1 at $25,000.00/$500.00) with staged proposal prop-2026-01 updating mandate rev 1 and creating umbrella policy umb-1.",
+      "units": "Exact integer cents formatted as decimal USD strings, canonical string C0 revisions, and 17 sorted audit-log coveredDomains.",
+      "derivation": "After atomic commit of prop-2026-01, audit-log filtered by proposalId prop-2026-01 returns exactly 2 entries in canonical ascending domain order: household-mandate rev 2 and insurance-policy umb-1 rev 1, each stamped with proposalId prop-2026-01, sourceDocId doc-2026-review, and actorEntityId alex. If mandate advances out-of-band to rev 2 before commit, commit-change-proposal fails with revision_conflict, rolling back the entire transaction so prop-2026-01 stays pending at rev 1 and umb-1 is never created (not_found).",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "doc-2026-review",
+              "kind": "statement",
+              "title": "2026 Annual Household Review",
+              "uri": "file:///demo/2026-annual-review.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-06-01T12:00:00Z",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "25000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        },
+        {
+          "operation": "stage-change-proposal",
+          "input": {
+            "id": "prop-2026-01",
+            "title": "Raise cash reserve floor and add $2M umbrella policy",
+            "sourceDocumentRefId": "doc-2026-review",
+            "proposedBy": "agent:annual-review",
+            "effectiveAt": "2026-06-15",
+            "operations": [
+              {
+                "op": "save-household-mandate",
+                "targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+                "expectedRevision": "1",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 1000,
+                  "minUmbrellaCoverageRatioBps": 10000,
+                  "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "400.00"},
+                  "familyPriorities": ["Maintain liquid cash reserve floor"]
+                }
+              },
+              {
+                "op": "save-insurance-policy",
+                "targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]},
+                "payload": {
+                  "id": "umb-1",
+                  "kind": "umbrella",
+                  "carrier": "Pacific Mutual",
+                  "policyNumber": "UMB-2026-001",
+                  "employerSponsored": false,
+                  "insuredEntityId": "alex",
+                  "ownerEntityId": "alex",
+                  "coverageAmount": {"currency": "USD", "amount": "2000000.00"},
+                  "deductible": {"currency": "USD", "amount": "0.00"},
+                  "annualPremium": {"currency": "USD", "amount": "480.00"},
+                  "renewalDate": "2027-06-15"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "command": ["ops", "audit-log"],
+      "input": {
+        "proposalId": "prop-2026-01"
+      },
+      "cases": [
+        {
+          "id": "f1-commit-stamps-provenance-in-17-domain-audit-log",
+          "setup": [
+            {
+              "operation": "commit-change-proposal",
+              "input": {
+                "id": "prop-2026-01",
+                "expectedRevision": "1",
+                "approvedBy": ["alex"],
+                "actorEntityId": "alex",
+                "effectiveAt": "2026-06-15"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/coveredDomains": [
+              "advisor-contact",
+              "change-proposal",
+              "decision-record",
+              "document-ref",
+              "equity-grant",
+              "estate-instrument",
+              "exception-state",
+              "household-currency-record",
+              "household-entity",
+              "household-mandate",
+              "hsa-receipt",
+              "insurance-policy",
+              "other-asset",
+              "ownership-edge",
+              "quote",
+              "real-estate-property",
+              "scenario"
+            ],
+            "/entries/0/targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+            "/entries/0/revision": "2",
+            "/entries/0/status": "active",
+            "/entries/0/proposalId": "prop-2026-01",
+            "/entries/0/sourceDocId": "doc-2026-review",
+            "/entries/0/actorEntityId": "alex",
+            "/entries/1/targetRef": {"domain": "insurance-policy", "keyParts": ["umb-1"]},
+            "/entries/1/revision": "1",
+            "/entries/1/status": "active",
+            "/entries/1/proposalId": "prop-2026-01",
+            "/entries/1/sourceDocId": "doc-2026-review",
+            "/entries/1/actorEntityId": "alex"
+          },
+          "absent": [
+            "/entries/2",
+            "/nextCursor"
+          ]
+        },
+        {
+          "id": "f1-stale-expected-revision-rolls-back-atomically",
+          "command": ["ops", "get-change-proposal"],
+          "input": {"id": "prop-2026-01"},
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-06-10",
+                "expectedRevision": "1",
+                "actorEntityId": "alex",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "26000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 1000,
+                  "minUmbrellaCoverageRatioBps": 10000,
+                  "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Maintain liquid cash reserve floor"]
+                }
+              }
+            },
+            {
+              "operation": "commit-change-proposal",
+              "input": {
+                "id": "prop-2026-01",
+                "expectedRevision": "1",
+                "approvedBy": ["alex"],
+                "actorEntityId": "alex",
+                "effectiveAt": "2026-06-15"
+              },
+              "expect_error": {
+                "/code": "revision_conflict"
+              }
+            },
+            {
+              "operation": "get-insurance-policy",
+              "input": {
+                "id": "umb-1"
+              },
+              "expect_error": {
+                "/code": "not_found"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/revision": "1",
+            "/status": "active",
+            "/payload/id": "prop-2026-01",
+            "/payload/status": "pending"
+          }
+        },
+        {
+          "id": "f1-reject-proposal-leaves-canonical-mandate-untouched",
+          "command": ["ops", "get-household-mandate"],
+          "input": {},
+          "setup": [
+            {
+              "operation": "reject-change-proposal",
+              "input": {
+                "id": "prop-2026-01",
+                "expectedRevision": "1",
+                "rejectedBy": "alex",
+                "rejectionReason": "Deferring umbrella purchase until Q3 renewal",
+                "actorEntityId": "alex",
+                "effectiveAt": "2026-06-15"
+              }
+            },
+            {
+              "operation": "get-insurance-policy",
+              "input": {"id": "umb-1"},
+              "expect_error": {"/code": "not_found"}
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/revision": "1",
+            "/status": "active",
+            "/payload/cashReserveFloor": {"currency": "USD", "amount": "25000.00"},
+            "/payload/alertMaterialityUsd": {"currency": "USD", "amount": "500.00"}
+          }
+        }
+      ]
+    },
+    {
+      "id": "governance-execution-verification-bank-brokerage",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 VerifyDecisionExecution exact-cent bank_posting and brokerage_trade boundaries (v1)",
+      "scope": "Verify read-only ops verify-decision-execution across Worked Case F-2: bank_posting exact lower/upper tolerance bounds ($2,489.99 partial -> overdue on windowEnd+1; $2,490.00 and $2,510.00 verified; $2,510.01 variance_exceeded vs allowExceed verified; pre-window pending; aggregate sum mode), brokerage_trade aggregate verified vs variance_exceeded vs missing_investment_account insufficient_input, and separation of unsupported automated trade/transfer execution.",
+      "authority": [
+        "PlanFi capability #777 AC-3/AC-4 (Case F-2) and slice #905",
+        "docs/operations.md#governance"
+      ],
+      "assumptions": "Approved DecisionRecord dec-sweep-1 (windowStart 2026-06-15, windowEnd 2026-07-15, kind bank_posting, direction outflow, destination checking, expectedAmount $2,500.00, tolerance $10.00, matchMode single, allowExceed false). Tolerance bounds: L = $2,490.00, U = $2,510.00. Brokerage trade rule dec-trade-vti expects $5,000.00 ± $25.00 aggregate buy of VTI in taxable-1.",
+      "units": "Exact integer cents formatted as decimal USD strings, Balance known/unknown envelopes, and Gregorian YYYY-MM-DD civil dates over closed window [windowStart, min(windowEnd, asOf)].",
+      "derivation": "L = $2,500.00 - $10.00 = $2,490.00; U = $2,500.00 + $10.00 = $2,510.00. Outflow -$2,489.99 gives observed $2,489.99, variance -$10.01 -> partial on 2026-07-01 and overdue on 2026-07-16 (windowEnd+1). Outflows -$2,490.00 (variance -$10.00) and -$2,510.00 (variance +$10.00) are verified. Outflow -$2,510.01 gives variance +$10.01 -> variance_exceeded when allowExceed=false, flipping to verified when allowExceed=true. Aggregate mode sums -$1,250.00 + -$1,250.00 = $2,500.00 (variance $0.00 -> verified). Brokerage trades of $2,500.00 + $2,500.00 verify $5,000.00 ± $25.00, while $5,025.01 triggers variance_exceeded (+$25.01) and a nonexistent account triggers insufficient_input (missing_investment_account).",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-decision-record",
+          "input": {
+            "effectiveAt": "2026-06-15",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "dec-sweep-1",
+              "title": "June surplus sweep from checking",
+              "status": "approved",
+              "category": "investing",
+              "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "summary": "Transfer $2,500.00 surplus from checking to brokerage.",
+              "rationale": "Maintain cash reserve floor while investing monthly surplus.",
+              "alternatives": [],
+              "approvedBy": ["alex"],
+              "decidedAt": "2026-06-15",
+              "verificationRule": {
+                "kind": "bank_posting",
+                "windowStart": "2026-06-15",
+                "windowEnd": "2026-07-15",
+                "expectedAmount": {"currency": "USD", "amount": "2500.00"},
+                "tolerance": {"currency": "USD", "amount": "10.00"},
+                "matchMode": "single",
+                "allowExceed": false,
+                "direction": "outflow",
+                "destination": "checking"
+              }
+            }
+          }
+        }
+      ],
+      "command": ["ops", "verify-decision-execution"],
+      "input": {
+        "asOf": "2026-07-01",
+        "decisionId": "dec-sweep-1"
+      },
+      "cases": [
+        {
+          "id": "f2-before-window-pending",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2500.00"}
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-14"
+          },
+          "expected": {
+            "/asOf": "2026-06-14",
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 0, "pending": 1, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/decisionId": "dec-sweep-1",
+            "/items/0/status": "pending",
+            "/items/0/expectedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "-2500.00"}},
+            "/items/0/evidence": []
+          }
+        },
+        {
+          "id": "f2a-under-lower-bound-2489-99-partial",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2489.99"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 1, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "partial",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2489.99"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "-10.01"}}
+          }
+        },
+        {
+          "id": "f2a-after-window-end-2026-07-16-overdue",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2489.99"}
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-07-16"
+          },
+          "expected": {
+            "/asOf": "2026-07-16",
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 1, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "overdue",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2489.99"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "-10.01"}}
+          }
+        },
+        {
+          "id": "f2b-exact-lower-bound-2490-00-verified",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2490.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "verified",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2490.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "-10.00"}}
+          }
+        },
+        {
+          "id": "f2c-exact-upper-bound-2510-00-verified",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2510.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "verified",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2510.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "10.00"}}
+          }
+        },
+        {
+          "id": "f2d-over-upper-bound-2510-01-variance-exceeded",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2510.01"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 1, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "variance_exceeded",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2510.01"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "10.01"}}
+          }
+        },
+        {
+          "id": "f2d-allow-exceed-true-2510-01-verified",
+          "setup": [
+            {
+              "operation": "save-decision-record",
+              "input": {
+                "effectiveAt": "2026-06-16",
+                "expectedRevision": "1",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "dec-sweep-1",
+                  "title": "June surplus sweep from checking",
+                  "status": "approved",
+                  "category": "investing",
+                  "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "summary": "Transfer at least $2,500.00 surplus from checking.",
+                  "rationale": "Allow exceeding target sweep amount.",
+                  "alternatives": [],
+                  "approvedBy": ["alex"],
+                  "decidedAt": "2026-06-15",
+                  "verificationRule": {
+                    "kind": "bank_posting",
+                    "windowStart": "2026-06-15",
+                    "windowEnd": "2026-07-15",
+                    "expectedAmount": {"currency": "USD", "amount": "2500.00"},
+                    "tolerance": {"currency": "USD", "amount": "10.00"},
+                    "matchMode": "single",
+                    "allowExceed": true,
+                    "direction": "outflow",
+                    "destination": "checking"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep",
+                "amount": {"currency": "USD", "amount": "-2510.01"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "verified",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2510.01"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "10.01"}}
+          }
+        },
+        {
+          "id": "f2-aggregate-two-postings-verified",
+          "setup": [
+            {
+              "operation": "save-decision-record",
+              "input": {
+                "effectiveAt": "2026-06-16",
+                "expectedRevision": "1",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "dec-sweep-1",
+                  "title": "June split surplus sweep from checking",
+                  "status": "approved",
+                  "category": "investing",
+                  "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "summary": "Transfer $2,500.00 total across two checking outflows.",
+                  "rationale": "Match aggregate monthly sweep total.",
+                  "alternatives": [],
+                  "approvedBy": ["alex"],
+                  "decidedAt": "2026-06-15",
+                  "verificationRule": {
+                    "kind": "bank_posting",
+                    "windowStart": "2026-06-15",
+                    "windowEnd": "2026-07-15",
+                    "expectedAmount": {"currency": "USD", "amount": "2500.00"},
+                    "tolerance": {"currency": "USD", "amount": "10.00"},
+                    "matchMode": "aggregate",
+                    "allowExceed": false,
+                    "direction": "outflow",
+                    "destination": "checking"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep-1",
+                "destination": "checking",
+                "date": "2026-06-20",
+                "payee": "Vanguard Sweep 1",
+                "amount": {"currency": "USD", "amount": "-1250.00"}
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "p-sweep-2",
+                "destination": "checking",
+                "date": "2026-06-25",
+                "payee": "Vanguard Sweep 2",
+                "amount": {"currency": "USD", "amount": "-1250.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "verified",
+            "/items/0/matchMode": "aggregate",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "2500.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/items/0/evidence/0/amount": {"currency": "USD", "amount": "1250.00"},
+            "/items/0/evidence/1/amount": {"currency": "USD", "amount": "1250.00"}
+          }
+        },
+        {
+          "id": "f2-brokerage-trade-aggregate-verified",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-1",
+                  "name": "Core Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-01",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+                  "holdings": [
+                    {
+                      "name": "Settlement Cash",
+                      "symbol": "VMFXX",
+                      "assetClass": "cash",
+                      "value": {"currency": "USD", "amount": "10000.00"},
+                      "costBasis": {"currency": "USD", "amount": "10000.00"}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "taxable-1",
+                "revision": "1",
+                "trade": {
+                  "id": "tr-vti-1",
+                  "date": "2026-06-20",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 25,
+                  "price": {"currency": "USD", "amount": "100.00"},
+                  "commission": {"currency": "USD", "amount": "0.00"}
+                }
+              }
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "taxable-1",
+                "revision": "2",
+                "trade": {
+                  "id": "tr-vti-2",
+                  "date": "2026-06-24",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 25,
+                  "price": {"currency": "USD", "amount": "100.00"},
+                  "commission": {"currency": "USD", "amount": "0.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-decision-record",
+              "input": {
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "dec-trade-vti",
+                  "title": "Buy $5,000 VTI in taxable-1",
+                  "status": "approved",
+                  "category": "rebalancing",
+                  "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "summary": "Deploy $5,000.00 into VTI.",
+                  "rationale": "Rebalance toward target US equity weight.",
+                  "alternatives": [],
+                  "approvedBy": ["alex"],
+                  "decidedAt": "2026-06-15",
+                  "verificationRule": {
+                    "kind": "brokerage_trade",
+                    "windowStart": "2026-06-15",
+                    "windowEnd": "2026-07-15",
+                    "expectedAmount": {"currency": "USD", "amount": "5000.00"},
+                    "tolerance": {"currency": "USD", "amount": "25.00"},
+                    "matchMode": "aggregate",
+                    "allowExceed": false,
+                    "accountId": "taxable-1",
+                    "side": "buy",
+                    "symbol": "VTI"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/decisionId": "dec-trade-vti"
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/decisionId": "dec-trade-vti",
+            "/items/0/ruleKind": "brokerage_trade",
+            "/items/0/status": "verified",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "5000.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "f2-brokerage-trade-variance-exceeded",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "taxable-1",
+                  "name": "Core Taxable Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-01",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+                  "holdings": [
+                    {
+                      "name": "Settlement Cash",
+                      "symbol": "VMFXX",
+                      "assetClass": "cash",
+                      "value": {"currency": "USD", "amount": "10000.00"},
+                      "costBasis": {"currency": "USD", "amount": "10000.00"}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "taxable-1",
+                "revision": "1",
+                "trade": {
+                  "id": "tr-vti-over",
+                  "date": "2026-06-20",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 1,
+                  "price": {"currency": "USD", "amount": "5025.01"},
+                  "commission": {"currency": "USD", "amount": "0.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-decision-record",
+              "input": {
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "dec-trade-vti",
+                  "title": "Buy $5,000 VTI in taxable-1",
+                  "status": "approved",
+                  "category": "rebalancing",
+                  "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "summary": "Deploy $5,000.00 into VTI.",
+                  "rationale": "Rebalance toward target US equity weight.",
+                  "alternatives": [],
+                  "approvedBy": ["alex"],
+                  "decidedAt": "2026-06-15",
+                  "verificationRule": {
+                    "kind": "brokerage_trade",
+                    "windowStart": "2026-06-15",
+                    "windowEnd": "2026-07-15",
+                    "expectedAmount": {"currency": "USD", "amount": "5000.00"},
+                    "tolerance": {"currency": "USD", "amount": "25.00"},
+                    "matchMode": "single",
+                    "allowExceed": false,
+                    "accountId": "taxable-1",
+                    "side": "buy",
+                    "symbol": "VTI"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/decisionId": "dec-trade-vti"
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 1, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "variance_exceeded",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "5025.01"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "25.01"}}
+          }
+        },
+        {
+          "id": "f2-brokerage-trade-missing-account-insufficient-input",
+          "missing_input": "Target brokerage account missing-acct is absent from household storage; verify-decision-execution must report insufficient_input with missing_investment_account and unknown observedAmount rather than fabricating $0.00.",
+          "setup": [
+            {
+              "operation": "save-decision-record",
+              "input": {
+                "effectiveAt": "2026-06-15",
+                "actorEntityId": "alex",
+                "payload": {
+                  "id": "dec-trade-missing",
+                  "title": "Buy $5,000 VTI in missing-acct",
+                  "status": "approved",
+                  "category": "rebalancing",
+                  "snapshotDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "summary": "Deploy $5,000.00 into VTI.",
+                  "rationale": "Test missing account honesty.",
+                  "alternatives": [],
+                  "approvedBy": ["alex"],
+                  "decidedAt": "2026-06-15",
+                  "verificationRule": {
+                    "kind": "brokerage_trade",
+                    "windowStart": "2026-06-15",
+                    "windowEnd": "2026-07-15",
+                    "expectedAmount": {"currency": "USD", "amount": "5000.00"},
+                    "tolerance": {"currency": "USD", "amount": "25.00"},
+                    "matchMode": "single",
+                    "allowExceed": false,
+                    "accountId": "missing-acct",
+                    "side": "buy",
+                    "symbol": "VTI"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/decisionId": "dec-trade-missing"
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 1, "notApplicable": 0},
+            "/items/0/status": "insufficient_input",
+            "/items/0/diagnosticCode": "missing_investment_account",
+            "/items/0/observedAmount/status": "unknown",
+            "/items/0/variance/status": "unknown"
+          }
+        },
+        {
+          "id": "automated-decision-execution-unsupported",
+          "unsupported": "Automated bank sweep execution, brokerage order submission, or mutating DecisionRecord status automatically during read-only verify-decision-execution is outside PlanFi's local-first verification scope.",
+          "expected_behavior": "verify-decision-execution runs strictly inside a read-only snapshot without mutating storage; callers explicitly transition DecisionRecord status to verified via save-decision-record."
+        }
+      ]
+    },
+    {
+      "id": "governance-execution-verification-paycheck",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 VerifyDecisionExecution paycheck_actuals incomplete-evidence honesty and exact-cent verification (v1)",
+      "scope": "Verify ops verify-decision-execution across Worked Case F-3: missing paycheckObservations reports insufficient_input with diagnosticCode missing_paycheck_observation and unknown observedAmount/variance (never false overdue even after windowEnd), exact $950.00 observation verifies with $0.00 variance, and $949.99 flips to partial (-$0.01).",
+      "authority": [
+        "PlanFi capability #777 AC-3/AC-4 (Case F-3) and slice #905",
+        "docs/operations.md#governance"
+      ],
+      "assumptions": "Approved DecisionRecord dec-401k-pace (kind paycheck_actuals, earnerId alex, metric k401_employee_per_paycheck, expectedAmount $950.00, tolerance $0.00, windowStart 2026-07-01, windowEnd 2026-07-31).",
+      "units": "Exact integer cents formatted as decimal USD strings and Balance known/unknown envelopes.",
+      "derivation": "F-3(a): With zero matching paycheckObservations, verify-decision-execution returns insufficient_input, unknown observedAmount and variance, and diagnosticCode missing_paycheck_observation on both 2026-07-15 and 2026-08-01 (after windowEnd, never false overdue). F-3(b): Observation $950.00 on 2026-07-10 yields verified with observedAmount $950.00 and variance $0.00. Adjacent flip: $949.99 on 2026-07-10 yields partial with variance -$0.01.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-decision-record",
+          "input": {
+            "effectiveAt": "2026-07-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "id": "dec-401k-pace",
+              "title": "Raise 401(k) employee deferral to $950/paycheck",
+              "status": "approved",
+              "category": "retirement",
+              "snapshotDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "summary": "Update payroll deferral to $950.00 per paycheck starting July.",
+              "rationale": "Capture full §402(g) limit smoothly without losing employer match.",
+              "alternatives": [],
+              "approvedBy": ["alex"],
+              "decidedAt": "2026-07-01",
+              "verificationRule": {
+                "kind": "paycheck_actuals",
+                "windowStart": "2026-07-01",
+                "windowEnd": "2026-07-31",
+                "expectedAmount": {"currency": "USD", "amount": "950.00"},
+                "tolerance": {"currency": "USD", "amount": "0.00"},
+                "matchMode": "single",
+                "allowExceed": false,
+                "earnerId": "alex",
+                "metric": "k401_employee_per_paycheck"
+              }
+            }
+          }
+        }
+      ],
+      "command": ["ops", "verify-decision-execution"],
+      "input": {
+        "asOf": "2026-07-15",
+        "decisionId": "dec-401k-pace",
+        "paycheckObservations": []
+      },
+      "cases": [
+        {
+          "id": "f3a-missing-paycheck-observation-insufficient-input",
+          "missing_input": "No paycheckObservations supplied for dec-401k-pace; verify-decision-execution must return insufficient_input with unknown observedAmount and diagnosticCode missing_paycheck_observation rather than fabricating $0.00 or verified.",
+          "omit": ["/paycheckObservations"],
+          "changes": {},
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 1, "notApplicable": 0},
+            "/items/0/decisionId": "dec-401k-pace",
+            "/items/0/status": "insufficient_input",
+            "/items/0/diagnosticCode": "missing_paycheck_observation",
+            "/items/0/observedAmount/status": "unknown",
+            "/items/0/variance/status": "unknown"
+          }
+        },
+        {
+          "id": "f3a-after-window-end-still-insufficient-input-never-false-overdue",
+          "missing_input": "After windowEnd (2026-08-01) with no paycheckObservations supplied, verify-decision-execution must still report insufficient_input rather than false overdue.",
+          "omit": ["/paycheckObservations"],
+          "changes": {
+            "/asOf": "2026-08-01"
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 1, "notApplicable": 0},
+            "/items/0/status": "insufficient_input",
+            "/items/0/diagnosticCode": "missing_paycheck_observation",
+            "/items/0/observedAmount/status": "unknown"
+          }
+        },
+        {
+          "id": "f3b-exact-950-00-observation-verified",
+          "changes": {
+            "/paycheckObservations": [
+              {
+                "earnerId": "alex",
+                "observedDate": "2026-07-10",
+                "metric": "k401_employee_per_paycheck",
+                "amount": {"currency": "USD", "amount": "950.00"}
+              }
+            ]
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 1, "partial": 0, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "verified",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "f3-one-cent-short-949-99-partial",
+          "changes": {
+            "/paycheckObservations": [
+              {
+                "earnerId": "alex",
+                "observedDate": "2026-07-10",
+                "metric": "k401_employee_per_paycheck",
+                "amount": {"currency": "USD", "amount": "949.99"}
+              }
+            ]
+          },
+          "expected": {
+            "/summary": {"total": 1, "verified": 0, "partial": 1, "varianceExceeded": 0, "pending": 0, "overdue": 0, "insufficientInput": 0, "notApplicable": 0},
+            "/items/0/status": "partial",
+            "/items/0/observedAmount": {"status": "known", "value": {"currency": "USD", "amount": "949.99"}},
+            "/items/0/variance": {"status": "known", "value": {"currency": "USD", "amount": "-0.01"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "governance-opportunity-brief-quiet-mode",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 OpportunityBrief quietMode snooze boundary, materiality boundary, and cash-overdraft non-suppression (v1)",
+      "scope": "Verify ops household-opportunity-brief across Worked Case F-4: omitting quietMode emits all 4 items byte-identically to C5 with quietSummary omitted; quietMode:true on 2026-06-30 suppresses below-materiality $499.99 utility bill variance and snoozed umbrella gap while emitting exact $500.00 insurance bill variance and NEVER suppressing -$120.00 cash overdraft; on 2026-07-01 (asOf == snoozedUntil) the snoozed umbrella gap wakes up and re-surfaces while preserving all 12 canonical sections.",
+      "authority": [
+        "PlanFi capability #777 AC-3/AC-4 (Case F-4) and slice #905",
+        "docs/operations.md#governance",
+        "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp"
+      ],
+      "assumptions": "Active HouseholdMandate with alertMaterialityUsd $500.00 and cashReserveFloor $0.00; opening cash $2,199.99 on 2026-06-01; scheduled bills utility $100.00 (06-10), insurance $100.00 (06-12), rent $920.00 (06-20); imported checking postings -$599.99 utility (+$499.99 variance), -$600.00 insurance (+$500.00 variance), -$920.00 rent (cash drops to -$120.00 overdraft on 2026-06-20); householdRisk.netWorthOverrideUsd $1,000,000.00 with zero umbrella coverage ($1,000,000.00 gap); ExceptionState snoozing household_risk:umbrella_liability_gap until 2026-07-01.",
+      "units": "Exact integer cents formatted as decimal USD strings and half-open snooze interval asOf < snoozedUntil (re-surfaces on asOf == snoozedUntil).",
+      "derivation": "Default brief emits 4 items: cash_calendar:breach:2026-06-20 (lowestCash -$120.00, peakGap $120.00 < $500.00 but overdraft safety prevents materiality suppression), bill_variance:changed:insurance:2026-06-12 ($500.00 >= $500.00, material), bill_variance:changed:utility:2026-06-10 ($499.99 < $500.00, belowMateriality), household_risk:umbrella_liability_gap ($1,000,000.00 gap, snoozed until 2026-07-01). On 2026-06-30 with quietMode=true and includeSuppressed=true: remainingCount=2 (cash overdraft + insurance), suppressedCount=2 (1 exception_snoozed + 1 below_materiality). On 2026-07-01 (asOf >= snoozedUntil): umbrella gap wakes up so remainingCount=3, suppressedCount=1 (0 snooze + 1 materiality).",
+      "setup": [
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "0.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "20000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1500,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": []
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {"currency": "USD", "amount": "2199.99"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "utility",
+              "name": "Utility Bill",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-10",
+              "amount": {"currency": "USD", "amount": "100.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "insurance",
+              "name": "Insurance Bill",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-12",
+              "amount": {"currency": "USD", "amount": "100.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent",
+              "name": "Rent Payment",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-20",
+              "amount": {"currency": "USD", "amount": "920.00"}
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "synthetic-bank",
+            "accountId": "checking",
+            "destination": "checking",
+            "statement": "Date,Payee,Ref,Amount\n2026-06-10,Utility Bill,u-1,-599.99\n2026-06-12,Insurance Bill,i-1,-600.00\n2026-06-20,Rent Payment,r-1,-920.00\n",
+            "csvMapping": {
+              "dateColumn": "Date",
+              "dateFormat": "YYYY-MM-DD",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref",
+              "currency": "USD"
+            }
+          }
+        },
+        {
+          "operation": "save-exception-state",
+          "input": {
+            "effectiveAt": "2026-06-15",
+            "payload": {
+              "fingerprint": "household_risk:umbrella_liability_gap",
+              "status": "snoozed",
+              "snoozedUntil": "2026-07-01",
+              "note": "Waiting for broker umbrella quote"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-opportunity-brief"],
+      "input": {
+        "asOf": "2026-06-30",
+        "quietMode": true,
+        "includeSuppressed": true,
+        "householdRisk": {
+          "netWorthOverrideUsd": {"currency": "USD", "amount": "1000000.00"}
+        }
+      },
+      "cases": [
+        {
+          "id": "f4-default-quiet-mode-omitted-emits-all-4-items",
+          "omit": ["/quietMode", "/includeSuppressed"],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/sections/11/section": "household_risk",
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/1/id": "bill_variance:changed:insurance:2026-06-12",
+            "/opportunities/2/id": "bill_variance:changed:utility:2026-06-10",
+            "/opportunities/3/id": "household_risk:umbrella_liability_gap"
+          },
+          "absent": [
+            "/quietSummary",
+            "/suppressedOpportunities",
+            "/opportunities/4",
+            "/sections/12"
+          ]
+        },
+        {
+          "id": "f4-quiet-mode-2026-06-30-snooze-materiality-overdraft-safety",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/sections/11/section": "household_risk",
+            "/sections/11/opportunityCount": 0,
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/1/id": "bill_variance:changed:insurance:2026-06-12",
+            "/quietSummary": {
+              "enabled": true,
+              "totalBeforeFiltering": 4,
+              "remainingCount": 2,
+              "suppressedCount": 2,
+              "suppressedBySnooze": 1,
+              "suppressedByAcknowledge": 0,
+              "suppressedByResolve": 0,
+              "suppressedByMateriality": 1,
+              "materialityThresholdUsd": {"currency": "USD", "amount": "500.00"}
+            },
+            "/suppressedOpportunities/0/item/id": "bill_variance:changed:utility:2026-06-10",
+            "/suppressedOpportunities/0/reason": "below_materiality",
+            "/suppressedOpportunities/1/item/id": "household_risk:umbrella_liability_gap",
+            "/suppressedOpportunities/1/reason": "exception_snoozed",
+            "/suppressedOpportunities/1/snoozedUntil": "2026-07-01"
+          },
+          "absent": [
+            "/opportunities/2",
+            "/suppressedOpportunities/2"
+          ]
+        },
+        {
+          "id": "f4-quiet-mode-2026-07-01-snooze-wakeup",
+          "changes": {
+            "/asOf": "2026-07-01"
+          },
+          "expected": {
+            "/asOf": "2026-07-01",
+            "/sections/11/section": "household_risk",
+            "/sections/11/opportunityCount": 1,
+            "/opportunities/0/id": "cash_calendar:breach:2026-07-01",
+            "/opportunities/1/id": "household_risk:umbrella_liability_gap",
+            "/quietSummary": {
+              "enabled": true,
+              "totalBeforeFiltering": 2,
+              "remainingCount": 2,
+              "suppressedCount": 0,
+              "suppressedBySnooze": 0,
+              "suppressedByAcknowledge": 0,
+              "suppressedByResolve": 0,
+              "suppressedByMateriality": 0,
+              "materialityThresholdUsd": {"currency": "USD", "amount": "500.00"}
+            }
+          },
+          "absent": [
+            "/opportunities/2",
+            "/suppressedOpportunities"
+          ]
+        },
+        {
+          "id": "f4-quiet-mode-same-month-2026-06-30-snooze-wakeup-remaining-3",
+          "setup": [
+            {
+              "operation": "save-exception-state",
+              "input": {
+                "effectiveAt": "2026-06-16",
+                "expectedRevision": "1",
+                "payload": {
+                  "fingerprint": "household_risk:umbrella_liability_gap",
+                  "status": "snoozed",
+                  "snoozedUntil": "2026-06-30",
+                  "note": "Recheck end of June"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-30",
+            "/sections/11/section": "household_risk",
+            "/sections/11/opportunityCount": 1,
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/1/id": "bill_variance:changed:insurance:2026-06-12",
+            "/opportunities/2/id": "household_risk:umbrella_liability_gap",
+            "/quietSummary": {
+              "enabled": true,
+              "totalBeforeFiltering": 4,
+              "remainingCount": 3,
+              "suppressedCount": 1,
+              "suppressedBySnooze": 0,
+              "suppressedByAcknowledge": 0,
+              "suppressedByResolve": 0,
+              "suppressedByMateriality": 1,
+              "materialityThresholdUsd": {"currency": "USD", "amount": "500.00"}
+            },
+            "/suppressedOpportunities/0/item/id": "bill_variance:changed:utility:2026-06-10",
+            "/suppressedOpportunities/0/reason": "below_materiality"
+          },
+          "absent": [
+            "/opportunities/3",
+            "/suppressedOpportunities/1"
+          ]
+        },
+        {
+          "id": "background-notification-daemon-unsupported",
+          "unsupported": "Background email, SMS, or push notification daemons for snooze expiration wake-ups are outside PlanFi's offline local-first CLI scope.",
+          "expected_behavior": "Callers invoke household-opportunity-brief with quietMode:true and asOf on demand; expired snoozes re-surface deterministically once asOf >= snoozedUntil."
+        }
+      ]
+    },
+    {
+      "id": "governance-mcp-staging-fence",
+      "kind": "household_policy",
+      "edition": "PlanFi C6 2-layer MCP safe proposal-staging fence vs --allow-writes commit (v1)",
+      "scope": "Verify Case F-5 over live stdio planfi mcp JSON-RPC 2.0 sessions: default read-only planfi mcp (without --allow-writes) permits strictly stage-change-proposal through Layer 1 MCP policy and Layer 2 ProposalStagingStore while blocking commit-change-proposal and canonical writes with write_not_permitted and leaving HouseholdMandate rev 1 untouched; starting planfi mcp --allow-writes permits commit-change-proposal and advances HouseholdMandate to rev 2.",
+      "authority": [
+        "PlanFi capability #777 AC-4 (Case F-5) and slice #905",
+        "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp",
+        "docs/storage.md#c6-staged-change-proposals-decision-ledger-and-exception-states-schema-v19"
+      ],
+      "assumptions": "Existing SQLite household DB seeded with active HouseholdEntity alex, active DocumentRef doc-2026-review, and active HouseholdMandate rev 1 ($25,000.00 cashReserveFloor, $500.00 alertMaterialityUsd). MCP session invokes initialize, planfi_ops_schema, and planfi_run_op over stdio JSON-RPC 2.0.",
+      "units": "JSON-RPC 2.0 responses with decoded MCP tool payload envelopes, exact integer-cent USD strings, and canonical string C0 revisions.",
+      "derivation": "In default read-only planfi mcp (no --allow-writes): planfi_ops_schema reports permitted:true for stage-change-proposal (with householdAccess:write preserved) and permitted:false for commit-change-proposal; planfi_run_op stage-change-proposal succeeds (rev 1, diffPreview.valid:true) via ProposalStagingStore; commit-change-proposal and save-household-mandate fail closed with code write_not_permitted; get-household-mandate stays rev 1 at $25,000.00. In planfi mcp --allow-writes: commit-change-proposal succeeds atomically (prop rev 2 committed) and get-household-mandate advances to rev 2 at $30,000.00.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "doc-2026-review",
+              "kind": "statement",
+              "title": "2026 Annual Household Review",
+              "uri": "file:///demo/2026-annual-review.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2026-06-01",
+              "verifiedAt": "2026-06-01T12:00:00Z",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "actorEntityId": "alex",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "25000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+              ],
+              "maxSingleStockBps": 1000,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        }
+      ],
+      "command": ["mcp"],
+      "input": [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "planfi_ops_schema", "arguments": {"operation": "stage-change-proposal"}}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "planfi_ops_schema", "arguments": {"operation": "commit-change-proposal"}}},
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "stage-change-proposal",
+              "request": {
+                "id": "prop-mcp-f5",
+                "title": "Stage mandate cash floor increase via read-only MCP",
+                "sourceDocumentRefId": "doc-2026-review",
+                "proposedBy": "agent:mcp-readonly",
+                "effectiveAt": "2026-06-15",
+                "operations": [
+                  {
+                    "op": "save-household-mandate",
+                    "targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+                    "expectedRevision": "1",
+                    "payload": {
+                      "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+                      "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                      "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                      "allocationTargets": [
+                        {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                        {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                      ],
+                      "maxSingleStockBps": 1000,
+                      "minUmbrellaCoverageRatioBps": 10000,
+                      "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                      "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                      "familyPriorities": ["Maintain liquid cash reserve floor"]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "commit-change-proposal",
+              "request": {
+                "id": "prop-mcp-f5",
+                "expectedRevision": "1",
+                "approvedBy": ["alex"],
+                "actorEntityId": "alex",
+                "effectiveAt": "2026-06-15"
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "save-household-mandate",
+              "request": {
+                "effectiveAt": "2026-06-15",
+                "expectedRevision": "1",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                  ],
+                  "maxSingleStockBps": 1000,
+                  "minUmbrellaCoverageRatioBps": 10000,
+                  "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Maintain liquid cash reserve floor"]
+                }
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "get-household-mandate",
+              "request": {}
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "f5-readonly-mcp-stages-proposal-blocks-commit-and-canonical-writes",
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/name": "stage-change-proposal",
+            "/1/result/decoded/householdAccess": "write",
+            "/1/result/decoded/permitted": true,
+            "/2/result/decoded/name": "commit-change-proposal",
+            "/2/result/decoded/householdAccess": "write",
+            "/2/result/decoded/permitted": false,
+            "/3/result/decoded/operation": "stage-change-proposal",
+            "/3/result/decoded/result/proposal/revision": "1",
+            "/3/result/decoded/result/proposal/payload/status": "pending",
+            "/3/result/decoded/result/diffPreview/valid": true,
+            "/3/result/decoded/result/diffPreview/operations/0/action": "update",
+            "/4/result/isError": true,
+            "/4/result/decoded/code": "write_not_permitted",
+            "/4/result/decoded/operation": "commit-change-proposal",
+            "/5/result/isError": true,
+            "/5/result/decoded/code": "write_not_permitted",
+            "/5/result/decoded/operation": "save-household-mandate",
+            "/6/result/decoded/operation": "get-household-mandate",
+            "/6/result/decoded/result/revision": "1",
+            "/6/result/decoded/result/payload/cashReserveFloor": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "id": "f5-allow-writes-mcp-commits-staged-proposal",
+          "command": ["mcp", "--allow-writes"],
+          "input": [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "commit-change-proposal",
+                  "request": {
+                    "id": "prop-mcp-f5",
+                    "expectedRevision": "1",
+                    "approvedBy": ["alex"],
+                    "actorEntityId": "alex",
+                    "effectiveAt": "2026-06-15"
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "get-household-mandate",
+                  "request": {}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "audit-log",
+                  "request": {"proposalId": "prop-mcp-f5"}
+                }
+              }
+            }
+          ],
+          "setup": [
+            {
+              "command": ["mcp"],
+              "input": [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {
+                  "jsonrpc": "2.0",
+                  "id": 2,
+                  "method": "tools/call",
+                  "params": {
+                    "name": "planfi_run_op",
+                    "arguments": {
+                      "operation": "stage-change-proposal",
+                      "request": {
+                        "id": "prop-mcp-f5",
+                        "title": "Stage mandate cash floor increase via read-only MCP",
+                        "sourceDocumentRefId": "doc-2026-review",
+                        "proposedBy": "agent:mcp-readonly",
+                        "effectiveAt": "2026-06-15",
+                        "operations": [
+                          {
+                            "op": "save-household-mandate",
+                            "targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+                            "expectedRevision": "1",
+                            "payload": {
+                              "cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+                              "cashReserveTarget": {"currency": "USD", "amount": "40000.00"},
+                              "monthlyInvestTarget": {"currency": "USD", "amount": "2500.00"},
+                              "allocationTargets": [
+                                {"assetClass": "us_equity", "targetBps": 7000, "bandBps": 500},
+                                {"assetClass": "bonds", "targetBps": 3000, "bandBps": 300}
+                              ],
+                              "maxSingleStockBps": 1000,
+                              "minUmbrellaCoverageRatioBps": 10000,
+                              "taxPriorityOrder": ["emergency_cash", "401k_match", "hsa", "taxable_brokerage"],
+                              "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                              "familyPriorities": ["Maintain liquid cash reserve floor"]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/operation": "commit-change-proposal",
+            "/1/result/decoded/result/proposal/revision": "2",
+            "/1/result/decoded/result/proposal/payload/status": "committed",
+            "/1/result/decoded/result/committedRevisions/0/revision": "2",
+            "/2/result/decoded/operation": "get-household-mandate",
+            "/2/result/decoded/result/revision": "2",
+            "/2/result/decoded/result/payload/cashReserveFloor": {"currency": "USD", "amount": "30000.00"},
+            "/3/result/decoded/operation": "audit-log",
+            "/3/result/decoded/result/entries/0/targetRef": {"domain": "household-mandate", "keyParts": ["default"]},
+            "/3/result/decoded/result/entries/0/revision": "2",
+            "/3/result/decoded/result/entries/0/proposalId": "prop-mcp-f5",
+            "/3/result/decoded/result/entries/0/sourceDocId": "doc-2026-review",
+            "/3/result/decoded/result/entries/0/actorEntityId": "alex"
+          }
+        }
+      ]
+    }
+  ]
+}
