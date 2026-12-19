@@ -101,6 +101,12 @@ var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
 	"insurancepolicyrev":  {{field: "envelope_json"}},
 	"householdmandate":    {{field: "envelope_json"}},
 	"householdmandaterev": {{field: "envelope_json"}},
+	"changeproposal":      {{field: "envelope_json"}},
+	"changeproposalrev":   {{field: "envelope_json"}},
+	"decisionrecord":      {{field: "envelope_json"}},
+	"decisionrecordrev":   {{field: "envelope_json"}},
+	"exceptionstate":      {{field: "envelope_json"}},
+	"exceptionstaterev":   {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -477,6 +483,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"otherasset":       {},
 		"insurancepolicy":  {},
 		"householdmandate": {},
+		"changeproposal":   {},
+		"decisionrecord":   {},
+		"exceptionstate":   {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -487,6 +496,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"otherasset":       {},
 		"insurancepolicy":  {},
 		"householdmandate": {},
+		"changeproposal":   {},
+		"decisionrecord":   {},
+		"exceptionstate":   {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -498,9 +510,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		if !present {
 			// If a snapshot populated a C1 current collection without its companion
 			// revision collection, checkStrictCurrentHistory still detects missing history.
-			if isRevCollection && revSpec.strictCurrentHistory && len(c1Current[revSpec.parentName]) > 0 {
-				if revIssues := checkStrictCurrentHistory(c.receipt, revSpec, c1Current[revSpec.parentName], nil, nil); len(revIssues) > 0 {
-					return nil, fmt.Errorf("malformed %s: %s", c.name, revIssues[0].Message)
+			if isRevCollection && revSpec.strictCurrentHistory {
+				if len(c1Current[revSpec.parentName]) > 0 {
+					if revIssues := checkStrictCurrentHistory(c.receipt, revSpec, c1Current[revSpec.parentName], nil, nil); len(revIssues) > 0 {
+						return nil, fmt.Errorf("malformed %s: %s", c.name, revIssues[0].Message)
+					}
+				} else if _, parentPresent := byName[revSpec.parentName]; parentPresent &&
+					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev") {
+					return nil, fmt.Errorf("malformed %s: snapshot contains %s without companion %s", c.name, revSpec.parentName, c.name)
 				}
 			}
 			continue
@@ -594,8 +611,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 							envDigest: revInfo.envDigest,
 							parts:     rec.Parts,
 						}
-						if (c.name == "insurancepolicyrev" || c.name == "householdmandaterev") && revInfo.schemaVersion > 1 {
-							return nil, fmt.Errorf("malformed %s record %d: unsupported schemaVersion %d (max supported 1)", c.name, idx, revInfo.schemaVersion)
+						if (c.name == "insurancepolicyrev" || c.name == "householdmandaterev" ||
+							c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev") && revInfo.schemaVersion > 1 {
+							return nil, fmt.Errorf("malformed %s record %d: %w: schemaVersion %d (max supported 1)", c.name, idx, ErrUnsupportedSchemaVersion, revInfo.schemaVersion)
 						}
 						if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 							var revPayloadIssues []IntegrityIssue
@@ -612,6 +630,12 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 								revPayloadIssues = validateInsurancePolicyPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "householdmandaterev":
 								revPayloadIssues = validateHouseholdMandatePayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "changeproposalrev":
+								revPayloadIssues = validateChangeProposalPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "decisionrecordrev":
+								revPayloadIssues = validateDecisionRecordPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "exceptionstaterev":
+								revPayloadIssues = validateExceptionStatePayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							}
 							if len(revPayloadIssues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)
@@ -632,10 +656,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {
+					if (c.name == "insurancepolicy" || c.name == "householdmandate" ||
+						c.name == "changeproposal" || c.name == "decisionrecord" || c.name == "exceptionstate") && curState.schemaVersion > 1 {
+						return nil, fmt.Errorf("malformed %s record %d: %w: %s", c.name, idx, ErrUnsupportedSchemaVersion, curIssues[0].Message)
+					}
 					return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, curIssues[0].Message)
 				}
 				c1Current[c.name][entityKeyID(rec.Parts)] = curState

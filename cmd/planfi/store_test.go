@@ -3140,6 +3140,9 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"other_asset", "other_asset_revision",
 		"insurance_policy", "insurance_policy_revision",
 		"household_mandate", "household_mandate_revision",
+		"change_proposal", "change_proposal_revision",
+		"decision_record", "decision_record_revision",
+		"exception_state", "exception_state_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3481,8 +3484,70 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"cashReserveFloor":{"currency":"USD","amount":"25000.00"},"cashReserveTarget":{"currency":"USD","amount":"40000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"2500.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":3000,"bandBps":500},{"assetClass":"us_equity","targetBps":7000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":10000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":["Keep six months of runway"]}`); err != nil {
 					return err
 				}
-				return writeC1("v1/householdmandate", "v1/householdmandaterev", "default", 2, "2026-02-02", ts2,
-					`{"cashReserveFloor":{"currency":"USD","amount":"30000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":2500,"bandBps":400},{"assetClass":"intl_equity","targetBps":1500,"bandBps":400},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","roth_ira","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"750.00"},"familyPriorities":["Keep six months of runway","Fund college savings"]}`)
+				if err := writeC1("v1/householdmandate", "v1/householdmandaterev", "default", 2, "2026-02-02", ts2,
+					`{"cashReserveFloor":{"currency":"USD","amount":"30000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":2500,"bandBps":400},{"assetClass":"intl_equity","targetBps":1500,"bandBps":400},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match","hsa","roth_ira","taxable_brokerage"],"alertMaterialityUsd":{"currency":"USD","amount":"750.00"},"familyPriorities":["Keep six months of runway","Fund college savings"]}`); err != nil {
+					return err
+				}
+				// Seed all 6 C6 governance collections (migration 19): active, superseded, and tombstoned envelopes.
+				if err := writeC1("v1/changeproposal", "v1/changeproposalrev", "prop-2026-01", 1, "2026-02-01", ts1,
+					`{"id":"prop-2026-01","status":"pending","title":"Add trustee entity","proposedBy":"mcp-assistant","proposedAt":"2026-02-01T12:00:00Z","effectiveAt":"2026-02-01","operations":[{"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["alex"]},"payload":{"id":"alex","kind":"person","displayName":"Alex"}}]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/changeproposal", "v1/changeproposalrev", "prop-2026-01", 2, "2026-02-02", ts2,
+					`{"id":"prop-2026-01","status":"committed","title":"Add trustee entity","proposedBy":"mcp-assistant","proposedAt":"2026-02-01T12:00:00Z","effectiveAt":"2026-02-01","operations":[{"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["alex"]},"payload":{"id":"alex","kind":"person","displayName":"Alex"}}],"approvedBy":["alex"],"committedAt":"2026-02-02T12:00:00Z","committedRevisions":[{"index":0,"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["alex"]},"revision":"1","status":"active","effectiveAt":"2026-02-01","recordedAt":"2026-02-02T12:00:00Z"}]}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/changeproposal", "v1/changeproposalrev", "prop-old", 1, "2026-02-01", ts1,
+					`{"id":"prop-old","status":"rejected","title":"Retired proposal","proposedBy":"mcp-assistant","proposedAt":"2026-02-01T12:00:00Z","effectiveAt":"2026-02-01","operations":[{"op":"archive-household-mandate","targetRef":{"domain":"household-mandate","keyParts":["default"]},"expectedRevision":"1"}],"rejectedBy":"alex","rejectedAt":"2026-02-01T13:00:00Z","rejectionReason":"Superseded"}`); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/changeproposal",
+					RevisionCollection: "v1/changeproposalrev",
+					EntityParts:        []string{"prop-old"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				if err := writeC1("v1/decisionrecord", "v1/decisionrecordrev", "dec-2026-01", 1, "2026-02-01", ts1,
+					`{"id":"dec-2026-01","title":"Keep 6-month reserve","status":"approved","category":"cash_reserve","snapshotDigest":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","summary":"Hold $40k cash reserve.","rationale":"Covers six months of essential expenses.","alternatives":[{"title":"Hold $25k","summary":"Lower buffer"}],"approvedBy":["alex"],"decidedAt":"2026-02-01","verificationRule":{"kind":"bank_posting","windowStart":"2026-02-01","windowEnd":"2026-02-28","expectedAmount":{"currency":"USD","amount":"2500.00"},"tolerance":{"currency":"USD","amount":"50.00"},"direction":"outflow","destination":"savings"}}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/decisionrecord", "v1/decisionrecordrev", "dec-old", 1, "2026-02-01", ts1,
+					`{"id":"dec-old","title":"Draft note","status":"proposed","category":"other","snapshotDigest":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","summary":"Temporary draft.","rationale":"Testing tombstone round-trip.","alternatives":[],"approvedBy":[]}`); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/decisionrecord",
+					RevisionCollection: "v1/decisionrecordrev",
+					EntityParts:        []string{"dec-old"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				if err := writeC1("v1/exceptionstate", "v1/exceptionstaterev", "opp:cash-reserve", 1, "2026-02-01", ts1,
+					`{"fingerprint":"opp:cash-reserve","status":"snoozed","snoozedUntil":"2026-06-01","note":"Waiting for bonus deposit","updatedBy":"alex"}`); err != nil {
+					return err
+				}
+				if err := writeC1("v1/exceptionstate", "v1/exceptionstaterev", "opp:old-alert", 1, "2026-02-01", ts1,
+					`{"fingerprint":"opp:old-alert","status":"resolved","note":"Handled"}`); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/exceptionstate",
+					RevisionCollection: "v1/exceptionstaterev",
+					EntityParts:        []string{"opp:old-alert"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				})
 			}); err != nil {
 				bfStore.Close()
 				t.Fatal(err)
@@ -3491,7 +3556,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 43 logical collections are populated (count > 0).
+			// Confirm ALL 49 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

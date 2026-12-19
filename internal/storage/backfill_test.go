@@ -559,8 +559,8 @@ func TestCopySnapshotVerifyFourWayAndLegacyImportParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if len(srcVerify.Records) != 43 {
-		t.Fatalf("expected 43 collections in VerifyStore, got %d", len(srcVerify.Records))
+	if len(srcVerify.Records) != 49 {
+		t.Fatalf("expected 49 collections in VerifyStore, got %d", len(srcVerify.Records))
 	}
 	srcDump := dumpAllRevisions(t, ctx, srcMem)
 
@@ -570,7 +570,7 @@ func TestCopySnapshotVerifyFourWayAndLegacyImportParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 43 {
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 49 {
 		t.Fatalf("unexpected export receipt: %+v", expReceipt)
 	}
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -620,14 +620,18 @@ func TestCopySnapshotVerifyFourWayAndLegacyImportParity(t *testing.T) {
 		}
 	}
 
-	// 4. Legacy pre-v13 HouseholdSnapshot/v1 import compatibility (schema_version = 12, omitting since:13 collections).
+	// 4. Legacy pre-v13 HouseholdSnapshot/v1 import compatibility (schema_version = 12, omitting since > 12 collections).
 	var snap Snapshot
 	if err := json.Unmarshal(snapBuf.Bytes(), &snap); err != nil {
 		t.Fatal(err)
 	}
+	collectionSince := make(map[string]int, len(collections))
+	for _, c := range collections {
+		collectionSince[c.name] = c.since
+	}
 	legacyCols := make([]SnapshotCollection, 0, 21)
 	for _, sc := range snap.Collections {
-		if _, isRev := revisionCollections[sc.Name]; isRev {
+		if collectionSince[sc.Name] > 12 {
 			continue
 		}
 		legacyCols = append(legacyCols, sc)
