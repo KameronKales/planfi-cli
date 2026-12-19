@@ -2771,6 +2771,335 @@ func TestMCPInsurancePolicyAndHouseholdRiskControls(t *testing.T) {
 	}
 }
 
+func TestMCPHouseholdMandateAndHydratedAdvisorControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-mandate.sqlite")
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: planning.HouseholdEntity{
+			ID:          "alex",
+			Kind:        planning.HouseholdEntityPerson,
+			DisplayName: "Alex Rivera",
+		},
+	}); err != nil {
+		t.Fatalf("save entity: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(40_000_00), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "rent",
+		Name:      "Housing",
+		Kind:      planning.Expense,
+		Category:  "housing",
+		Frequency: planning.Monthly,
+		StartDate: "2026-05-15",
+		Amount:    planning.USDFromCents(2_000_00),
+	}, ""); err != nil {
+		t.Fatalf("SaveEntry: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(38_000_00), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "taxable-main",
+			Name:        "Taxable Brokerage",
+			Owners:      []string{"Alex"},
+			Institution: "Example Brokerage",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(100_000_00)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Total US Stock ETF", Symbol: "VTI", AssetClass: "us_equity", Value: planning.USDFromCents(60_000_00)},
+				{Name: "Total Bond ETF", Symbol: "BND", AssetClass: "bonds", Value: planning.USDFromCents(25_000_00)},
+				{Name: "Acme Corp", Symbol: "ACME", AssetClass: "us_equity", Value: planning.USDFromCents(15_000_00)},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+	if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: planning.InsurancePolicy{
+			ID:                "umb-1",
+			Kind:              planning.InsurancePolicyUmbrella,
+			Carrier:           "Example Excess Mutual",
+			PolicyNumber:      "UMB-2026-01",
+			EmployerSponsored: false,
+			InsuredEntityID:   "alex",
+			OwnerEntityID:     "alex",
+			CoverageAmount:    planning.USDFromCents(1_000_000_00),
+			Deductible:        planning.USDFromCents(0),
+			AnnualPremium:     planning.USDFromCents(425_00),
+			RenewalDate:       "2026-01-01",
+		},
+	}); err != nil {
+		t.Fatalf("SaveInsurancePolicy: %v", err)
+	}
+	wantMandate, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(30_000_00),
+			CashReserveTarget:   planning.USDFromCents(45_000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "bonds", TargetBps: 4000, BandBps: 500},
+				{AssetClass: "us_equity", TargetBps: 6000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1000,
+			MinUmbrellaCoverageRatioBps: 15000,
+			TaxPriorityOrder: []string{
+				planning.TaxPriorityEmergencyCash,
+				planning.TaxPriorityHSA,
+				planning.TaxPriority401kMatch,
+				planning.TaxPriority401kMax,
+			},
+			AlertMaterialityUSD: planning.USDFromCents(500_00),
+			FamilyPriorities:    []string{"Maintain 6-month liquid reserve"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+	wantEval, err := h.EvaluateMandate(ctx, planning.EvaluateMandateRequest{
+		AsOf:                      "2026-06-15",
+		NetWorthOverrideUSD:       ptrUSD(1_000_000_00),
+		ExcludeDiversifiedSymbols: []string{"VTI", "BND"},
+	})
+	if err != nil {
+		t.Fatalf("Go EvaluateMandate: %v", err)
+	}
+	wantBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatalf("Go OpportunityBrief: %v", err)
+	}
+	if wantBrief.MandateApplied == nil || wantBrief.MandateApplied.Revision != "1" {
+		t.Fatalf("expected hydrated OpportunityBrief mandateApplied rev 1, got %+v", wantBrief.MandateApplied)
+	}
+	wantRisk, err := h.AssessHouseholdRisk(ctx, planning.AssessHouseholdRiskRequest{
+		AsOf:                      "2026-06-15",
+		NetWorthOverrideUSD:       ptrUSD(1_000_000_00),
+		ExcludeDiversifiedSymbols: []string{"VTI", "BND"},
+	})
+	if err != nil {
+		t.Fatalf("Go AssessHouseholdRisk: %v", err)
+	}
+	if wantRisk.MandateApplied == nil || wantRisk.MandateApplied.Revision != "1" {
+		t.Fatalf("expected hydrated AssessHouseholdRisk mandateApplied rev 1, got %+v", wantRisk.MandateApplied)
+	}
+	shareBps5000 := 5000
+	wantSweep, err := h.MonthEndSweepReview(ctx, planning.MonthEndSweepReviewRequest{
+		Month:       "2026-05",
+		ThroughDate: "2026-06-30",
+		AccountID:   "taxable-main",
+		ShareBps:    &shareBps5000,
+	})
+	if err != nil {
+		t.Fatalf("Go MonthEndSweepReview: %v", err)
+	}
+	if wantSweep.MandateApplied == nil || wantSweep.MandateApplied.Revision != "1" {
+		t.Fatalf("expected hydrated MonthEndSweepReview mandateApplied rev 1, got %+v", wantSweep.MandateApplied)
+	}
+	wantRebal, err := h.RebalanceWithAccounts(ctx, planning.InventoryRebalanceRequest{
+		AccountIDs:            []string{"taxable-main"},
+		FilingStatus:          "single",
+		OrdinaryTaxableIncome: planning.USDFromCents(120_000_00),
+	})
+	if err != nil {
+		t.Fatalf("Go RebalanceWithAccounts: %v", err)
+	}
+	if wantRebal.MandateApplied == nil || wantRebal.MandateApplied.Revision != "1" {
+		t.Fatalf("expected hydrated RebalanceWithAccounts mandateApplied rev 1, got %+v", wantRebal.MandateApplied)
+	}
+	paceSampleRaw, err := exampleRequest("check-paycheck-pace")
+	if err != nil {
+		t.Fatalf("exampleRequest(check-paycheck-pace): %v", err)
+	}
+	var paceReq planning.PaycheckPaceRequest
+	if err := json.Unmarshal(paceSampleRaw, &paceReq); err != nil {
+		t.Fatalf("unmarshal check-paycheck-pace sample: %v", err)
+	}
+	wantPace, err := h.CheckPaycheckPace(ctx, paceReq)
+	if err != nil {
+		t.Fatalf("Go CheckPaycheckPace: %v", err)
+	}
+	if wantPace.MandateApplied == nil || wantPace.MandateApplied.Revision != "1" {
+		t.Fatalf("expected hydrated CheckPaycheckPace mandateApplied rev 1, got %+v", wantPace.MandateApplied)
+	}
+	initialState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("StateSummary: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+
+	initialBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read initial db bytes: %v", err)
+	}
+
+	paceCallFrame, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      8,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "check-paycheck-pace",
+				"request":   json.RawMessage(paceSampleRaw),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal paceCallFrame: %v", err)
+	}
+
+	// 1. Default read-only MCP session permits mandate reads + hydrated advisor reads (planfi_run_op & planfi_opportunity_brief),
+	//    while blocking save-household-mandate and archive-household-mandate with mcpWriteBlockedMessage and zero DB mutation.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"mandate","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-mandate","request":{"asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"evaluate-mandate","request":{"asOf":"2026-06-15","netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"},"excludeDiversifiedSymbols":["VTI","BND"]}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-household-risk","request":{"asOf":"2026-06-15","netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"},"excludeDiversifiedSymbols":["VTI","BND"]}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"month-end-sweep-review","request":{"month":"2026-05","throughDate":"2026-06-30","accountId":"taxable-main","shareBps":5000}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"rebalance-with-accounts","request":{"accountIds":["taxable-main"],"filingStatus":"single","ordinaryTaxableIncome":{"currency":"USD","amount":"120000.00"}}}}}`,
+		string(paceCallFrame),
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-opportunity-brief","request":{"asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-mandate","request":{"effectiveAt":"2026-06-02","expectedRevision":"1","payload":{"cashReserveFloor":{"currency":"USD","amount":"35000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":4000,"bandBps":500},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":[]}}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-mandate","request":{"effectiveAt":"2026-06-30","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 12 {
+		t.Fatalf("read-only mandate MCP session got %d responses, want 12", len(roResps))
+	}
+
+	// Catalog check for domain:"mandate" with includeWriteOps:true
+	catCall, catObj := decodeCallToolResult(t, roResps[1])
+	if catCall.IsError {
+		t.Fatalf("planfi_ops_catalog(domain=mandate) failed: %+v", catObj)
+	}
+	catOps, _ := catObj["operations"].([]any)
+	if len(catOps) != 4 {
+		t.Fatalf("mandate MCP catalog len = %d, want 4", len(catOps))
+	}
+	for _, rawOp := range catOps {
+		opMap := rawOp.(map[string]any)
+		wantPerm := opMap["householdAccess"] == "read"
+		if opMap["permitted"] != wantPerm {
+			t.Fatalf("mandate catalog op %v permitted=%v, want %v", opMap["name"], opMap["permitted"], wantPerm)
+		}
+	}
+
+	assertMCPRunOpParity := func(respIdx int, opName string, want any) {
+		t.Helper()
+		callRes, _ := decodeCallToolResult(t, roResps[respIdx])
+		if callRes.IsError {
+			t.Fatalf("read-only %s failed: %s", opName, callRes.Content[0].Text)
+		}
+		var wrap struct {
+			Operation string          `json:"operation"`
+			Result    json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(callRes.Content[0].Text), &wrap); err != nil || wrap.Operation != opName {
+			t.Fatalf("decode MCP %s envelope: err=%v raw=%s", opName, err, callRes.Content[0].Text)
+		}
+		wantBytes, err := json.Marshal(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(bytes.TrimSpace(wrap.Result), bytes.TrimSpace(wantBytes)) {
+			t.Fatalf("MCP %s differs from Go:\ngot =%s\nwant=%s", opName, string(wrap.Result), string(wantBytes))
+		}
+	}
+
+	assertMCPRunOpParity(2, "get-household-mandate", wantMandate)
+	assertMCPRunOpParity(3, "evaluate-mandate", wantEval)
+	assertMCPRunOpParity(4, "assess-household-risk", wantRisk)
+	assertMCPRunOpParity(5, "month-end-sweep-review", wantSweep)
+	assertMCPRunOpParity(6, "rebalance-with-accounts", wantRebal)
+	assertMCPRunOpParity(7, "check-paycheck-pace", wantPace)
+	assertMCPRunOpParity(8, "household-opportunity-brief", wantBrief)
+
+	// Curated planfi_opportunity_brief tool matches Go OpportunityBrief byte-for-byte with mandateApplied!
+	curatedBriefCall, _ := decodeCallToolResult(t, roResps[9])
+	if curatedBriefCall.IsError {
+		t.Fatalf("read-only planfi_opportunity_brief failed: %s", curatedBriefCall.Content[0].Text)
+	}
+	wantBriefBytes, err := json.Marshal(wantBrief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.TrimSpace([]byte(curatedBriefCall.Content[0].Text)), bytes.TrimSpace(wantBriefBytes)) {
+		t.Fatalf("MCP planfi_opportunity_brief differs from Go:\ngot =%s\nwant=%s", curatedBriefCall.Content[0].Text, string(wantBriefBytes))
+	}
+
+	// Blocked write operations: save-household-mandate and archive-household-mandate
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{10, "save-household-mandate"},
+		{11, "archive-household-mandate"},
+	} {
+		callRes, obj := decodeCallToolResult(t, roResps[tc.idx])
+		if !callRes.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != tc.op || obj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only %s = isError:%v %+v, want write_not_permitted with mcpWriteBlockedMessage", tc.op, callRes.IsError, obj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read db bytes after read-only session: %v", err)
+	}
+	if !bytes.Equal(initialBytes, afterROBytes) {
+		t.Fatal("default read-only MCP session mutated SQLite database bytes")
+	}
+
+	// 2. --allow-writes permits both save-household-mandate and archive-household-mandate cleanly.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-mandate","request":{"effectiveAt":"2026-06-02","expectedRevision":"1","payload":{"cashReserveFloor":{"currency":"USD","amount":"35000.00"},"cashReserveTarget":{"currency":"USD","amount":"50000.00"},"monthlyInvestTarget":{"currency":"USD","amount":"3000.00"},"allocationTargets":[{"assetClass":"bonds","targetBps":4000,"bandBps":500},{"assetClass":"us_equity","targetBps":6000,"bandBps":500}],"maxSingleStockBps":1000,"minUmbrellaCoverageRatioBps":15000,"taxPriorityOrder":["emergency_cash","401k_match"],"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},"familyPriorities":[]}}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-mandate","request":{"effectiveAt":"2026-06-30","expectedRevision":"2"}}}}`,
+	)
+	if len(rwResps) != 3 {
+		t.Fatalf("allow-writes mandate MCP session got %d responses, want 3", len(rwResps))
+	}
+	saveCall, saveEnv := decodeCallToolResult(t, rwResps[1])
+	saveResult, _ := saveEnv["result"].(map[string]any)
+	if saveCall.IsError || saveEnv["operation"] != "save-household-mandate" || saveResult["status"] != "active" || saveResult["revision"] != "2" {
+		t.Fatalf("allow-writes save-household-mandate failed: isError=%v %+v", saveCall.IsError, saveEnv)
+	}
+	archCall, archEnv := decodeCallToolResult(t, rwResps[2])
+	archResult, _ := archEnv["result"].(map[string]any)
+	if archCall.IsError || archEnv["operation"] != "archive-household-mandate" || archResult["status"] != "tombstoned" || archResult["revision"] != "3" {
+		t.Fatalf("allow-writes archive-household-mandate failed: isError=%v %+v", archCall.IsError, archEnv)
+	}
+
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	afterState, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterState.Digest == initialState.Digest {
+		t.Fatal("expected StateSummary digest to advance after --allow-writes mandate writes")
+	}
+}
+
 func ptrUSD(cents int64) *planning.USD {
 	v := planning.USDFromCents(cents)
 	return &v
