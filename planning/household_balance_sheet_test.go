@@ -659,3 +659,366 @@ func TestHouseholdBalanceSheetCompletenessAndErrors(t *testing.T) {
 		}
 	})
 }
+
+func testBankOFX(acctID, dtStart, dtEnd, ledgerBal, dtAsOf string, txns ...string) string {
+	var b strings.Builder
+	b.WriteString("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n")
+	b.WriteString("<OFX>\n")
+	b.WriteString("<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>" + dtAsOf + "120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n")
+	b.WriteString("<BANKMSGSRSV1><STMTTRNRS><TRNUID>test-chk<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n")
+	b.WriteString("<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>021000021<ACCTID>" + acctID + "<ACCTTYPE>CHECKING</BANKACCTFROM>\n")
+	b.WriteString("<BANKTRANLIST><DTSTART>" + dtStart + "000000<DTEND>" + dtEnd + "120000\n")
+	for _, txn := range txns {
+		b.WriteString(txn + "\n")
+	}
+	b.WriteString("</BANKTRANLIST><LEDGERBAL><BALAMT>" + ledgerBal + "<DTASOF>" + dtAsOf + "120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n")
+	return b.String()
+}
+
+func TestHouseholdBalanceSheetWorkedCase2AAndInTransit(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("worked case 2A opening and closing balance sheets with loan payment and escrow disbursement", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		defer h.Close()
+
+		// Opening state on 2026-05-31:
+		// Checking $10,000.00, Card -$500.00, Escrow $2,000.00 (Cash = $11,500.00)
+		// Brokerage $50,000.00, Mortgage $200,000.00, Home $400,000.00, Car $20,000.00
+		// -> Opening NetWorth = $281,500.00 (28,150,000 cents)
+		if _, err := h.SetOpeningCash(ctx, "2026-05-01", USDFromCents(1000000), ""); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		if _, err := h.ReconcileMonth(ctx, "2026-05", USDFromCents(1000000), ""); err != nil {
+			t.Fatalf("ReconcileMonth(2026-05): %v", err)
+		}
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "cc-bank",
+			AccountID:   "cc-1",
+			Destination: "card-1",
+			Statement: testCardOFX("cc-1", "20260501", "20260531", "-500.00", "20260531",
+				testOFXTrn("DEBIT", "20260520", "-500.00", "cc-may-1", "Groceries"),
+			),
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(card May): %v", err)
+		}
+		if _, err := h.SaveLenderLoan(ctx, LenderLoan{
+			ID:            "mortgage-1",
+			Date:          "2026-05-01",
+			Principal:     USDFromCents(20000000),
+			OpeningEscrow: mcUSDPtr(200000),
+		}); err != nil {
+			t.Fatalf("SaveLenderLoan: %v", err)
+		}
+		brok1, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "brok-1",
+				Name:        "Taxable Brokerage",
+				Owners:      []string{"household"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-05-31",
+				Balance:     KnownBalance(USDFromCents(5000000)),
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveInvestmentAccount(May): %v", err)
+		}
+		if _, err := h.SaveRealEstateProperty(ctx, SaveRealEstatePropertyRequest{
+			Property: RealEstateProperty{
+				ID:                        "home-1",
+				Name:                      "Primary Home",
+				Kind:                      "primary_residence",
+				Owner:                     "household",
+				PurchaseDate:              "2020-01-15",
+				PurchasePrice:             USDFromCents(35000000),
+				PrimaryResidenceStartDate: "2020-01-15",
+				PrimaryResidenceEndDate:   "2030-12-31",
+			},
+		}); err != nil {
+			t.Fatalf("SaveRealEstateProperty: %v", err)
+		}
+		car1, err := h.SaveOtherAsset(ctx, SaveOtherAssetRequest{
+			EffectiveAt: "2026-05-31",
+			Payload: OtherAsset{
+				ID:           "car-1",
+				Kind:         OtherAssetVehicle,
+				Name:         "Family Car",
+				ValuationUSD: mcUSDPtr(2000000),
+				ValuedAsOf:   "2026-05-31",
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveOtherAsset(May): %v", err)
+		}
+
+		// Verify 2026-05-31 opening balance sheet == $281,500.00
+		bsOpen, err := evalBalanceSheet(t, h, "2026-05-31", map[string]USD{"home-1": USDFromCents(40000000)})
+		if err != nil {
+			t.Fatalf("evalBalanceSheet(open): %v", err)
+		}
+		if !bsOpen.Complete || bsOpen.KnownNetWorth.Cents() != 28150000 {
+			t.Fatalf("open = (complete=%t, netWorth=%s), want (true, 281500.00)", bsOpen.Complete, bsOpen.KnownNetWorth)
+		}
+		if bsOpen.Cash.KnownTotal.Cents() != 1150000 || bsOpen.Investments.KnownTotal.Cents() != 5000000 ||
+			bsOpen.Debt.KnownTotal.Cents() != 20000000 || bsOpen.RealEstate.KnownTotal.Cents() != 40000000 ||
+			bsOpen.OtherAssets.KnownTotal.Cents() != 2000000 {
+			t.Fatalf("unexpected open sleeves: cash=%s inv=%s debt=%s re=%s other=%s",
+				bsOpen.Cash.KnownTotal, bsOpen.Investments.KnownTotal, bsOpen.Debt.KnownTotal,
+				bsOpen.RealEstate.KnownTotal, bsOpen.OtherAssets.KnownTotal)
+		}
+
+		// June ledger events:
+		// Paycheck +$6,000, Groceries -$1,500, Card payment -$500 (on checking) / +$500 (on card),
+		// Card purchase -$700, Tax -$1,000, Mortgage -$1,800 (P=$600, I=$900, E=$300),
+		// Escrow disbursement -$400, Brokerage transfer -$1,500, ReconcileMonth("2026-06", $9,700.00)
+		mortPost, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+			ID:          "jun-mort",
+			Destination: "checking-manual",
+			Date:        "2026-06-01",
+			Amount:      USDFromCents(-180000),
+			Payee:       "Mortgage Servicer",
+		})
+		if err != nil {
+			t.Fatalf("SaveManualPosting(mortgage): %v", err)
+		}
+		if _, err := h.RecordLoanPayment(ctx, RecordLoanPaymentRequest{
+			LoanID:      "mortgage-1",
+			Destination: "checking-manual",
+			FITID:       mortPost.FITID,
+			Principal:   USDFromCents(60000),
+			Interest:    USDFromCents(90000),
+			Escrow:      mcUSDPtr(30000),
+			Revision:    mortPost.Revision,
+		}); err != nil {
+			t.Fatalf("RecordLoanPayment: %v", err)
+		}
+		if _, err := h.RecordEscrowDisbursement(ctx, EscrowDisbursement{
+			LoanID:   "mortgage-1",
+			ID:       "prop-tax-q2",
+			Date:     "2026-06-15",
+			Category: "property-tax",
+			Amount:   USDFromCents(40000),
+		}); err != nil {
+			t.Fatalf("RecordEscrowDisbursement: %v", err)
+		}
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "021000021",
+			AccountID:   "chk-1",
+			Destination: "checking-1",
+			Statement: testBankOFX("chk-1", "20260601", "20260630", "9700.00", "20260630",
+				testOFXTrn("DEBIT", "20260605", "-500.00", "chk-jun-cc-pay", "Card Payment"),
+			),
+			Transfers: map[string]BankTransferSelection{
+				"chk-jun-cc-pay": {
+					ID:           "cc-pay-jun",
+					Counterparty: "card-1",
+					CardPayment:  true,
+				},
+			},
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(checking card payment): %v", err)
+		}
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "cc-bank",
+			AccountID:   "cc-1",
+			Destination: "card-1",
+			Statement: testCardOFX("cc-1", "20260601", "20260630", "-700.00", "20260630",
+				testOFXTrn("CREDIT", "20260605", "500.00", "cc-jun-pay", "Card Payment"),
+				testOFXTrn("DEBIT", "20260612", "-700.00", "cc-jun-groc", "Groceries"),
+			),
+			Transfers: map[string]BankTransferSelection{
+				"cc-jun-pay": {
+					ID:           "cc-pay-jun",
+					Counterparty: "checking-1",
+					CardPayment:  true,
+				},
+			},
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(card June): %v", err)
+		}
+		if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(970000), ""); err != nil {
+			t.Fatalf("ReconcileMonth(2026-06): %v", err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "brok-1",
+				Name:        "Taxable Brokerage",
+				Owners:      []string{"household"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-30",
+				Balance:     KnownBalance(USDFromCents(5270000)),
+			},
+			Revision: brok1.Revision,
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(June): %v", err)
+		}
+		if _, err := h.SaveOtherAsset(ctx, SaveOtherAssetRequest{
+			EffectiveAt:      "2026-06-30",
+			ExpectedRevision: car1.Revision,
+			Payload: OtherAsset{
+				ID:           "car-1",
+				Kind:         OtherAssetVehicle,
+				Name:         "Family Car",
+				ValuationUSD: mcUSDPtr(1965000),
+				ValuedAsOf:   "2026-06-30",
+			},
+		}); err != nil {
+			t.Fatalf("SaveOtherAsset(June): %v", err)
+		}
+
+		// Verify 2026-06-30 closing balance sheet == $286,850.00 (28,685,000 cents)
+		bsClose, err := evalBalanceSheet(t, h, "2026-06-30", map[string]USD{"home-1": USDFromCents(40300000)})
+		if err != nil {
+			t.Fatalf("evalBalanceSheet(close): %v", err)
+		}
+		if !bsClose.Complete || bsClose.KnownNetWorth.Cents() != 28685000 {
+			t.Fatalf("close = (complete=%t, netWorth=%s), want (true, 286850.00)", bsClose.Complete, bsClose.KnownNetWorth)
+		}
+		if bsClose.Cash.KnownTotal.Cents() != 1090000 || bsClose.Investments.KnownTotal.Cents() != 5270000 ||
+			bsClose.Debt.KnownTotal.Cents() != 19940000 || bsClose.RealEstate.KnownTotal.Cents() != 40300000 ||
+			bsClose.OtherAssets.KnownTotal.Cents() != 1965000 {
+			t.Fatalf("unexpected close sleeves: cash=%s inv=%s debt=%s re=%s other=%s",
+				bsClose.Cash.KnownTotal, bsClose.Investments.KnownTotal, bsClose.Debt.KnownTotal,
+				bsClose.RealEstate.KnownTotal, bsClose.OtherAssets.KnownTotal)
+		}
+		// Re-evaluating 2026-05-31 after June mutations must remain bi-temporally identical!
+		bsOpenReplay, err := evalBalanceSheet(t, h, "2026-05-31", map[string]USD{"home-1": USDFromCents(40000000)})
+		if err != nil {
+			t.Fatalf("evalBalanceSheet(open replay): %v", err)
+		}
+		if !bsOpenReplay.Complete || bsOpenReplay.KnownNetWorth.Cents() != 28150000 {
+			t.Fatalf("open replay = (complete=%t, netWorth=%s), want (true, 281500.00)", bsOpenReplay.Complete, bsOpenReplay.KnownNetWorth)
+		}
+	})
+
+	t.Run("non-card bank-register fallback, transfer-in-transit, and custodian FX quote", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		defer h.Close()
+
+		// No SetOpeningCash: balance sheet falls back to individual bank registers.
+		// Checking debits -$500.00 card payment on 2026-06-30; card credits +$500.00 on 2026-07-02.
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "021000021",
+			AccountID:   "chk-1",
+			Destination: "checking-1",
+			Statement: testBankOFX("chk-1", "20260601", "20260630", "4500.00", "20260630",
+				testOFXTrn("DEBIT", "20260630", "-500.00", "chk-cc-pay", "Card Payment"),
+			),
+			Transfers: map[string]BankTransferSelection{
+				"chk-cc-pay": {
+					ID:           "cc-xfer-1",
+					Counterparty: "card-1",
+					CardPayment:  true,
+				},
+			},
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(checking): %v", err)
+		}
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "cc-bank",
+			AccountID:   "cc-1",
+			Destination: "card-1",
+			Statement: testCardOFX("cc-1", "20260601", "20260630", "-500.00", "20260630",
+				testOFXTrn("DEBIT", "20260615", "-500.00", "cc-groc", "Groceries"),
+			),
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(card 2026-06-30): %v", err)
+		}
+		if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "cc-bank",
+			AccountID:   "cc-1",
+			Destination: "card-1",
+			Statement: testCardOFX("cc-1", "20260701", "20260702", "0.00", "20260702",
+				testOFXTrn("CREDIT", "20260702", "500.00", "cc-pay-in", "Card Payment"),
+			),
+			Transfers: map[string]BankTransferSelection{
+				"cc-pay-in": {
+					ID:           "cc-xfer-1",
+					Counterparty: "checking-1",
+					CardPayment:  true,
+				},
+			},
+		}); err != nil {
+			t.Fatalf("ImportBankStatement(card 2026-07-02): %v", err)
+		}
+
+		// Foreign investment with custodian-supplied FX quote (EUR 2,000.00 @ 1.1500 = $2,300.00)
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "eur-brok",
+				Name:        "Euro Brokerage",
+				Owners:      []string{"household"},
+				Institution: "IBKR",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-30",
+			},
+			NativeStatement: &NativeStatementBalance{
+				Currency: "EUR",
+				Amount:   "2000.00",
+				Quote: &StatementQuote{
+					BaseCurrency:  "EUR",
+					QuoteCurrency: "USD",
+					Rate:          "1.1500",
+					Date:          "2026-06-30",
+					Source:        "custodian",
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(eur-brok): %v", err)
+		}
+
+		// On 2026-06-30:
+		// checking-1 = $4,500.00 (from ledger balance)
+		// card-1 = -$500.00 (from 2026-06-30 ledger balance)
+		// transfer-in-transit = +$500.00 (card payment debited checking on 2026-06-30, credits card on 2026-07-02)
+		bsTransit, err := evalBalanceSheet(t, h, "2026-06-30", nil)
+		if err != nil {
+			t.Fatalf("evalBalanceSheet(2026-06-30): %v", err)
+		}
+		// Cash = checking-1 ($4,500) + card-1 (-$500) + transfer-in-transit (+$500) = $4,500.00
+		// Investments = eur-brok ($2,300.00 via custodian quote)
+		// Total NetWorth = $6,800.00 (680,000 cents)
+		if !bsTransit.Complete || bsTransit.Cash.KnownTotal.Cents() != 450000 ||
+			bsTransit.Investments.KnownTotal.Cents() != 230000 || bsTransit.KnownNetWorth.Cents() != 680000 {
+			t.Fatalf("transit sheet = (complete=%t, cash=%s, inv=%s, nw=%s, accounts=%+v), want (true, 4500.00, 2300.00, 6800.00)",
+				bsTransit.Complete, bsTransit.Cash.KnownTotal, bsTransit.Investments.KnownTotal, bsTransit.KnownNetWorth, bsTransit.Accounts)
+		}
+		var sawTransit bool
+		for _, acct := range bsTransit.Accounts {
+			if acct.Source == "transfer-in-transit" && acct.ID == "cc-xfer-1" {
+				sawTransit = true
+				v, ok := acct.Value.Value()
+				if !ok || v.Cents() != 50000 {
+					t.Fatalf("transfer-in-transit = (%s, %t), want ($500.00, true)", v, ok)
+				}
+			}
+		}
+		if !sawTransit {
+			t.Fatal("expected transfer-in-transit cc-xfer-1 on 2026-06-30")
+		}
+
+		// On 2026-07-02 after card leg settles:
+		// checking-1 ($4,500) + card-1 ($0) + no in-transit = $4,500.00 -> NetWorth still $6,800.00!
+		bsSettled, err := evalBalanceSheet(t, h, "2026-07-02", nil)
+		if err != nil {
+			t.Fatalf("evalBalanceSheet(2026-07-02): %v", err)
+		}
+		if !bsSettled.Complete || bsSettled.Cash.KnownTotal.Cents() != 450000 || bsSettled.KnownNetWorth.Cents() != 680000 {
+			t.Fatalf("settled sheet = (complete=%t, cash=%s, nw=%s), want (true, 4500.00, 6800.00)",
+				bsSettled.Complete, bsSettled.Cash.KnownTotal, bsSettled.KnownNetWorth)
+		}
+		for _, acct := range bsSettled.Accounts {
+			if acct.Source == "transfer-in-transit" {
+				t.Fatalf("expected zero transfer-in-transit after settlement, got %+v", acct)
+			}
+		}
+	})
+}

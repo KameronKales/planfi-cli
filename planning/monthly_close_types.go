@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -218,6 +219,11 @@ func (s *MonthlyCloseBalanceSheetSleeve) UnmarshalJSON(raw []byte) error {
 	if err := contractjson.Object(raw, (*wire)(s)); err != nil {
 		return err
 	}
+	return s.Validate()
+}
+
+// Validate verifies structural invariants on MonthlyCloseBalanceSheetSleeve.
+func (s MonthlyCloseBalanceSheetSleeve) Validate() error {
 	if s.AccountCount < 0 {
 		return contractjson.At("accountCount", errors.New("accountCount must be nonnegative"))
 	}
@@ -317,6 +323,30 @@ func (b MonthlyCloseBalanceSheet) Validate() error {
 	}
 	if b.Currency != "USD" {
 		return contractjson.At("currency", errors.New("currency must be USD"))
+	}
+	if b.KnownAssets.Cents() < 0 {
+		return contractjson.At("knownAssets", errors.New("knownAssets must be nonnegative"))
+	}
+	if b.KnownLiabilities.Cents() < 0 {
+		return contractjson.At("knownLiabilities", errors.New("knownLiabilities must be nonnegative"))
+	}
+	wantNetWorth := new(big.Int).Sub(big.NewInt(b.KnownAssets.Cents()), big.NewInt(b.KnownLiabilities.Cents()))
+	if !wantNetWorth.IsInt64() || wantNetWorth.Int64() != b.KnownNetWorth.Cents() {
+		return contractjson.At("knownNetWorth", errors.New("knownNetWorth must equal knownAssets minus knownLiabilities"))
+	}
+	for _, sleeveCheck := range []struct {
+		field  string
+		sleeve MonthlyCloseBalanceSheetSleeve
+	}{
+		{"cash", b.Cash},
+		{"investments", b.Investments},
+		{"debt", b.Debt},
+		{"realEstate", b.RealEstate},
+		{"otherAssets", b.OtherAssets},
+	} {
+		if err := sleeveCheck.sleeve.Validate(); err != nil {
+			return contractjson.At(sleeveCheck.field, err)
+		}
 	}
 	if b.Accounts == nil {
 		return contractjson.At("accounts", errors.New("accounts must be non-nil"))
@@ -1109,6 +1139,16 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 	if !IsValidMonthlyCloseStatus(wire.Status) {
 		return contractjson.At("status", errors.New("status must be open, needs_reconciliation, ready, or closed"))
 	}
+	wantCanClose := wire.Status == MonthlyCloseStatusReady
+	if wire.CanClose != wantCanClose {
+		return contractjson.At("canClose", fmt.Errorf("canClose must be %t when status is %q", wantCanClose, wire.Status))
+	}
+	if wire.Status == MonthlyCloseStatusClosed && wire.ClosedRecord == nil {
+		return contractjson.At("closedRecord", errors.New("closedRecord is required when status is closed"))
+	}
+	if wire.Status != MonthlyCloseStatusClosed && wire.ClosedRecord != nil {
+		return contractjson.At("closedRecord", errors.New("closedRecord must be omitted when status is not closed"))
+	}
 	if err := validateMonthlyCloseGates(gates); err != nil {
 		return err
 	}
@@ -1147,6 +1187,10 @@ func validateMonthlyCloseGates(gates []MonthlyCloseGateResult) error {
 		idx := strconv.Itoa(i)
 		if gate.Code != order[i] {
 			return contractjson.At("gates", contractjson.At(idx, contractjson.At("code", fmt.Errorf("expected canonical gate %q at index %d", order[i], i))))
+		}
+		wantBlocking := i < 4
+		if gate.Blocking != wantBlocking {
+			return contractjson.At("gates", contractjson.At(idx, contractjson.At("blocking", fmt.Errorf("gate %q must have blocking=%t", gate.Code, wantBlocking))))
 		}
 		if !IsValidMonthlyCloseGateStatus(gate.Status) {
 			return contractjson.At("gates", contractjson.At(idx, contractjson.At("status", errors.New("status must be pass, fail, warn, or not_applicable"))))

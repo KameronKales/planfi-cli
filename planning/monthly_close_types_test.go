@@ -606,4 +606,65 @@ func TestMonthlyCloseTypesPayloadAndResultRoundTrip(t *testing.T) {
 	} else if ptr, _ := InputPointer(err); ptr != "/gates/0/code" {
 		t.Fatalf("pointer = %q, want /gates/0/code", ptr)
 	}
+
+	badBlocking := payload
+	badBlocking.Gates = sampleMonthlyCloseGates()
+	badBlocking.Gates[4].Blocking = true // sweep_review must be non-blocking
+	if err := badBlocking.Validate(); err == nil {
+		t.Fatal("expected error when non-blocking gate marked blocking")
+	} else if ptr, _ := InputPointer(err); ptr != "/gates/4/blocking" {
+		t.Fatalf("pointer = %q, want /gates/4/blocking", ptr)
+	}
+
+	// Reject balance sheet identity and sleeve mismatches.
+	badIdentity := sampleMonthlyCloseBalanceSheet("2026-06-30")
+	badIdentity.KnownNetWorth = USDFromCents(999999)
+	badIdentity.NetWorth = KnownBalance(USDFromCents(999999))
+	if err := badIdentity.Validate(); err == nil {
+		t.Fatal("expected error when knownNetWorth != knownAssets - knownLiabilities")
+	} else if ptr, _ := InputPointer(err); ptr != "/knownNetWorth" {
+		t.Fatalf("pointer = %q, want /knownNetWorth", ptr)
+	}
+
+	negAssets := sampleMonthlyCloseBalanceSheet("2026-06-30")
+	negAssets.KnownAssets = USDFromCents(-100)
+	if err := negAssets.Validate(); err == nil {
+		t.Fatal("expected error for negative knownAssets")
+	} else if ptr, _ := InputPointer(err); ptr != "/knownAssets" {
+		t.Fatalf("pointer = %q, want /knownAssets", ptr)
+	}
+
+	badSleeve := sampleMonthlyCloseBalanceSheet("2026-06-30")
+	badSleeve.Cash.MissingCount = 1 // inconsistent with Complete == true
+	if err := badSleeve.Validate(); err == nil {
+		t.Fatal("expected error for inconsistent sleeve completeness")
+	} else if ptr, _ := InputPointer(err); ptr != "/cash/complete" {
+		t.Fatalf("pointer = %q, want /cash/complete", ptr)
+	}
+
+	// Reject inconsistent MonthlyCloseStatusResult canClose / closedRecord combinations.
+	badCanClose := statusRes
+	badCanClose.CanClose = true // status is "closed", not "ready"
+	rawBadCanClose, err := json.Marshal(badCanClose)
+	if err != nil {
+		t.Fatalf("Marshal(badCanClose): %v", err)
+	}
+	var outBadStatus MonthlyCloseStatusResult
+	if err := json.Unmarshal(rawBadCanClose, &outBadStatus); err == nil {
+		t.Fatal("expected error when canClose=true on closed status")
+	} else if ptr, _ := InputPointer(err); ptr != "/canClose" {
+		t.Fatalf("pointer = %q, want /canClose", ptr)
+	}
+
+	missingClosedRec := statusRes
+	missingClosedRec.ClosedRecord = nil // status is "closed"
+	rawMissingClosed, err := json.Marshal(missingClosedRec)
+	if err != nil {
+		t.Fatalf("Marshal(missingClosedRec): %v", err)
+	}
+	if err := json.Unmarshal(rawMissingClosed, &outBadStatus); err == nil {
+		t.Fatal("expected error when closedRecord missing on closed status")
+	} else if ptr, _ := InputPointer(err); ptr != "/closedRecord" {
+		t.Fatalf("pointer = %q, want /closedRecord", ptr)
+	}
 }
