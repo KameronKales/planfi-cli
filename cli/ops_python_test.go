@@ -446,8 +446,8 @@ func TestOperationPython(t *testing.T) {
 			for _, want := range []string{
 				`"estimated_tax"`,
 				`"estate_review"`,
-				"countsByCategory:",
-				"missingInputs:",
+				`"countsByCategory":`,
+				`"missingInputs":`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
