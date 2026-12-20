@@ -1,0 +1,1239 @@
+package planning
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+)
+
+func countMonthlyCloseRows(t *testing.T, h *Household) (current int, revisions int) {
+	t.Helper()
+	err := h.db.View(context.Background(), func(tx household.Reader) error {
+		curRows, err := tx.Scan(monthlyCloseCollection, household.ScanOptions{})
+		if err != nil {
+			return err
+		}
+		revRows, err := tx.Scan(monthlyCloseRevisionCollection, household.ScanOptions{})
+		if err != nil {
+			return err
+		}
+		current = len(curRows)
+		revisions = len(revRows)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("countMonthlyCloseRows: %v", err)
+	}
+	return current, revisions
+}
+
+func findMonthlyCloseGate(t *testing.T, gates []MonthlyCloseGateResult, code string) MonthlyCloseGateResult {
+	t.Helper()
+	for _, g := range gates {
+		if g.Code == code {
+			return g
+		}
+	}
+	t.Fatalf("gate %q not found in %+v", code, gates)
+	return MonthlyCloseGateResult{}
+}
+
+func assertCanonicalGateOrder(t *testing.T, gates []MonthlyCloseGateResult) {
+	t.Helper()
+	wantOrder := monthlyCloseCanonicalGateOrder()
+	if len(gates) != len(wantOrder) {
+		t.Fatalf("len(gates) = %d, want %d", len(gates), len(wantOrder))
+	}
+	for i, wantCode := range wantOrder {
+		if gates[i].Code != wantCode {
+			t.Fatalf("gates[%d].Code = %q, want %q", i, gates[i].Code, wantCode)
+		}
+		wantBlocking := i < 4
+		if gates[i].Blocking != wantBlocking {
+			t.Fatalf("gates[%d] (%s) Blocking = %v, want %v", i, wantCode, gates[i].Blocking, wantBlocking)
+		}
+		if strings.TrimSpace(gates[i].Message) == "" {
+			t.Fatalf("gates[%d] (%s) has blank message", i, wantCode)
+		}
+	}
+}
+
+func seedWorkedCase1Household(t *testing.T, h *Household) {
+	t.Helper()
+	ctx := context.Background()
+
+	// Active C0 provenance records (HouseholdEntity + DocumentRef).
+	if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+		Payload: HouseholdEntity{
+			ID:          "person-alex",
+			Kind:        HouseholdEntityPerson,
+			DisplayName: "Alex Example",
+		},
+		EffectiveAt: "2026-01-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+		Payload: DocumentRef{
+			ID:            "doc-june-close-2026",
+			Kind:          DocumentKindStatement,
+			Title:         "June 2026 Monthly Close Packet",
+			URI:           "file:///vault/2026-06-close.pdf",
+			SHA256:        strings.Repeat("a", 64),
+			EffectiveDate: "2026-06-30",
+		},
+		EffectiveAt: "2026-06-30",
+	}); err != nil {
+		t.Fatalf("SaveDocumentRef: %v", err)
+	}
+
+	// Opening Budget cash on 2026-06-01 ($10,000.00) and checking-1 June posting (-$300.00).
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(1000000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+		ID:          "jun-groceries",
+		Destination: "checking-1",
+		Date:        "2026-06-15",
+		Amount:      USDFromCents(-30000),
+		Payee:       "Corner Market",
+		Category:    "groceries",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting(checking-1): %v", err)
+	}
+
+	// Saved card closing on day 25, paying on day 20 next month (statement closing 2026-06-25 -> payment month 2026-07).
+	if _, err := h.SaveCard(ctx, SaveCardRequest{
+		ID:         "card-1",
+		Name:       "Everyday Rewards",
+		ClosingDay: 25,
+		PaymentDay: 20,
+	}); err != nil {
+		t.Fatalf("SaveCard: %v", err)
+	}
+
+	// Taxable brokerage holding VTI as of 2026-06-30.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "brok-1",
+			Name:        "Taxable Brokerage",
+			Owners:      []string{"alex"},
+			Institution: "Vanguard",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-30",
+			Balance:     KnownBalance(USDFromCents(5000000)),
+			Holdings: []InvestmentHolding{
+				{
+					Name:       "Total Stock Market ETF",
+					Symbol:     "VTI",
+					Value:      USDFromCents(5000000),
+					AssetClass: RebalancingHoldingsAssetClassKindUsEquity,
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+
+	// Active HouseholdMandate effective 2026-05-01.
+	if _, err := h.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		Payload: HouseholdMandate{
+			CashReserveFloor:    USDFromCents(500000),
+			CashReserveTarget:   USDFromCents(800000),
+			MonthlyInvestTarget: USDFromCents(0),
+			MaxSingleStockBps:   2000,
+			AlertMaterialityUSD: USDFromCents(10000),
+			TaxPriorityOrder:    []string{"401k_match", "hsa", "taxable_brokerage"},
+			AllocationTargets: []MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 10000, BandBps: 500},
+			},
+		},
+		EffectiveAt: "2026-05-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+
+	// Sole active scenario "default" for optional reviewSummary.
+	plan := loadDeadlineSamplePlan(t)
+	if _, err := h.CreateScenario(ctx, "default", plan); err != nil {
+		t.Fatalf("CreateScenario(default): %v", err)
+	}
+}
+
+func saveTestQuote(t *testing.T, h *Household, symbol string, priceStr string, asOfUTC string) {
+	t.Helper()
+	price, err := ParseUnitPrice(priceStr)
+	if err != nil {
+		t.Fatalf("ParseUnitPrice(%q): %v", priceStr, err)
+	}
+	ts, err := time.Parse(time.RFC3339, asOfUTC)
+	if err != nil {
+		t.Fatalf("time.Parse(%q): %v", asOfUTC, err)
+	}
+	if _, err := h.SaveQuotes(context.Background(), []QuoteObservation{{
+		Symbol: symbol,
+		Price:  price,
+		AsOf:   ts,
+		Source: "test-feed",
+	}}); err != nil {
+		t.Fatalf("SaveQuotes(%s @ %s): %v", symbol, asOfUTC, err)
+	}
+}
+
+// TestMonthlyClose_WorkedCase1_EndToEnd verifies Worked Case 1 across both
+// memory and SQLite stores:
+//   - asOf = 2026-06-29 -> status "open" with "month_still_open", CloseMonth fails at /asOf
+//   - asOf = 2026-07-02 with 8d stale quote (2026-06-22 vs 7d limit) -> "needs_reconciliation"
+//   - adjacent +1d quote boundary (2026-06-23, 7d <= 7d), reconciled checking-1,
+//     known $0.00 card statement, and reconciled Budget month -> "ready"
+//   - month-end quote (2026-06-30) evaluated on asOf = 2026-07-15 -> still "ready"
+//   - atomic CloseMonth writes immutable revision 1 with C0 provenance & passes Verify
+//   - repeat CloseMonth fails with ErrAlreadyExists (zero mutation)
+//   - post-close July bank posting flips changedSinceClose = true with
+//     changedDomainsSinceClose = ["bank"] while closedRecord stays byte-identical.
+func TestMonthlyClose_WorkedCase1_EndToEnd(t *testing.T) {
+	ctx := context.Background()
+	maxAge7 := 7
+
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			seedWorkedCase1Household(t, h)
+
+			// Step 1: asOf = 2026-06-29 (1 day before monthEnd 2026-06-30) -> "open".
+			openRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-06-29",
+				QuoteMaxAgeDays: &maxAge7,
+				SweepAccountID:  "brok-1",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(open): %v", err)
+			}
+			assertCanonicalGateOrder(t, openRes.Gates)
+			if openRes.Status != MonthlyCloseStatusOpen {
+				t.Fatalf("status = %q, want %q", openRes.Status, MonthlyCloseStatusOpen)
+			}
+			if openRes.CanClose {
+				t.Fatalf("canClose = true on open month, want false")
+			}
+			if len(openRes.Blockers) == 0 || openRes.Blockers[0] != "month_still_open" {
+				t.Fatalf("blockers = %v, want first element month_still_open", openRes.Blockers)
+			}
+			if openRes.MonthStart != "2026-06-01" || openRes.MonthEnd != "2026-06-30" {
+				t.Fatalf("month bounds = %s..%s, want 2026-06-01..2026-06-30", openRes.MonthStart, openRes.MonthEnd)
+			}
+			if openRes.ClosedRecord != nil {
+				t.Fatalf("closedRecord must be nil when status is open")
+			}
+
+			// CloseMonth on open month fails at /asOf with zero mutation.
+			if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-06-29",
+				QuoteMaxAgeDays: &maxAge7,
+			}); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("CloseMonth(open) err = %v, want ErrInvalidInput", err)
+			} else if ptr, ok := InputPointer(err); !ok || ptr != "/asOf" {
+				t.Fatalf("CloseMonth(open) pointer = (%q, %v), want /asOf", ptr, ok)
+			}
+			if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+				t.Fatalf("CloseMonth(open) mutated store: cur=%d revs=%d", cur, revs)
+			}
+
+			// Step 2: Satisfy Budget close, bank reconciliation, and known $0.00 card statement,
+			// but save an 8-day-old VTI quote (2026-06-22 vs 2026-06-30 -> 8d > 7d).
+			if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(970000), ""); err != nil {
+				t.Fatalf("ReconcileMonth(2026-06): %v", err)
+			}
+			bankCloseAmt := USDFromCents(970000)
+			if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-06-30",
+				Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(1000000)},
+				BankClose:   &bankCloseAmt,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation(checking-1): %v", err)
+			}
+			// Known $0.00 card statement for 2026-07 payment month (closes 2026-06-25).
+			if _, err := h.SaveCardStatement(ctx, SaveCardStatementRequest{
+				CardID:       "card-1",
+				PaymentMonth: "2026-07",
+				Amount:       USDFromCents(0),
+			}); err != nil {
+				t.Fatalf("SaveCardStatement($0.00): %v", err)
+			}
+			saveTestQuote(t, h, "VTI", "280.50", "2026-06-22T20:00:00Z")
+
+			staleRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-07-02",
+				QuoteMaxAgeDays: &maxAge7,
+				SweepAccountID:  "brok-1",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(stale quote): %v", err)
+			}
+			assertCanonicalGateOrder(t, staleRes.Gates)
+			if staleRes.Status != MonthlyCloseStatusNeedsReconciliation {
+				t.Fatalf("status = %q, want %q", staleRes.Status, MonthlyCloseStatusNeedsReconciliation)
+			}
+			if staleRes.CanClose {
+				t.Fatalf("canClose = true with stale quote, want false")
+			}
+			if !slices.Equal(staleRes.Blockers, []string{MonthlyCloseGateQuoteFreshness}) {
+				t.Fatalf("blockers = %v, want [quote_freshness]", staleRes.Blockers)
+			}
+			if g := findMonthlyCloseGate(t, staleRes.Gates, MonthlyCloseGateBudgetClose); g.Status != MonthlyCloseGateStatusPass {
+				t.Fatalf("budget_close = %+v, want pass", g)
+			}
+			if g := findMonthlyCloseGate(t, staleRes.Gates, MonthlyCloseGateBankReconciliation); g.Status != MonthlyCloseGateStatusPass {
+				t.Fatalf("bank_reconciliation = %+v, want pass", g)
+			}
+			if g := findMonthlyCloseGate(t, staleRes.Gates, MonthlyCloseGateCardStatements); g.Status != MonthlyCloseGateStatusPass {
+				t.Fatalf("card_statements = %+v, want pass (known $0.00)", g)
+			}
+			if g := findMonthlyCloseGate(t, staleRes.Gates, MonthlyCloseGateQuoteFreshness); g.Status != MonthlyCloseGateStatusFail {
+				t.Fatalf("quote_freshness = %+v, want fail (8d > 7d)", g)
+			}
+
+			// CloseMonth on needs_reconciliation fails listing blocking gate with zero mutation.
+			if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-07-02",
+				QuoteMaxAgeDays: &maxAge7,
+			}); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("CloseMonth(needs_reconciliation) err = %v, want ErrInvalidInput", err)
+			} else if !strings.Contains(err.Error(), MonthlyCloseGateQuoteFreshness) {
+				t.Fatalf("CloseMonth(needs_reconciliation) err = %q, want gate code %q", err.Error(), MonthlyCloseGateQuoteFreshness)
+			}
+			if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+				t.Fatalf("CloseMonth(needs_reconciliation) mutated store: cur=%d revs=%d", cur, revs)
+			}
+
+			// Step 3: Adjacent boundary (+1 day): quote dated 2026-06-23 -> 7d <= 7d -> "ready".
+			saveTestQuote(t, h, "VTI", "281.00", "2026-06-23T20:00:00Z")
+			readyRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-07-02",
+				QuoteMaxAgeDays: &maxAge7,
+				SweepAccountID:  "brok-1",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(7d fresh): %v", err)
+			}
+			assertCanonicalGateOrder(t, readyRes.Gates)
+			if readyRes.Status != MonthlyCloseStatusReady || !readyRes.CanClose {
+				t.Fatalf("status=%q canClose=%v, want ready/true (blockers=%v)", readyRes.Status, readyRes.CanClose, readyRes.Blockers)
+			}
+			if len(readyRes.Blockers) != 0 {
+				t.Fatalf("blockers = %v, want empty", readyRes.Blockers)
+			}
+			if readyRes.SweepSummary == nil {
+				t.Fatalf("expected non-nil sweepSummary")
+			}
+			if readyRes.MandateSummary == nil {
+				t.Fatalf("expected non-nil mandateSummary")
+			}
+			if readyRes.ReviewSummary == nil || readyRes.ReviewSummary.Scenario != "default" {
+				t.Fatalf("reviewSummary = %+v, want scenario default", readyRes.ReviewSummary)
+			}
+			// BalanceSheet exact-cent check: $9,700.00 cash + $50,000.00 brokerage = $59,700.00.
+			if !readyRes.BalanceSheet.Complete || readyRes.BalanceSheet.KnownNetWorth.Cents() != 5970000 {
+				t.Fatalf("balanceSheet = (complete=%v, knownNetWorth=%s), want (true, $59,700.00)", readyRes.BalanceSheet.Complete, readyRes.BalanceSheet.KnownNetWorth)
+			}
+
+			// Step 4: Month-end quote (2026-06-30) closed later on asOf = 2026-07-15 -> STILL "ready" (daysBetween = 0 <= 7).
+			saveTestQuote(t, h, "VTI", "285.25", "2026-06-30T20:00:00Z")
+			midJulyRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-07-15",
+				QuoteMaxAgeDays: &maxAge7,
+				SweepAccountID:  "brok-1",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(mid-July): %v", err)
+			}
+			if midJulyRes.Status != MonthlyCloseStatusReady || !midJulyRes.CanClose {
+				t.Fatalf("mid-July status=%q canClose=%v, want ready/true", midJulyRes.Status, midJulyRes.CanClose)
+			}
+
+			// Step 5: Atomic CloseMonth persists revision 1 with provenance and passes storage verification.
+			closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:           "2026-06",
+				AsOf:            "2026-07-15",
+				QuoteMaxAgeDays: &maxAge7,
+				SweepAccountID:  "brok-1",
+				Notes:           "  June 2026 books locked cleanly.  ",
+				ActorEntityID:   "person-alex",
+				SourceDocID:     "doc-june-close-2026",
+				ProposalID:      "prop-close-2026-06",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth: %v", err)
+			}
+			if closedEnv.SchemaVersion != MonthlyCloseSchemaVersion || closedEnv.Revision != "1" || closedEnv.Status != EnvelopeStatusActive {
+				t.Fatalf("unexpected envelope header: %+v", closedEnv)
+			}
+			if closedEnv.EffectiveAt != "2026-06-30" {
+				t.Fatalf("effectiveAt = %q, want 2026-06-30", closedEnv.EffectiveAt)
+			}
+			if closedEnv.ActorEntityID != "person-alex" || closedEnv.SourceDocID != "doc-june-close-2026" || closedEnv.ProposalID != "prop-close-2026-06" {
+				t.Fatalf("unexpected provenance: actor=%q doc=%q proposal=%q", closedEnv.ActorEntityID, closedEnv.SourceDocID, closedEnv.ProposalID)
+			}
+			if closedEnv.Payload.Notes != "June 2026 books locked cleanly." {
+				t.Fatalf("notes = %q, want trimmed notes", closedEnv.Payload.Notes)
+			}
+			if len(closedEnv.Payload.DomainDigests) != 21 {
+				t.Fatalf("len(domainDigests) = %d, want 21", len(closedEnv.Payload.DomainDigests))
+			}
+			if cur, revs := countMonthlyCloseRows(t, h); cur != 1 || revs != 1 {
+				t.Fatalf("after CloseMonth rows = (%d, %d), want (1, 1)", cur, revs)
+			}
+
+			// Verify full store integrity via Verify().
+			ver, err := h.Verify(ctx)
+			if err != nil {
+				t.Fatalf("Verify: %v", err)
+			}
+			if !ver.Valid {
+				t.Fatalf("Verify failed: %+v", ver.Issues)
+			}
+
+			// Subsequent MonthlyCloseStatus returns status = "closed", changedSinceClose = false.
+			closedStatus, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-15",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(closed): %v", err)
+			}
+			if closedStatus.Status != MonthlyCloseStatusClosed || closedStatus.CanClose {
+				t.Fatalf("closedStatus = (%q, canClose=%v), want (closed, false)", closedStatus.Status, closedStatus.CanClose)
+			}
+			if closedStatus.ClosedRecord == nil {
+				t.Fatalf("closedStatus.ClosedRecord is nil")
+			}
+			if closedStatus.ChangedSinceClose || len(closedStatus.ChangedDomainsSinceClose) != 0 {
+				t.Fatalf("unexpected drift right after close: changed=%v domains=%v", closedStatus.ChangedSinceClose, closedStatus.ChangedDomainsSinceClose)
+			}
+			if !slices.Equal(closedStatus.RecentClosedMonths, []string{"2026-06"}) {
+				t.Fatalf("recentClosedMonths = %v, want [2026-06]", closedStatus.RecentClosedMonths)
+			}
+			// Strict JSON round-trip check on MonthlyCloseStatusResult.
+			rawStatus, err := json.Marshal(closedStatus)
+			if err != nil {
+				t.Fatalf("json.Marshal(closedStatus): %v", err)
+			}
+			var decodedStatus MonthlyCloseStatusResult
+			if err := json.Unmarshal(rawStatus, &decodedStatus); err != nil {
+				t.Fatalf("json.Unmarshal(closedStatus): %v", err)
+			}
+			closedBytesBefore, err := json.Marshal(closedStatus.ClosedRecord)
+			if err != nil {
+				t.Fatalf("json.Marshal(closedRecord before): %v", err)
+			}
+
+			// Duplicate CloseMonth fails with ErrAlreadyExists and leaves zero mutation.
+			if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-15",
+			}); !errors.Is(err, ErrAlreadyExists) {
+				t.Fatalf("repeat CloseMonth err = %v, want ErrAlreadyExists", err)
+			}
+			if cur, revs := countMonthlyCloseRows(t, h); cur != 1 || revs != 1 {
+				t.Fatalf("repeat CloseMonth mutated rows = (%d, %d), want (1, 1)", cur, revs)
+			}
+
+			// State precedence check: even if queried with asOf < monthEnd, closed > open.
+			precStatus, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-06-15",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(closed precedence): %v", err)
+			}
+			if precStatus.Status != MonthlyCloseStatusClosed {
+				t.Fatalf("status = %q when closed & asOf < monthEnd, want closed", precStatus.Status)
+			}
+
+			// Post-close July bank posting flips changedSinceClose = true with
+			// changedDomainsSinceClose = ["bank"] while closedRecord remains byte-identical.
+			if _, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+				ID:          "jul-coffee",
+				Destination: "checking-1",
+				Date:        "2026-07-05",
+				Amount:      USDFromCents(-1250),
+				Payee:       "Cafe",
+				Category:    "dining",
+			}); err != nil {
+				t.Fatalf("SaveManualPosting(July bank edit): %v", err)
+			}
+			driftStatus, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-16",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(post-close drift): %v", err)
+			}
+			if driftStatus.Status != MonthlyCloseStatusClosed {
+				t.Fatalf("driftStatus.Status = %q, want closed", driftStatus.Status)
+			}
+			if !driftStatus.ChangedSinceClose {
+				t.Fatalf("driftStatus.ChangedSinceClose = false, want true")
+			}
+			if !slices.Equal(driftStatus.ChangedDomainsSinceClose, []string{"bank"}) {
+				t.Fatalf("changedDomainsSinceClose = %v, want [bank]", driftStatus.ChangedDomainsSinceClose)
+			}
+			if driftStatus.CurrentSnapshotDigest == driftStatus.ClosedRecord.Payload.SnapshotDigest {
+				t.Fatalf("expected live currentSnapshotDigest to differ from closedRecord.Payload.SnapshotDigest after July bank edit")
+			}
+			closedBytesAfter, err := json.Marshal(driftStatus.ClosedRecord)
+			if err != nil {
+				t.Fatalf("json.Marshal(closedRecord after): %v", err)
+			}
+			if !bytes.Equal(closedBytesBefore, closedBytesAfter) {
+				t.Fatalf("closedRecord mutated after post-close bank posting:\nbefore: %s\nafter:  %s", closedBytesBefore, closedBytesAfter)
+			}
+			if driftStatus.ClosedRecord.Payload.BalanceSheet.KnownNetWorth.Cents() != 5970000 {
+				t.Fatalf("closedRecord knownNetWorth = %s, want $59,700.00", driftStatus.ClosedRecord.Payload.BalanceSheet.KnownNetWorth)
+			}
+		})
+	}
+}
+
+// TestMonthlyClose_ZeroBudgetCloseAndNotApplicableGates verifies that a minimal
+// household with known $0.00 Budget close and no bank/card/security/mandate
+// records marks the 5 inapplicable gates as not_applicable and closes cleanly.
+func TestMonthlyClose_ZeroBudgetCloseAndNotApplicableGates(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	// Opening cash $0.00 and ReconcileMonth with known $0.00.
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(0), ""); err != nil {
+		t.Fatalf("SetOpeningCash($0.00): %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(0), ""); err != nil {
+		t.Fatalf("ReconcileMonth($0.00): %v", err)
+	}
+
+	res, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month: "2026-06",
+		AsOf:  "2026-06-30",
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus: %v", err)
+	}
+	assertCanonicalGateOrder(t, res.Gates)
+	if res.Status != MonthlyCloseStatusReady || !res.CanClose {
+		t.Fatalf("status=%q canClose=%v, want ready/true", res.Status, res.CanClose)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateBudgetClose); g.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("budget_close = %+v, want pass for known $0.00 close", g)
+	}
+	for _, code := range []string{
+		MonthlyCloseGateBankReconciliation,
+		MonthlyCloseGateCardStatements,
+		MonthlyCloseGateQuoteFreshness,
+		MonthlyCloseGateSweepReview,
+		MonthlyCloseGateMandateCompliance,
+	} {
+		if g := findMonthlyCloseGate(t, res.Gates, code); g.Status != MonthlyCloseGateStatusNotApplicable {
+			t.Fatalf("gate %s = %+v, want not_applicable", code, g)
+		}
+	}
+	if res.SweepSummary != nil || res.MandateSummary != nil || res.ReviewSummary != nil {
+		t.Fatalf("expected nil optional summaries on minimal household")
+	}
+	if !res.BalanceSheet.Complete || res.BalanceSheet.KnownNetWorth.Cents() != 0 {
+		t.Fatalf("balanceSheet = (complete=%v, knownNetWorth=%s), want (true, $0.00)", res.BalanceSheet.Complete, res.BalanceSheet.KnownNetWorth)
+	}
+
+	closed, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month: "2026-06",
+		AsOf:  "2026-06-30",
+	})
+	if err != nil {
+		t.Fatalf("CloseMonth($0.00): %v", err)
+	}
+	if closed.Payload.BalanceSheet.KnownNetWorth.Cents() != 0 {
+		t.Fatalf("closed knownNetWorth = %s, want $0.00", closed.Payload.BalanceSheet.KnownNetWorth)
+	}
+}
+
+// TestMonthlyClose_BankMidMonthCoverageDriftAndCardRegister exercises Gate 2
+// and Gate 3 boundaries: mid-month reconciliation with/without trailing
+// postings, post-reconciliation correction drift, and credit-card bank register
+// reconciliation.
+func TestMonthlyClose_BankMidMonthCoverageDriftAndCardRegister(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(100000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(90000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+	p1, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+		ID:          "chk-1",
+		Destination: "checking-1",
+		Date:        "2026-06-10",
+		Amount:      USDFromCents(-10000),
+		Payee:       "Utility",
+		Category:    "utilities",
+	})
+	if err != nil {
+		t.Fatalf("SaveManualPosting: %v", err)
+	}
+
+	// Reconcile checking-1 on 2026-06-20 (inside month, no postings in (2026-06-20, 2026-06-30]) -> PASS.
+	closeBal := USDFromCents(90000)
+	if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+		Destination: "checking-1",
+		Date:        "2026-06-20",
+		Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(100000)},
+		BankClose:   &closeBal,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation(mid-month): %v", err)
+	}
+	res, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(mid-month clean): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateBankReconciliation); g.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("bank_reconciliation (mid-month clean) = %+v, want pass", g)
+	}
+
+	// Add a posting on 2026-06-25 -> mid-month receipt no longer covers through 2026-06-30 -> FAIL.
+	if _, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+		ID:          "chk-2",
+		Destination: "checking-1",
+		Date:        "2026-06-25",
+		Amount:      USDFromCents(-5000),
+		Payee:       "Grocer",
+		Category:    "groceries",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting(trailing): %v", err)
+	}
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(trailing posting): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateBankReconciliation); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("bank_reconciliation (trailing posting) = %+v, want fail", g)
+	}
+
+	// Reconcile through 2026-06-30 -> PASS again.
+	closeBal2 := USDFromCents(85000)
+	if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+		Destination: "checking-1",
+		Date:        "2026-06-30",
+		BankClose:   &closeBal2,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation(2026-06-30): %v", err)
+	}
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(reconciled 2026-06-30): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateBankReconciliation); g.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("bank_reconciliation (reconciled) = %+v, want pass", g)
+	}
+
+	// Voiding a previously cleared posting creates non-zero CurrentDifference drift -> FAIL.
+	if _, err := h.VoidManualPosting(ctx, VoidManualPostingRequest{
+		ID:          "chk-1",
+		Destination: "checking-1",
+		Revision:    p1.Revision,
+	}); err != nil {
+		t.Fatalf("VoidManualPosting(drift): %v", err)
+	}
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(post-close drift): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateBankReconciliation); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("bank_reconciliation (drift) = %+v, want fail", g)
+	}
+
+	// Credit-card bank register via OFX import without reconciliation fails Gate 3 (card_statements).
+	ofx := testCardOFX("cc-acct-1", "20260601", "20260630", "-125.00", "20260630",
+		testOFXTrn("DEBIT", "20260612", "-125.00", "cc-fit-1", "Online Store"),
+	)
+	if _, err := h.ImportBankStatement(ctx, BankStatementRequest{
+		BankID:      "cc-bank",
+		AccountID:   "cc-acct-1",
+		Destination: "visa-1",
+		Statement:   ofx,
+	}); err != nil {
+		t.Fatalf("ImportBankStatement(card): %v", err)
+	}
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(unreconciled card register): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateCardStatements); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("card_statements (unreconciled card register) = %+v, want fail", g)
+	}
+
+	// Reconciling the credit-card bank register through 2026-06-30 passes Gate 3.
+	ccClose := USDFromCents(-12500)
+	if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+		Destination: "visa-1",
+		Date:        "2026-06-30",
+		Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(0)},
+		BankClose:   &ccClose,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation(visa-1): %v", err)
+	}
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-01"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(reconciled card register): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateCardStatements); g.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("card_statements (reconciled card register) = %+v, want pass", g)
+	}
+}
+
+// TestMonthlyClose_QuoteFreshnessEdgeCases verifies cash-holding exclusion,
+// future quote exclusion (> asOf), quoteMaxAgeDays = 0 boundary, and scenario
+// individualHoldings symbol inclusion.
+func TestMonthlyClose_QuoteFreshnessEdgeCases(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(500000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(500000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+
+	// Account holding ONLY a cash money-market fund with a symbol ("MFXX") -> not_applicable.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "brok-cash",
+			Name:        "Sweep Cash",
+			Owners:      []string{"alex"},
+			Institution: "Fidelity",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-30",
+			Balance:     KnownBalance(USDFromCents(200000)),
+			Holdings: []InvestmentHolding{
+				{
+					Name:       "Money Market",
+					Symbol:     "MFXX",
+					Value:      USDFromCents(200000),
+					AssetClass: RebalancingHoldingsAssetClassKindCash,
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount(cash): %v", err)
+	}
+
+	res, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-02"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(cash holding): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateQuoteFreshness); g.Status != MonthlyCloseGateStatusNotApplicable {
+		t.Fatalf("quote_freshness for cash-only symbol = %+v, want not_applicable", g)
+	}
+
+	// Add scenario holding ticker "SYNTH" -> quote_freshness requires SYNTH.
+	plan := loadDeadlineSamplePlan(t)
+	plan.Stocks.IndividualHoldings = []Holding{{Ticker: "SYNTH", Shares: 10}}
+	if _, err := h.CreateScenario(ctx, "equity-plan", plan); err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+
+	// Quote dated 2026-07-05 is AFTER asOf 2026-07-02 -> fails.
+	saveTestQuote(t, h, "SYNTH", "100.00", "2026-07-05T20:00:00Z")
+	res, err = h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:    "2026-06",
+		AsOf:     "2026-07-02",
+		Scenario: "equity-plan",
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(future quote): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateQuoteFreshness); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("quote_freshness with only future quote = %+v, want fail", g)
+	}
+
+	// Quote dated 2026-06-29 with quoteMaxAgeDays = 0 -> fails (1d > 0d).
+	h2, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore(h2): %v", err)
+	}
+	defer h2.Close()
+	if _, err := h2.SetOpeningCash(ctx, "2026-06-01", USDFromCents(500000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h2.ReconcileMonth(ctx, "2026-06", USDFromCents(500000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+	if _, err := h2.CreateScenario(ctx, "equity-plan", plan); err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+	saveTestQuote(t, h2, "SYNTH", "99.00", "2026-06-29T20:00:00Z")
+	maxAge0 := 0
+	res, err = h2.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:           "2026-06",
+		AsOf:            "2026-07-02",
+		QuoteMaxAgeDays: &maxAge0,
+		Scenario:        "equity-plan",
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(maxAge=0 stale): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateQuoteFreshness); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("quote_freshness (maxAge=0, 2026-06-29) = %+v, want fail", g)
+	}
+
+	// Quote dated 2026-06-30 with quoteMaxAgeDays = 0 -> passes (0d <= 0d).
+	saveTestQuote(t, h2, "SYNTH", "101.00", "2026-06-30T20:00:00Z")
+	res, err = h2.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:           "2026-06",
+		AsOf:            "2026-07-02",
+		QuoteMaxAgeDays: &maxAge0,
+		Scenario:        "equity-plan",
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(maxAge=0 fresh): %v", err)
+	}
+	if g := findMonthlyCloseGate(t, res.Gates, MonthlyCloseGateQuoteFreshness); g.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("quote_freshness (maxAge=0, 2026-06-30) = %+v, want pass", g)
+	}
+}
+
+// TestMonthlyClose_ProvenanceValidationAndMultiMonthOrder verifies C0
+// actorEntityId/sourceDocId validation (missing and archived records fail with
+// zero mutation), descending recentClosedMonths ordering, and zero cross-month
+// self-drift when closing a later month.
+func TestMonthlyClose_ProvenanceValidationAndMultiMonthOrder(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", USDFromCents(100000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", USDFromCents(100000), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-05): %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(100000), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-06): %v", err)
+	}
+
+	// Unknown actorEntityId fails at /actorEntityId with zero mutation.
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month:         "2026-05",
+		AsOf:          "2026-06-01",
+		ActorEntityID: "missing-actor",
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unknown actorEntityId err = %v, want ErrInvalidInput", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/actorEntityId" {
+		t.Fatalf("unknown actorEntityId pointer = (%q, %v), want /actorEntityId", ptr, ok)
+	}
+	if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+		t.Fatalf("invalid actorEntityId mutated rows: cur=%d revs=%d", cur, revs)
+	}
+
+	// Unknown sourceDocId fails at /sourceDocId with zero mutation.
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month:       "2026-05",
+		AsOf:        "2026-06-01",
+		SourceDocID: "missing-doc",
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unknown sourceDocId err = %v, want ErrInvalidInput", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/sourceDocId" {
+		t.Fatalf("unknown sourceDocId pointer = (%q, %v), want /sourceDocId", ptr, ok)
+	}
+	if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+		t.Fatalf("invalid sourceDocId mutated rows: cur=%d revs=%d", cur, revs)
+	}
+
+	// Archived actorEntityId also fails at /actorEntityId.
+	ent, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+		Payload:     HouseholdEntity{ID: "archived-actor", Kind: HouseholdEntityPerson, DisplayName: "Archived"},
+		EffectiveAt: "2026-01-01",
+	})
+	if err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	if _, err := h.ArchiveHouseholdEntity(ctx, ArchiveHouseholdEntityRequest{
+		ID:               "archived-actor",
+		EffectiveAt:      "2026-02-01",
+		ExpectedRevision: ent.Revision,
+	}); err != nil {
+		t.Fatalf("ArchiveHouseholdEntity: %v", err)
+	}
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month:         "2026-05",
+		AsOf:          "2026-06-01",
+		ActorEntityID: "archived-actor",
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("archived actorEntityId err = %v, want ErrInvalidInput", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/actorEntityId" {
+		t.Fatalf("archived actorEntityId pointer = (%q, %v), want /actorEntityId", ptr, ok)
+	}
+
+	// Explicit unknown scenario fails with ErrScenarioNotFound at /scenario.
+	if _, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:    "2026-05",
+		AsOf:     "2026-06-01",
+		Scenario: "no-such-scenario",
+	}); !errors.Is(err, ErrScenarioNotFound) {
+		t.Fatalf("unknown scenario err = %v, want ErrScenarioNotFound", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/scenario" {
+		t.Fatalf("unknown scenario pointer = (%q, %v), want /scenario", ptr, ok)
+	}
+
+	// Close 2026-05 then 2026-06; recentClosedMonths must be sorted descending and
+	// closing 2026-06 must NOT cause spurious drift on 2026-05.
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
+		t.Fatalf("CloseMonth(2026-05): %v", err)
+	}
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{Month: "2026-06", AsOf: "2026-07-01"}); err != nil {
+		t.Fatalf("CloseMonth(2026-06): %v", err)
+	}
+	mayStatus, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{Month: "2026-05", AsOf: "2026-07-02"})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(2026-05 after 2026-06 close): %v", err)
+	}
+	if !slices.Equal(mayStatus.RecentClosedMonths, []string{"2026-06", "2026-05"}) {
+		t.Fatalf("recentClosedMonths = %v, want [2026-06, 2026-05]", mayStatus.RecentClosedMonths)
+	}
+	if mayStatus.ChangedSinceClose || len(mayStatus.ChangedDomainsSinceClose) != 0 {
+		t.Fatalf("closing 2026-06 triggered spurious drift on 2026-05: changed=%v domains=%v", mayStatus.ChangedSinceClose, mayStatus.ChangedDomainsSinceClose)
+	}
+}
+
+// TestMonthlyClose_ConcurrentCloseMonthAtomic verifies that concurrent
+// CloseMonth calls on a ready month produce exactly one revision-1 winner and
+// ErrAlreadyExists for all other callers under -race.
+func TestMonthlyClose_ConcurrentCloseMonthAtomic(t *testing.T) {
+	ctx := context.Background()
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(250000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(250000), ""); err != nil {
+				t.Fatalf("ReconcileMonth: %v", err)
+			}
+
+			const workers = 6
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			errs := make([]error, workers)
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func(idx int) {
+					defer wg.Done()
+					<-start
+					_, errs[idx] = h.CloseMonth(ctx, CloseMonthRequest{
+						Month: "2026-06",
+						AsOf:  "2026-07-01",
+					})
+				}(i)
+			}
+			close(start)
+			wg.Wait()
+
+			wins := 0
+			alreadyExists := 0
+			for i, err := range errs {
+				switch {
+				case err == nil:
+					wins++
+				case errors.Is(err, ErrAlreadyExists):
+					alreadyExists++
+				default:
+					t.Fatalf("worker %d unexpected err: %v", i, err)
+				}
+			}
+			if wins != 1 || alreadyExists != workers-1 {
+				t.Fatalf("concurrent CloseMonth wins=%d alreadyExists=%d, want 1 and %d", wins, alreadyExists, workers-1)
+			}
+			if cur, revs := countMonthlyCloseRows(t, h); cur != 1 || revs != 1 {
+				t.Fatalf("after concurrent CloseMonth rows = (%d, %d), want (1, 1)", cur, revs)
+			}
+			ver, err := h.Verify(ctx)
+			if err != nil || !ver.Valid {
+				t.Fatalf("Verify after concurrent CloseMonth: valid=%v err=%v issues=%+v", ver.Valid, err, ver.Issues)
+			}
+		})
+	}
+}
+
+// TestMonthEndSweepReview_BehaviorPreserved verifies that extracting
+// monthEndSweepReviewTx preserves MonthEndSweepReview validation, mandate
+// reserveFloor hydration, and ready/provisional calculation behavior.
+func TestMonthEndSweepReview_BehaviorPreserved(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	// Invalid month rejected before opening transaction.
+	share100 := 10000
+	if _, err := h.MonthEndSweepReview(ctx, MonthEndSweepReviewRequest{
+		Month:       "2026-13",
+		ThroughDate: "2026-07-31",
+		ShareBps:    &share100,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("invalid month err = %v, want ErrInvalidInput", err)
+	}
+
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(1200000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(1200000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "brok-sweep",
+			Name:        "Taxable Sweep",
+			Owners:      []string{"alex"},
+			Institution: "Vanguard",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-30",
+			Balance:     KnownBalance(USDFromCents(1000000)),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+	if _, err := h.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		Payload: HouseholdMandate{
+			CashReserveFloor:    USDFromCents(500000),
+			CashReserveTarget:   USDFromCents(800000),
+			MonthlyInvestTarget: USDFromCents(0),
+			MaxSingleStockBps:   2000,
+			AlertMaterialityUSD: USDFromCents(10000),
+			TaxPriorityOrder:    []string{"401k_match", "hsa", "taxable_brokerage"},
+			AllocationTargets:   []MandateAllocationTarget{{AssetClass: "us_equity", TargetBps: 10000, BandBps: 500}},
+		},
+		EffectiveAt: "2026-05-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+
+	res, err := h.MonthEndSweepReview(ctx, MonthEndSweepReviewRequest{
+		Month:       "2026-06",
+		ThroughDate: "2026-07-31",
+		AccountID:   "brok-sweep",
+		ShareBps:    &share100,
+	})
+	if err != nil {
+		t.Fatalf("MonthEndSweepReview: %v", err)
+	}
+	if res.Readiness != "ready" {
+		t.Fatalf("readiness = %q, want ready (missing=%v)", res.Readiness, res.MissingInputs)
+	}
+	if res.MandateApplied == nil || !slices.Equal(res.MandateApplied.HydratedFields, []string{"reserveFloor"}) {
+		t.Fatalf("mandateApplied = %+v, want hydrated reserveFloor", res.MandateApplied)
+	}
+	if res.Breakdown == nil || res.Breakdown.ProposedTransfer.Cents() != 700000 {
+		t.Fatalf("breakdown = %+v, want proposedTransfer $7,000.00", res.Breakdown)
+	}
+}
+
+// TestMonthlyClose_NonBlockingWarnGatesCardTransitionAndRealEstate verifies:
+//   - an unentered saved card statement blocks Gate 3 (card_statements),
+//   - non-blocking warn gates (provisional sweep_review without destination
+//     account and breached mandate_compliance) do not block ready/CloseMonth,
+//   - realEstateMarketValues passthrough (missing valuation keeps balanceSheet
+//     incomplete without purchase-price substitution; explicit market value
+//     completes exact-cent net worth; unknown property ID fails at
+//     /realEstateMarketValues/<id>).
+func TestMonthlyClose_NonBlockingWarnGatesCardTransitionAndRealEstate(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	// Opening cash $2,000.00 and reconciled 2026-06 Budget close ($2,000.00).
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", USDFromCents(200000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(200000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+
+	// Saved card closing 2026-06-25 (payment month 2026-07), initially unentered.
+	if _, err := h.SaveCard(ctx, SaveCardRequest{
+		ID:         "card-main",
+		Name:       "Main Card",
+		ClosingDay: 25,
+		PaymentDay: 20,
+	}); err != nil {
+		t.Fatalf("SaveCard: %v", err)
+	}
+
+	// Active HouseholdMandate with CashReserveFloor ($10,000.00) > cash ($2,000.00)
+	// so mandate_compliance breaches (warn, non-blocking) and sweep_review runs
+	// without SweepAccountID (provisional -> warn, non-blocking).
+	if _, err := h.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		Payload: HouseholdMandate{
+			CashReserveFloor:    USDFromCents(1000000),
+			CashReserveTarget:   USDFromCents(1500000),
+			MonthlyInvestTarget: USDFromCents(0),
+			MaxSingleStockBps:   2000,
+			AlertMaterialityUSD: USDFromCents(10000),
+			TaxPriorityOrder:    []string{"401k_match", "taxable_brokerage"},
+			AllocationTargets:   []MandateAllocationTarget{{AssetClass: "us_equity", TargetBps: 10000, BandBps: 500}},
+		},
+		EffectiveAt: "2026-05-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+
+	// Active real estate property with purchase price $350,000.00 (never substituted).
+	if _, err := h.SaveRealEstateProperty(ctx, SaveRealEstatePropertyRequest{
+		Property: RealEstateProperty{
+			ID:                        "home-1",
+			Name:                      "Primary Home",
+			Kind:                      "primary_residence",
+			Owner:                     "household",
+			PurchaseDate:              "2020-01-15",
+			PurchasePrice:             USDFromCents(35000000),
+			PrimaryResidenceStartDate: "2020-01-15",
+			PrimaryResidenceEndDate:   "2026-12-31",
+		},
+	}); err != nil {
+		t.Fatalf("SaveRealEstateProperty: %v", err)
+	}
+
+	// Unknown property ID in realEstateMarketValues fails at /realEstateMarketValues/no-such-home.
+	if _, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                  "2026-06",
+		AsOf:                   "2026-07-02",
+		RealEstateMarketValues: map[string]USD{"no-such-home": USDFromCents(10000000)},
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("unknown property err = %v, want ErrInvalidInput", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/realEstateMarketValues/no-such-home" {
+		t.Fatalf("unknown property pointer = (%q, %v), want /realEstateMarketValues/no-such-home", ptr, ok)
+	}
+
+	// Unentered card statement blocks Gate 3 (needs_reconciliation); missing
+	// property valuation leaves balanceSheet incomplete (knownNetWorth = $2,000.00,
+	// never substituting $350,000.00 purchase price).
+	blockedRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month: "2026-06",
+		AsOf:  "2026-07-02",
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(unentered card): %v", err)
+	}
+	assertCanonicalGateOrder(t, blockedRes.Gates)
+	if blockedRes.Status != MonthlyCloseStatusNeedsReconciliation || blockedRes.CanClose {
+		t.Fatalf("status=%q canClose=%v, want needs_reconciliation/false", blockedRes.Status, blockedRes.CanClose)
+	}
+	if !slices.Equal(blockedRes.Blockers, []string{MonthlyCloseGateCardStatements}) {
+		t.Fatalf("blockers = %v, want [card_statements]", blockedRes.Blockers)
+	}
+	if g := findMonthlyCloseGate(t, blockedRes.Gates, MonthlyCloseGateCardStatements); g.Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("card_statements = %+v, want fail", g)
+	}
+	if g := findMonthlyCloseGate(t, blockedRes.Gates, MonthlyCloseGateSweepReview); g.Status != MonthlyCloseGateStatusWarn || g.Blocking {
+		t.Fatalf("sweep_review = %+v, want non-blocking warn", g)
+	}
+	if g := findMonthlyCloseGate(t, blockedRes.Gates, MonthlyCloseGateMandateCompliance); g.Status != MonthlyCloseGateStatusWarn || g.Blocking {
+		t.Fatalf("mandate_compliance = %+v, want non-blocking warn", g)
+	}
+	if blockedRes.BalanceSheet.Complete {
+		t.Fatalf("expected incomplete balanceSheet when home-1 has no market value")
+	}
+	if blockedRes.BalanceSheet.KnownNetWorth.Cents() != 200000 {
+		t.Fatalf("knownNetWorth = %s, want $2,000.00 (no purchase price substitution)", blockedRes.BalanceSheet.KnownNetWorth)
+	}
+	if !slices.Equal(blockedRes.BalanceSheet.MissingValuationRefs, []string{"property:home-1"}) {
+		t.Fatalf("missingValuationRefs = %v, want [property:home-1]", blockedRes.BalanceSheet.MissingValuationRefs)
+	}
+
+	// Enter $0.00 card statement and provide explicit home-1 market value ($400,000.00).
+	// Even with both non-blocking gates in "warn", status becomes "ready" and CloseMonth succeeds.
+	if _, err := h.SaveCardStatement(ctx, SaveCardStatementRequest{
+		CardID:       "card-main",
+		PaymentMonth: "2026-07",
+		Amount:       USDFromCents(0),
+	}); err != nil {
+		t.Fatalf("SaveCardStatement($0.00): %v", err)
+	}
+
+	readyRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                  "2026-06",
+		AsOf:                   "2026-07-02",
+		RealEstateMarketValues: map[string]USD{"home-1": USDFromCents(40000000)},
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(ready with warn gates): %v", err)
+	}
+	if readyRes.Status != MonthlyCloseStatusReady || !readyRes.CanClose || len(readyRes.Blockers) != 0 {
+		t.Fatalf("status=%q canClose=%v blockers=%v, want ready/true/empty", readyRes.Status, readyRes.CanClose, readyRes.Blockers)
+	}
+	if g := findMonthlyCloseGate(t, readyRes.Gates, MonthlyCloseGateSweepReview); g.Status != MonthlyCloseGateStatusWarn {
+		t.Fatalf("sweep_review = %+v, want warn", g)
+	}
+	if g := findMonthlyCloseGate(t, readyRes.Gates, MonthlyCloseGateMandateCompliance); g.Status != MonthlyCloseGateStatusWarn {
+		t.Fatalf("mandate_compliance = %+v, want warn", g)
+	}
+	if !readyRes.BalanceSheet.Complete || readyRes.BalanceSheet.KnownNetWorth.Cents() != 40200000 {
+		t.Fatalf("balanceSheet = (complete=%v, knownNetWorth=%s), want (true, $402,000.00)", readyRes.BalanceSheet.Complete, readyRes.BalanceSheet.KnownNetWorth)
+	}
+
+	closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month:                  "2026-06",
+		AsOf:                   "2026-07-02",
+		RealEstateMarketValues: map[string]USD{"home-1": USDFromCents(40000000)},
+	})
+	if err != nil {
+		t.Fatalf("CloseMonth(with warn gates): %v", err)
+	}
+	if closedEnv.Payload.BalanceSheet.KnownNetWorth.Cents() != 40200000 {
+		t.Fatalf("closed knownNetWorth = %s, want $402,000.00", closedEnv.Payload.BalanceSheet.KnownNetWorth)
+	}
+	if closedEnv.Payload.SweepSummary == nil || closedEnv.Payload.MandateSummary == nil {
+		t.Fatalf("expected persisted sweepSummary and mandateSummary, got sweep=%v mandate=%v", closedEnv.Payload.SweepSummary, closedEnv.Payload.MandateSummary)
+	}
+	if closedEnv.Payload.MandateSummary.OverallStatus != MandateStatusBreach {
+		t.Fatalf("mandateSummary.OverallStatus = %q, want %q", closedEnv.Payload.MandateSummary.OverallStatus, MandateStatusBreach)
+	}
+	ver, err := h.Verify(ctx)
+	if err != nil || !ver.Valid {
+		t.Fatalf("Verify: valid=%v err=%v issues=%+v", ver.Valid, err, ver.Issues)
+	}
+}
