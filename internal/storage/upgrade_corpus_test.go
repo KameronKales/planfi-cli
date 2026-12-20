@@ -252,8 +252,8 @@ func TestUpgradeCorpusStorage(t *testing.T) {
 				db.Close()
 				t.Fatalf("upgraded %s household_mandate_revision accepted non-default id", tc.dir)
 			}
-			// Verify additive v19 C6 STRICT dual-table CHECK constraints on upgraded corpus DB.
-			for _, tbl := range []string{"change_proposal", "decision_record", "exception_state"} {
+			// Verify additive v19 C6 and v20 C7 STRICT dual-table CHECK constraints on upgraded corpus DB.
+			for _, tbl := range []string{"change_proposal", "decision_record", "exception_state", "monthly_close"} {
 				if _, err := db.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('bad', 0, '{}')"); err == nil {
 					db.Close()
 					t.Fatalf("upgraded %s %s accepted revision=0", tc.dir, tbl)
