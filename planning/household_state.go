@@ -54,6 +54,9 @@ type HouseholdState struct {
 	DecisionRecords   DomainState         `json:"decisionRecords"`
 	ExceptionStates   DomainState         `json:"exceptionStates"`
 	MonthlyCloses     DomainState         `json:"monthlyCloses"`
+	DataSources       DomainState         `json:"dataSources"`
+	SyncCoverages     DomainState         `json:"syncCoverages"`
+	SourceRecords     DomainState         `json:"sourceRecords"`
 }
 
 var emptyDomainState = newDomainHasher().finish()
@@ -91,6 +94,20 @@ func preC7OverallDigest(state HouseholdState) string {
 		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
 		state.HouseholdMandate.Digest,
 		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest)
+	return hex.EncodeToString(overall.Sum(nil))
+}
+
+func preA1OverallDigest(state HouseholdState) string {
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest)
 	return hex.EncodeToString(overall.Sum(nil))
 }
 
@@ -367,9 +384,18 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	if state.MonthlyCloses, err = hashDomain(tx, strings.TrimPrefix(monthlyCloseCollection, "v1/")); err != nil {
 		return HouseholdState{}, err
 	}
+	if state.DataSources, err = hashDomain(tx, strings.TrimPrefix(dataSourceCollection, "v1/")); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.SyncCoverages, err = hashDomain(tx, strings.TrimPrefix(syncCoverageCollection, "v1/")); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.SourceRecords, err = hashDomain(tx, strings.TrimPrefix(sourceRecordCollection, "v1/")); err != nil {
+		return HouseholdState{}, err
+	}
 
 	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\n",
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\n",
 		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
 		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
 		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
@@ -377,7 +403,8 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
 		state.HouseholdMandate.Digest,
 		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
-		state.MonthlyCloses.Digest)
+		state.MonthlyCloses.Digest,
+		state.DataSources.Digest, state.SyncCoverages.Digest, state.SourceRecords.Digest)
 	state.Digest = hex.EncodeToString(overall.Sum(nil))
 	return state, nil
 }

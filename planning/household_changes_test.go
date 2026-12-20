@@ -843,3 +843,204 @@ func TestHouseholdChangesC7MonthlyClosesAndPreC7Token(t *testing.T) {
 		t.Fatalf("monthlyCloses count = %d, want 2", afterJun.State.MonthlyCloses.Count)
 	}
 }
+
+func TestHouseholdChangesA1DomainsAndPreA1TokenCompatibility(t *testing.T) {
+	ctx := t.Context()
+	rawStore := memory.New()
+	h, err := planning.WithStore(rawStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Seed a realistic C7 household with an existing MonthlyClose so MonthlyCloses is non-empty.
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "may-opening-chk",
+		Destination: "checking-1",
+		Date:        "2026-05-15",
+		Amount:      planning.USDFromCents(-10000),
+		Payee:       "Market",
+		Category:    "groceries",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting: %v", err)
+	}
+	openingCash := planning.USDFromCents(100000)
+	bankClose := planning.USDFromCents(90000)
+	if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+		Destination: "checking-1",
+		Date:        "2026-05-31",
+		Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
+		BankClose:   &bankClose,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-05): %v", err)
+	}
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{
+		Month: "2026-05",
+		AsOf:  "2026-06-01",
+	}); err != nil {
+		t.Fatalf("CloseMonth(2026-05): %v", err)
+	}
+
+	base, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.MonthlyCloses.Count != 1 {
+		t.Fatalf("expected MonthlyCloses.Count = 1, got %d", base.MonthlyCloses.Count)
+	}
+	preA1 := makePreA1LegacyStateToken(t, base)
+
+	// 1. Authentic pre-A1 C7 token with non-empty MonthlyCloses and empty A1 domains -> zero false diffs.
+	noop, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preA1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "pre-A1 C7 token with empty A1 domains", noop, false)
+
+	// 2. Tampered pre-A1 C7 token fails safe to fullResyncRequired=true.
+	tampered := preA1
+	tampered.Digest = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	tamperedRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tampered})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "tampered pre-A1 token", tamperedRes, true)
+
+	// 3. SaveDataSource via public API emits ["dataSources"] relative to both base and pre-A1 token.
+	if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DataSource{
+			ID:               "agg-checking",
+			Name:             "Checking Aggregator",
+			Kind:             planning.DataSourceKindAggregator,
+			ProviderLabel:    "simplefin",
+			SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions, planning.DataSourceDomainBalances},
+			ValuationPolicy:  planning.ValuationPolicyObserved,
+			Bindings: []planning.AccountSourceBinding{{
+				TargetRef:         "bank:checking-1",
+				ExternalAccountID: "ext-chk-1",
+				BankAccountKind:   planning.BankAccountKindDeposit,
+				BankID:            "BANK-1",
+				SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions, planning.DataSourceDomainBalances},
+				DomainAuthority: map[planning.DataSourceDomain]int{
+					planning.DataSourceDomainTransactions: 20,
+					planning.DataSourceDomainBalances:     20,
+				},
+			}},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDataSource: %v", err)
+	}
+	afterDS, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDS.FullResyncRequired {
+		t.Fatalf("expected incremental dataSources delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "SaveDataSource domains", afterDS.ChangedDomains, []string{"dataSources"})
+	if afterDS.State.DataSources.Count != 1 {
+		t.Fatalf("dataSources count = %d, want 1", afterDS.State.DataSources.Count)
+	}
+	afterDSFromPreA1, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preA1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterDSFromPreA1.FullResyncRequired {
+		t.Fatalf("expected incremental dataSources delta from pre-A1 token, got fullResyncRequired")
+	}
+	assertStringSlice(t, "SaveDataSource from pre-A1 domains", afterDSFromPreA1.ChangedDomains, []string{"dataSources"})
+
+	// 4. Persisting a SyncCoverage record emits ONLY ["syncCoverages"].
+	scTime := time.Date(2026, 6, 5, 10, 0, 0, 0, time.UTC)
+	scPayload := json.RawMessage(`{"id":"agg-checking|transactions|bank:checking-1","sourceId":"agg-checking","domain":"transactions","targetRef":"bank:checking-1","status":"no_activity","coveredFrom":"2026-06-01","coveredThrough":"2026-06-05","lastSyncedAt":"2026-06-05T10:00:00Z"}`)
+	scEnv, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: planning.SyncCoverageSchemaVersion,
+		Revision:      "1",
+		Status:        storage.EnvelopeStatusActive,
+		EffectiveAt:   "2026-06-05",
+		RecordedAt:    scTime.Format(time.RFC3339Nano),
+		Payload:       scPayload,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scCur, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: string(scEnv)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rawStore.Update(ctx, func(w household.Writer) error {
+		return storage.WriteDual(w, storage.DualWriteRequest{
+			CurrentCollection:  "v1/synccoverage",
+			RevisionCollection: "v1/synccoveragerev",
+			EntityParts:        []string{"agg-checking|transactions|bank:checking-1"},
+			CurrentValue:       scCur,
+			SchemaVersion:      planning.SyncCoverageSchemaVersion,
+			Revision:           1,
+			EffectiveAt:        "2026-06-05",
+			RecordedAt:         scTime,
+			Payload:            scPayload,
+		})
+	}); err != nil {
+		t.Fatalf("WriteDual(synccoverage): %v", err)
+	}
+	afterSC, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterDS.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSC.FullResyncRequired {
+		t.Fatalf("expected incremental syncCoverages delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "SyncCoverage domains", afterSC.ChangedDomains, []string{"syncCoverages"})
+	if afterSC.State.SyncCoverages.Count != 1 {
+		t.Fatalf("syncCoverages count = %d, want 1", afterSC.State.SyncCoverages.Count)
+	}
+
+	// 5. IngestNormalizedBatch with a pending bank transaction emits ONLY ["sourceRecords"]
+	// (strictly segregated from canonical bank register until posted).
+	if _, err := h.IngestNormalizedBatch(ctx, planning.IngestNormalizedBatchRequest{
+		SourceID:    "agg-checking",
+		ImportedAt:  "2026-06-10T12:05:00Z",
+		EffectiveAt: "2026-06-10",
+		BankTransactions: []planning.NormalizedBankTransaction{{
+			ExternalRecordID: "ext-pend-01",
+			TargetRef:        "bank:checking-1",
+			Status:           planning.SourceRecordStatePending,
+			EffectiveDate:    "2026-06-10",
+			AuthorizedDate:   "2026-06-10",
+			Amount:           planning.USDFromCents(-4500),
+			Payee:            "Corner Bakery",
+			BankKind:         "POS",
+			ObservedAt:       "2026-06-10T12:00:00Z",
+		}},
+	}); err != nil {
+		t.Fatalf("IngestNormalizedBatch(pending): %v", err)
+	}
+	afterSR, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterSC.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSR.FullResyncRequired {
+		t.Fatalf("expected incremental sourceRecords delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "pending ingest domains", afterSR.ChangedDomains, []string{"sourceRecords"})
+	if afterSR.State.SourceRecords.Count != 1 {
+		t.Fatalf("sourceRecords count = %d, want 1", afterSR.State.SourceRecords.Count)
+	}
+
+	// 6. From pre-A1 token, all 3 A1 domains appear cleanly in canonical sorted order.
+	allFromPreA1, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preA1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allFromPreA1.FullResyncRequired {
+		t.Fatalf("expected incremental delta from pre-A1 token across all 3 A1 domains, got fullResyncRequired")
+	}
+	assertStringSlice(t, "all A1 domains from pre-A1", allFromPreA1.ChangedDomains, []string{"dataSources", "sourceRecords", "syncCoverages"})
+}

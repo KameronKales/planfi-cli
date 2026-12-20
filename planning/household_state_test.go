@@ -66,6 +66,9 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"decisionRecords":   s.DecisionRecords,
 		"exceptionStates":   s.ExceptionStates,
 		"monthlyCloses":     s.MonthlyCloses,
+		"dataSources":       s.DataSources,
+		"syncCoverages":     s.SyncCoverages,
+		"sourceRecords":     s.SourceRecords,
 	}
 }
 
@@ -1859,6 +1862,9 @@ func makePreC5LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "decisionRecords")
 	delete(m, "exceptionStates")
 	delete(m, "monthlyCloses")
+	delete(m, "dataSources")
+	delete(m, "syncCoverages")
+	delete(m, "sourceRecords")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2104,6 +2110,9 @@ func makePreC6LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "decisionRecords")
 	delete(m, "exceptionStates")
 	delete(m, "monthlyCloses")
+	delete(m, "dataSources")
+	delete(m, "syncCoverages")
+	delete(m, "sourceRecords")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2410,6 +2419,9 @@ func makePreC7LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 		t.Fatal(err)
 	}
 	delete(m, "monthlyCloses")
+	delete(m, "dataSources")
+	delete(m, "syncCoverages")
+	delete(m, "sourceRecords")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2621,6 +2633,297 @@ func TestHouseholdStateC7MonthlyCloses(t *testing.T) {
 				memFinal = state
 			} else if !reflect.DeepEqual(memFinal, state) {
 				t.Fatalf("memory vs sqlite C7 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
+func makePreA1LegacyStateToken(t *testing.T, state planning.HouseholdState) planning.HouseholdState {
+	t.Helper()
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest)
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "dataSources")
+	delete(m, "syncCoverages")
+	delete(m, "sourceRecords")
+	m["digest"] = hex.EncodeToString(overall.Sum(nil))
+	legacyRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy planning.HouseholdState
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func TestHouseholdStateA1DataSourceDomains(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
+
+	writeA1 := func(t *testing.T, st household.Store, curCol, revCol, key string, schemaVer int, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: schemaVer,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(rawPayload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      schemaVer,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            json.RawMessage(rawPayload),
+			})
+		})
+	}
+
+	dsPayload1 := `{"id":"src-agg","name":"Aggregator Feed","kind":"aggregator","providerLabel":"simplefin","supportedDomains":["transactions","balances"],"valuationPolicy":"observed","bindings":[]}`
+	dsPayload2 := `{"id":"src-agg","name":"Aggregator Feed Updated","kind":"aggregator","providerLabel":"simplefin","supportedDomains":["transactions","balances"],"valuationPolicy":"observed","bindings":[]}`
+	scPayload := `{"id":"src-agg|transactions|bank:checking-1","sourceId":"src-agg","domain":"transactions","targetRef":"bank:checking-1","status":"complete","coveredFrom":"2026-06-01","coveredThrough":"2026-06-30","lastSyncedAt":"2026-07-01T12:00:00Z"}`
+	srPayload := `{"id":"src-agg|transactions|ext-001","sourceId":"src-agg","domain":"transactions","targetRef":"bank:checking-1","externalRecordId":"ext-001","state":"pending","effectiveDate":"2026-07-01","observedAt":"2026-07-01T12:00:00Z","importedAt":"2026-07-01T12:05:00Z","payloadHash":"` + strings.Repeat("a", 64) + `","amount":{"currency":"USD","amount":"-42.50"}}`
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "a1-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports Count=0 and non-empty deterministic digests across all 3 A1 domains.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, ds := range map[string]planning.DomainState{
+				"dataSources":   state.DataSources,
+				"syncCoverages": state.SyncCoverages,
+				"sourceRecords": state.SourceRecords,
+			} {
+				if ds.Count != 0 || ds.Digest == "" {
+					t.Fatalf("unexpected empty A1 domain %s: %+v", name, ds)
+				}
+			}
+
+			// 2. Authentic pre-A1 C7 legacy token (22-domain digest, missing A1 fields)
+			// emits ZERO false diff and ZERO full resync when A1 collections are empty.
+			legacyToken := makePreA1LegacyStateToken(t, state)
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("authentic pre-A1 token when empty = (resync=%v, domains=%v), want (false, [])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("pre-A1 token returned mismatched current state")
+			}
+
+			// Tampered pre-A1 digest with empty A1 collections fails safe to fullResyncRequired=true.
+			badLegacy := legacyToken
+			badLegacy.Digest = "0000000000000000000000000000000000000000000000000000000000000000"
+			badLegacyRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !badLegacyRes.FullResyncRequired || len(badLegacyRes.ChangedDomains) != 0 {
+				t.Fatalf("corrupted pre-A1 digest = (resync=%v, domains=%v), want (true, [])",
+					badLegacyRes.FullResyncRequired, badLegacyRes.ChangedDomains)
+			}
+
+			// 3. Mutating each A1 collection advances ONLY its own DomainState.
+			if err := writeA1(t, rawStore, "v1/datasource", "v1/datasourcerev", "src-agg", planning.DataSourceSchemaVersion, 1, "2026-07-01", t1, dsPayload1); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "dataSources", state, next)
+			if next.DataSources.Count != 1 {
+				t.Fatalf("dataSources count = %d, want 1", next.DataSources.Count)
+			}
+			// Advancing rev 1 -> rev 2 changes digest while keeping Count=1.
+			if err := writeA1(t, rawStore, "v1/datasource", "v1/datasourcerev", "src-agg", planning.DataSourceSchemaVersion, 2, "2026-07-02", t2, dsPayload2); err != nil {
+				t.Fatal(err)
+			}
+			next2, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "dataSources", next, next2)
+			if next2.DataSources.Count != 1 {
+				t.Fatalf("dataSources count after rev 2 = %d, want 1", next2.DataSources.Count)
+			}
+			state = next2
+
+			if err := writeA1(t, rawStore, "v1/synccoverage", "v1/synccoveragerev", "src-agg|transactions|bank:checking-1", planning.SyncCoverageSchemaVersion, 1, "2026-07-01", t1, scPayload); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "syncCoverages", state, next)
+			if next.SyncCoverages.Count != 1 {
+				t.Fatalf("syncCoverages count = %d, want 1", next.SyncCoverages.Count)
+			}
+			state = next
+
+			if err := writeA1(t, rawStore, "v1/sourcerecord", "v1/sourcerecordrev", "src-agg|transactions|ext-001", planning.SourceRecordSchemaVersion, 1, "2026-07-01", t1, srPayload); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "sourceRecords", state, next)
+			if next.SourceRecords.Count != 1 {
+				t.Fatalf("sourceRecords count = %d, want 1", next.SourceRecords.Count)
+			}
+			state = next
+
+			// Pre-A1 legacy token emits all 3 A1 domains in sorted order once populated.
+			legacyPopulated, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantA1Domains := []string{"dataSources", "sourceRecords", "syncCoverages"}
+			if legacyPopulated.FullResyncRequired || !slices.Equal(legacyPopulated.ChangedDomains, wantA1Domains) {
+				t.Fatalf("pre-A1 token after A1 writes = (resync=%v, domains=%v), want (false, %v)",
+					legacyPopulated.FullResyncRequired, legacyPopulated.ChangedDomains, wantA1Domains)
+			}
+
+			// 4. Failed write (revision conflict) leaves HouseholdState completely unchanged.
+			if err := writeA1(t, rawStore, "v1/datasource", "v1/datasourcerev", "src-agg", planning.DataSourceSchemaVersion, 2, "2026-07-03", t3, dsPayload2); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate src-agg rev 2, got %v", err)
+			}
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterConflict) {
+				t.Fatalf("failed datasource write mutated HouseholdState")
+			}
+
+			// 5. Tombstoning each A1 record brings Count back to 0 while preserving revision history.
+			for _, tc := range []struct {
+				domain    string
+				curCol    string
+				revCol    string
+				key       string
+				schemaVer int
+				rev       int64
+			}{
+				{"dataSources", "v1/datasource", "v1/datasourcerev", "src-agg", planning.DataSourceSchemaVersion, 3},
+				{"syncCoverages", "v1/synccoverage", "v1/synccoveragerev", "src-agg|transactions|bank:checking-1", planning.SyncCoverageSchemaVersion, 2},
+				{"sourceRecords", "v1/sourcerecord", "v1/sourcerecordrev", "src-agg|transactions|ext-001", planning.SourceRecordSchemaVersion, 2},
+			} {
+				if err := rawStore.Update(ctx, func(w household.Writer) error {
+					return storage.TombstoneDual(w, storage.DualWriteRequest{
+						CurrentCollection:  tc.curCol,
+						RevisionCollection: tc.revCol,
+						EntityParts:        []string{tc.key},
+						SchemaVersion:      tc.schemaVer,
+						Revision:           tc.rev,
+						EffectiveAt:        "2026-07-03",
+						RecordedAt:         t3,
+					})
+				}); err != nil {
+					t.Fatal(err)
+				}
+				afterTomb, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, tc.domain, state, afterTomb)
+				state = afterTomb
+			}
+			if state.DataSources.Count != 0 || state.SyncCoverages.Count != 0 || state.SourceRecords.Count != 0 {
+				t.Fatalf("expected 0 A1 counts after tombstoning, got ds=%d sc=%d sr=%d",
+					state.DataSources.Count, state.SyncCoverages.Count, state.SourceRecords.Count)
+			}
+
+			// 6. Pre-A1 token combined with a budget mutation emits ONLY ["budget"] when A1 domains are empty.
+			if _, err := h.SetOpeningCash(ctx, "2026-07-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined pre-A1 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 7. Prove current-state reads NEVER scan any A1 revision collection.
+			for _, revCol := range []string{"v1/datasourcerev", "v1/synccoveragerev", "v1/sourcerecordrev"} {
+				if n := spy.count(revCol); n != 0 {
+					t.Fatalf("StateSummary/StateChanges scanned %s %d times, want 0", revCol, n)
+				}
+			}
+			for _, curCol := range []string{"v1/datasource", "v1/synccoverage", "v1/sourcerecord"} {
+				if spy.count(curCol) == 0 {
+					t.Fatalf("expected current-state %s scans to run, got 0", curCol)
+				}
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite A1 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

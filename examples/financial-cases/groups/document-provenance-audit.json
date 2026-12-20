@@ -667,6 +667,7 @@
             "/coveredDomains": [
               "advisor-contact",
               "change-proposal",
+              "data-source",
               "decision-record",
               "document-ref",
               "equity-grant",
@@ -682,7 +683,9 @@
               "ownership-edge",
               "quote",
               "real-estate-property",
-              "scenario"
+              "scenario",
+              "source-record",
+              "sync-coverage"
             ],
             "/entries": [
               {
