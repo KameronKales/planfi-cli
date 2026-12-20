@@ -53,6 +53,7 @@ type HouseholdState struct {
 	ChangeProposals   DomainState         `json:"changeProposals"`
 	DecisionRecords   DomainState         `json:"decisionRecords"`
 	ExceptionStates   DomainState         `json:"exceptionStates"`
+	MonthlyCloses     DomainState         `json:"monthlyCloses"`
 }
 
 var emptyDomainState = newDomainHasher().finish()
@@ -77,6 +78,19 @@ func preC6OverallDigest(state HouseholdState) string {
 		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
 		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
 		state.HouseholdMandate.Digest)
+	return hex.EncodeToString(overall.Sum(nil))
+}
+
+func preC7OverallDigest(state HouseholdState) string {
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest)
 	return hex.EncodeToString(overall.Sum(nil))
 }
 
@@ -350,16 +364,20 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	if state.ExceptionStates, err = hashDomain(tx, exceptionStateCollection); err != nil {
 		return HouseholdState{}, err
 	}
+	if state.MonthlyCloses, err = hashDomain(tx, strings.TrimPrefix(monthlyCloseCollection, "v1/")); err != nil {
+		return HouseholdState{}, err
+	}
 
 	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\n",
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\n",
 		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
 		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
 		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
 		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
 		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
 		state.HouseholdMandate.Digest,
-		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest)
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest)
 	state.Digest = hex.EncodeToString(overall.Sum(nil))
 	return state, nil
 }

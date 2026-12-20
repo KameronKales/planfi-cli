@@ -74,14 +74,21 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 
 	changedDomains := diffHouseholdDomains(*since, now)
 	digestMatches := since.Digest == now.Digest
-	c6Empty := since.ChangeProposals == (DomainState{}) && now.ChangeProposals == emptyDomainState &&
-		since.DecisionRecords == (DomainState{}) && now.DecisionRecords == emptyDomainState &&
-		since.ExceptionStates == (DomainState{}) && now.ExceptionStates == emptyDomainState
-	if !digestMatches && c6Empty {
-		if since.Digest == preC6OverallDigest(now) {
+	c7Empty := since.MonthlyCloses == (DomainState{}) && now.MonthlyCloses == emptyDomainState
+	if !digestMatches && c7Empty {
+		if since.Digest == preC7OverallDigest(now) {
 			digestMatches = true
-		} else if since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState && since.Digest == preC5OverallDigest(now) {
-			digestMatches = true
+		} else {
+			c6Empty := since.ChangeProposals == (DomainState{}) && now.ChangeProposals == emptyDomainState &&
+				since.DecisionRecords == (DomainState{}) && now.DecisionRecords == emptyDomainState &&
+				since.ExceptionStates == (DomainState{}) && now.ExceptionStates == emptyDomainState
+			if c6Empty {
+				if since.Digest == preC6OverallDigest(now) {
+					digestMatches = true
+				} else if since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState && since.Digest == preC5OverallDigest(now) {
+					digestMatches = true
+				}
+			}
 		}
 	}
 	if !digestMatches && len(changedDomains) == 0 {
@@ -184,6 +191,9 @@ func diffHouseholdDomains(since, now HouseholdState) []string {
 	}
 	if since.Loans != now.Loans {
 		changed = append(changed, "loans")
+	}
+	if optionalDomainChanged(since.MonthlyCloses, now.MonthlyCloses) {
+		changed = append(changed, "monthlyCloses")
 	}
 	if since.OtherAssets != now.OtherAssets {
 		changed = append(changed, "otherAssets")
