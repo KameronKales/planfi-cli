@@ -1565,8 +1565,8 @@ func TestIngestNormalizedBatchDryRunAtomicityCapsAndSecrets(t *testing.T) {
 		t.Fatalf("expected ErrNotFound for archived DataSource, got %v", err)
 	}
 
-	// 7. Wave 4 item types / coverageUpdate fail closed with ErrInvalidInput until #956 wires them.
-	if _, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+	// 7. Coverage-only batch commits atomically via recordSyncCoverageTx.
+	covOnlyRes, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
 		SourceID: "agg-safe",
 		CoverageUpdate: &RecordSyncCoverageRequest{
 			SourceID:       "agg-safe",
@@ -1578,8 +1578,15 @@ func TestIngestNormalizedBatchDryRunAtomicityCapsAndSecrets(t *testing.T) {
 			LastSyncedAt:   "2026-06-10T10:00:00Z",
 			NewRecordCount: 0,
 		},
-	}); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("expected ErrInvalidInput for unimplemented coverageUpdate, got %v", err)
+	})
+	if err != nil {
+		t.Fatalf("coverage-only IngestNormalizedBatch: %v", err)
+	}
+	if !covOnlyRes.Ready || !covOnlyRes.Applied || covOnlyRes.Coverage == nil {
+		t.Fatalf("expected atomic coverageUpdate commit, got %+v", covOnlyRes)
+	}
+	if covOnlyRes.Coverage.Payload.Status != SyncCoverageStatusNoActivity || covOnlyRes.Coverage.Payload.CoveredThrough != "2026-06-10" {
+		t.Fatalf("unexpected committed coverage payload: %+v", covOnlyRes.Coverage.Payload)
 	}
 
 	verifyStoreIntegrityForTest(t, ctx, store)

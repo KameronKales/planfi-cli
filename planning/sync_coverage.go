@@ -495,18 +495,24 @@ func validateRecordSyncCoverageAllowBackfill(req RecordSyncCoverageRequest) erro
 	return nil
 }
 
-// recordSyncCoverageTx records one SyncCoverage watermark update inside an
-// existing write transaction so callers (including RecordSyncCoverage and
-// atomic IngestNormalizedBatch coverageUpdate composition) share one
-// transactional implementation.
-func recordSyncCoverageTx(ctx context.Context, tx household.Writer, req RecordSyncCoverageRequest) (VersionedEnvelope[SyncCoverage], error) {
-	return recordSyncCoverageAtTx(ctx, tx, time.Now().UTC(), req)
+type preparedSyncCoverage struct {
+	covID        string
+	nextRev      int64
+	effectiveAt  string
+	recordedAt   time.Time
+	env          VersionedEnvelope[SyncCoverage]
+	currentBytes []byte
+	payloadRaw   json.RawMessage
 }
 
-func recordSyncCoverageAtTx(ctx context.Context, tx household.Writer, now time.Time, req RecordSyncCoverageRequest) (VersionedEnvelope[SyncCoverage], error) {
-	var zero VersionedEnvelope[SyncCoverage]
+// prepareSyncCoverageTx performs all read-only validation, window coalescing,
+// gap recomputation, and envelope encoding for a SyncCoverage watermark update
+// inside an existing Reader transaction so dryRun evaluation and atomic commit
+// share identical logic without writing bytes prematurely.
+func prepareSyncCoverageTx(ctx context.Context, tx household.Reader, now time.Time, req RecordSyncCoverageRequest) (preparedSyncCoverage, error) {
+	var zero preparedSyncCoverage
 	if tx == nil {
-		return zero, contractjson.Invalid(errors.New("household writer is required"))
+		return zero, contractjson.Invalid(errors.New("household reader is required"))
 	}
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -817,23 +823,51 @@ func recordSyncCoverageAtTx(ctx context.Context, tx household.Writer, now time.T
 	if err != nil {
 		return zero, err
 	}
+	return preparedSyncCoverage{
+		covID:        covID,
+		nextRev:      nextRev,
+		effectiveAt:  effectiveAt,
+		recordedAt:   now,
+		env:          env,
+		currentBytes: currentBytes,
+		payloadRaw:   payloadRaw,
+	}, nil
+}
+
+// recordSyncCoverageTx records one SyncCoverage watermark update inside an
+// existing write transaction so callers (including RecordSyncCoverage and
+// atomic IngestNormalizedBatch coverageUpdate composition) share one
+// transactional implementation.
+func recordSyncCoverageTx(ctx context.Context, tx household.Writer, req RecordSyncCoverageRequest) (VersionedEnvelope[SyncCoverage], error) {
+	return recordSyncCoverageAtTx(ctx, tx, time.Now().UTC(), req)
+}
+
+func recordSyncCoverageAtTx(ctx context.Context, tx household.Writer, now time.Time, req RecordSyncCoverageRequest) (VersionedEnvelope[SyncCoverage], error) {
+	var zero VersionedEnvelope[SyncCoverage]
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	prep, err := prepareSyncCoverageTx(ctx, tx, now, req)
+	if err != nil {
+		return zero, err
+	}
 	if err := storage.WriteDual(tx, storage.DualWriteRequest{
 		CurrentCollection:  syncCoverageCollection,
 		RevisionCollection: syncCoverageRevisionCollection,
-		EntityParts:        []string{covID},
-		CurrentValue:       currentBytes,
+		EntityParts:        []string{prep.covID},
+		CurrentValue:       prep.currentBytes,
 		SchemaVersion:      SyncCoverageSchemaVersion,
-		Revision:           nextRev,
-		EffectiveAt:        effectiveAt,
-		RecordedAt:         now,
+		Revision:           prep.nextRev,
+		EffectiveAt:        prep.effectiveAt,
+		RecordedAt:         prep.recordedAt,
 		ActorEntityID:      req.ActorEntityID,
 		SourceDocID:        req.SourceDocID,
 		ProposalID:         req.ProposalID,
-		Payload:            payloadRaw,
+		Payload:            prep.payloadRaw,
 	}); err != nil {
 		return zero, err
 	}
-	return env, nil
+	return prep.env, nil
 }
 
 // RecordSyncCoverage durably records one per-source/per-domain/per-target

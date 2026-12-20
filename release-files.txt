@@ -1363,6 +1363,8 @@ planning/sync_coverage.go
 planning/sync_coverage_test.go
 planning/ingest_normalized.go
 planning/ingest_normalized_test.go
+planning/ingest_portfolio.go
+planning/ingest_portfolio_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
