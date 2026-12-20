@@ -67,6 +67,12 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `exceptionStates` | Active versioned `ExceptionState` records (current state only; revision history is not scanned on current-state reads) | Reload quiet-mode exception suppression records |
 | `monthlyCloses` | Active versioned `MonthlyClose` records (current state only; revision history is not scanned on current-state reads) | Reload closed-month balance sheet snapshots and net worth bridges |
 
+### Incremental change polling (`household-changes`) and post-close drift
+
+Pass a previously observed `HouseholdState` digest token to `ops household-changes` (or `(*planning.Household).ChangesSince(ctx, req)`) to receive targeted `changedDomains` without re-reading unchanged domains. Legacy pre-C7 state tokens (whose digest covered the 21 domains before `monthlyCloses`) remain backward-compatible via `preC7OverallDigest` so households with zero closed months never trigger spurious `fullResyncRequired`, while committing a `MonthlyClose` via `ops close-month` immediately advances `monthlyCloses` and emits `"monthlyCloses"` in `changedDomains` (and records an immutable entry under the 18th `audit-log` domain `"monthly-close"` with `keyParts: ["month"]`).
+
+Each persisted `MonthlyClose` also freezes the 21 non-`monthlyCloses` domain digests at close time so `ops monthly-close-status` can detect any post-close ledger edit (`changedSinceClose: true` and exact `changedDomainsSinceClose`) while keeping the archived `closedRecord` byte-identical.
+
 ## Recover from `revision_conflict` across domains
 
 Household write operations support optimistic concurrency so concurrent editors never silently overwrite each other. A rejected write exits `1`, leaves stored state and `ops household-state` completely unchanged, and returns a structured JSON envelope with `error.code` equal to `"revision_conflict"`.
