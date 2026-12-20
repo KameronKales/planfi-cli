@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -64,6 +65,7 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"changeProposals":   s.ChangeProposals,
 		"decisionRecords":   s.DecisionRecords,
 		"exceptionStates":   s.ExceptionStates,
+		"monthlyCloses":     s.MonthlyCloses,
 	}
 }
 
@@ -1856,6 +1858,7 @@ func makePreC5LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "changeProposals")
 	delete(m, "decisionRecords")
 	delete(m, "exceptionStates")
+	delete(m, "monthlyCloses")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2100,6 +2103,7 @@ func makePreC6LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "changeProposals")
 	delete(m, "decisionRecords")
 	delete(m, "exceptionStates")
+	delete(m, "monthlyCloses")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2381,6 +2385,242 @@ func TestHouseholdStateC6GovernanceDomains(t *testing.T) {
 				memFinal = state
 			} else if !reflect.DeepEqual(memFinal, state) {
 				t.Fatalf("memory vs sqlite C6 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
+func makePreC7LegacyStateToken(t *testing.T, state planning.HouseholdState) planning.HouseholdState {
+	t.Helper()
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest)
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "monthlyCloses")
+	m["digest"] = hex.EncodeToString(overall.Sum(nil))
+	legacyRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy planning.HouseholdState
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func TestHouseholdStateC7MonthlyCloses(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+
+	writeClose := func(t *testing.T, st household.Store, month string, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: planning.MonthlyCloseSchemaVersion,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(rawPayload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  "v1/monthlyclose",
+				RevisionCollection: "v1/monthlycloserev",
+				EntityParts:        []string{month},
+				CurrentValue:       curBytes,
+				SchemaVersion:      planning.MonthlyCloseSchemaVersion,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            json.RawMessage(rawPayload),
+			})
+		})
+	}
+
+	closeMay := `{"month":"2026-05","closedAt":"2026-06-01T12:00:00Z","asOf":"2026-06-01","sourceStateDigest":"` + strings.Repeat("a", 64) + `","balanceSheet":{"asOf":"2026-05-31","cash":{"currency":"USD","amount":"10000.00"},"investments":{"currency":"USD","amount":"0.00"},"debt":{"currency":"USD","amount":"0.00"},"realEstate":{"currency":"USD","amount":"0.00"},"otherAssets":{"currency":"USD","amount":"0.00"},"netWorth":{"currency":"USD","amount":"10000.00"},"liquidNetWorth":{"currency":"USD","amount":"10000.00"},"sleeves":[]},"gates":[]}`
+	closeJun := `{"month":"2026-06","closedAt":"2026-07-01T12:00:00Z","asOf":"2026-07-01","sourceStateDigest":"` + strings.Repeat("b", 64) + `","balanceSheet":{"asOf":"2026-06-30","cash":{"currency":"USD","amount":"12000.00"},"investments":{"currency":"USD","amount":"0.00"},"debt":{"currency":"USD","amount":"0.00"},"realEstate":{"currency":"USD","amount":"0.00"},"otherAssets":{"currency":"USD","amount":"0.00"},"netWorth":{"currency":"USD","amount":"12000.00"},"liquidNetWorth":{"currency":"USD","amount":"12000.00"},"sleeves":[]},"gates":[]}`
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c7-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports MonthlyCloses Count=0 and non-empty deterministic digest.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.MonthlyCloses.Count != 0 || state.MonthlyCloses.Digest == "" {
+				t.Fatalf("unexpected empty C7 state: %+v", state.MonthlyCloses)
+			}
+
+			// 2. Authentic pre-C7 legacy token (21-domain C6 digest, missing monthlyCloses)
+			// emits ZERO false diff and ZERO full resync when v1/monthlyclose is empty.
+			legacyToken := makePreC7LegacyStateToken(t, state)
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("authentic pre-C7 token when empty = (resync=%v, domains=%v), want (false, [])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("pre-C7 token returned mismatched current state")
+			}
+
+			// Tampered pre-C7 digest with empty v1/monthlyclose fails safe to fullResyncRequired=true.
+			badLegacy := legacyToken
+			badLegacy.Digest = "0000000000000000000000000000000000000000000000000000000000000000"
+			badLegacyRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !badLegacyRes.FullResyncRequired || len(badLegacyRes.ChangedDomains) != 0 {
+				t.Fatalf("corrupted pre-C7 digest = (resync=%v, domains=%v), want (true, [])",
+					badLegacyRes.FullResyncRequired, badLegacyRes.ChangedDomains)
+			}
+
+			// 3. Mutating v1/monthlyclose advances ONLY monthlyCloses (Count=1, then Count=2).
+			if err := writeClose(t, rawStore, "2026-05", 1, "2026-05-31", t1, closeMay); err != nil {
+				t.Fatal(err)
+			}
+			next, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "monthlyCloses", state, next)
+			if next.MonthlyCloses.Count != 1 {
+				t.Fatalf("monthlyCloses count = %d, want 1", next.MonthlyCloses.Count)
+			}
+			if err := writeClose(t, rawStore, "2026-06", 1, "2026-06-30", t2, closeJun); err != nil {
+				t.Fatal(err)
+			}
+			next2, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "monthlyCloses", next, next2)
+			if next2.MonthlyCloses.Count != 2 {
+				t.Fatalf("monthlyCloses count after second close = %d, want 2", next2.MonthlyCloses.Count)
+			}
+			state = next2
+
+			// Pre-C7 legacy token emits ["monthlyCloses"] cleanly once populated.
+			legacyPopulated, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyPopulated.FullResyncRequired || !slices.Equal(legacyPopulated.ChangedDomains, []string{"monthlyCloses"}) {
+				t.Fatalf("pre-C7 token after close writes = (resync=%v, domains=%v), want (false, [monthlyCloses])",
+					legacyPopulated.FullResyncRequired, legacyPopulated.ChangedDomains)
+			}
+
+			// 4. Failed write (revision conflict) leaves HouseholdState completely unchanged.
+			if err := writeClose(t, rawStore, "2026-06", 1, "2026-06-30", t3, closeJun); !errors.Is(err, storage.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on duplicate 2026-06 rev 1, got %v", err)
+			}
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(state, afterConflict) {
+				t.Fatalf("failed monthlyclose write mutated HouseholdState")
+			}
+
+			// 5. Tombstoning both closes brings Count back to 0 while preserving revision history.
+			for _, month := range []string{"2026-05", "2026-06"} {
+				if err := rawStore.Update(ctx, func(w household.Writer) error {
+					return storage.TombstoneDual(w, storage.DualWriteRequest{
+						CurrentCollection:  "v1/monthlyclose",
+						RevisionCollection: "v1/monthlycloserev",
+						EntityParts:        []string{month},
+						SchemaVersion:      planning.MonthlyCloseSchemaVersion,
+						Revision:           2,
+						EffectiveAt:        "2026-07-02",
+						RecordedAt:         t3,
+					})
+				}); err != nil {
+					t.Fatal(err)
+				}
+				afterTomb, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, "monthlyCloses", state, afterTomb)
+				state = afterTomb
+			}
+			if state.MonthlyCloses.Count != 0 {
+				t.Fatalf("expected 0 monthlyCloses count after tombstoning, got %d", state.MonthlyCloses.Count)
+			}
+
+			// 6. Pre-C7 token combined with a budget mutation emits ONLY ["budget"] when monthlyCloses is empty.
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined pre-C7 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 7. Prove current-state reads NEVER scan v1/monthlycloserev.
+			if n := spy.count("v1/monthlycloserev"); n != 0 {
+				t.Fatalf("StateSummary/StateChanges scanned v1/monthlycloserev %d times, want 0", n)
+			}
+			if spy.count("v1/monthlyclose") == 0 {
+				t.Fatalf("expected current-state v1/monthlyclose scans to run, got 0")
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C7 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
 			}
 		})
 	}

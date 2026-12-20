@@ -322,7 +322,8 @@ func TestOpenProposalStagingSecurityFence(t *testing.T) {
 				stateBefore.InsurancePolicies != stateAfterStage.InsurancePolicies ||
 				stateBefore.HouseholdMandate != stateAfterStage.HouseholdMandate ||
 				stateBefore.DecisionRecords != stateAfterStage.DecisionRecords ||
-				stateBefore.ExceptionStates != stateAfterStage.ExceptionStates {
+				stateBefore.ExceptionStates != stateAfterStage.ExceptionStates ||
+				stateBefore.MonthlyCloses != stateAfterStage.MonthlyCloses {
 				t.Fatalf("canonical domains changed after staging:\nbefore=%+v\nafter=%+v", stateBefore, stateAfterStage)
 			}
 			changesAfterStage, err := staged.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &stateBefore})

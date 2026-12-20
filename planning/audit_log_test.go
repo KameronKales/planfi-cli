@@ -135,6 +135,7 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 		"household-mandate",
 		"hsa-receipt",
 		"insurance-policy",
+		"monthly-close",
 		"other-asset",
 		"ownership-edge",
 		"quote",
@@ -177,6 +178,9 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specMap["household-mandate"], []string{"id"}) {
 		t.Fatalf("household-mandate key parts = %v, want [id]", specMap["household-mandate"])
+	}
+	if !reflect.DeepEqual(specMap["monthly-close"], []string{"month"}) {
+		t.Fatalf("monthly-close key parts = %v, want [month]", specMap["monthly-close"])
 	}
 	if !reflect.DeepEqual(specMap["change-proposal"], []string{"id"}) {
 		t.Fatalf("change-proposal key parts = %v, want [id]", specMap["change-proposal"])
@@ -829,6 +833,13 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 				json.RawMessage(`{"fingerprint":"opp:cash-reserve/2026","status":"acknowledged","note":"Tracked in monthly review","updatedAt":"2026-05-01T12:00:00Z","updatedBy":"ren"}`),
 			)
 
+			// 18. monthly-close (C7 revision collection, keyed by month)
+			seedRawAuditRevision(t, st, "v1/monthlycloserev", []string{"2026-04"}, 1,
+				storage.EnvelopeStatusActive, "2026-04-30", "2026-05-01T12:00:00Z",
+				"ren", "deed-a", "",
+				json.RawMessage(`{"month":"2026-04","closedAt":"2026-05-01T12:00:00Z","asOf":"2026-05-01","sourceStateDigest":"`+strings.Repeat("a", 64)+`","balanceSheet":{"asOf":"2026-04-30","cash":{"currency":"USD","amount":"10000.00"},"investments":{"currency":"USD","amount":"0.00"},"debt":{"currency":"USD","amount":"0.00"},"realEstate":{"currency":"USD","amount":"0.00"},"otherAssets":{"currency":"USD","amount":"0.00"},"netWorth":{"currency":"USD","amount":"10000.00"},"liquidNetWorth":{"currency":"USD","amount":"10000.00"},"sleeves":[]},"gates":[]}`),
+			)
+
 			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
 			if err != nil {
 				t.Fatalf("AuditLog(all covered domains): %v", err)
@@ -1342,8 +1353,8 @@ func TestAuditLogInsurancePolicyRevisionsMetadataOnlyAndFailClosed(t *testing.T)
 			if err != nil {
 				t.Fatalf("AuditLog(insurance-policy): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 17 {
-				t.Fatalf("unexpected coveredDomains (want 17 including insurance-policy): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 18 {
+				t.Fatalf("unexpected coveredDomains (want 18 including insurance-policy): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1417,8 +1428,8 @@ func TestAuditLogHouseholdMandateRevisionsMetadataOnlyAndFailClosed(t *testing.T
 			if err != nil {
 				t.Fatalf("AuditLog(household-mandate): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "household-mandate") || len(res.CoveredDomains) != 17 {
-				t.Fatalf("unexpected coveredDomains (want 17 including household-mandate): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "household-mandate") || len(res.CoveredDomains) != 18 {
+				t.Fatalf("unexpected coveredDomains (want 18 including household-mandate): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1527,8 +1538,8 @@ func TestAuditLogC6DomainsMetadataOnlyAndFailClosed(t *testing.T) {
 				if err != nil {
 					t.Fatalf("AuditLog(%s): %v", tc.domain, err)
 				}
-				if !slices.Contains(res.CoveredDomains, tc.domain) || len(res.CoveredDomains) != 17 {
-					t.Fatalf("unexpected coveredDomains (want 17 including %s): %v", tc.domain, res.CoveredDomains)
+				if !slices.Contains(res.CoveredDomains, tc.domain) || len(res.CoveredDomains) != 18 {
+					t.Fatalf("unexpected coveredDomains (want 18 including %s): %v", tc.domain, res.CoveredDomains)
 				}
 				if len(res.Entries) != 2 {
 					t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1645,12 +1656,12 @@ func TestAuditLogProposalIDFilterAndCursorStability(t *testing.T) {
 				t.Fatalf("conjunctive proposalId entries = %+v, want only document-ref/doc-1", conjRes.Entries)
 			}
 
-			// 3. Zero-match proposalId returns non-nil empty slice and all 17 coveredDomains.
+			// 3. Zero-match proposalId returns non-nil empty slice and all 18 coveredDomains.
 			noneRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ProposalID: "prop-nonexistent"})
 			if err != nil {
 				t.Fatalf("AuditLog(prop-nonexistent): %v", err)
 			}
-			if noneRes.Entries == nil || len(noneRes.Entries) != 0 || len(noneRes.CoveredDomains) != 17 || noneRes.NextCursor != "" {
+			if noneRes.Entries == nil || len(noneRes.Entries) != 0 || len(noneRes.CoveredDomains) != 18 || noneRes.NextCursor != "" {
 				t.Fatalf("zero-match proposalId result = %+v", noneRes)
 			}
 
@@ -1751,6 +1762,140 @@ func TestAuditLogProposalIDFilterAndCursorStability(t *testing.T) {
 				var req planning.AuditLogRequest
 				err := json.Unmarshal([]byte(badJSON), &req)
 				assertAuditInvalidPointer(t, err, "/proposalId")
+			}
+		})
+	}
+}
+
+func TestAuditLogC7MonthlyCloseRevisionsMetadataOnlyAndFailClosed(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			ctx := t.Context()
+
+			// 1. Seed minimal prerequisites (opening cash + reconciled month + active actor & doc)
+			// and commit a real MonthlyClose with provenance and secret notes; trace via AuditLog.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatalf("ReconcileMonth(2026-05): %v", err)
+			}
+			if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+				Payload:     planning.HouseholdEntity{ID: "ren", Kind: planning.HouseholdEntityPerson, DisplayName: "Ren"},
+				EffectiveAt: "2026-01-01",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity: %v", err)
+			}
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				Payload: planning.DocumentRef{
+					ID:            "doc-may-close-2026",
+					Kind:          planning.DocumentKindStatement,
+					Title:         "May 2026 Close Statement",
+					URI:           "file:///demo/may-2026-close.pdf",
+					SHA256:        strings.Repeat("b", 64),
+					EffectiveDate: "2026-05-31",
+					LinkedRefs:    []planning.AssetRef{"entity:ren"},
+				},
+				EffectiveAt: "2026-05-31",
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef: %v", err)
+			}
+
+			closedEnv, err := h.CloseMonth(ctx, planning.CloseMonthRequest{
+				Month:         "2026-05",
+				AsOf:          "2026-06-01",
+				ActorEntityID: "ren",
+				SourceDocID:   "doc-may-close-2026",
+				ProposalID:    "prop-c7-close-1",
+				Notes:         "SECRET_CLOSE_NOTE_BODY",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth(2026-05): %v", err)
+			}
+			if closedEnv.Revision != "1" {
+				t.Fatalf("CloseMonth revision = %q, want 1", closedEnv.Revision)
+			}
+
+			// Append a tombstoned rev 2 directly to verify multi-revision + tombstone coverage.
+			seedRawAuditRevision(t, st, "v1/monthlycloserev", []string{"2026-05"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T11:30:00Z",
+				"ren", "doc-may-close-void", "prop-c7-close-2",
+				nil,
+			)
+
+			res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				TargetRef: &planning.AuditLogTargetRef{
+					Domain:   "monthly-close",
+					KeyParts: []string{"2026-05"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(monthly-close): %v", err)
+			}
+			if !slices.Contains(res.CoveredDomains, "monthly-close") || len(res.CoveredDomains) != 18 {
+				t.Fatalf("unexpected coveredDomains (want 18 including monthly-close): %v", res.CoveredDomains)
+			}
+			if len(res.Entries) != 2 {
+				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
+			}
+			// Find rev 1 and rev 2 (CloseMonth records wall-clock now, so check by revision).
+			byRev := map[string]planning.AuditLogEntry{}
+			for _, e := range res.Entries {
+				byRev[e.Revision.String()] = e
+			}
+			rev1, ok1 := byRev["1"]
+			rev2, ok2 := byRev["2"]
+			if !ok1 || !ok2 {
+				t.Fatalf("expected rev 1 and rev 2 entries, got %+v", res.Entries)
+			}
+			if rev1.TargetRef.Domain != "monthly-close" || !slices.Equal(rev1.TargetRef.KeyParts, []string{"2026-05"}) ||
+				rev1.Status != planning.EnvelopeStatusActive || rev1.EffectiveAt != "2026-05-31" ||
+				rev1.ActorEntityID != "ren" || rev1.SourceDocID != "doc-may-close-2026" || rev1.ProposalID != "prop-c7-close-1" {
+				t.Fatalf("unexpected rev 1 entry: %+v", rev1)
+			}
+			if rev2.Status != planning.EnvelopeStatusTombstoned ||
+				rev2.SourceDocID != "doc-may-close-void" || rev2.ProposalID != "prop-c7-close-2" {
+				t.Fatalf("unexpected rev 2 entry: %+v", rev2)
+			}
+
+			// Verify strictly metadata-only serialization: zero payload values or notes leaked.
+			wire, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forbidden := range []string{"SECRET_CLOSE_NOTE_BODY", "balanceSheet", "netWorth", "payload"} {
+				if strings.Contains(string(wire), forbidden) {
+					t.Fatalf("AuditLog(monthly-close) leaked forbidden field %q: %s", forbidden, wire)
+				}
+			}
+
+			// Wrong keyParts count fails closed with ErrInvalidInput at /targetRef/keyParts.
+			_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+				TargetRef: &planning.AuditLogTargetRef{
+					Domain:   "monthly-close",
+					KeyParts: []string{"2026-05", "extra"},
+				},
+			})
+			assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+
+			// Future schemaVersion > MonthlyCloseSchemaVersion fails closed with zero partial results.
+			futureEnv := fmt.Sprintf(`{"schemaVersion":%d,"revision":"3","status":"active","effectiveAt":"2026-06-03","recordedAt":"2026-06-03T10:00:00Z","payload":{}}`, planning.MonthlyCloseSchemaVersion+1)
+			recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 3, Envelope: futureEnv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(household.Key{
+					Collection: "v1/monthlycloserev",
+					Parts:      []string{"2026-05", storage.FormatRevisionKey(3)},
+				}, recBytes)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			failRes, failErr := h.AuditLog(ctx, planning.AuditLogRequest{})
+			if !errors.Is(failErr, planning.ErrUnsupportedSchemaVersion) || len(failRes.Entries) != 0 {
+				t.Fatalf("expected fail-closed ErrUnsupportedSchemaVersion on future schemaVersion in v1/monthlycloserev, got res=%+v err=%v", failRes, failErr)
 			}
 		})
 	}

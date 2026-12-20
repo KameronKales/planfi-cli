@@ -742,3 +742,104 @@ func TestHouseholdStateChangesC6GovernanceAndPreC6LegacyToken(t *testing.T) {
 	}
 	assertEmptyChanges(t, "pre-C6 token after C6 records archived back to empty", afterArchiveFromPreC6, false)
 }
+
+func TestHouseholdChangesC7MonthlyClosesAndPreC7Token(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Seed opening cash and reconciled months 2026-05 / 2026-06 plus a C6 DecisionRecord
+	// so pre-C7 token carries non-empty Budget and C6 digests and both months are ready to close.
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-05): %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-06", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-06): %v", err)
+	}
+	baseBeforeDec, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DecisionRecord{
+			ID:             "dec-2026-c7",
+			Title:          "Adopt monthly close cadence",
+			Status:         planning.DecisionStatusProposed,
+			Category:       planning.DecisionCategoryCashReserve,
+			SnapshotDigest: baseBeforeDec.Digest,
+			Summary:        "Close books monthly after statement reconciliation",
+			Rationale:      "Preserve immutable net worth snapshots",
+			ApprovedBy:     []string{},
+			Alternatives:   []planning.DecisionAlternative{},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	base, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preC7 := makePreC7LegacyStateToken(t, base)
+
+	// Empty v1/monthlyclose + authentic pre-C7 (C6) token -> zero false diffs and zero full resync.
+	noop, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "pre-C7 legacy token with empty monthlyCloses", noop, false)
+
+	// Commit a real MonthlyClose via public API -> emits ["monthlyCloses"] relative to both base and pre-C7 token.
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{
+		Month: "2026-05",
+		AsOf:  "2026-06-01",
+	}); err != nil {
+		t.Fatalf("CloseMonth(2026-05): %v", err)
+	}
+	afterMay, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterMay.FullResyncRequired {
+		t.Fatalf("expected incremental monthlyCloses delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "monthly close domains", afterMay.ChangedDomains, []string{"monthlyCloses"})
+	if afterMay.State.MonthlyCloses.Count != 1 {
+		t.Fatalf("monthlyCloses count = %d, want 1", afterMay.State.MonthlyCloses.Count)
+	}
+
+	afterMayFromPreC7, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterMayFromPreC7.FullResyncRequired {
+		t.Fatalf("expected incremental monthlyCloses delta from pre-C7 token, got fullResyncRequired")
+	}
+	assertStringSlice(t, "monthly close from pre-C7 domains", afterMayFromPreC7.ChangedDomains, []string{"monthlyCloses"})
+
+	// Closing a second month emits ["monthlyCloses"] relative to afterMay.State with Count=2.
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{
+		Month: "2026-06",
+		AsOf:  "2026-07-01",
+	}); err != nil {
+		t.Fatalf("CloseMonth(2026-06): %v", err)
+	}
+	afterJun, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterMay.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterJun.FullResyncRequired {
+		t.Fatalf("expected incremental second monthlyCloses delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "second monthly close domains", afterJun.ChangedDomains, []string{"monthlyCloses"})
+	if afterJun.State.MonthlyCloses.Count != 2 {
+		t.Fatalf("monthlyCloses count = %d, want 2", afterJun.State.MonthlyCloses.Count)
+	}
+}

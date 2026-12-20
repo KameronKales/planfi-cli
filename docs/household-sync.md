@@ -65,6 +65,7 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `changeProposals` | Active versioned `ChangeProposal` records (current state only; revision history is not scanned on current-state reads) | Reload staged/committed/rejected change proposals |
 | `decisionRecords` | Active versioned `DecisionRecord` records (current state only; revision history is not scanned on current-state reads) | Reload household decision ledger records |
 | `exceptionStates` | Active versioned `ExceptionState` records (current state only; revision history is not scanned on current-state reads) | Reload quiet-mode exception suppression records |
+| `monthlyCloses` | Active versioned `MonthlyClose` records (current state only; revision history is not scanned on current-state reads) | Reload closed-month balance sheet snapshots and net worth bridges |
 
 ## Recover from `revision_conflict` across domains
 

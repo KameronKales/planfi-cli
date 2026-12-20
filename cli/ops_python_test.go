@@ -295,6 +295,7 @@ func TestOperationPython(t *testing.T) {
 				"changeProposals: ",
 				"decisionRecords: ",
 				"exceptionStates: ",
+				"monthlyCloses: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
