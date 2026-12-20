@@ -1684,7 +1684,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 193, `expected 193 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 197, `expected 197 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -1977,6 +1977,107 @@ async function main(): Promise<void> {
     );
     assert.equal(archExc.status, "tombstoned");
     assert.equal(archExc.revision, "2");
+
+    // C7 Close domain end-to-end integration (4 ops + TS codegen + duplicate already_exists).
+    const closeDb = path.join(work, "c7-close.sqlite");
+    const c7 = new PlanFiClient({ binary, db: closeDb });
+    const closeCatalog = await c7.catalog({ domain: "close" });
+    assert.deepEqual(
+      closeCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["close-month", "write"],
+        ["household-deadlines", "read"],
+        ["monthly-close-status", "read"],
+        ["net-worth-bridge", "read"],
+      ],
+    );
+    const closeDts = execFileSync(binary, ["ops", "typescript", "-domain", "close"], {
+      encoding: "utf8",
+    });
+    for (const op of closeCatalog) {
+      assert(closeDts.includes(`"${op.name}"`), `TypeScript close declarations missing ${op.name}`);
+    }
+
+    await c7.call("save-household-entity", {
+      effectiveAt: "2026-05-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await c7.call("set-opening-cash", { date: "2026-05-01", amount: usd("20000.00") });
+    await c7.call("save-entry", {
+      entry: {
+        id: "rent",
+        kind: "expense",
+        name: "Monthly Rent",
+        amount: usd("2500.00"),
+        frequency: "monthly",
+        startDate: "2026-05-05",
+      },
+    });
+    await c7.call("reconcile-month", { month: "2026-05", actual: usd("17500.00") });
+    await c7.call("reconcile-month", { month: "2026-06", actual: usd("15000.00") });
+
+    const closeStatusBefore = await c7.call<
+      Record<string, unknown>,
+      { status: string; canClose: boolean; gates: Array<{ code: string }> }
+    >("monthly-close-status", { month: "2026-06", asOf: "2026-07-02" });
+    assert.equal(closeStatusBefore.status, "ready");
+    assert.equal(closeStatusBefore.canClose, true);
+    assert.equal(closeStatusBefore.gates.length, 6);
+
+    const closedMay = await c7.call<
+      Record<string, unknown>,
+      { revision: string; status: string; effectiveAt: string }
+    >("close-month", { month: "2026-05", asOf: "2026-06-02", actorEntityId: "alex" });
+    assert.equal(closedMay.revision, "1");
+    assert.equal(closedMay.status, "active");
+    const closedJune = await c7.call<
+      Record<string, unknown>,
+      { revision: string; status: string; effectiveAt: string }
+    >("close-month", { month: "2026-06", asOf: "2026-07-02", actorEntityId: "alex" });
+    assert.equal(closedJune.revision, "1");
+    assert.equal(closedJune.effectiveAt, "2026-06-30");
+
+    await expectPlanFiError(
+      () => c7.call("close-month", { month: "2026-06", asOf: "2026-07-03", actorEntityId: "alex" }),
+      "already_exists",
+    );
+
+    const closeStatusAfter = await c7.call<
+      Record<string, unknown>,
+      { status: string; canClose: boolean; changedSinceClose: boolean; closedRecord?: { revision: string } }
+    >("monthly-close-status", { month: "2026-06", asOf: "2026-07-02" });
+    assert.equal(closeStatusAfter.status, "closed");
+    assert.equal(closeStatusAfter.canClose, false);
+    assert.equal(closeStatusAfter.changedSinceClose, false);
+    assert.equal(closeStatusAfter.closedRecord?.revision, "1");
+
+    const bridgeDate = await c7.call<
+      Record<string, unknown>,
+      { reconciledToCent: boolean; currency: string }
+    >("net-worth-bridge", { fromDate: "2026-05-31", toDate: "2026-06-30" });
+    assert.equal(bridgeDate.reconciledToCent, true);
+    assert.equal(bridgeDate.currency, "USD");
+
+    const bridgeClosed = await c7.call<
+      Record<string, unknown>,
+      { reconciledToCent: boolean; fromCloseMonth: string; toCloseMonth: string }
+    >("net-worth-bridge", { fromCloseMonth: "2026-05", toCloseMonth: "2026-06" });
+    assert.equal(bridgeClosed.reconciledToCent, true);
+    assert.equal(bridgeClosed.fromCloseMonth, "2026-05");
+    assert.equal(bridgeClosed.toCloseMonth, "2026-06");
+
+    const deadlines = await c7.call<
+      Record<string, unknown>,
+      { from: string; through: string; count: number; deadlines: Array<{ category: string }> }
+    >("household-deadlines", {
+      from: "2026-06-01",
+      through: "2026-12-31",
+      asOf: "2026-06-15",
+      owners: [{ id: "alex", birthDate: "1953-04-15" }],
+    });
+    assert.equal(deadlines.from, "2026-06-01");
+    assert.equal(deadlines.count, deadlines.deadlines.length);
+    assert(deadlines.count > 0, "expected statutory and budget deadlines");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

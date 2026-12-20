@@ -215,6 +215,50 @@ func TestOperationTypescript(t *testing.T) {
 					t.Fatalf("household-opportunity-brief: missing %q\n%s", want, text)
 				}
 			}
+		case "monthly-close-status":
+			for _, want := range []string{
+				`"needs_reconciliation"`,
+				`"budget_close"`,
+				`"balanceSheet":`,
+				`"changedDomainsSinceClose":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("monthly-close-status: missing %q\n%s", want, text)
+				}
+			}
+		case "close-month":
+			for _, want := range []string{
+				`"actorEntityId"?: string`,
+				`"snapshotDigest": string`,
+				`"domainDigests":`,
+				`"balanceSheet":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("close-month: missing %q\n%s", want, text)
+				}
+			}
+		case "net-worth-bridge":
+			for _, want := range []string{
+				`"fromDate": string`,
+				`"fromCloseMonth": string`,
+				`"reconciledToCent": true`,
+				`"residualBreakdown":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("net-worth-bridge: missing %q\n%s", want, text)
+				}
+			}
+		case "household-deadlines":
+			for _, want := range []string{
+				`"estimated_tax"`,
+				`"estate_review"`,
+				`"countsByCategory":`,
+				`"missingInputs":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
@@ -365,6 +409,33 @@ func TestOperationTypescript(t *testing.T) {
 		if strings.Contains(govText, `  "budget-records": { request: `) {
 			t.Fatal("governance bundle should not include budget-records")
 		}
+
+		var closeCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "close"), &closeCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(closeCatalog) != 4 {
+			t.Fatalf("close catalog len = %d, want 4", len(closeCatalog))
+		}
+		var closeOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "close"}, nil, &closeOut); err != nil {
+			t.Fatal(err)
+		}
+		closeText := closeOut.String()
+		if !strings.HasPrefix(closeText, "// PlanFi operations (domain: close). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected close domain header")
+		}
+		if strings.Contains(closeText, "export type Plan = ") {
+			t.Fatal("close domain bundle must not emit unused Plan type")
+		}
+		for _, op := range closeCatalog {
+			if !strings.Contains(closeText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("close bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(closeText, `  "budget-records": { request: `) {
+			t.Fatal("close bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -428,6 +499,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		{"planfi-all.d.ts", []string{"ops", "typescript", "-all"}},
 		{"planfi-forecast.d.ts", []string{"ops", "typescript", "-domain", "forecast"}},
 		{"planfi-governance.d.ts", []string{"ops", "typescript", "-domain", "governance"}},
+		{"planfi-close.d.ts", []string{"ops", "typescript", "-domain", "close"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {
@@ -477,7 +549,7 @@ declare module "node:util" {
 	if err := os.WriteFile(bundledTarget, bundledConsumer, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), filepath.Join(dir, "planfi-governance.d.ts"), bundledTarget).CombinedOutput(); err != nil {
+	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), filepath.Join(dir, "planfi-governance.d.ts"), filepath.Join(dir, "planfi-close.d.ts"), bundledTarget).CombinedOutput(); err != nil {
 		t.Fatalf("tsc (bundled): %s: %v", output, err)
 	}
 

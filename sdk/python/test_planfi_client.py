@@ -1221,7 +1221,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 193
+        assert len(c6.catalog(exclude_deprecated=True)) == 197
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1422,6 +1422,80 @@ def main() -> None:
             "actorEntityId": "alex",
         })
         assert arch_exc["status"] == "tombstoned" and arch_exc["revision"] == "2"
+
+        # C7 Close domain end-to-end integration (4 ops + Python codegen + duplicate already_exists).
+        close_db = Path(work) / "c7_close.sqlite"
+        c7 = PlanFiClient(binary=binary, db=str(close_db))
+        close_catalog = c7.catalog(domain="close")
+        assert [(op["name"], op["householdAccess"]) for op in close_catalog] == [
+            ("close-month", "write"),
+            ("household-deadlines", "read"),
+            ("monthly-close-status", "read"),
+            ("net-worth-bridge", "read"),
+        ]
+        close_py = subprocess.check_output(
+            [binary, "ops", "python", "-domain", "close"],
+            text=True,
+        )
+        for op in close_catalog:
+            assert f'"{op["name"]}"' in close_py, f"Python close declarations missing {op['name']}"
+
+        c7.call("save-household-entity", {
+            "effectiveAt": "2026-05-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        c7.call("set-opening-cash", {"date": "2026-05-01", "amount": usd("20000.00")})
+        c7.call("save-entry", {
+            "entry": {
+                "id": "rent",
+                "kind": "expense",
+                "name": "Monthly Rent",
+                "amount": usd("2500.00"),
+                "frequency": "monthly",
+                "startDate": "2026-05-05",
+            }
+        })
+        c7.call("reconcile-month", {"month": "2026-05", "actual": usd("17500.00")})
+        c7.call("reconcile-month", {"month": "2026-06", "actual": usd("15000.00")})
+
+        close_status_before = c7.call("monthly-close-status", {"month": "2026-06", "asOf": "2026-07-02"})
+        assert close_status_before["status"] == "ready"
+        assert close_status_before["canClose"] is True
+        assert len(close_status_before["gates"]) == 6
+
+        closed_may = c7.call("close-month", {"month": "2026-05", "asOf": "2026-06-02", "actorEntityId": "alex"})
+        assert closed_may["revision"] == "1" and closed_may["status"] == "active"
+        closed_june = c7.call("close-month", {"month": "2026-06", "asOf": "2026-07-02", "actorEntityId": "alex"})
+        assert closed_june["revision"] == "1" and closed_june["effectiveAt"] == "2026-06-30"
+
+        try:
+            c7.call("close-month", {"month": "2026-06", "asOf": "2026-07-03", "actorEntityId": "alex"})
+            raise AssertionError("expected already_exists on duplicate close-month")
+        except PlanFiError as err:
+            assert err.code == "already_exists"
+
+        close_status_after = c7.call("monthly-close-status", {"month": "2026-06", "asOf": "2026-07-02"})
+        assert close_status_after["status"] == "closed"
+        assert close_status_after["canClose"] is False
+        assert close_status_after["changedSinceClose"] is False
+        assert close_status_after["closedRecord"]["revision"] == "1"
+
+        bridge_date = c7.call("net-worth-bridge", {"fromDate": "2026-05-31", "toDate": "2026-06-30"})
+        assert bridge_date["reconciledToCent"] is True and bridge_date["currency"] == "USD"
+
+        bridge_closed = c7.call("net-worth-bridge", {"fromCloseMonth": "2026-05", "toCloseMonth": "2026-06"})
+        assert bridge_closed["reconciledToCent"] is True
+        assert bridge_closed["fromCloseMonth"] == "2026-05"
+        assert bridge_closed["toCloseMonth"] == "2026-06"
+
+        deadlines = c7.call("household-deadlines", {
+            "from": "2026-06-01",
+            "through": "2026-12-31",
+            "asOf": "2026-06-15",
+            "owners": [{"id": "alex", "birthDate": "1953-04-15"}],
+        })
+        assert deadlines["from"] == "2026-06-01"
+        assert deadlines["count"] == len(deadlines["deadlines"]) and deadlines["count"] > 0
 
         print("PASS Python SDK end-to-end integration")
 
