@@ -251,6 +251,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(stage-change-proposal, true) missing governance-proposals-decisions")
 	}
 
+	exMonthlyClose, err := Search("monthly-close-status", true)
+	if err != nil {
+		t.Fatalf("Search(monthly-close-status, true): %v", err)
+	}
+	if !hasTopic(exMonthlyClose, "monthly-close-net-worth-bridge") {
+		t.Fatalf("Search(monthly-close-status, true) missing monthly-close-net-worth-bridge")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)

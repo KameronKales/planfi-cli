@@ -1,0 +1,1490 @@
+{
+  "groups": [
+    {
+      "id": "c7-monthly-close-readiness-immutability",
+      "kind": "household_policy",
+      "edition": "PlanFi C7 MonthlyClose 4-state readiness machine, 6-gate checklist, quote-age cutoff, known $0.00 observability, immutable close, and post-close drift (v1)",
+      "scope": "Verify ops monthly-close-status and close-month across Worked Case 1: open (< monthEnd) rejection at /asOf, 8-day stale vs 7-day fresh quote cutoff boundary, month-end quote evaluated in mid-July, known $0.00 Budget close and card statement observability, atomic immutable revision-1 VersionedEnvelope[MonthlyClose] persistence with C0 provenance, duplicate close already_exists rejection, post-close bank drift detection leaving closedRecord immutable, and explicit unsupported coverage for reopening immutable v1 closes.",
+      "authority": [
+        "PlanFi capability #778 AC-1/AC-4 (Worked Case 1) and slice #927",
+        "docs/operations.md#close",
+        "docs/storage.md#c7-monthly-close-records-schema-v20"
+      ],
+      "assumptions": "Synthetic household closing 2026-06 (2026-06-01..2026-06-30) with active C0 HouseholdEntity person-alex, DocumentRef doc-june-close-2026, opening cash $10,000.00 on 2026-06-01, checking-1 posting -$300.00 on 2026-06-15, saved card card-1 (closingDay 25, paymentDay 20), taxable brokerage brok-1 ($50,000.00 VTI asOf 2026-06-30), active HouseholdMandate ($5,000.00 floor, $8,000.00 target), and default quoteMaxAgeDays 7.",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM month keys, YYYY-MM-DD civil dates, canonical string C0 revisions, and fixed 6-gate canonical order.",
+      "derivation": "Case 1: on 2026-06-29 (< 2026-06-30), status is open with blocker month_still_open and close-month fails at /asOf. Once Budget 2026-06 is reconciled to $9,700.00, checking-1 is reconciled through 2026-06-30 ($9,700.00, $0.00 drift), and card-1 has a known $0.00 statement for paymentMonth 2026-07: a VTI quote dated 2026-06-22 has daysBetween(2026-06-22, 2026-06-30) = 8 > 7 so status is needs_reconciliation with blockers [quote_freshness]; advancing the quote +1 day to 2026-06-23 gives 7 <= 7 so status becomes ready with BalanceSheet knownNetWorth = $9,700.00 + $50,000.00 = $59,700.00; a 2026-06-30 quote evaluated on 2026-07-15 has daysBetween = 0 <= 7 and stays ready. CloseMonth writes revision 1 (effectiveAt 2026-06-30), a repeat CloseMonth fails with already_exists, and a subsequent 2026-07-05 bank posting flips changedSinceClose=true with changedDomainsSinceClose=[bank] while closedRecord knownNetWorth stays $59,700.00.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "person-alex",
+              "kind": "person",
+              "displayName": "Alex Example"
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-06-30",
+            "payload": {
+              "id": "doc-june-close-2026",
+              "kind": "statement",
+              "title": "June 2026 Monthly Close Packet",
+              "uri": "file:///vault/2026-06-close.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2026-06-30",
+              "linkedRefs": []
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {"currency": "USD", "amount": "10000.00"}
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-groceries",
+            "destination": "checking-1",
+            "date": "2026-06-15",
+            "payee": "Corner Market",
+            "amount": {"currency": "USD", "amount": "-300.00"},
+            "category": "groceries"
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "card-1",
+            "name": "Everyday Rewards",
+            "closingDay": 25,
+            "paymentDay": 20
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-1",
+              "name": "Taxable Brokerage",
+              "owners": ["alex"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-30",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "50000.00"}},
+              "holdings": [
+                {
+                  "name": "Total Stock Market ETF",
+                  "symbol": "VTI",
+                  "value": {"currency": "USD", "amount": "50000.00"},
+                  "assetClass": "us_equity"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "5000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "8000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "0.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 10000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 2000,
+              "minUmbrellaCoverageRatioBps": 0,
+              "taxPriorityOrder": ["401k_match", "hsa", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+              "familyPriorities": ["Close monthly books cleanly"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "monthly-close-status"],
+      "input": {
+        "month": "2026-06",
+        "asOf": "2026-07-02",
+        "quoteMaxAgeDays": 7,
+        "sweepAccountId": "brok-1"
+      },
+      "cases": [
+        {
+          "id": "case1-open-month-before-month-end-blocks-close",
+          "setup": [
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-06-29",
+                "quoteMaxAgeDays": 7
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/asOf"
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-29"
+          },
+          "expected": {
+            "/month": "2026-06",
+            "/monthStart": "2026-06-01",
+            "/monthEnd": "2026-06-30",
+            "/asOf": "2026-06-29",
+            "/status": "open",
+            "/canClose": false,
+            "/blockers/0": "month_still_open",
+            "/gates/0/code": "budget_close",
+            "/gates/0/blocking": true,
+            "/gates/1/code": "bank_reconciliation",
+            "/gates/1/blocking": true,
+            "/gates/2/code": "card_statements",
+            "/gates/2/blocking": true,
+            "/gates/3/code": "quote_freshness",
+            "/gates/3/blocking": true,
+            "/gates/4/code": "sweep_review",
+            "/gates/4/blocking": false,
+            "/gates/5/code": "mandate_compliance",
+            "/gates/5/blocking": false,
+            "/recentClosedMonths": []
+          },
+          "absent": [
+            "/closedRecord"
+          ]
+        },
+        {
+          "id": "case1-stale-quote-8d-needs-reconciliation",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-card-statement",
+              "input": {
+                "cardId": "card-1",
+                "paymentMonth": "2026-07",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "280.50"},
+                    "asOf": "2026-06-22T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-02",
+                "quoteMaxAgeDays": 7
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "needs_reconciliation",
+            "/canClose": false,
+            "/blockers": ["quote_freshness"],
+            "/gates/0/code": "budget_close",
+            "/gates/0/status": "pass",
+            "/gates/1/code": "bank_reconciliation",
+            "/gates/1/status": "pass",
+            "/gates/2/code": "card_statements",
+            "/gates/2/status": "pass",
+            "/gates/3/code": "quote_freshness",
+            "/gates/3/status": "fail"
+          }
+        },
+        {
+          "id": "case1-fresh-quote-7d-cutoff-boundary-ready",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-card-statement",
+              "input": {
+                "cardId": "card-1",
+                "paymentMonth": "2026-07",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "281.00"},
+                    "asOf": "2026-06-23T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "ready",
+            "/canClose": true,
+            "/blockers": [],
+            "/gates/0/status": "pass",
+            "/gates/1/status": "pass",
+            "/gates/2/status": "pass",
+            "/gates/3/status": "pass",
+            "/balanceSheet/complete": true,
+            "/balanceSheet/knownNetWorth": {"currency": "USD", "amount": "59700.00"},
+            "/balanceSheet/netWorth": {"status": "known", "value": {"currency": "USD", "amount": "59700.00"}}
+          }
+        },
+        {
+          "id": "case1-month-end-quote-evaluated-mid-july-stays-ready",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-card-statement",
+              "input": {
+                "cardId": "card-1",
+                "paymentMonth": "2026-07",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "285.25"},
+                    "asOf": "2026-06-30T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-07-15"
+          },
+          "expected": {
+            "/status": "ready",
+            "/canClose": true,
+            "/blockers": [],
+            "/gates/3/code": "quote_freshness",
+            "/gates/3/status": "pass"
+          }
+        },
+        {
+          "id": "case1-known-zero-budget-close-passes",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-card-statement",
+              "input": {
+                "cardId": "card-1",
+                "paymentMonth": "2026-07",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "285.25"},
+                    "asOf": "2026-06-30T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "ready",
+            "/canClose": true,
+            "/gates/0/code": "budget_close",
+            "/gates/0/status": "pass",
+            "/gates/2/code": "card_statements",
+            "/gates/2/status": "pass",
+            "/balanceSheet/cash/knownTotal": {"currency": "USD", "amount": "0.00"},
+            "/balanceSheet/knownNetWorth": {"currency": "USD", "amount": "50000.00"}
+          }
+        },
+        {
+          "id": "case1-close-month-immutable-duplicate-and-post-close-drift",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-card-statement",
+              "input": {
+                "cardId": "card-1",
+                "paymentMonth": "2026-07",
+                "amount": {"currency": "USD", "amount": "0.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "285.25"},
+                    "asOf": "2026-06-30T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-15",
+                "quoteMaxAgeDays": 7,
+                "sweepAccountId": "brok-1",
+                "notes": "June 2026 books locked cleanly.",
+                "actorEntityId": "person-alex",
+                "sourceDocId": "doc-june-close-2026",
+                "proposalId": "prop-close-2026-06"
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-15",
+                "quoteMaxAgeDays": 7
+              },
+              "expect_error": {
+                "/code": "already_exists"
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "jul-coffee",
+                "destination": "checking-1",
+                "date": "2026-07-05",
+                "payee": "Cafe",
+                "amount": {"currency": "USD", "amount": "-12.50"},
+                "category": "dining"
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-07-16"
+          },
+          "expected": {
+            "/status": "closed",
+            "/canClose": false,
+            "/changedSinceClose": true,
+            "/changedDomainsSinceClose": ["bank"],
+            "/recentClosedMonths": ["2026-06"],
+            "/closedRecord/schemaVersion": 1,
+            "/closedRecord/revision": "1",
+            "/closedRecord/status": "active",
+            "/closedRecord/effectiveAt": "2026-06-30",
+            "/closedRecord/actorEntityId": "person-alex",
+            "/closedRecord/sourceDocId": "doc-june-close-2026",
+            "/closedRecord/proposalId": "prop-close-2026-06",
+            "/closedRecord/payload/month": "2026-06",
+            "/closedRecord/payload/notes": "June 2026 books locked cleanly.",
+            "/closedRecord/payload/balanceSheet/knownNetWorth": {"currency": "USD", "amount": "59700.00"}
+          }
+        },
+        {
+          "id": "case1-unsupported-reopen-immutable-monthly-close",
+          "unsupported": "Reopening, editing, or deleting a persisted v1 MonthlyClose record is explicitly excluded from C7.",
+          "expected_behavior": "A second close-month call for an already-closed month fails closed with already_exists; subsequent household edits surface deterministically via changedSinceClose and changedDomainsSinceClose on monthly-close-status while closedRecord stays byte-identical."
+        }
+      ]
+    },
+    {
+      "id": "c7-net-worth-bridge-exact-cent-waterfall",
+      "kind": "household_policy",
+      "edition": "PlanFi C7 NetWorthBridge exact-cent 7-term waterfall attribution across date mode, cash plug residual isolation, incomplete real estate valuation, and saved-close mode (v1)",
+      "scope": "Verify ops net-worth-bridge across Worked Cases 2A, 2B, 2C, and saved-close mode: exact-cent reconciliation ($281,500.00 -> $286,850.00, $0.00 residual) with zero card-payment or checking-to-brokerage double-counting, +$12.34 cash plug isolated strictly into unexplainedResidual/residualBreakdown without altering any of the 5 attribution buckets, unvalued RealEstateProperty withholding closingNetWorth as unknown (never substituting purchase price), and saved-close mode reading immutable MonthlyClose balance sheets.",
+      "authority": [
+        "PlanFi capability #778 AC-2/AC-4 (Worked Cases 2A, 2B, 2C) and slice #927",
+        "docs/operations.md#close"
+      ],
+      "assumptions": "Opening 2026-05-31: checking $10,000.00, card -$500.00, mortgage escrow $2,000.00 (C=$11,500.00); brokerage $50,000.00 (I=$50,000.00); mortgage $200,000.00 (D=$200,000.00); home-1 market value $400,000.00 (purchasePrice $350,000.00) + car-1 $20,000.00 (A=$420,000.00) -> openingNetWorth $281,500.00. June (2026-05-31, 2026-06-30] events: paycheck +$6,000.00, groceries -$1,500.00 checking and -$700.00 card, paired card payment -$500.00/+$500.00 (CardPayment:true), federal tax -$1,000.00 (taxes), mortgage -$1,800.00 (principal $600.00, interest $900.00, escrow $300.00), escrow property-tax -$400.00, checking-to-brokerage -$1,500.00 + InvestmentFlow +$1,500.00, trade commission $9.95 + closing brokerage $52,700.00, home-1 $403,000.00, car-1 $19,650.00.",
+      "units": "Exact integer USD cents formatted as decimal strings; half-open period (fromDate, toDate].",
+      "derivation": "Case 2A: closing C=$10,900.00 ($9,700.00 checking - $700.00 card + $1,900.00 escrow), I=$52,700.00, D=$199,400.00, A=$422,650.00 -> closingNetWorth=$286,850.00 (change +$5,350.00). netCashSavings = +6000 - 2200 - 1500 (P&I) - 1500 + 1500 = $2,300.00; marketReturn = (52700 - 50000) - 1500 + 9.95 = $1,209.95; debtPrincipalPaydown = $600.00; assetValuationDelta = +3000 - 350 = $2,650.00; taxesAndFees = 1000 + 400 + 9.95 = $1,409.95; unexplainedResidual = $0.00. Identity: 28150000 + 230000 + 120995 + 60000 + 265000 - 140995 + 0 = 28685000 cents ($286,850.00). Case 2B: ReconcileMonth(2026-06, $9,712.34) yields closingNetWorth=$286,862.34 with all 5 attribution buckets fixed and unexplainedResidual=$12.34 in cash sleeve. Case 2C: omitting home-1 from toRealEstateMarketValues yields complete=false, closingNetWorth unknown, knownClosingNetWorth=-$116,150.00 (never substituting $350,000.00 purchase price), assetValuationDelta=-$350.00, and unexplainedResidual=-$400,000.00.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "10000.00"}
+          }
+        },
+        {
+          "operation": "reconcile-month",
+          "input": {
+            "month": "2026-05",
+            "actual": {"currency": "USD", "amount": "10000.00"}
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "cc-bank",
+            "accountId": "cc-acct",
+            "destination": "card-1",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20260531120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>test-cc<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>cc-acct</CCACCTFROM>\n<BANKTRANLIST><DTSTART>20260501000000<DTEND>20260531120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260520120000<TRNAMT>-500.00<FITID>card-may-1<NAME>May Groceries</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>-500.00<DTASOF>20260531120000</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "cc-bank",
+            "accountId": "cc-acct",
+            "destination": "card-1",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20260630120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>test-cc<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>cc-acct</CCACCTFROM>\n<BANKTRANLIST><DTSTART>20260601000000<DTEND>20260630120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260605120000<TRNAMT>500.00<FITID>card-jun-pay<NAME>Card Payment</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260612120000<TRNAMT>-700.00<FITID>card-jun-groc<NAME>Market</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>-700.00<DTASOF>20260630120000</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n",
+            "transfers": {
+              "card-jun-pay": {
+                "id": "card-pay-jun",
+                "counterparty": "checking-1",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "chk-bank",
+            "accountId": "chk-acct",
+            "destination": "checking-1",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20260630120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1><BANKMSGSRSV1><STMTTRNRS><TRNUID>chk-jun<STATUS><CODE>0<SEVERITY>INFO</STATUS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>chk-bank<ACCTID>chk-acct<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><DTSTART>20260601000000<DTEND>20260630120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260605120000<TRNAMT>-500.00<FITID>chk-card-pay<NAME>Card Payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>9700.00<DTASOF>20260630120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "chk-card-pay": {
+                "id": "card-pay-jun",
+                "counterparty": "card-1",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-paycheck",
+            "destination": "checking-1",
+            "date": "2026-06-01",
+            "payee": "Employer Payroll",
+            "amount": {"currency": "USD", "amount": "6000.00"},
+            "category": "income"
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-groceries",
+            "destination": "checking-1",
+            "date": "2026-06-04",
+            "payee": "Groceries",
+            "amount": {"currency": "USD", "amount": "-1500.00"},
+            "category": "groceries"
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-brok-xfer",
+            "destination": "checking-1",
+            "date": "2026-06-10",
+            "payee": "Brokerage Transfer",
+            "amount": {"currency": "USD", "amount": "-1500.00"},
+            "category": "investing"
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-tax",
+            "destination": "checking-1",
+            "date": "2026-06-15",
+            "payee": "US Treasury",
+            "amount": {"currency": "USD", "amount": "-1000.00"},
+            "category": "taxes"
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "mortgage-1",
+            "date": "2026-05-01",
+            "principal": {"currency": "USD", "amount": "200000.00"},
+            "openingEscrow": {"currency": "USD", "amount": "2000.00"}
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "jun-mortgage",
+            "destination": "checking-1",
+            "date": "2026-06-06",
+            "payee": "Lender Servicer",
+            "amount": {"currency": "USD", "amount": "-1800.00"},
+            "category": "housing"
+          }
+        },
+        {
+          "operation": "record-loan-payment",
+          "fromPrevious": {
+            "revision": "/revision"
+          },
+          "input": {
+            "destination": "checking-1",
+            "fitId": "jun-mortgage",
+            "loanId": "mortgage-1",
+            "principal": {"currency": "USD", "amount": "600.00"},
+            "interest": {"currency": "USD", "amount": "900.00"},
+            "escrow": {"currency": "USD", "amount": "300.00"}
+          }
+        },
+        {
+          "operation": "record-escrow-disbursement",
+          "input": {
+            "loanId": "mortgage-1",
+            "id": "escrow-tax-jun",
+            "date": "2026-06-20",
+            "category": "property-tax",
+            "amount": {"currency": "USD", "amount": "400.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-1",
+              "name": "Taxable Brokerage",
+              "owners": ["household"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-05-31",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "50000.00"}},
+              "holdings": [
+                {"name": "Settlement Cash", "assetClass": "cash", "value": {"currency": "USD", "amount": "5000.00"}},
+                {
+                  "symbol": "VTI",
+                  "name": "Total Stock Market ETF",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "45000.00"},
+                  "costBasis": {"currency": "USD", "amount": "45000.00"},
+                  "lot": {"id": "lot-init", "acquired": "2025-01-15", "shares": 450}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "flow-jun-1",
+            "date": "2026-06-10",
+            "toAccount": "brok-1",
+            "amount": {"currency": "USD", "amount": "1500.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": "1",
+            "account": {
+              "id": "brok-1",
+              "name": "Taxable Brokerage",
+              "owners": ["household"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-10",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "51500.00"}},
+              "holdings": [
+                {"name": "Settlement Cash", "assetClass": "cash", "value": {"currency": "USD", "amount": "6500.00"}},
+                {
+                  "symbol": "VTI",
+                  "name": "Total Stock Market ETF",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "45000.00"},
+                  "costBasis": {"currency": "USD", "amount": "45000.00"},
+                  "lot": {"id": "lot-init", "acquired": "2025-01-15", "shares": 450}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {
+            "revision": "/revision"
+          },
+          "input": {
+            "account": "brok-1",
+            "trade": {
+              "id": "trade-jun-1",
+              "date": "2026-06-10",
+              "side": "buy",
+              "symbol": "VTI",
+              "shares": 10,
+              "price": {"currency": "USD", "amount": "100.00"},
+              "commission": {"currency": "USD", "amount": "9.95"}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "fromPrevious": {
+            "revision": "/revision"
+          },
+          "input": {
+            "account": {
+              "id": "brok-1",
+              "name": "Taxable Brokerage",
+              "owners": ["household"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-30",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "52700.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "home-1",
+              "name": "Primary Residence",
+              "kind": "primary_residence",
+              "owner": "household",
+              "purchaseDate": "2024-01-15",
+              "purchasePrice": {"currency": "USD", "amount": "350000.00"},
+              "primaryResidenceStartDate": "2024-01-15",
+              "primaryResidenceEndDate": "2026-12-31",
+              "lenderLoanId": "mortgage-1"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-05-31",
+            "payload": {
+              "id": "car-1",
+              "name": "Family Vehicle",
+              "kind": "vehicle",
+              "valuationUsd": {"currency": "USD", "amount": "20000.00"},
+              "valuedAsOf": "2026-05-31"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "1",
+            "payload": {
+              "id": "car-1",
+              "name": "Family Vehicle",
+              "kind": "vehicle",
+              "valuationUsd": {"currency": "USD", "amount": "19650.00"},
+              "valuedAsOf": "2026-06-30"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "net-worth-bridge"],
+      "input": {
+        "fromDate": "2026-05-31",
+        "toDate": "2026-06-30",
+        "fromRealEstateMarketValues": {
+          "home-1": {"currency": "USD", "amount": "400000.00"}
+        },
+        "toRealEstateMarketValues": {
+          "home-1": {"currency": "USD", "amount": "403000.00"}
+        }
+      },
+      "cases": [
+        {
+          "id": "case2a-clean-reconciled-exact-cent-zero-residual",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/fromDate": "2026-05-31",
+            "/toDate": "2026-06-30",
+            "/currency": "USD",
+            "/complete": true,
+            "/reconciledToCent": true,
+            "/openingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "281500.00"}},
+            "/closingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "286850.00"}},
+            "/netWorthChange": {"status": "known", "value": {"currency": "USD", "amount": "5350.00"}},
+            "/knownOpeningNetWorth": {"currency": "USD", "amount": "281500.00"},
+            "/knownClosingNetWorth": {"currency": "USD", "amount": "286850.00"},
+            "/knownNetWorthChange": {"currency": "USD", "amount": "5350.00"},
+            "/netCashSavings": {"currency": "USD", "amount": "2300.00"},
+            "/marketReturn": {"currency": "USD", "amount": "1209.95"},
+            "/debtPrincipalPaydown": {"currency": "USD", "amount": "600.00"},
+            "/assetValuationDelta": {"currency": "USD", "amount": "2650.00"},
+            "/taxesAndFees": {"currency": "USD", "amount": "1409.95"},
+            "/unexplainedResidual": {"currency": "USD", "amount": "0.00"},
+            "/residualBreakdown": [],
+            "/missingInputs": [],
+            "/taxesAndFeesBreakdown/cashTaxes": {"currency": "USD", "amount": "1000.00"},
+            "/taxesAndFeesBreakdown/cashFees": {"currency": "USD", "amount": "0.00"},
+            "/taxesAndFeesBreakdown/escrowTaxes": {"currency": "USD", "amount": "400.00"},
+            "/taxesAndFeesBreakdown/brokerageCommissions": {"currency": "USD", "amount": "9.95"},
+            "/marketReturnBreakdown/recordedDividends": {"currency": "USD", "amount": "0.00"},
+            "/marketReturnBreakdown/recordedInterest": {"currency": "USD", "amount": "0.00"},
+            "/marketReturnBreakdown/priceAndOtherReturn": {"currency": "USD", "amount": "1209.95"},
+            "/sleeves/cash/opening": {"currency": "USD", "amount": "11500.00"},
+            "/sleeves/cash/closing": {"currency": "USD", "amount": "10900.00"},
+            "/sleeves/cash/delta": {"currency": "USD", "amount": "-600.00"},
+            "/sleeves/investments/opening": {"currency": "USD", "amount": "50000.00"},
+            "/sleeves/investments/closing": {"currency": "USD", "amount": "52700.00"},
+            "/sleeves/investments/delta": {"currency": "USD", "amount": "2700.00"},
+            "/sleeves/debt/opening": {"currency": "USD", "amount": "200000.00"},
+            "/sleeves/debt/closing": {"currency": "USD", "amount": "199400.00"},
+            "/sleeves/debt/delta": {"currency": "USD", "amount": "-600.00"},
+            "/sleeves/realEstate/opening": {"currency": "USD", "amount": "400000.00"},
+            "/sleeves/realEstate/closing": {"currency": "USD", "amount": "403000.00"},
+            "/sleeves/realEstate/delta": {"currency": "USD", "amount": "3000.00"},
+            "/sleeves/otherAssets/opening": {"currency": "USD", "amount": "20000.00"},
+            "/sleeves/otherAssets/closing": {"currency": "USD", "amount": "19650.00"},
+            "/sleeves/otherAssets/delta": {"currency": "USD", "amount": "-350.00"}
+          }
+        },
+        {
+          "id": "case2b-cash-reconciliation-plug-1234-isolated",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9712.34"}
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/reconciledToCent": true,
+            "/knownOpeningNetWorth": {"currency": "USD", "amount": "281500.00"},
+            "/knownClosingNetWorth": {"currency": "USD", "amount": "286862.34"},
+            "/knownNetWorthChange": {"currency": "USD", "amount": "5362.34"},
+            "/netCashSavings": {"currency": "USD", "amount": "2300.00"},
+            "/marketReturn": {"currency": "USD", "amount": "1209.95"},
+            "/debtPrincipalPaydown": {"currency": "USD", "amount": "600.00"},
+            "/assetValuationDelta": {"currency": "USD", "amount": "2650.00"},
+            "/taxesAndFees": {"currency": "USD", "amount": "1409.95"},
+            "/unexplainedResidual": {"currency": "USD", "amount": "12.34"},
+            "/residualBreakdown": [
+              {
+                "sleeve": "cash",
+                "amount": {"currency": "USD", "amount": "12.34"},
+                "reason": "cash_reconciliation_or_unrecorded_cash_delta"
+              }
+            ]
+          }
+        },
+        {
+          "id": "case2c-unvalued-real-estate-incomplete-no-purchase-price",
+          "missing_input": "Active RealEstateProperty home-1 omits a 2026-06-30 market valuation; net-worth-bridge withholds closingNetWorth as unknown instead of substituting purchase price.",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            }
+          ],
+          "omit": [
+            "/toRealEstateMarketValues"
+          ],
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/reconciledToCent": true,
+            "/openingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "281500.00"}},
+            "/closingNetWorth/status": "unknown",
+            "/netWorthChange/status": "unknown",
+            "/knownOpeningNetWorth": {"currency": "USD", "amount": "281500.00"},
+            "/knownClosingNetWorth": {"currency": "USD", "amount": "-116150.00"},
+            "/assetValuationDelta": {"currency": "USD", "amount": "-350.00"},
+            "/unexplainedResidual": {"currency": "USD", "amount": "-400000.00"},
+            "/missingInputs": ["missing-real-estate-valuation:property:home-1"],
+            "/residualBreakdown/0/sleeve": "assets",
+            "/residualBreakdown/0/amount": {"currency": "USD", "amount": "-400000.00"}
+          }
+        },
+        {
+          "id": "case2d-saved-close-mode-bridge",
+          "setup": [
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "card-1",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "-500.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "card-1",
+                "date": "2026-06-30",
+                "bankClose": {"currency": "USD", "amount": "-700.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking-1",
+                "date": "2026-06-30",
+                "opening": {"date": "2026-06-01", "amount": {"currency": "USD", "amount": "10000.00"}},
+                "bankClose": {"currency": "USD", "amount": "9700.00"}
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "100.00"},
+                    "asOf": "2026-05-31T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-05",
+                "asOf": "2026-06-01",
+                "quoteMaxAgeDays": 7,
+                "realEstateMarketValues": {
+                  "home-1": {"currency": "USD", "amount": "400000.00"}
+                }
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "102.60"},
+                    "asOf": "2026-06-30T20:00:00Z",
+                    "source": "synthetic-feed"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-02",
+                "quoteMaxAgeDays": 7,
+                "realEstateMarketValues": {
+                  "home-1": {"currency": "USD", "amount": "403000.00"}
+                }
+              }
+            }
+          ],
+          "input": {
+            "fromCloseMonth": "2026-05",
+            "toCloseMonth": "2026-06"
+          },
+          "changes": {},
+          "expected": {
+            "/fromDate": "2026-05-31",
+            "/toDate": "2026-06-30",
+            "/fromCloseMonth": "2026-05",
+            "/toCloseMonth": "2026-06",
+            "/complete": true,
+            "/reconciledToCent": true,
+            "/openingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "281500.00"}},
+            "/closingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "286850.00"}},
+            "/netCashSavings": {"currency": "USD", "amount": "2300.00"},
+            "/marketReturn": {"currency": "USD", "amount": "1209.95"},
+            "/debtPrincipalPaydown": {"currency": "USD", "amount": "600.00"},
+            "/assetValuationDelta": {"currency": "USD", "amount": "2650.00"},
+            "/taxesAndFees": {"currency": "USD", "amount": "1409.95"},
+            "/unexplainedResidual": {"currency": "USD", "amount": "0.00"},
+            "/residualBreakdown": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "c7-household-deadlines-statutory-privacy",
+      "kind": "statute",
+      "edition": "PlanFi C7 HouseholdDeadlines IRC 6654/7503 holiday roll-forward, SECURE 2.0 RMD age/RBD boundaries, missing-input non-fabrication, and URI privacy (v1)",
+      "scope": "Verify ops household-deadlines across Worked Case 3: IRC 6654(c)(2) and 7503 weekend + DC Emancipation Day (2028-04-18) and MLK Day (2029-01-16) shifts, SECURE 2.0 s107 RMD beginning age 73 first-year April 1 RBD ($265,000 / 26.5 = $10,000.00 for 1953-06-10 owner vs zero 2026 RMD and 2028-04-01 RBD for 1954-06-10 owner), explicit missingInputs without local-date fabrication, DocumentRef URI privacy, and unsupported coverage for background daemons.",
+      "authority": [
+        "IRC section 6654(c)(2) and section 7503 (quarterly estimated tax weekend and DC legal holiday roll-forward)",
+        "IRC section 401(a)(9) and SECURE 2.0 Act of 2022 section 107 (IRS Pub. 590-B Table III Uniform Lifetime Table)",
+        "PlanFi capability #778 AC-3/AC-4 (Worked Case 3) and slice #927"
+      ],
+      "assumptions": "Synthetic household with traditional IRA ira-alex ($265,000.00 asOf 2025-12-31, owner alex born 1953-06-10), 401k k401-sam ($150,000.00 asOf 2025-12-31, owner sam born 1954-06-10), traditional IRA ira-pat ($90,000.00, owner pat without birth date), unscheduled rental property rental-1, unscheduled LLC entity rental-llc, and expiring DocumentRef doc-secret-trust with local file:/// URI.",
+      "units": "YYYY-MM-DD civil dates, exact integer USD cents formatted as decimal strings, and deterministic (dueDate, severityRank, category, id) ordering.",
+      "derivation": "Estimated tax: 2026-06-15 is Monday (unchanged, due_today on asOf 2026-06-15); 2028-04-15 is Saturday, 2028-04-16 is Sunday, and 2028-04-17 is Monday DC Emancipation Day observed -> rolls to 2028-04-18; 2029-01-15 is Monday MLK Day -> rolls to 2029-01-16. SECURE 2.0 RMD: owner born 1953-06-10 turns 73 in 2026 -> first RBD 2027-04-01 with IRS Table III age-73 divisor 26.5 -> $265,000.00 / 26.5 = $10,000.00 exact, and second RMD on 2027-12-31 (amount unknown because 2026-12-31 balance > asOf); owner born 1954-06-10 turns 72 in 2026 -> zero 2026 RMD and first RBD 2028-04-01. Missing birth date / property-tax / LLC schedules report explicit missingInputs and zero fabricated deadlines, and DocumentRef URIs are never emitted.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2024-01-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Example"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-deadlines"],
+      "input": {
+        "from": "2026-06-01",
+        "through": "2029-02-01",
+        "asOf": "2026-06-15",
+        "categories": ["estimated_tax"],
+        "includeStatutoryDefaults": true
+      },
+      "cases": [
+        {
+          "id": "case3a-irc-6654-7503-weekend-dc-holiday-rollforward",
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/missingInputs": [],
+            "/deadlines/0/id": "estimated-tax:2026-q2",
+            "/deadlines/0/dueDate": "2026-06-15",
+            "/deadlines/0/status": "due_today",
+            "/deadlines/7/id": "estimated-tax:2028-q1",
+            "/deadlines/7/dueDate": "2028-04-18",
+            "/deadlines/7/statutoryDate": "2028-04-15",
+            "/deadlines/10/id": "estimated-tax:2028-q4",
+            "/deadlines/10/dueDate": "2029-01-16",
+            "/deadlines/10/statutoryDate": "2029-01-15"
+          },
+          "absent": [
+            "/deadlines/0/statutoryDate"
+          ]
+        },
+        {
+          "id": "case3b-secure-2-rmd-rbd-1953-vs-1954-owner",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "ira-alex",
+                  "name": "Alex Traditional IRA",
+                  "owners": ["alex"],
+                  "institution": "Example Custody",
+                  "kind": "traditional-ira",
+                  "asOf": "2025-12-31",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "265000.00"}}
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "k401-sam",
+                  "name": "Sam 401k",
+                  "owners": ["sam"],
+                  "institution": "Employer Plan",
+                  "kind": "401k",
+                  "asOf": "2025-12-31",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "150000.00"}}
+                }
+              }
+            }
+          ],
+          "input": {
+            "from": "2026-01-01",
+            "through": "2028-06-01",
+            "asOf": "2026-06-15",
+            "categories": ["rmd"],
+            "owners": [
+              {"id": "alex", "birthDate": "1953-06-10"},
+              {"id": "sam", "birthDate": "1954-06-10"}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/complete": true,
+            "/count": 3,
+            "/missingInputs": [],
+            "/deadlines/0/id": "rmd:ira-alex:2026:first_year_rbd",
+            "/deadlines/0/dueDate": "2027-04-01",
+            "/deadlines/0/subtype": "first_year_rbd",
+            "/deadlines/0/severity": "critical",
+            "/deadlines/0/amount": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+            "/deadlines/1/id": "rmd:ira-alex:2027:annual_rmd",
+            "/deadlines/1/dueDate": "2027-12-31",
+            "/deadlines/1/subtype": "annual_rmd",
+            "/deadlines/1/amount/status": "unknown",
+            "/deadlines/2/id": "rmd:k401-sam:2027:first_year_rbd",
+            "/deadlines/2/dueDate": "2028-04-01",
+            "/deadlines/2/subtype": "first_year_rbd"
+          }
+        },
+        {
+          "id": "case3c-missing-inputs-non-fabrication-and-uri-privacy",
+          "missing_input": "Unconfigured RMD owner birth date (pat), unscheduled rental property tax (rental-1), and unscheduled LLC filing (rental-llc) are reported in missingInputs without fabricating local dates, while expiring DocumentRef preserves URI privacy.",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2024-01-01",
+                "payload": {
+                  "id": "rental-llc",
+                  "kind": "llc",
+                  "displayName": "Rental Properties LLC"
+                }
+              }
+            },
+            {
+              "operation": "save-real-estate-property",
+              "input": {
+                "property": {
+                  "id": "rental-1",
+                  "name": "Oak Street Rental",
+                  "kind": "rental",
+                  "owner": "pat",
+                  "purchaseDate": "2023-03-01",
+                  "purchasePrice": {"currency": "USD", "amount": "350000.00"},
+                  "landValue": {"currency": "USD", "amount": "70000.00"},
+                  "inServiceDate": "2023-03-15"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "ira-pat",
+                  "name": "Pat Traditional IRA",
+                  "owners": ["pat"],
+                  "institution": "Example Custody",
+                  "kind": "traditional-ira",
+                  "asOf": "2025-12-31",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "90000.00"}}
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "doc-secret-trust",
+                  "kind": "trust",
+                  "title": "Family Trust Summary",
+                  "uri": "file:///vault/private/family-trust.pdf",
+                  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "effectiveDate": "2025-01-01",
+                  "expiresOn": "2026-09-01",
+                  "linkedRefs": []
+                }
+              }
+            }
+          ],
+          "input": {
+            "from": "2026-06-01",
+            "through": "2026-12-31",
+            "asOf": "2026-06-15",
+            "categories": ["rmd", "property_tax", "llc_filing", "document_expiration"],
+            "includeStatutoryDefaults": false
+          },
+          "changes": {},
+          "expected": {
+            "/complete": false,
+            "/count": 1,
+            "/missingInputs": [
+              "llc_filing_schedule:entity:rental-llc",
+              "property_tax_schedule:property:rental-1",
+              "rmd_owner_birth_date:pat"
+            ],
+            "/deadlines/0/id": "document-expiration:doc-secret-trust:2026-09-01",
+            "/deadlines/0/category": "document_expiration",
+            "/deadlines/0/dueDate": "2026-09-01",
+            "/deadlines/0/title": "Family Trust Summary Expiration",
+            "/deadlines/0/description": "Document doc-secret-trust (trust) expires on 2026-09-01."
+          },
+          "absent": [
+            "/deadlines/0/uri",
+            "/deadlines/0/sha256"
+          ]
+        },
+        {
+          "id": "case3d-unsupported-daemon-and-local-jurisdiction-fabrication",
+          "unsupported": "Background cron/push-notification daemons and fabricating state-specific LLC annual report or county property-tax due dates without household schedules are explicitly out of scope for C7.",
+          "expected_behavior": "household-deadlines runs strictly pull-based offline and surfaces unscheduled LLCs and properties via missingInputs with complete=false rather than guessing local dates."
+        }
+      ]
+    },
+    {
+      "id": "c7-close-mcp-write-controls",
+      "kind": "household_policy",
+      "edition": "PlanFi C7 MCP read-only vs --allow-writes enforcement for close domain operations (v1)",
+      "scope": "Verify live stdio planfi mcp sessions over close domain operations: default read-only mode retains the exact 7 curated tools, permits monthly-close-status, net-worth-bridge, and household-deadlines via OpenReadOnly, and rejects close-month with write_not_permitted; --allow-writes permits close-month, maps duplicate close-month to already_exists, and supports saved-close net-worth-bridge.",
+      "authority": [
+        "PlanFi capability #778 AC-4 and slices #926, #927",
+        "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp"
+      ],
+      "assumptions": "Synthetic household with active HouseholdEntity alex, opening cash $20,000.00 on 2026-05-01, monthly rent expense $2,500.00 starting 2026-05-05, and reconciled Budget months 2026-05 ($17,500.00) and 2026-06 ($15,000.00).",
+      "units": "MCP JSON-RPC 2.0 responses decoded from tool result text envelopes and exact USD decimal strings.",
+      "derivation": "Default read-only MCP exposes 3 read close ops (monthly-close-status, net-worth-bridge, household-deadlines) and marks close-month permitted=false when includeWriteOps=true, blocking close-month with write_not_permitted. With --allow-writes, close-month persists revision 1 for 2026-05 ($17,500.00) and 2026-06 ($15,000.00), rejects duplicate 2026-06 with already_exists, and saved-close net-worth-bridge reconciles -$2,500.00 netCashSavings with $0.00 unexplainedResidual.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "20000.00"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent",
+              "kind": "expense",
+              "name": "Monthly Rent",
+              "amount": {"currency": "USD", "amount": "2500.00"},
+              "frequency": "monthly",
+              "startDate": "2026-05-05"
+            }
+          }
+        },
+        {
+          "operation": "reconcile-month",
+          "input": {
+            "month": "2026-05",
+            "actual": {"currency": "USD", "amount": "17500.00"}
+          }
+        },
+        {
+          "operation": "reconcile-month",
+          "input": {
+            "month": "2026-06",
+            "actual": {"currency": "USD", "amount": "15000.00"}
+          }
+        }
+      ],
+      "command": ["mcp"],
+      "input": [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_ops_catalog",
+            "arguments": {"domain": "close"}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_ops_catalog",
+            "arguments": {"domain": "close", "includeWriteOps": true}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "monthly-close-status",
+              "request": {"month": "2026-06", "asOf": "2026-07-02"}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "net-worth-bridge",
+              "request": {"fromDate": "2026-05-31", "toDate": "2026-06-30"}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "household-deadlines",
+              "request": {"from": "2026-06-01", "through": "2026-12-31", "asOf": "2026-06-15"}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "close-month",
+              "request": {"month": "2026-06", "asOf": "2026-07-02", "actorEntityId": "alex"}
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "case4a-readonly-mcp-permits-close-reads-blocks-close-month",
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/count": 3,
+            "/2/result/decoded/count": 4,
+            "/2/result/decoded/operations/0/name": "close-month",
+            "/2/result/decoded/operations/0/permitted": false,
+            "/3/result/decoded/operation": "monthly-close-status",
+            "/3/result/decoded/result/status": "ready",
+            "/3/result/decoded/result/canClose": true,
+            "/4/result/decoded/operation": "net-worth-bridge",
+            "/4/result/decoded/result/reconciledToCent": true,
+            "/4/result/decoded/result/netCashSavings": {"currency": "USD", "amount": "-2500.00"},
+            "/4/result/decoded/result/unexplainedResidual": {"currency": "USD", "amount": "0.00"},
+            "/5/result/decoded/operation": "household-deadlines",
+            "/5/result/decoded/result/from": "2026-06-01",
+            "/6/result/isError": true,
+            "/6/result/decoded/code": "write_not_permitted",
+            "/6/result/decoded/operation": "close-month"
+          }
+        },
+        {
+          "id": "case4b-allow-writes-mcp-closes-months-and-bridges-saved-closes",
+          "command": ["mcp", "--allow-writes"],
+          "input": [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "close-month",
+                  "request": {"month": "2026-05", "asOf": "2026-06-02", "actorEntityId": "alex"}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "close-month",
+                  "request": {"month": "2026-06", "asOf": "2026-07-02", "actorEntityId": "alex"}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "close-month",
+                  "request": {"month": "2026-06", "asOf": "2026-07-03", "actorEntityId": "alex"}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 5,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "monthly-close-status",
+                  "request": {"month": "2026-06", "asOf": "2026-07-02"}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 6,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "net-worth-bridge",
+                  "request": {"fromCloseMonth": "2026-05", "toCloseMonth": "2026-06"}
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/operation": "close-month",
+            "/1/result/decoded/result/revision": "1",
+            "/1/result/decoded/result/effectiveAt": "2026-05-31",
+            "/2/result/decoded/operation": "close-month",
+            "/2/result/decoded/result/revision": "1",
+            "/2/result/decoded/result/effectiveAt": "2026-06-30",
+            "/3/result/isError": true,
+            "/3/result/decoded/code": "already_exists",
+            "/4/result/decoded/operation": "monthly-close-status",
+            "/4/result/decoded/result/status": "closed",
+            "/4/result/decoded/result/recentClosedMonths": ["2026-06", "2026-05"],
+            "/5/result/decoded/operation": "net-worth-bridge",
+            "/5/result/decoded/result/fromCloseMonth": "2026-05",
+            "/5/result/decoded/result/toCloseMonth": "2026-06",
+            "/5/result/decoded/result/reconciledToCent": true,
+            "/5/result/decoded/result/openingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "17500.00"}},
+            "/5/result/decoded/result/closingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "15000.00"}},
+            "/5/result/decoded/result/netCashSavings": {"currency": "USD", "amount": "-2500.00"},
+            "/5/result/decoded/result/unexplainedResidual": {"currency": "USD", "amount": "0.00"}
+          }
+        }
+      ]
+    }
+  ]
+}

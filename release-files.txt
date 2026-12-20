@@ -962,6 +962,7 @@ docs/walkthroughs/other-assets-property-plumbing.md
 docs/walkthroughs/household-risk.md
 docs/walkthroughs/household-mandate.md
 docs/walkthroughs/governance-proposals-decisions.md
+docs/walkthroughs/monthly-close-net-worth-bridge.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1355,3 +1356,4 @@ examples/financial-cases/groups/other-assets-property-plumbing.json
 examples/financial-cases/groups/household-risk.json
 examples/financial-cases/groups/household-mandate.json
 examples/financial-cases/groups/governance-proposals-decisions.json
+examples/financial-cases/groups/monthly-close-net-worth-bridge.json
