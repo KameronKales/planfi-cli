@@ -2616,5 +2616,37 @@
     "effectiveAt": "2026-06-30",
     "expectedRevision": "1",
     "actorEntityId": "alex"
+  },
+  "monthly-close-status": {
+    "month": "2026-06",
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7
+  },
+  "close-month": {
+    "month": "2026-06",
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7,
+    "notes": "Synthetic June 2026 monthly close after cash and brokerage reconciliation.",
+    "actorEntityId": "alex"
+  },
+  "net-worth-bridge": {
+    "fromDate": "2026-05-31",
+    "toDate": "2026-06-30",
+    "extraTaxAndFeeCategories": [
+      "estimated-tax"
+    ]
+  },
+  "household-deadlines": {
+    "from": "2026-06-01",
+    "through": "2026-12-31",
+    "asOf": "2026-06-15",
+    "owners": [
+      {
+        "id": "alex",
+        "birthDate": "1953-04-15"
+      }
+    ],
+    "includeStatutoryDefaults": true,
+    "estateReviewIntervalYears": 3
   }
 }

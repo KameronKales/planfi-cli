@@ -141,7 +141,7 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 	requireSQLite(t)
 	cfg := cli.Config{}
 
-	// 1. Verify exact catalog counts: 193 canonical ops (-exclude-deprecated) and 200 total (+7 deprecated aliases).
+	// 1. Verify exact catalog counts: 197 canonical ops (-exclude-deprecated) and 204 total (+7 deprecated aliases).
 	var canonicalCatalog []struct {
 		Name            string `json:"name"`
 		Domain          string `json:"domain"`
@@ -150,8 +150,8 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 193 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 193", len(canonicalCatalog))
+	if len(canonicalCatalog) != 197 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 197", len(canonicalCatalog))
 	}
 	var fullCatalog []struct {
 		Name            string `json:"name"`
@@ -161,8 +161,8 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 200 {
-		t.Fatalf("full catalog len = %d, want 200 (193 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != 204 {
+		t.Fatalf("full catalog len = %d, want 204 (197 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
 	// 2. Verify all 15 governance operations in exact alphabetical order with read/write householdAccess.

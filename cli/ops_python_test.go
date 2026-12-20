@@ -409,6 +409,50 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("verify-decision-execution: missing %q\n%s", want, text)
 				}
 			}
+		case "monthly-close-status":
+			for _, want := range []string{
+				`"needs_reconciliation"`,
+				`"budget_close"`,
+				"balanceSheet:",
+				"changedDomainsSinceClose:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("monthly-close-status: missing %q\n%s", want, text)
+				}
+			}
+		case "close-month":
+			for _, want := range []string{
+				"actorEntityId: NotRequired[str]",
+				"snapshotDigest: str",
+				"domainDigests:",
+				"balanceSheet:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("close-month: missing %q\n%s", want, text)
+				}
+			}
+		case "net-worth-bridge":
+			for _, want := range []string{
+				"fromDate: str",
+				"fromCloseMonth: str",
+				"reconciledToCent: Literal[True]",
+				"residualBreakdown:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("net-worth-bridge: missing %q\n%s", want, text)
+				}
+			}
+		case "household-deadlines":
+			for _, want := range []string{
+				`"estimated_tax"`,
+				`"estate_review"`,
+				"countsByCategory:",
+				"missingInputs:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 
@@ -620,6 +664,33 @@ func TestOperationPython(t *testing.T) {
 		if strings.Contains(govText, `"budget-records"`) {
 			t.Fatal("governance bundle should not include budget-records")
 		}
+
+		var closeCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "close"), &closeCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(closeCatalog) != 4 {
+			t.Fatalf("close catalog len = %d, want 4", len(closeCatalog))
+		}
+		var closeOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "close"}, nil, &closeOut); err != nil {
+			t.Fatal(err)
+		}
+		closeText := closeOut.String()
+		if !strings.HasPrefix(closeText, "# PlanFi operations (domain: close). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected close domain header: %q", closeText[:min(120, len(closeText))])
+		}
+		if containsTopLevelSymbol(closeText, "Plan") {
+			t.Fatal("close domain bundle must not emit unused Plan type")
+		}
+		for _, op := range closeCatalog {
+			if !strings.Contains(closeText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("close bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(closeText, `"budget-records"`) {
+			t.Fatal("close bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -670,6 +741,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"forecast.py", []string{"--db", db, "ops", "python", "-domain", "forecast"}, []string{"ops", "catalog", "-domain", "forecast"}},
 		{"quotes.py", []string{"--db", db, "ops", "python", "-domain", "quotes"}, []string{"ops", "catalog", "-domain", "quotes"}},
 		{"governance.py", []string{"--db", db, "ops", "python", "-domain", "governance"}, []string{"ops", "catalog", "-domain", "governance"}},
+		{"close.py", []string{"--db", db, "ops", "python", "-domain", "close"}, []string{"ops", "catalog", "-domain", "close"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {

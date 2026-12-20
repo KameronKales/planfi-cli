@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -3513,6 +3514,205 @@ func TestMCPCaseF5GovernanceProposalStagingFence(t *testing.T) {
 	}
 	if afterCommitState.DecisionRecords.Count != 1 || afterCommitState.ExceptionStates.Count != 1 {
 		t.Fatalf("expected 1 DecisionRecord and 1 ExceptionState after --allow-writes, got dec=%d exc=%d", afterCommitState.DecisionRecords.Count, afterCommitState.ExceptionStates.Count)
+	}
+}
+
+func TestMCPC7CloseDomainControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-c7-close.sqlite")
+
+	hSeed, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if _, err := hSeed.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-05-01",
+		Payload: planning.HouseholdEntity{
+			ID:          "alex",
+			Kind:        planning.HouseholdEntityPerson,
+			DisplayName: "Alex Rivera",
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	if _, err := hSeed.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(20000_00), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := hSeed.SaveEntry(ctx, planning.Entry{
+		ID:        "rent",
+		Kind:      planning.Expense,
+		Name:      "Monthly Rent",
+		Amount:    planning.USDFromCents(2500_00),
+		Frequency: planning.Monthly,
+		StartDate: "2026-05-05",
+	}, ""); err != nil {
+		t.Fatalf("SaveEntry: %v", err)
+	}
+	if _, err := hSeed.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(17500_00), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-05): %v", err)
+	}
+	if _, err := hSeed.ReconcileMonth(ctx, "2026-06", planning.USDFromCents(15000_00), ""); err != nil {
+		t.Fatalf("ReconcileMonth(2026-06): %v", err)
+	}
+	if err := hSeed.Close(); err != nil {
+		t.Fatalf("close seed db: %v", err)
+	}
+
+	hInit, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open read-only initial: %v", err)
+	}
+	beforeState, err := hInit.StateSummary(ctx)
+	_ = hInit.Close()
+	if err != nil {
+		t.Fatalf("StateSummary(before): %v", err)
+	}
+
+	// 1. Default read-only planfi mcp:
+	//    - preserves the exact 7 curated MCP tool names unchanged,
+	//    - catalogs 3 read close ops by default (and marks close-month permitted=false with includeWrites:true),
+	//    - executes monthly-close-status, net-worth-bridge, and household-deadlines via OpenReadOnly,
+	//    - rejects close-month with write_not_permitted and zero mutation.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"close"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"close","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"monthly-close-status","request":{"month":"2026-06","asOf":"2026-07-02"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"net-worth-bridge","request":{"fromDate":"2026-05-31","toDate":"2026-06-30"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-deadlines","request":{"from":"2026-06-01","through":"2026-12-31","asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"close-month","request":{"month":"2026-06","asOf":"2026-07-02","actorEntityId":"alex"}}}}`,
+	)
+	if len(roResps) != 8 {
+		t.Fatalf("read-only C7 MCP session got %d responses, want 8", len(roResps))
+	}
+
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	wantTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+	if !slices.Equal(gotTools, wantTools) {
+		t.Fatalf("curated MCP tools = %v, want exact unchanged 7 tools %v", gotTools, wantTools)
+	}
+
+	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
+	if roCatCall.IsError || roCatObj["count"] != float64(3) {
+		t.Fatalf("read-only close catalog = isError:%v %+v, want count=3", roCatCall.IsError, roCatObj)
+	}
+	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
+	if roAllCatCall.IsError || roAllCatObj["count"] != float64(4) {
+		t.Fatalf("read-only close catalog(includeWrites) = isError:%v %+v, want count=4", roAllCatCall.IsError, roAllCatObj)
+	}
+	permittedByOp := map[string]bool{}
+	for _, rawOp := range roAllCatObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		permittedByOp[opObj["name"].(string)] = opObj["permitted"].(bool)
+	}
+	if !permittedByOp["monthly-close-status"] || !permittedByOp["net-worth-bridge"] || !permittedByOp["household-deadlines"] || permittedByOp["close-month"] {
+		t.Fatalf("read-only close catalog permitted map = %+v, want 3 reads true and close-month false", permittedByOp)
+	}
+
+	statusCall, statusEnv := decodeCallToolResult(t, roResps[4])
+	if statusCall.IsError || statusEnv["result"].(map[string]any)["status"] != planning.MonthlyCloseStatusReady {
+		t.Fatalf("read-only monthly-close-status = isError:%v %+v, want ready", statusCall.IsError, statusEnv)
+	}
+	bridgeCall, bridgeEnv := decodeCallToolResult(t, roResps[5])
+	if bridgeCall.IsError || bridgeEnv["result"].(map[string]any)["reconciledToCent"] != true {
+		t.Fatalf("read-only net-worth-bridge = isError:%v %+v, want reconciledToCent=true", bridgeCall.IsError, bridgeEnv)
+	}
+	deadlinesCall, deadlinesEnv := decodeCallToolResult(t, roResps[6])
+	if deadlinesCall.IsError || deadlinesEnv["result"].(map[string]any)["from"] != "2026-06-01" {
+		t.Fatalf("read-only household-deadlines = isError:%v %+v", deadlinesCall.IsError, deadlinesEnv)
+	}
+
+	closeBlockedCall, closeBlockedObj := decodeCallToolResult(t, roResps[7])
+	if !closeBlockedCall.IsError || closeBlockedObj["code"] != "write_not_permitted" {
+		t.Fatalf("read-only close-month = isError:%v %+v, want write_not_permitted", closeBlockedCall.IsError, closeBlockedObj)
+	}
+
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only C7 MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// 2. planfi mcp --allow-writes permits all 4 close ops and maps duplicate close-month to already_exists.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"close"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"close-month","request":{"month":"2026-05","asOf":"2026-06-02","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"close-month","request":{"month":"2026-06","asOf":"2026-07-02","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"close-month","request":{"month":"2026-06","asOf":"2026-07-03","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"monthly-close-status","request":{"month":"2026-06","asOf":"2026-07-02"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"net-worth-bridge","request":{"fromCloseMonth":"2026-05","toCloseMonth":"2026-06"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-deadlines","request":{"from":"2026-06-01","through":"2026-12-31","asOf":"2026-06-15"}}}}`,
+	)
+	if len(rwResps) != 8 {
+		t.Fatalf("allow-writes C7 MCP session got %d responses, want 8", len(rwResps))
+	}
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
+	if rwCatCall.IsError || rwCatObj["count"] != float64(4) {
+		t.Fatalf("allow-writes close catalog = isError:%v %+v, want count=4", rwCatCall.IsError, rwCatObj)
+	}
+	for _, idx := range []int{2, 3} {
+		closeCall, closeEnv := decodeCallToolResult(t, rwResps[idx])
+		if closeCall.IsError || closeEnv["result"].(map[string]any)["revision"] != "1" {
+			t.Fatalf("allow-writes close-month[%d] failed: %+v", idx, closeEnv)
+		}
+	}
+	dupCall, dupObj := decodeCallToolResult(t, rwResps[4])
+	if !dupCall.IsError || dupObj["code"] != "already_exists" {
+		t.Fatalf("allow-writes duplicate close-month = isError:%v %+v, want already_exists", dupCall.IsError, dupObj)
+	}
+	closedStatusCall, closedStatusEnv := decodeCallToolResult(t, rwResps[5])
+	if closedStatusCall.IsError || closedStatusEnv["result"].(map[string]any)["status"] != planning.MonthlyCloseStatusClosed {
+		t.Fatalf("allow-writes monthly-close-status = isError:%v %+v, want closed", closedStatusCall.IsError, closedStatusEnv)
+	}
+	rwBridgeCall, rwBridgeEnv := decodeCallToolResult(t, rwResps[6])
+	if rwBridgeCall.IsError || rwBridgeEnv["result"].(map[string]any)["reconciledToCent"] != true || rwBridgeEnv["result"].(map[string]any)["fromCloseMonth"] != "2026-05" {
+		t.Fatalf("allow-writes net-worth-bridge(saved-close) = isError:%v %+v", rwBridgeCall.IsError, rwBridgeEnv)
+	}
+	rwDeadlinesCall, rwDeadlinesEnv := decodeCallToolResult(t, rwResps[7])
+	if rwDeadlinesCall.IsError || rwDeadlinesEnv["result"].(map[string]any)["from"] != "2026-06-01" {
+		t.Fatalf("allow-writes household-deadlines = isError:%v %+v", rwDeadlinesCall.IsError, rwDeadlinesEnv)
+	}
+
+	hAfterRW, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRWState, err := hAfterRW.StateSummary(ctx)
+	_ = hAfterRW.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRWState.MonthlyCloses.Count != 2 {
+		t.Fatalf("MonthlyCloses.Count = %d, want 2", afterRWState.MonthlyCloses.Count)
 	}
 }
 
