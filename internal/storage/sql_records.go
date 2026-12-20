@@ -84,6 +84,12 @@ var relations = map[string]relation{
 	"v1/exceptionstaterev":   table("exception_state_revision", "id revision_key", "revision envelope_json", ""),
 	"v1/monthlyclose":        table("monthly_close", "id", "revision envelope_json", ""),
 	"v1/monthlycloserev":     table("monthly_close_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/datasource":          table("data_source", "id", "revision envelope_json", ""),
+	"v1/datasourcerev":       table("data_source_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/synccoverage":        table("sync_coverage", "id", "revision envelope_json", ""),
+	"v1/synccoveragerev":     table("sync_coverage_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/sourcerecord":        table("source_record", "id", "revision envelope_json", ""),
+	"v1/sourcerecordrev":     table("source_record_revision", "id revision_key", "revision envelope_json", ""),
 }
 
 type sqliteStore struct{ db *sql.DB }

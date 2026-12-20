@@ -2,10 +2,10 @@
   "snapshotId": "v0.1.0-schema13",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 13,
-  "expectedUpgradedSchemaVersion": 20,
+  "expectedUpgradedSchemaVersion": 21,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 20,
+    "schemaVersion": 21,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -14,6 +14,8 @@
       "browser_backup": 0,
       "change_proposal": 0,
       "change_proposal_revision": 0,
+      "data_source": 0,
+      "data_source_revision": 0,
       "decision_record": 0,
       "decision_record_revision": 0,
       "document_ref": 0,
@@ -57,7 +59,11 @@
       "scenario": 3,
       "scenario_account": 6,
       "scenario_assumption": 21,
-      "scenario_revision": 5
+      "scenario_revision": 5,
+      "source_record": 0,
+      "source_record_revision": 0,
+      "sync_coverage": 0,
+      "sync_coverage_revision": 0
     },
     "issueCount": 0
   },

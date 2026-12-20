@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add strictly additive SQLite migration `021.sql` (`storage.Version = 21`) creating 3 `STRICT` C0 dual-table pairs for A1 DataSource, SyncCoverage, and SourceRecord (`data_source` / `data_source_revision`, `sync_coverage` / `sync_coverage_revision`, and `source_record` / `source_record_revision`; logical collections `v1/datasource`, `v1/datasourcerev`, `v1/synccoverage`, `v1/synccoveragerev`, `v1/sourcerecord`, `v1/sourcerecordrev`) with full 4-way parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` (importing pre-v21 `<= 20` snapshots cleanly as empty while failing closed when any A1 current collection omits its companion `*rev` collection), `VerifyReader` / `VerifyStore` (enforcing `schemaVersion <= 1` with `ErrUnsupportedSchemaVersion` fail-closed semantics, canonical entity and composite keys, payload invariants, orphan revision and zombie current-row detection, and no unknown fields), `ProposalStagingStore` write-denial on all 6 A1 collections, frozen v1–v20 upgrade-corpus 0-cent replay delta, and `-tags planfi_nosqlite` builds (slice of capability `#928`, `#951`).
+
+Calculation impact: None. Migration `021.sql` is strictly additive with zero existing table alterations, zero historical row rewrites, and exact 0-cent replay delta across all frozen upgrade-corpus databases; all existing planning calculations, decision conformance cases, negative controls, and peer benchmarks remain unchanged.

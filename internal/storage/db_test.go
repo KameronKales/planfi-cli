@@ -72,7 +72,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -123,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,8 +728,8 @@ func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if receipt.SchemaVersion != Version || len(receipt.Records) != 51 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
+	if receipt.SchemaVersion != Version || len(receipt.Records) != 57 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
 	}
 	for col, want := range map[string]int64{
 		"quote_observation":             2,
@@ -1271,9 +1271,9 @@ func TestUpgradeV13ToV14OwnershipTablesAndConstraints(t *testing.T) {
 		db.Close()
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
 		db.Close()
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"household_entity", "household_entity_revision",
@@ -1691,8 +1691,8 @@ func TestMigration15C2DocumentRefAndAdvisorContactTablesAndConstraints(t *testin
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"document_ref", "document_ref_revision",
@@ -2017,8 +2017,8 @@ func TestMigration16C3OtherAssetTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"other_asset", "other_asset_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2277,8 +2277,8 @@ func TestMigration17C4InsurancePolicyTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"insurance_policy", "insurance_policy_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2563,8 +2563,8 @@ func TestUpgradeV17ToV18HouseholdMandateDualTablesAndCheckConstraints(t *testing
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"household_mandate", "household_mandate_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -2838,8 +2838,8 @@ func TestUpgradeV18ToV19C6GovernanceDualTablesAndCheckConstraints(t *testing.T) 
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"change_proposal", "change_proposal_revision",
@@ -3206,8 +3206,8 @@ func TestUpgradeV19ToV20C7MonthlyCloseDualTablesAndCheckConstraints(t *testing.T
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 51 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 51 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"monthly_close", "monthly_close_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -3410,6 +3410,391 @@ func TestUpgradeV19ToV20C7MonthlyCloseDualTablesAndCheckConstraints(t *testing.T
 		for _, want := range required {
 			if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
 				t.Fatalf("missing expected C7 issue %+v\nall got issues: %+v", want, got)
+			}
+		}
+	})
+}
+
+func sampleA1DataSourcePayloadJSON(id, name string) string {
+	return fmt.Sprintf(`{"id":%q,"name":%q,"kind":"aggregator","providerLabel":"SimpleFIN","supportedDomains":["balances","prices","transactions"],"valuationPolicy":"observed","domainPolicies":{"balances":{"maxStaleDays":3,"valuationPolicy":"observed"},"prices":{"maxStaleDays":1,"globalAuthorityRank":10}},"bindings":[{"targetRef":"bank:checking","externalAccountId":"acct-chk-01","bankAccountKind":"deposit","bankId":"021000021","supportedDomains":["balances","transactions"],"domainAuthority":{"balances":20,"transactions":10},"valuationPolicy":"observed","maxStaleDays":2},{"targetRef":"account:brok%%3A1","externalAccountId":"acct-brok-01","supportedDomains":["balances"],"domainAuthority":{"balances":15}}],"defaultMaxStaleDays":7,"paused":false,"notes":"Primary household feed."}`, id, name)
+}
+
+func sampleA1SyncCoveragePayloadJSON(sourceID, domain, targetRef, status string) string {
+	scope := "*"
+	targetPart := ""
+	if targetRef != "" {
+		scope = targetRef
+		targetPart = fmt.Sprintf(`"targetRef":%q,`, targetRef)
+	}
+	id := sourceID + "|" + domain + "|" + scope
+	extra := `"newRecordCount":3,"unchangedRecordCount":12`
+	if status == "no_activity" {
+		extra = `"newRecordCount":0,"unchangedRecordCount":5`
+	} else if status == "partial_failure" {
+		extra = `"newRecordCount":1,"errorCode":"upstream_timeout","errorMessage":"Timeout fetching page 2","resumeCursor":"cur-page-2"`
+	}
+	return fmt.Sprintf(`{"id":%q,"sourceId":%q,"domain":%q,%s"status":%q,"coveredFrom":"2026-01-01","coveredThrough":"2026-06-30","coveredWindows":[{"from":"2026-01-01","through":"2026-03-31"},{"from":"2026-04-15","through":"2026-06-30"}],"gaps":[{"from":"2026-04-01","through":"2026-04-14","reason":"missing_window"}],"lastSyncedAt":"2026-06-30T14:00:00Z","lastSuccessfulSyncAt":"2026-06-30T14:00:00Z",%s,"sourceDocId":"doc-sync-1"}`,
+		id, sourceID, domain, targetPart, status, extra)
+}
+
+func sampleA1SourceRecordPayloadJSON(sourceID, domain, extID, targetRef, state string) string {
+	id := sourceID + "|" + domain + "|" + encodeA1PercentUnreserved(extID)
+	targetPart := ""
+	if targetRef != "" {
+		targetPart = fmt.Sprintf(`"targetRef":%q,`, targetRef)
+	}
+	digest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	return fmt.Sprintf(`{"id":%q,"sourceId":%q,"externalRecordId":%q,%s"domain":%q,"lifecycleState":%q,"replacesPendingExternalId":"pend-1","effectiveDate":"2026-06-15","authorizedDate":"2026-06-14","observedAt":"2026-06-15T12:00:00Z","importedAt":"2026-06-15T12:05:00Z","sourceDocId":"doc-stmt-1","valuationPolicy":"observed","authorityRank":10,"amount":{"currency":"USD","amount":"-42.75"},"canonicalRecordRef":"bank-posting:norm/abc","payloadDigest":%q,"fieldProvenance":{"amount":{"sourceId":%q,"externalRecordId":%q,"observedAt":"2026-06-15T12:00:00Z","effectiveDate":"2026-06-15","valuationPolicy":"observed","authorityRank":10,"sourceDocId":"doc-stmt-1"}}}`,
+		id, sourceID, extID, targetPart, domain, state, digest, sourceID, extID)
+}
+
+func TestUpgradeV20ToV21A1DualTablesAndCheckConstraints(t *testing.T) {
+	if !sqliteEnabled {
+		t.Skip("requires SQLite build")
+	}
+	ctx := t.Context()
+
+	// Exercise upgrades from v1, v5, and v20 SQLite databases to v21.
+	for _, startVer := range []int{1, 5, 20} {
+		t.Run(fmt.Sprintf("from_v%d", startVer), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), fmt.Sprintf("pre-v21-from-v%d.sqlite", startVer))
+			rawDB, err := connect(path, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < startVer; i++ {
+				if _, err := rawDB.ExecContext(ctx, migrations[i]); err != nil {
+					rawDB.Close()
+					t.Fatalf("apply migration %d: %v", i+1, err)
+				}
+			}
+			if _, err := rawDB.ExecContext(ctx, fmt.Sprintf(`
+				INSERT INTO plan(id, revision, payload) VALUES('@cash', 'r1', '{"cash_cents":1007,"as_of":"2026-06-01"}');
+				PRAGMA application_id=%d;
+				PRAGMA user_version=%d;
+			`, applicationID, startVer)); err != nil {
+				rawDB.Close()
+				t.Fatal(err)
+			}
+			if startVer == 20 {
+				mcEnv := fmt.Sprintf(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-30","recordedAt":"2026-07-01T12:00:00Z","payload":%s}`,
+					sampleC7MonthlyClosePayloadJSON("2026-06", "2026-06-01", "2026-06-30", "2026-07-01", "10000.00"))
+				if _, err := rawDB.ExecContext(ctx, `
+					INSERT INTO monthly_close(id, revision, envelope_json) VALUES('2026-06', 1, ?);
+					INSERT INTO monthly_close_revision(id, revision_key, revision, envelope_json) VALUES('2026-06', '00000000000000000001', 1, ?);
+				`, mcEnv, mcEnv); err != nil {
+					rawDB.Close()
+					t.Fatal(err)
+				}
+			}
+			if err := rawDB.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			preVerify, err := Verify(ctx, path)
+			if err != nil {
+				t.Fatalf("pre-upgrade Verify(v%d): %v", startVer, err)
+			}
+			if preVerify.SchemaVersion != startVer {
+				t.Fatalf("pre-upgrade SchemaVersion = %d, want %d", preVerify.SchemaVersion, startVer)
+			}
+			if startVer == 20 && len(preVerify.Records) != 51 {
+				t.Fatalf("pre-upgrade v20 Verify cols = %d, want 51", len(preVerify.Records))
+			}
+
+			db, err := Open(ctx, path)
+			if err != nil {
+				t.Fatalf("Open v%d->v%d: %v", startVer, Version, err)
+			}
+			defer db.Close()
+
+			var ver int
+			if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != Version {
+				t.Fatalf("upgraded user_version = (%d, %v), want %d", ver, err, Version)
+			}
+			postVerify, err := Verify(ctx, path)
+			if err != nil {
+				t.Fatalf("post-upgrade Verify: %v", err)
+			}
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 57 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 57 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			}
+			for _, col := range []string{
+				"data_source", "data_source_revision",
+				"sync_coverage", "sync_coverage_revision",
+				"source_record", "source_record_revision",
+			} {
+				if postVerify.Records[col] != 0 {
+					t.Fatalf("initial %s count = %d, want 0", col, postVerify.Records[col])
+				}
+			}
+			if postVerify.Records["plan"] != 1 {
+				t.Fatalf("upgrade altered plan count: %+v", postVerify.Records)
+			}
+			var cashPayload string
+			if err := db.QueryRowContext(ctx, `SELECT payload FROM plan WHERE id='@cash'`).Scan(&cashPayload); err != nil || cashPayload != `{"cash_cents":1007,"as_of":"2026-06-01"}` {
+				t.Fatalf("upgrade altered historical @cash row: (%q, %v)", cashPayload, err)
+			}
+			if startVer == 20 && (postVerify.Records["monthly_close"] != 1 || postVerify.Records["monthly_close_revision"] != 1) {
+				t.Fatalf("upgrade altered v20 monthly_close counts: %+v", postVerify.Records)
+			}
+
+			if startVer != 20 {
+				return
+			}
+
+			// Verify STRICT typing, CHECK (revision > 0), CHECK (json_valid(envelope_json)), and no ON DELETE CASCADE for all 3 A1 table pairs.
+			for _, pair := range []struct {
+				cur, rev, sampleID, samplePayload string
+			}{
+				{"data_source", "data_source_revision", "src-1", sampleA1DataSourcePayloadJSON("src-1", "Source 1")},
+				{"sync_coverage", "sync_coverage_revision", "src-1|transactions|bank:checking", sampleA1SyncCoveragePayloadJSON("src-1", "transactions", "bank:checking", "complete")},
+				{"source_record", "source_record_revision", "src-1|transactions|tx-1", sampleA1SourceRecordPayloadJSON("src-1", "transactions", "tx-1", "bank:checking", "posted")},
+			} {
+				badInserts := []struct {
+					label string
+					sql   string
+				}{
+					{pair.cur + " revision=0", fmt.Sprintf(`INSERT INTO %s(id, revision, envelope_json) VALUES('bad', 0, '{}')`, pair.cur)},
+					{pair.cur + " invalid json", fmt.Sprintf(`INSERT INTO %s(id, revision, envelope_json) VALUES('bad', 1, 'not-json')`, pair.cur)},
+					{pair.cur + " STRICT int", fmt.Sprintf(`INSERT INTO %s(id, revision, envelope_json) VALUES('bad', 'bad-int', '{}')`, pair.cur)},
+					{pair.rev + " revision=0", fmt.Sprintf(`INSERT INTO %s(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000000', 0, '{}')`, pair.rev)},
+					{pair.rev + " invalid json", fmt.Sprintf(`INSERT INTO %s(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 1, 'not-json')`, pair.rev)},
+					{pair.rev + " STRICT int", fmt.Sprintf(`INSERT INTO %s(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 'bad-int', '{}')`, pair.rev)},
+				}
+				for _, tc := range badInserts {
+					if _, err := db.ExecContext(ctx, tc.sql); err == nil {
+						t.Fatalf("expected SQLite constraint failure for %s", tc.label)
+					}
+				}
+
+				// Deleting current row MUST NOT cascade-delete revision history.
+				validEnv := fmt.Sprintf(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-30","recordedAt":"2026-07-01T12:00:00Z","payload":%s}`, pair.samplePayload)
+				if _, err := db.ExecContext(ctx,
+					fmt.Sprintf(`INSERT INTO %s(id, revision, envelope_json) VALUES(?, 1, ?)`, pair.cur),
+					pair.sampleID, validEnv,
+				); err != nil {
+					t.Fatalf("insert %s: %v", pair.cur, err)
+				}
+				if _, err := db.ExecContext(ctx,
+					fmt.Sprintf(`INSERT INTO %s(id, revision_key, revision, envelope_json) VALUES(?, '00000000000000000001', 1, ?)`, pair.rev),
+					pair.sampleID, validEnv,
+				); err != nil {
+					t.Fatalf("insert %s: %v", pair.rev, err)
+				}
+				if _, err := db.ExecContext(ctx,
+					fmt.Sprintf(`DELETE FROM %s WHERE id=?`, pair.cur),
+					pair.sampleID,
+				); err != nil {
+					t.Fatalf("delete %s: %v", pair.cur, err)
+				}
+				var revCount int
+				if err := db.QueryRowContext(ctx,
+					fmt.Sprintf(`SELECT count(*) FROM %s WHERE id=?`, pair.rev),
+					pair.sampleID,
+				).Scan(&revCount); err != nil || revCount != 1 {
+					t.Fatalf("%s count after current delete = (%d, %v), want (1, nil)", pair.rev, revCount, err)
+				}
+			}
+		})
+	}
+
+	// VerifyReader catches future schemaVersion (>1), malformed keys, unknown fields,
+	// payload invariants, orphan revisions, and zombie current rows across all 6 A1 collections.
+	t.Run("verify_reader_a1_integrity_and_future_schema", func(t *testing.T) {
+		t1 := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+		t2 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+
+		memTarget, mem := registerMemoryStore(t)
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			// 1. Valid active records across all 3 domains (including global prices scope "*" and percent-encoded externalRecordId) pass cleanly.
+			if err := writeC1Dual(t, w, "v1/datasource", "v1/datasourcerev", "src-valid", 1, "2026-06-30", t1,
+				sampleA1DataSourcePayloadJSON("src-valid", "Valid Feed")); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/synccoverage", "v1/synccoveragerev", "src-valid|prices|*", 1, "2026-06-30", t1,
+				sampleA1SyncCoveragePayloadJSON("src-valid", "prices", "", "no_activity")); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/synccoverage", "v1/synccoveragerev", "src-valid|transactions|bank:checking", 1, "2026-06-30", t1,
+				sampleA1SyncCoveragePayloadJSON("src-valid", "transactions", "bank:checking", "partial_failure")); err != nil {
+				return err
+			}
+			encodedExtKey := "src-valid|transactions|" + encodeA1PercentUnreserved("tx|2026:01/A")
+			if err := writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", encodedExtKey, 1, "2026-06-15", t1,
+				sampleA1SourceRecordPayloadJSON("src-valid", "transactions", "tx|2026:01/A", "bank:checking", "posted")); err != nil {
+				return err
+			}
+
+			// 2. Future schemaVersion=2 (active + tombstoned across all 3 A1 pairs).
+			futureEnv, err := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 2, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-06-30", RecordedAt: t1.Format(time.RFC3339),
+				Payload: json.RawMessage(`{}`),
+			})
+			if err != nil {
+				return err
+			}
+			futureRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(futureEnv)})
+			for _, pair := range [][3]string{
+				{"datasource", "datasourcerev", "src-future"},
+				{"synccoverage", "synccoveragerev", "src-future|balances|bank:checking"},
+				{"sourcerecord", "sourcerecordrev", "src-future|balances|ext-future"},
+			} {
+				if err := w.Put(K(pair[0], pair[2]), futureRow); err != nil {
+					return err
+				}
+				if err := w.Put(K(pair[1], pair[2], FormatRevisionKey(1)), futureRow); err != nil {
+					return err
+				}
+			}
+			futureTombEnv, err := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 2, Revision: "1", Status: EnvelopeStatusTombstoned,
+				EffectiveAt: "2026-06-30", RecordedAt: t1.Format(time.RFC3339),
+			})
+			if err != nil {
+				return err
+			}
+			futureTombRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(futureTombEnv)})
+			if err := w.Put(K("datasourcerev", "src-future-tomb", FormatRevisionKey(1)), futureTombRow); err != nil {
+				return err
+			}
+
+			// 3. Orphan active revisions without current rows.
+			orphanDS := sampleA1DataSourcePayloadJSON("src-orphan", "Orphan")
+			orphanDSEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+				SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+				EffectiveAt: "2026-06-30", RecordedAt: t1.Format(time.RFC3339),
+				Payload: json.RawMessage(orphanDS),
+			})
+			orphanDSRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(orphanDSEnv)})
+			if err := w.Put(K("datasourcerev", "src-orphan", FormatRevisionKey(1)), orphanDSRow); err != nil {
+				return err
+			}
+
+			// 4. Zombie current rows (tombstoned rev 2 while current rev 1 remains).
+			for _, tc := range []struct {
+				cur, rev, id, payload string
+			}{
+				{"v1/datasource", "v1/datasourcerev", "src-zombie", sampleA1DataSourcePayloadJSON("src-zombie", "Zombie")},
+				{"v1/synccoverage", "v1/synccoveragerev", "src-zombie|balances|*", sampleA1SyncCoveragePayloadJSON("src-zombie", "balances", "", "complete")},
+				{"v1/sourcerecord", "v1/sourcerecordrev", "src-zombie|balances|ext-z", sampleA1SourceRecordPayloadJSON("src-zombie", "balances", "ext-z", "", "pending")},
+			} {
+				if err := writeC1Dual(t, w, tc.cur, tc.rev, tc.id, 1, "2026-06-30", t1, tc.payload); err != nil {
+					return err
+				}
+				tombEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+					SchemaVersion: 1, Revision: "2", Status: EnvelopeStatusTombstoned,
+					EffectiveAt: "2026-07-02", RecordedAt: t2.Format(time.RFC3339),
+				})
+				tombRow, _ := json.Marshal(RevisionRecord{Revision: 2, Envelope: string(tombEnv)})
+				if err := w.Put(K(strings.TrimPrefix(tc.rev, "v1/"), tc.id, FormatRevisionKey(2)), tombRow); err != nil {
+					return err
+				}
+			}
+
+			// 5. Malformed keys across all 3 pairs.
+			if err := writeC1Dual(t, w, "v1/datasource", "v1/datasourcerev", "BAD_UPPER_ID", 1, "2026-06-30", t1,
+				sampleA1DataSourcePayloadJSON("src-valid", "Mismatch")); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/synccoverage", "v1/synccoveragerev", "src-valid|prices|bank:checking", 1, "2026-06-30", t1,
+				sampleA1SyncCoveragePayloadJSON("src-valid", "prices", "", "complete")); err != nil {
+				return err
+			}
+			if err := writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", "src-valid|transactions|bad%3ahex", 1, "2026-06-30", t1,
+				sampleA1SourceRecordPayloadJSON("src-valid", "transactions", "bad:hex", "bank:checking", "posted")); err != nil {
+				return err
+			}
+
+			// 6. Malformed payloads across all 3 domains.
+			badDS := `{"id":"wrong-id","name":"","kind":"bogus","supportedDomains":["balances"],"valuationPolicy":"bogus","domainPolicies":{"balances":{"globalAuthorityRank":5},"transactions":{"maxStaleDays":-1}},"bindings":[{"targetRef":"account:a1","externalAccountId":"e1","bankAccountKind":"deposit","supportedDomains":["prices","transactions"],"domainAuthority":{"balances":0,"transactions":1001}}],"defaultMaxStaleDays":-1,"unknownDS":true}`
+			if err := writeC1Dual(t, w, "v1/datasource", "v1/datasourcerev", "src-bad", 1, "2026-06-30", t1, badDS); err != nil {
+				return err
+			}
+			badSC := `{"id":"src-bad|transactions|bank:checking","sourceId":"src-other","domain":"transactions","targetRef":"bank:checking","status":"no_activity","coveredFrom":"2026-06-30","coveredThrough":"2026-06-01","coveredWindows":[{"from":"2026-06-01","through":"2026-06-15"},{"from":"2026-06-10","through":"2026-06-20"}],"gaps":[{"from":"2026-06-10","through":"2026-06-01","reason":"bogus"}],"lastSyncedAt":"not-a-timestamp","newRecordCount":2,"errorCode":"unexpected","unknownSC":true}`
+			if err := writeC1Dual(t, w, "v1/synccoverage", "v1/synccoveragerev", "src-bad|transactions|bank:checking", 1, "2026-06-30", t1, badSC); err != nil {
+				return err
+			}
+			badSR := `{"id":"src-bad|prices|ext-1","sourceId":"src-bad","externalRecordId":"ext-other","targetRef":"bank:checking","domain":"prices","lifecycleState":"bogus","effectiveDate":"2026-02-30","observedAt":"bad-ts","importedAt":"2026-06-15T12:00:00Z","valuationPolicy":"bogus","authorityRank":9999,"amount":{"currency":"EUR","amount":"10.00"},"payloadDigest":"NOTHEX","fieldProvenance":{"amount":{"sourceId":"BAD","externalRecordId":"","observedAt":"bad","effectiveDate":"bad","valuationPolicy":"bad","authorityRank":0}},"unknownSR":true}`
+			return writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", "src-bad|prices|ext-1", 1, "2026-06-30", t1, badSR)
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// VerifyStore must fail closed with ErrUnsupportedSchemaVersion.
+		if _, err := VerifyStore(ctx, memTarget); !errors.Is(err, ErrUnsupportedSchemaVersion) {
+			t.Fatalf("VerifyStore on future A1 schemaVersion err = %v, want ErrUnsupportedSchemaVersion", err)
+		}
+
+		var got []IntegrityIssue
+		if err := mem.View(ctx, func(r household.Reader) error {
+			var err error
+			_, got, err = VerifyReader(r, Version)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Valid records must produce zero issues.
+		for _, g := range got {
+			k := formatTargetKey(g.Key)
+			if k == "src-valid" || strings.HasPrefix(k, "src-valid/") ||
+				k == "src-valid|prices|*" || strings.HasPrefix(k, "src-valid|prices|*/") ||
+				k == "src-valid|transactions|bank:checking" || strings.HasPrefix(k, "src-valid|transactions|bank:checking/") ||
+				strings.HasPrefix(k, "src-valid|transactions|tx%7C2026%3A01%2FA") {
+				t.Fatalf("valid A1 record produced unexpected issue: %+v", g)
+			}
+		}
+
+		hasIssue := func(collection, key, code, field, target, targetKey string) bool {
+			for _, g := range got {
+				if g.Collection == collection && formatTargetKey(g.Key) == key && g.Code == code && g.Field == field && g.Target == target && g.TargetKey == targetKey {
+					return true
+				}
+			}
+			return false
+		}
+		required := []struct {
+			collection, key, code, field, target, targetKey string
+		}{
+			{"data_source", "src-future", "invalid_json", "envelope_json", "", ""},
+			{"data_source_revision", "src-future/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+			{"data_source_revision", "src-future-tomb/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+			{"sync_coverage", "src-future|balances|bank:checking", "invalid_json", "envelope_json", "", ""},
+			{"sync_coverage_revision", "src-future|balances|bank:checking/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+			{"source_record", "src-future|balances|ext-future", "invalid_json", "envelope_json", "", ""},
+			{"source_record_revision", "src-future|balances|ext-future/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+			{"data_source_revision", "src-orphan/00000000000000000001", "orphan_reference", "", "data_source", "src-orphan"},
+			{"data_source_revision", "src-zombie/00000000000000000002", "tombstone_current_mismatch", "", "data_source", "src-zombie"},
+			{"sync_coverage_revision", "src-zombie|balances|*/00000000000000000002", "tombstone_current_mismatch", "", "sync_coverage", "src-zombie|balances|*"},
+			{"source_record_revision", "src-zombie|balances|ext-z/00000000000000000002", "tombstone_current_mismatch", "", "source_record", "src-zombie|balances|ext-z"},
+			{"data_source", "BAD_UPPER_ID", "invalid_key", "", "", ""},
+			{"data_source_revision", "BAD_UPPER_ID/00000000000000000001", "invalid_key", "", "", ""},
+			{"sync_coverage", "src-valid|prices|bank:checking", "invalid_key", "", "", ""},
+			{"sync_coverage_revision", "src-valid|prices|bank:checking/00000000000000000001", "invalid_key", "", "", ""},
+			{"source_record", "src-valid|transactions|bad%3ahex", "invalid_key", "", "", ""},
+			{"source_record_revision", "src-valid|transactions|bad%3ahex/00000000000000000001", "invalid_key", "", "", ""},
+			{"data_source", "src-bad", "invalid_json", "id", "", ""},
+			{"data_source", "src-bad", "invalid_json", "kind", "", ""},
+			{"data_source", "src-bad", "invalid_json", "domainPolicies.balances.globalAuthorityRank", "", ""},
+			{"data_source", "src-bad", "invalid_json", "bindings[0].bankAccountKind", "", ""},
+			{"data_source", "src-bad", "invalid_json", "unknownDS", "", ""},
+			{"sync_coverage", "src-bad|transactions|bank:checking", "invalid_json", "id", "", ""},
+			{"sync_coverage", "src-bad|transactions|bank:checking", "invalid_json", "coveredWindows[1]", "", ""},
+			{"sync_coverage", "src-bad|transactions|bank:checking", "invalid_json", "newRecordCount", "", ""},
+			{"sync_coverage", "src-bad|transactions|bank:checking", "invalid_json", "errorCode", "", ""},
+			{"sync_coverage", "src-bad|transactions|bank:checking", "invalid_json", "unknownSC", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "id", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "targetRef", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "lifecycleState", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "amount", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "payloadDigest", "", ""},
+			{"source_record", "src-bad|prices|ext-1", "invalid_json", "unknownSR", "", ""},
+		}
+		for _, want := range required {
+			if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
+				t.Fatalf("missing expected A1 issue %+v\nall got issues: %+v", want, got)
 			}
 		}
 	})

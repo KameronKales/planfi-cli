@@ -54,6 +54,9 @@ var collections = []collection{
 	{"decisionrecord", "decision_record", 19}, {"decisionrecordrev", "decision_record_revision", 19},
 	{"exceptionstate", "exception_state", 19}, {"exceptionstaterev", "exception_state_revision", 19},
 	{"monthlyclose", "monthly_close", 20}, {"monthlycloserev", "monthly_close_revision", 20},
+	{"datasource", "data_source", 21}, {"datasourcerev", "data_source_revision", 21},
+	{"synccoverage", "sync_coverage", 21}, {"synccoveragerev", "sync_coverage_revision", 21},
+	{"sourcerecord", "source_record", 21}, {"sourcerecordrev", "source_record_revision", 21},
 }
 
 type revisionCollectionSpec struct {
@@ -82,6 +85,9 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"decisionrecordrev":   {parentName: "decisionrecord", parentReceipt: "decision_record", entityPartCount: 1, strictCurrentHistory: true},
 	"exceptionstaterev":   {parentName: "exceptionstate", parentReceipt: "exception_state", entityPartCount: 1, strictCurrentHistory: true},
 	"monthlycloserev":     {parentName: "monthlyclose", parentReceipt: "monthly_close", entityPartCount: 1, strictCurrentHistory: true},
+	"datasourcerev":       {parentName: "datasource", parentReceipt: "data_source", entityPartCount: 1, strictCurrentHistory: true},
+	"synccoveragerev":     {parentName: "synccoverage", parentReceipt: "sync_coverage", entityPartCount: 1, strictCurrentHistory: true},
+	"sourcerecordrev":     {parentName: "sourcerecord", parentReceipt: "source_record", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -144,6 +150,12 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"exceptionstaterev":   {{field: "envelope_json"}},
 	"monthlyclose":        {{field: "envelope_json"}},
 	"monthlycloserev":     {{field: "envelope_json"}},
+	"datasource":          {{field: "envelope_json"}},
+	"datasourcerev":       {{field: "envelope_json"}},
+	"synccoverage":        {{field: "envelope_json"}},
+	"synccoveragerev":     {{field: "envelope_json"}},
+	"sourcerecord":        {{field: "envelope_json"}},
+	"sourcerecordrev":     {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -175,6 +187,9 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"decisionrecord":   {},
 		"exceptionstate":   {},
 		"monthlyclose":     {},
+		"datasource":       {},
+		"synccoverage":     {},
+		"sourcerecord":     {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -189,6 +204,9 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"decisionrecord":   {},
 		"exceptionstate":   {},
 		"monthlyclose":     {},
+		"datasource":       {},
+		"synccoverage":     {},
+		"sourcerecord":     {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -242,7 +260,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -383,6 +401,42 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateMonthlyClosePayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "datasourcerev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateDataSourcePayload(receipt, parts, revInfo.rawPayload)...)
+							}
+						case "synccoveragerev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateSyncCoveragePayload(receipt, parts, revInfo.rawPayload)...)
+							}
+						case "sourcerecordrev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateSourceRecordPayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -390,7 +444,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -856,6 +910,30 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			Message:    fmt.Sprintf("%s %s has invalid YYYY-MM month key %q", receipt, formatRecordKey(parts), parts[0]),
 		}}
 	}
+	if name == "datasourcerev" && !isValidA1DataSourceID(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid data source id key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
+	if name == "synccoveragerev" && !isValidA1SyncCoverageKey(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid sync coverage composite key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
+	if name == "sourcerecordrev" && !isValidA1SourceRecordKey(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid source record composite key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
 	return nil
 }
 
@@ -916,6 +994,27 @@ func validateC1CurrentRow(
 				Collection: receipt,
 				Key:        parts,
 				Message:    fmt.Sprintf("%s %s has invalid YYYY-MM month key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
+		} else if name == "datasource" && !isValidA1DataSourceID(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid data source id key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
+		} else if name == "synccoverage" && !isValidA1SyncCoverageKey(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid sync coverage composite key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
+		} else if name == "sourcerecord" && !isValidA1SourceRecordKey(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid source record composite key %q", receipt, formatRecordKey(parts), parts[0]),
 			})
 		}
 	}
@@ -980,7 +1079,7 @@ func validateC1CurrentRow(
 		return state, issues
 	}
 	state.schemaVersion = hdr.SchemaVersion
-	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose") && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -1074,6 +1173,12 @@ func validateC1CurrentRow(
 			issues = append(issues, validateExceptionStatePayload(receipt, parts, trimmedPayload)...)
 		case "monthlyclose":
 			issues = append(issues, validateMonthlyClosePayload(receipt, parts, trimmedPayload)...)
+		case "datasource":
+			issues = append(issues, validateDataSourcePayload(receipt, parts, trimmedPayload)...)
+		case "synccoverage":
+			issues = append(issues, validateSyncCoveragePayload(receipt, parts, trimmedPayload)...)
+		case "sourcerecord":
+			issues = append(issues, validateSourceRecordPayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
