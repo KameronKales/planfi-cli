@@ -1356,6 +1356,8 @@ planning/credential_hygiene.go
 planning/credential_hygiene_test.go
 planning/data_source_types.go
 planning/data_source_types_test.go
+planning/data_source.go
+planning/data_source_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
