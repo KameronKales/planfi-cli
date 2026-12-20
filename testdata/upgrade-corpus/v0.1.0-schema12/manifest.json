@@ -2,10 +2,10 @@
   "snapshotId": "v0.1.0-schema12",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 12,
-  "expectedUpgradedSchemaVersion": 19,
+  "expectedUpgradedSchemaVersion": 20,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 19,
+    "schemaVersion": 20,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -40,6 +40,8 @@
       "investment_account": 2,
       "investment_flow": 1,
       "investment_valuation": 4,
+      "monthly_close": 0,
+      "monthly_close_revision": 0,
       "other_asset": 0,
       "other_asset_revision": 0,
       "ownership_edge": 0,

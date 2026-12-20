@@ -3143,6 +3143,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"change_proposal", "change_proposal_revision",
 		"decision_record", "decision_record_revision",
 		"exception_state", "exception_state_revision",
+		"monthly_close", "monthly_close_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3539,10 +3540,43 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					`{"fingerprint":"opp:old-alert","status":"resolved","note":"Handled"}`); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/exceptionstate",
 					RevisionCollection: "v1/exceptionstaterev",
 					EntityParts:        []string{"opp:old-alert"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+				// Seed C7 MonthlyClose collections (migration 20): active, superseded, and tombstoned envelopes.
+				mcDigest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+				mcGates := `[{"code":"budget_close","blocking":true,"status":"pass","message":"budget ok"},{"code":"bank_reconciliation","blocking":true,"status":"pass","message":"bank ok"},{"code":"card_statements","blocking":true,"status":"not_applicable","message":"no cards"},{"code":"quote_freshness","blocking":true,"status":"pass","message":"quotes fresh"},{"code":"sweep_review","blocking":false,"status":"pass","message":"sweep ready"},{"code":"mandate_compliance","blocking":false,"status":"pass","message":"mandate pass"}]`
+				mcBS := func(asOf, amt string) string {
+					return fmt.Sprintf(`{"asOf":%q,"currency":"USD","complete":true,"knownAssets":{"currency":"USD","amount":%q},"knownLiabilities":{"currency":"USD","amount":"0.00"},"knownNetWorth":{"currency":"USD","amount":%q},"netWorth":{"status":"known","value":{"currency":"USD","amount":%q}},"cash":{"knownTotal":{"currency":"USD","amount":%q},"total":{"status":"known","value":{"currency":"USD","amount":%q}},"accountCount":1,"missingCount":0,"complete":true},"investments":{"knownTotal":{"currency":"USD","amount":"0.00"},"total":{"status":"known","value":{"currency":"USD","amount":"0.00"}},"accountCount":0,"missingCount":0,"complete":true},"debt":{"knownTotal":{"currency":"USD","amount":"0.00"},"total":{"status":"known","value":{"currency":"USD","amount":"0.00"}},"accountCount":0,"missingCount":0,"complete":true},"realEstate":{"knownTotal":{"currency":"USD","amount":"0.00"},"total":{"status":"known","value":{"currency":"USD","amount":"0.00"}},"accountCount":0,"missingCount":0,"complete":true},"otherAssets":{"knownTotal":{"currency":"USD","amount":"0.00"},"total":{"status":"known","value":{"currency":"USD","amount":"0.00"}},"accountCount":0,"missingCount":0,"complete":true},"accounts":[{"sleeve":"cash","source":"budget-opening","id":"household-cash","date":%q,"value":{"status":"known","value":{"currency":"USD","amount":%q}}}],"missingValuationRefs":[]}`,
+						asOf, amt, amt, amt, amt, amt, asOf, amt)
+				}
+				mcRev1 := fmt.Sprintf(`{"month":"2026-01","monthStart":"2026-01-01","monthEnd":"2026-01-31","closedAsOf":"2026-02-01","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s,"notes":"Initial close"}`,
+					mcDigest, mcDigest, mcGates, mcBS("2026-01-31", "10000.00"))
+				mcRev2 := fmt.Sprintf(`{"month":"2026-01","monthStart":"2026-01-01","monthEnd":"2026-01-31","closedAsOf":"2026-02-02","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s,"notes":"Amended close"}`,
+					mcDigest, mcDigest, mcGates, mcBS("2026-01-31", "10250.55"))
+				mcOld := fmt.Sprintf(`{"month":"2025-12","monthStart":"2025-12-01","monthEnd":"2025-12-31","closedAsOf":"2026-01-05","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s}`,
+					mcDigest, mcDigest, mcGates, mcBS("2025-12-31", "9500.00"))
+				if err := writeC1("v1/monthlyclose", "v1/monthlycloserev", "2026-01", 1, "2026-01-31", ts1, mcRev1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/monthlyclose", "v1/monthlycloserev", "2026-01", 2, "2026-01-31", ts2, mcRev2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/monthlyclose", "v1/monthlycloserev", "2025-12", 1, "2025-12-31", ts1, mcOld); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/monthlyclose",
+					RevisionCollection: "v1/monthlycloserev",
+					EntityParts:        []string{"2025-12"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3556,7 +3590,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 49 logical collections are populated (count > 0).
+			// Confirm ALL 51 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

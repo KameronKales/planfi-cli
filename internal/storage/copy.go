@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,7 @@ var collections = []collection{
 	{"changeproposal", "change_proposal", 19}, {"changeproposalrev", "change_proposal_revision", 19},
 	{"decisionrecord", "decision_record", 19}, {"decisionrecordrev", "decision_record_revision", 19},
 	{"exceptionstate", "exception_state", 19}, {"exceptionstaterev", "exception_state_revision", 19},
+	{"monthlyclose", "monthly_close", 20}, {"monthlycloserev", "monthly_close_revision", 20},
 }
 
 type revisionCollectionSpec struct {
@@ -79,6 +81,7 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"changeproposalrev":   {parentName: "changeproposal", parentReceipt: "change_proposal", entityPartCount: 1, strictCurrentHistory: true},
 	"decisionrecordrev":   {parentName: "decisionrecord", parentReceipt: "decision_record", entityPartCount: 1, strictCurrentHistory: true},
 	"exceptionstaterev":   {parentName: "exceptionstate", parentReceipt: "exception_state", entityPartCount: 1, strictCurrentHistory: true},
+	"monthlycloserev":     {parentName: "monthlyclose", parentReceipt: "monthly_close", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -139,6 +142,8 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"decisionrecordrev":   {{field: "envelope_json"}},
 	"exceptionstate":      {{field: "envelope_json"}},
 	"exceptionstaterev":   {{field: "envelope_json"}},
+	"monthlyclose":        {{field: "envelope_json"}},
+	"monthlycloserev":     {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -169,6 +174,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"changeproposal":   {},
 		"decisionrecord":   {},
 		"exceptionstate":   {},
+		"monthlyclose":     {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":  {},
@@ -182,6 +188,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"changeproposal":   {},
 		"decisionrecord":   {},
 		"exceptionstate":   {},
+		"monthlyclose":     {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -235,7 +242,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -364,6 +371,18 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateExceptionStatePayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "monthlycloserev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateMonthlyClosePayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -371,7 +390,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -829,6 +848,14 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			Message:    fmt.Sprintf("%s %s has invalid fingerprint key %q", receipt, formatRecordKey(parts), parts[0]),
 		}}
 	}
+	if name == "monthlycloserev" && !isValidC7MonthKey(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid YYYY-MM month key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
 	return nil
 }
 
@@ -882,6 +909,13 @@ func validateC1CurrentRow(
 				Collection: receipt,
 				Key:        parts,
 				Message:    fmt.Sprintf("%s %s has invalid fingerprint key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
+		} else if name == "monthlyclose" && !isValidC7MonthKey(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid YYYY-MM month key %q", receipt, formatRecordKey(parts), parts[0]),
 			})
 		}
 	}
@@ -946,7 +980,7 @@ func validateC1CurrentRow(
 		return state, issues
 	}
 	state.schemaVersion = hdr.SchemaVersion
-	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate") && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -1038,6 +1072,8 @@ func validateC1CurrentRow(
 			issues = append(issues, validateDecisionRecordPayload(receipt, parts, trimmedPayload)...)
 		case "exceptionstate":
 			issues = append(issues, validateExceptionStatePayload(receipt, parts, trimmedPayload)...)
+		case "monthlyclose":
+			issues = append(issues, validateMonthlyClosePayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
@@ -5183,6 +5219,1699 @@ func validateExceptionStatePayload(receipt string, parts []string, rawPayload []
 				Field:      "updatedBy",
 				Message:    fmt.Sprintf("%s %s has invalid updatedBy", receipt, formatRecordKey(parts)),
 			})
+		}
+	}
+
+	return issues
+}
+
+var (
+	c7MonthlyCloseAllowedFields = map[string]struct{}{
+		"month": {}, "monthStart": {}, "monthEnd": {}, "closedAsOf": {},
+		"snapshotDigest": {}, "domainDigests": {}, "gates": {}, "balanceSheet": {},
+		"sweepSummary": {}, "mandateSummary": {}, "reviewSummary": {}, "notes": {},
+	}
+	c7MonthlyCloseGateAllowedFields = map[string]struct{}{
+		"code": {}, "blocking": {}, "status": {}, "message": {}, "details": {},
+	}
+	c7BalanceSheetAllowedFields = map[string]struct{}{
+		"asOf": {}, "currency": {}, "complete": {}, "knownAssets": {},
+		"knownLiabilities": {}, "knownNetWorth": {}, "netWorth": {},
+		"cash": {}, "investments": {}, "debt": {}, "realEstate": {},
+		"otherAssets": {}, "accounts": {}, "missingValuationRefs": {},
+	}
+	c7BalanceSheetSleeveAllowedFields = map[string]struct{}{
+		"knownTotal": {}, "total": {}, "accountCount": {}, "missingCount": {}, "complete": {},
+	}
+	c7BalanceSheetAccountAllowedFields = map[string]struct{}{
+		"sleeve": {}, "source": {}, "id": {}, "date": {}, "native": {}, "value": {}, "missingReason": {},
+	}
+	c7SweepSummaryAllowedFields = map[string]struct{}{
+		"readiness": {}, "quoteDate": {}, "throughDate": {}, "destinationAccountId": {},
+		"reserveFloor": {}, "shareBps": {}, "surplus": {}, "proposedTransfer": {},
+		"limitingConstraint": {}, "missingInputs": {},
+	}
+	c7MandateSummaryAllowedFields = map[string]struct{}{
+		"asOf": {}, "mandateRevision": {}, "overallStatus": {}, "complete": {}, "summary": {},
+	}
+	c7MandateComplianceSummaryAllowedFields = map[string]struct{}{
+		"totalRules": {}, "passCount": {}, "warnCount": {}, "breachCount": {},
+		"incompleteCount": {}, "notApplicableCount": {}, "materialBreachCount": {}, "materialWarnCount": {},
+	}
+	c7ReviewSummaryAllowedFields = map[string]struct{}{
+		"scenario": {}, "asOf": {}, "cashSource": {}, "engineVersion": {},
+		"netWorth": {}, "liquidNetWorth": {}, "cash": {}, "stocks": {}, "warnings": {},
+	}
+	c7CanonicalGateOrder = [6]string{
+		"budget_close",
+		"bank_reconciliation",
+		"card_statements",
+		"quote_freshness",
+		"sweep_review",
+		"mandate_compliance",
+	}
+)
+
+func isValidC7MonthKey(month string) bool {
+	if len(month) != 7 || month[4] != '-' {
+		return false
+	}
+	for i := 0; i < 7; i++ {
+		if i == 4 {
+			continue
+		}
+		if month[i] < '0' || month[i] > '9' {
+			return false
+		}
+	}
+	t, err := time.Parse("2006-01", month)
+	if err != nil || t.Format("2006-01") != month {
+		return false
+	}
+	return t.Year() >= 1900 && t.Year() <= 2199
+}
+
+func c7MonthBounds(month string) (monthStart, monthEnd string, ok bool) {
+	if !isValidC7MonthKey(month) {
+		return "", "", false
+	}
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		return "", "", false
+	}
+	return t.Format("2006-01-02"), t.AddDate(0, 1, -1).Format("2006-01-02"), true
+}
+
+func validateC7CivilDate(receipt string, parts []string, field string, raw json.RawMessage) (string, *IntegrityIssue) {
+	d, iss := validateC6CivilDate(receipt, parts, field, raw)
+	if iss != nil {
+		return "", iss
+	}
+	year, _ := strconv.Atoi(d[:4])
+	if year < 1900 || year > 2199 {
+		return "", &IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      field,
+			Message:    fmt.Sprintf("%s %s field %s year %d must be between 1900 and 2199", receipt, formatRecordKey(parts), field, year),
+		}
+	}
+	return d, nil
+}
+
+func parseStoredSignedUSD(raw json.RawMessage) (int64, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return 0, errors.New("USD amount must be a JSON object")
+	}
+	if len(fields) != 2 {
+		return 0, errors.New("USD amount must contain exactly currency and amount")
+	}
+	var currency, amount string
+	if err := json.Unmarshal(fields["currency"], &currency); err != nil || currency != "USD" {
+		return 0, errors.New("expected currency USD")
+	}
+	if err := json.Unmarshal(fields["amount"], &amount); err != nil || amount == "" {
+		return 0, errors.New("USD amount must be a decimal string")
+	}
+	unsigned := strings.TrimPrefix(amount, "-")
+	whole, frac, hasDot := strings.Cut(unsigned, ".")
+	if whole == "" || (len(whole) > 1 && whole[0] == '0') {
+		return 0, errors.New("USD amount must be a canonical decimal")
+	}
+	for i := 0; i < len(whole); i++ {
+		if whole[i] < '0' || whole[i] > '9' {
+			return 0, errors.New("USD amount must contain only digits")
+		}
+	}
+	if hasDot {
+		if len(frac) < 1 || len(frac) > 2 {
+			return 0, errors.New("USD amount must have at most two fractional digits")
+		}
+		for i := 0; i < len(frac); i++ {
+			if frac[i] < '0' || frac[i] > '9' {
+				return 0, errors.New("USD amount fractional part must contain only digits")
+			}
+		}
+	}
+	digits := whole + (frac + "00")[:2]
+	if strings.HasPrefix(amount, "-") {
+		digits = "-" + digits
+	}
+	cents, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, errors.New("USD amount outside signed 64-bit cents")
+	}
+	return cents, nil
+}
+
+func parseStoredBalance(raw json.RawMessage) (int64, bool, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return 0, false, errors.New("balance must be a JSON object")
+	}
+	rawStatus, ok := fields["status"]
+	if !ok {
+		return 0, false, errors.New("balance missing status")
+	}
+	var status string
+	if err := json.Unmarshal(rawStatus, &status); err != nil {
+		return 0, false, errors.New("balance status must be a string")
+	}
+	switch status {
+	case "unknown":
+		if len(fields) != 1 {
+			return 0, false, errors.New("unknown balance must contain only status")
+		}
+		return 0, false, nil
+	case "known":
+		if len(fields) != 2 {
+			return 0, false, errors.New("known balance must contain only status and value")
+		}
+		rawVal, hasVal := fields["value"]
+		if !hasVal || bytes.Equal(bytes.TrimSpace(rawVal), []byte("null")) {
+			return 0, false, errors.New("known balance requires non-null value")
+		}
+		cents, err := parseStoredSignedUSD(rawVal)
+		if err != nil {
+			return 0, false, err
+		}
+		return cents, true, nil
+	default:
+		return 0, false, fmt.Errorf("balance status %q must be known or unknown", status)
+	}
+}
+
+func parseStoredNativeCurrencyAmount(raw json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("native amount must be a JSON object")
+	}
+	if len(fields) != 2 {
+		return errors.New("native amount must contain exactly currency and amount")
+	}
+	var currency, amount string
+	if err := json.Unmarshal(fields["currency"], &currency); err != nil || len(currency) != 3 {
+		return errors.New("native currency must be a 3-letter uppercase ISO code")
+	}
+	for i := 0; i < 3; i++ {
+		if currency[i] < 'A' || currency[i] > 'Z' {
+			return errors.New("native currency must be a 3-letter uppercase ISO code")
+		}
+	}
+	if err := json.Unmarshal(fields["amount"], &amount); err != nil || amount == "" {
+		return errors.New("native amount must be a decimal string")
+	}
+	unsigned := strings.TrimPrefix(amount, "-")
+	whole, frac, hasDot := strings.Cut(unsigned, ".")
+	if whole == "" || len(whole) > 20 || (len(whole) > 1 && whole[0] == '0') {
+		return errors.New("native amount must be a canonical decimal")
+	}
+	for i := 0; i < len(whole); i++ {
+		if whole[i] < '0' || whole[i] > '9' {
+			return errors.New("native amount must contain only digits")
+		}
+	}
+	if hasDot {
+		if len(frac) < 1 || len(frac) > 12 {
+			return errors.New("native amount fractional part must have 1 to 12 digits")
+		}
+		for i := 0; i < len(frac); i++ {
+			if frac[i] < '0' || frac[i] > '9' {
+				return errors.New("native amount fractional part must contain only digits")
+			}
+		}
+	}
+	return nil
+}
+
+func validateC7StringSlice(receipt string, parts []string, field string, raw json.RawMessage) ([]string, []IntegrityIssue) {
+	var rawItems []json.RawMessage
+	if err := json.Unmarshal(raw, &rawItems); err != nil {
+		return nil, []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      field,
+			Message:    fmt.Sprintf("%s %s field %s must be an array", receipt, formatRecordKey(parts), field),
+		}}
+	}
+	var issues []IntegrityIssue
+	out := make([]string, 0, len(rawItems))
+	for i, itemRaw := range rawItems {
+		itemField := fmt.Sprintf("%s[%d]", field, i)
+		if bytes.Equal(bytes.TrimSpace(itemRaw), []byte("null")) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      itemField,
+				Message:    fmt.Sprintf("%s %s field %s must not be null", receipt, formatRecordKey(parts), itemField),
+			})
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(itemRaw, &s); err != nil || !utf8.ValidString(s) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      itemField,
+				Message:    fmt.Sprintf("%s %s field %s must be a valid UTF-8 string", receipt, formatRecordKey(parts), itemField),
+			})
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, issues
+}
+
+func validateC7BalanceSheetSleeve(receipt string, parts []string, prefix string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix,
+			Message:    fmt.Sprintf("%s %s field %s must be a JSON object", receipt, formatRecordKey(parts), prefix),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, prefix, fields, c7BalanceSheetSleeveAllowedFields)
+
+	var knownTotalCents int64
+	hasKnownTotal := false
+	if rawKT, ok := fields["knownTotal"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix + ".knownTotal",
+			Message:    fmt.Sprintf("%s %s missing required field %s.knownTotal", receipt, formatRecordKey(parts), prefix),
+		})
+	} else if !nullField["knownTotal"] {
+		c, err := parseStoredSignedUSD(rawKT)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".knownTotal",
+				Message:    fmt.Sprintf("%s %s has invalid %s.knownTotal: %v", receipt, formatRecordKey(parts), prefix, err),
+			})
+		} else {
+			knownTotalCents = c
+			hasKnownTotal = true
+		}
+	}
+
+	var totalCents int64
+	var totalKnown bool
+	hasTotal := false
+	if rawTot, ok := fields["total"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix + ".total",
+			Message:    fmt.Sprintf("%s %s missing required field %s.total", receipt, formatRecordKey(parts), prefix),
+		})
+	} else if !nullField["total"] {
+		c, known, err := parseStoredBalance(rawTot)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".total",
+				Message:    fmt.Sprintf("%s %s has invalid %s.total: %v", receipt, formatRecordKey(parts), prefix, err),
+			})
+		} else {
+			totalCents = c
+			totalKnown = known
+			hasTotal = true
+		}
+	}
+
+	var acctCount int64
+	hasAcctCount := false
+	if rawAC, ok := fields["accountCount"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix + ".accountCount",
+			Message:    fmt.Sprintf("%s %s missing required field %s.accountCount", receipt, formatRecordKey(parts), prefix),
+		})
+	} else if !nullField["accountCount"] {
+		n, err := parseExactNonNegativeInt64(rawAC)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".accountCount",
+				Message:    fmt.Sprintf("%s %s has invalid %s.accountCount: %v", receipt, formatRecordKey(parts), prefix, err),
+			})
+		} else {
+			acctCount = n
+			hasAcctCount = true
+		}
+	}
+
+	var missCount int64
+	hasMissCount := false
+	if rawMC, ok := fields["missingCount"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix + ".missingCount",
+			Message:    fmt.Sprintf("%s %s missing required field %s.missingCount", receipt, formatRecordKey(parts), prefix),
+		})
+	} else if !nullField["missingCount"] {
+		n, err := parseExactNonNegativeInt64(rawMC)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".missingCount",
+				Message:    fmt.Sprintf("%s %s has invalid %s.missingCount: %v", receipt, formatRecordKey(parts), prefix, err),
+			})
+		} else {
+			missCount = n
+			hasMissCount = true
+			if hasAcctCount && missCount > acctCount {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      prefix + ".missingCount",
+					Message:    fmt.Sprintf("%s %s field %s.missingCount exceeds accountCount", receipt, formatRecordKey(parts), prefix),
+				})
+			}
+		}
+	}
+
+	var complete bool
+	hasComplete := false
+	if rawComp, ok := fields["complete"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      prefix + ".complete",
+			Message:    fmt.Sprintf("%s %s missing required field %s.complete", receipt, formatRecordKey(parts), prefix),
+		})
+	} else if !nullField["complete"] {
+		if err := json.Unmarshal(rawComp, &complete); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".complete",
+				Message:    fmt.Sprintf("%s %s field %s.complete must be a boolean", receipt, formatRecordKey(parts), prefix),
+			})
+		} else {
+			hasComplete = true
+		}
+	}
+
+	if hasComplete && hasMissCount {
+		wantComplete := missCount == 0
+		if complete != wantComplete {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".complete",
+				Message:    fmt.Sprintf("%s %s field %s.complete must be %t when missingCount is %d", receipt, formatRecordKey(parts), prefix, wantComplete, missCount),
+			})
+		}
+	}
+	if hasComplete && hasTotal {
+		if complete && (!totalKnown || (hasKnownTotal && totalCents != knownTotalCents)) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".total",
+				Message:    fmt.Sprintf("%s %s complete sleeve %s must carry known total equal to knownTotal", receipt, formatRecordKey(parts), prefix),
+			})
+		}
+		if !complete && totalKnown {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      prefix + ".total",
+				Message:    fmt.Sprintf("%s %s incomplete sleeve %s must carry unknown total", receipt, formatRecordKey(parts), prefix),
+			})
+		}
+	}
+	return issues
+}
+
+func validateC7BalanceSheet(receipt string, parts []string, wantMonthEnd string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet",
+			Message:    fmt.Sprintf("%s %s field balanceSheet must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "balanceSheet", fields, c7BalanceSheetAllowedFields)
+
+	if rawAsOf, ok := fields["asOf"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.asOf",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.asOf", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["asOf"] {
+		asOf, iss := validateC7CivilDate(receipt, parts, "balanceSheet.asOf", rawAsOf)
+		if iss != nil {
+			issues = append(issues, *iss)
+		} else if wantMonthEnd != "" && asOf != wantMonthEnd {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.asOf",
+				Message:    fmt.Sprintf("%s %s balanceSheet.asOf %q must match monthEnd %q", receipt, formatRecordKey(parts), asOf, wantMonthEnd),
+			})
+		}
+	}
+
+	if rawCur, ok := fields["currency"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.currency",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.currency", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["currency"] {
+		var cur string
+		if err := json.Unmarshal(rawCur, &cur); err != nil || cur != "USD" {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.currency",
+				Message:    fmt.Sprintf("%s %s balanceSheet.currency must be USD", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	var knownAssetsCents int64
+	hasKnownAssets := false
+	if rawKA, ok := fields["knownAssets"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.knownAssets",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.knownAssets", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["knownAssets"] {
+		c, err := parseStoredNonNegativeUSD(rawKA, math.MaxInt64)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.knownAssets",
+				Message:    fmt.Sprintf("%s %s has invalid balanceSheet.knownAssets: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			knownAssetsCents = c
+			hasKnownAssets = true
+		}
+	}
+
+	var knownLiabCents int64
+	hasKnownLiab := false
+	if rawKL, ok := fields["knownLiabilities"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.knownLiabilities",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.knownLiabilities", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["knownLiabilities"] {
+		c, err := parseStoredNonNegativeUSD(rawKL, math.MaxInt64)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.knownLiabilities",
+				Message:    fmt.Sprintf("%s %s has invalid balanceSheet.knownLiabilities: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			knownLiabCents = c
+			hasKnownLiab = true
+		}
+	}
+
+	var knownNWCents int64
+	hasKnownNW := false
+	if rawKNW, ok := fields["knownNetWorth"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.knownNetWorth",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.knownNetWorth", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["knownNetWorth"] {
+		c, err := parseStoredSignedUSD(rawKNW)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.knownNetWorth",
+				Message:    fmt.Sprintf("%s %s has invalid balanceSheet.knownNetWorth: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			knownNWCents = c
+			hasKnownNW = true
+			if hasKnownAssets && hasKnownLiab {
+				want := new(big.Int).Sub(big.NewInt(knownAssetsCents), big.NewInt(knownLiabCents))
+				if !want.IsInt64() || want.Int64() != knownNWCents {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "balanceSheet.knownNetWorth",
+						Message:    fmt.Sprintf("%s %s balanceSheet.knownNetWorth must equal knownAssets minus knownLiabilities", receipt, formatRecordKey(parts)),
+					})
+				}
+			}
+		}
+	}
+
+	var nwCents int64
+	var nwKnown bool
+	hasNW := false
+	if rawNW, ok := fields["netWorth"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.netWorth",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.netWorth", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["netWorth"] {
+		c, known, err := parseStoredBalance(rawNW)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.netWorth",
+				Message:    fmt.Sprintf("%s %s has invalid balanceSheet.netWorth: %v", receipt, formatRecordKey(parts), err),
+			})
+		} else {
+			nwCents = c
+			nwKnown = known
+			hasNW = true
+		}
+	}
+
+	for _, sleeveName := range []string{"cash", "investments", "debt", "realEstate", "otherAssets"} {
+		if rawSleeve, ok := fields[sleeveName]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet." + sleeveName,
+				Message:    fmt.Sprintf("%s %s missing required field balanceSheet.%s", receipt, formatRecordKey(parts), sleeveName),
+			})
+		} else if !nullField[sleeveName] {
+			issues = append(issues, validateC7BalanceSheetSleeve(receipt, parts, "balanceSheet."+sleeveName, rawSleeve)...)
+		}
+	}
+
+	acctCount := 0
+	hasAccts := false
+	if rawAccts, ok := fields["accounts"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.accounts",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.accounts", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["accounts"] {
+		var acctItems []json.RawMessage
+		if err := json.Unmarshal(rawAccts, &acctItems); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.accounts",
+				Message:    fmt.Sprintf("%s %s field balanceSheet.accounts must be an array", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			hasAccts = true
+			acctCount = len(acctItems)
+			for i, itemRaw := range acctItems {
+				itemPrefix := fmt.Sprintf("balanceSheet.accounts[%d]", i)
+				if bytes.Equal(bytes.TrimSpace(itemRaw), []byte("null")) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix,
+						Message:    fmt.Sprintf("%s %s field %s must not be null", receipt, formatRecordKey(parts), itemPrefix),
+					})
+					continue
+				}
+				var af map[string]json.RawMessage
+				if err := json.Unmarshal(itemRaw, &af); err != nil || af == nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix,
+						Message:    fmt.Sprintf("%s %s field %s must be a JSON object", receipt, formatRecordKey(parts), itemPrefix),
+					})
+					continue
+				}
+				afNull, afIssues := checkC6ObjectFields(receipt, parts, itemPrefix, af, c7BalanceSheetAccountAllowedFields)
+				issues = append(issues, afIssues...)
+
+				if rawSl, ok := af["sleeve"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix + ".sleeve",
+						Message:    fmt.Sprintf("%s %s missing required field %s.sleeve", receipt, formatRecordKey(parts), itemPrefix),
+					})
+				} else if !afNull["sleeve"] {
+					var sl string
+					if err := json.Unmarshal(rawSl, &sl); err != nil ||
+						(sl != "cash" && sl != "investments" && sl != "debt" && sl != "realEstate" && sl != "otherAssets") {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".sleeve",
+							Message:    fmt.Sprintf("%s %s has invalid %s.sleeve", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					}
+				}
+
+				if rawSrc, ok := af["source"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix + ".source",
+						Message:    fmt.Sprintf("%s %s missing required field %s.source", receipt, formatRecordKey(parts), itemPrefix),
+					})
+				} else if !afNull["source"] {
+					var src string
+					if err := json.Unmarshal(rawSrc, &src); err != nil || strings.TrimSpace(src) == "" {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".source",
+							Message:    fmt.Sprintf("%s %s field %s.source must be a nonblank string", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					}
+				}
+
+				if rawID, ok := af["id"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix + ".id",
+						Message:    fmt.Sprintf("%s %s missing required field %s.id", receipt, formatRecordKey(parts), itemPrefix),
+					})
+				} else if !afNull["id"] {
+					var aid string
+					if err := json.Unmarshal(rawID, &aid); err != nil || strings.TrimSpace(aid) == "" {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".id",
+							Message:    fmt.Sprintf("%s %s field %s.id must be a nonblank string", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					}
+				}
+
+				if rawDate, ok := af["date"]; ok && !afNull["date"] {
+					var ds string
+					if err := json.Unmarshal(rawDate, &ds); err != nil {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".date",
+							Message:    fmt.Sprintf("%s %s field %s.date must be a string", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					} else if ds != "" {
+						if _, iss := validateC7CivilDate(receipt, parts, itemPrefix+".date", rawDate); iss != nil {
+							issues = append(issues, *iss)
+						}
+					}
+				}
+
+				if rawNat, ok := af["native"]; ok && !afNull["native"] {
+					if err := parseStoredNativeCurrencyAmount(rawNat); err != nil {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".native",
+							Message:    fmt.Sprintf("%s %s has invalid %s.native: %v", receipt, formatRecordKey(parts), itemPrefix, err),
+						})
+					}
+				}
+
+				var valKnown bool
+				hasVal := false
+				if rawVal, ok := af["value"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      itemPrefix + ".value",
+						Message:    fmt.Sprintf("%s %s missing required field %s.value", receipt, formatRecordKey(parts), itemPrefix),
+					})
+				} else if !afNull["value"] {
+					_, known, err := parseStoredBalance(rawVal)
+					if err != nil {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".value",
+							Message:    fmt.Sprintf("%s %s has invalid %s.value: %v", receipt, formatRecordKey(parts), itemPrefix, err),
+						})
+					} else {
+						valKnown = known
+						hasVal = true
+					}
+				}
+
+				var missingReason string
+				hasMissingReasonField := false
+				if rawMR, ok := af["missingReason"]; ok && !afNull["missingReason"] {
+					if err := json.Unmarshal(rawMR, &missingReason); err != nil {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".missingReason",
+							Message:    fmt.Sprintf("%s %s field %s.missingReason must be a string", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					} else {
+						hasMissingReasonField = true
+					}
+				}
+				if hasVal {
+					if valKnown && hasMissingReasonField && missingReason != "" {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".missingReason",
+							Message:    fmt.Sprintf("%s %s field %s.missingReason must be omitted when value is known", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					} else if !valKnown && strings.TrimSpace(missingReason) == "" {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      itemPrefix + ".missingReason",
+							Message:    fmt.Sprintf("%s %s field %s.missingReason is required when value is unknown", receipt, formatRecordKey(parts), itemPrefix),
+						})
+					}
+				}
+			}
+		}
+	}
+
+	missingRefCount := 0
+	hasMissingRefs := false
+	if rawRefs, ok := fields["missingValuationRefs"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.missingValuationRefs",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.missingValuationRefs", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["missingValuationRefs"] {
+		refs, refIssues := validateC7StringSlice(receipt, parts, "balanceSheet.missingValuationRefs", rawRefs)
+		issues = append(issues, refIssues...)
+		if len(refIssues) == 0 {
+			hasMissingRefs = true
+			missingRefCount = len(refs)
+		}
+	}
+
+	var complete bool
+	hasComplete := false
+	if rawComp, ok := fields["complete"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet.complete",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet.complete", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["complete"] {
+		if err := json.Unmarshal(rawComp, &complete); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.complete",
+				Message:    fmt.Sprintf("%s %s field balanceSheet.complete must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			hasComplete = true
+		}
+	}
+
+	if hasComplete && hasAccts && hasMissingRefs {
+		wantComplete := missingRefCount == 0 && acctCount > 0
+		if complete != wantComplete {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.complete",
+				Message:    fmt.Sprintf("%s %s balanceSheet.complete must be %t for %d accounts and %d missing valuation refs", receipt, formatRecordKey(parts), wantComplete, acctCount, missingRefCount),
+			})
+		}
+	}
+	if hasComplete && hasNW {
+		if complete && (!nwKnown || (hasKnownNW && nwCents != knownNWCents)) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.netWorth",
+				Message:    fmt.Sprintf("%s %s complete balanceSheet must carry known netWorth equal to knownNetWorth", receipt, formatRecordKey(parts)),
+			})
+		}
+		if !complete && nwKnown {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "balanceSheet.netWorth",
+				Message:    fmt.Sprintf("%s %s incomplete balanceSheet must carry unknown netWorth", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+	return issues
+}
+
+func validateC7SweepSummary(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "sweepSummary",
+			Message:    fmt.Sprintf("%s %s field sweepSummary must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "sweepSummary", fields, c7SweepSummaryAllowedFields)
+
+	if rawR, ok := fields["readiness"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "sweepSummary.readiness",
+			Message:    fmt.Sprintf("%s %s missing required field sweepSummary.readiness", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["readiness"] {
+		var s string
+		if err := json.Unmarshal(rawR, &s); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "sweepSummary.readiness",
+				Message:    fmt.Sprintf("%s %s field sweepSummary.readiness must be a string", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	for _, df := range []string{"quoteDate", "throughDate"} {
+		if rawD, ok := fields[df]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "sweepSummary." + df,
+				Message:    fmt.Sprintf("%s %s missing required field sweepSummary.%s", receipt, formatRecordKey(parts), df),
+			})
+		} else if !nullField[df] {
+			if _, iss := validateC7CivilDate(receipt, parts, "sweepSummary."+df, rawD); iss != nil {
+				issues = append(issues, *iss)
+			}
+		}
+	}
+
+	for _, optStr := range []string{"destinationAccountId", "limitingConstraint"} {
+		if rawS, ok := fields[optStr]; ok && !nullField[optStr] {
+			var s string
+			if err := json.Unmarshal(rawS, &s); err != nil {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "sweepSummary." + optStr,
+					Message:    fmt.Sprintf("%s %s field sweepSummary.%s must be a string", receipt, formatRecordKey(parts), optStr),
+				})
+			}
+		}
+	}
+
+	if rawRF, ok := fields["reserveFloor"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "sweepSummary.reserveFloor",
+			Message:    fmt.Sprintf("%s %s missing required field sweepSummary.reserveFloor", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["reserveFloor"] {
+		if _, err := parseStoredNonNegativeUSD(rawRF, math.MaxInt64); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "sweepSummary.reserveFloor",
+				Message:    fmt.Sprintf("%s %s has invalid sweepSummary.reserveFloor: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+
+	if rawBps, ok := fields["shareBps"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "sweepSummary.shareBps",
+			Message:    fmt.Sprintf("%s %s missing required field sweepSummary.shareBps", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["shareBps"] {
+		n, err := parseExactNonNegativeInt64(rawBps)
+		if err != nil || n > 10000 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "sweepSummary.shareBps",
+				Message:    fmt.Sprintf("%s %s field sweepSummary.shareBps must be an integer between 0 and 10000", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	for _, bf := range []string{"surplus", "proposedTransfer"} {
+		if rawB, ok := fields[bf]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "sweepSummary." + bf,
+				Message:    fmt.Sprintf("%s %s missing required field sweepSummary.%s", receipt, formatRecordKey(parts), bf),
+			})
+		} else if !nullField[bf] {
+			if _, _, err := parseStoredBalance(rawB); err != nil {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "sweepSummary." + bf,
+					Message:    fmt.Sprintf("%s %s has invalid sweepSummary.%s: %v", receipt, formatRecordKey(parts), bf, err),
+				})
+			}
+		}
+	}
+
+	if rawMI, ok := fields["missingInputs"]; ok && !nullField["missingInputs"] {
+		_, miIssues := validateC7StringSlice(receipt, parts, "sweepSummary.missingInputs", rawMI)
+		issues = append(issues, miIssues...)
+	}
+	return issues
+}
+
+func validateC7MandateSummary(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary",
+			Message:    fmt.Sprintf("%s %s field mandateSummary must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "mandateSummary", fields, c7MandateSummaryAllowedFields)
+
+	if rawAsOf, ok := fields["asOf"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary.asOf",
+			Message:    fmt.Sprintf("%s %s missing required field mandateSummary.asOf", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["asOf"] {
+		if _, iss := validateC7CivilDate(receipt, parts, "mandateSummary.asOf", rawAsOf); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
+
+	if rawRev, ok := fields["mandateRevision"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary.mandateRevision",
+			Message:    fmt.Sprintf("%s %s missing required field mandateSummary.mandateRevision", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["mandateRevision"] {
+		var revStr string
+		if err := json.Unmarshal(rawRev, &revStr); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "mandateSummary.mandateRevision",
+				Message:    fmt.Sprintf("%s %s field mandateSummary.mandateRevision must be a string", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawOS, ok := fields["overallStatus"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary.overallStatus",
+			Message:    fmt.Sprintf("%s %s missing required field mandateSummary.overallStatus", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["overallStatus"] {
+		var osStr string
+		if err := json.Unmarshal(rawOS, &osStr); err != nil ||
+			(osStr != "pass" && osStr != "warn" && osStr != "breach" && osStr != "incomplete" && osStr != "not_applicable") {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "mandateSummary.overallStatus",
+				Message:    fmt.Sprintf("%s %s has invalid mandateSummary.overallStatus", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawComp, ok := fields["complete"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary.complete",
+			Message:    fmt.Sprintf("%s %s missing required field mandateSummary.complete", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["complete"] {
+		var b bool
+		if err := json.Unmarshal(rawComp, &b); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "mandateSummary.complete",
+				Message:    fmt.Sprintf("%s %s field mandateSummary.complete must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawSum, ok := fields["summary"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "mandateSummary.summary",
+			Message:    fmt.Sprintf("%s %s missing required field mandateSummary.summary", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["summary"] {
+		var sf map[string]json.RawMessage
+		if err := json.Unmarshal(rawSum, &sf); err != nil || sf == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "mandateSummary.summary",
+				Message:    fmt.Sprintf("%s %s field mandateSummary.summary must be a JSON object", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			sfNull, sfIssues := checkC6ObjectFields(receipt, parts, "mandateSummary.summary", sf, c7MandateComplianceSummaryAllowedFields)
+			issues = append(issues, sfIssues...)
+			keys := make([]string, 0, len(sf))
+			for k := range sf {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if _, allowed := c7MandateComplianceSummaryAllowedFields[k]; !allowed || sfNull[k] {
+					continue
+				}
+				if _, err := parseExactNonNegativeInt64(sf[k]); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "mandateSummary.summary." + k,
+						Message:    fmt.Sprintf("%s %s field mandateSummary.summary.%s must be a non-negative integer", receipt, formatRecordKey(parts), k),
+					})
+				}
+			}
+		}
+	}
+	return issues
+}
+
+func validateC7ReviewSummary(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "reviewSummary",
+			Message:    fmt.Sprintf("%s %s field reviewSummary must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "reviewSummary", fields, c7ReviewSummaryAllowedFields)
+
+	for _, sf := range []string{"scenario", "cashSource", "engineVersion"} {
+		if rawS, ok := fields[sf]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "reviewSummary." + sf,
+				Message:    fmt.Sprintf("%s %s missing required field reviewSummary.%s", receipt, formatRecordKey(parts), sf),
+			})
+		} else if !nullField[sf] {
+			var s string
+			if err := json.Unmarshal(rawS, &s); err != nil {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "reviewSummary." + sf,
+					Message:    fmt.Sprintf("%s %s field reviewSummary.%s must be a string", receipt, formatRecordKey(parts), sf),
+				})
+			}
+		}
+	}
+
+	if rawAsOf, ok := fields["asOf"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "reviewSummary.asOf",
+			Message:    fmt.Sprintf("%s %s missing required field reviewSummary.asOf", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["asOf"] {
+		if _, iss := validateC7CivilDate(receipt, parts, "reviewSummary.asOf", rawAsOf); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
+
+	for _, uf := range []string{"netWorth", "liquidNetWorth", "cash", "stocks"} {
+		if rawU, ok := fields[uf]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "reviewSummary." + uf,
+				Message:    fmt.Sprintf("%s %s missing required field reviewSummary.%s", receipt, formatRecordKey(parts), uf),
+			})
+		} else if !nullField[uf] {
+			if _, err := parseStoredSignedUSD(rawU); err != nil {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "reviewSummary." + uf,
+					Message:    fmt.Sprintf("%s %s has invalid reviewSummary.%s: %v", receipt, formatRecordKey(parts), uf, err),
+				})
+			}
+		}
+	}
+
+	if rawW, ok := fields["warnings"]; ok && !nullField["warnings"] {
+		_, wIssues := validateC7StringSlice(receipt, parts, "reviewSummary.warnings", rawW)
+		issues = append(issues, wIssues...)
+	}
+	return issues
+}
+
+func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(rawPayload, &rawFields); err != nil || rawFields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s payload at %s: payload must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "", rawFields, c7MonthlyCloseAllowedFields)
+
+	var wantStart, wantEnd string
+	monthValid := false
+	if rawMonth, ok := rawFields["month"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "month",
+			Message:    fmt.Sprintf("%s %s missing required field month", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["month"] {
+		var month string
+		if err := json.Unmarshal(rawMonth, &month); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "month",
+				Message:    fmt.Sprintf("%s %s field month must be a string", receipt, formatRecordKey(parts)),
+			})
+		} else if month != parts[0] {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "month",
+				Message:    fmt.Sprintf("%s %s payload month %q does not match key %q", receipt, formatRecordKey(parts), month, parts[0]),
+			})
+		} else if s, e, ok := c7MonthBounds(month); !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "month",
+				Message:    fmt.Sprintf("%s %s has invalid YYYY-MM month %q", receipt, formatRecordKey(parts), month),
+			})
+		} else {
+			wantStart = s
+			wantEnd = e
+			monthValid = true
+		}
+	}
+
+	if rawStart, ok := rawFields["monthStart"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "monthStart",
+			Message:    fmt.Sprintf("%s %s missing required field monthStart", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["monthStart"] {
+		ms, iss := validateC7CivilDate(receipt, parts, "monthStart", rawStart)
+		if iss != nil {
+			issues = append(issues, *iss)
+		} else if monthValid && ms != wantStart {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "monthStart",
+				Message:    fmt.Sprintf("%s %s monthStart %q must be %q", receipt, formatRecordKey(parts), ms, wantStart),
+			})
+		}
+	}
+
+	var monthEnd string
+	monthEndOK := false
+	if rawEnd, ok := rawFields["monthEnd"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "monthEnd",
+			Message:    fmt.Sprintf("%s %s missing required field monthEnd", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["monthEnd"] {
+		me, iss := validateC7CivilDate(receipt, parts, "monthEnd", rawEnd)
+		if iss != nil {
+			issues = append(issues, *iss)
+		} else if monthValid && me != wantEnd {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "monthEnd",
+				Message:    fmt.Sprintf("%s %s monthEnd %q must be %q", receipt, formatRecordKey(parts), me, wantEnd),
+			})
+		} else {
+			monthEnd = me
+			monthEndOK = true
+		}
+	}
+
+	if rawClosedAsOf, ok := rawFields["closedAsOf"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "closedAsOf",
+			Message:    fmt.Sprintf("%s %s missing required field closedAsOf", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["closedAsOf"] {
+		ca, iss := validateC7CivilDate(receipt, parts, "closedAsOf", rawClosedAsOf)
+		if iss != nil {
+			issues = append(issues, *iss)
+		} else if monthEndOK && ca < monthEnd {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "closedAsOf",
+				Message:    fmt.Sprintf("%s %s closedAsOf %q cannot precede monthEnd %q", receipt, formatRecordKey(parts), ca, monthEnd),
+			})
+		}
+	}
+
+	if rawDigest, ok := rawFields["snapshotDigest"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "snapshotDigest",
+			Message:    fmt.Sprintf("%s %s missing required field snapshotDigest", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["snapshotDigest"] {
+		var digest string
+		if err := json.Unmarshal(rawDigest, &digest); err != nil || !isLowerHex64(digest) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "snapshotDigest",
+				Message:    fmt.Sprintf("%s %s has invalid snapshotDigest", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawDD, ok := rawFields["domainDigests"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "domainDigests",
+			Message:    fmt.Sprintf("%s %s missing required field domainDigests", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["domainDigests"] {
+		var ddMap map[string]json.RawMessage
+		if err := json.Unmarshal(rawDD, &ddMap); err != nil || ddMap == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "domainDigests",
+				Message:    fmt.Sprintf("%s %s field domainDigests must be a JSON object", receipt, formatRecordKey(parts)),
+			})
+		} else if len(ddMap) == 0 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "domainDigests",
+				Message:    fmt.Sprintf("%s %s field domainDigests must be non-empty", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			keys := make([]string, 0, len(ddMap))
+			for k := range ddMap {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				field := "domainDigests." + k
+				if strings.TrimSpace(k) == "" || strings.TrimSpace(k) != k {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s domainDigests key %q must be nonblank without surrounding whitespace", receipt, formatRecordKey(parts), k),
+					})
+					continue
+				}
+				var val string
+				if bytes.Equal(bytes.TrimSpace(ddMap[k]), []byte("null")) || json.Unmarshal(ddMap[k], &val) != nil || !isLowerHex64(val) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      field,
+						Message:    fmt.Sprintf("%s %s has invalid domain digest at %s", receipt, formatRecordKey(parts), field),
+					})
+				}
+			}
+		}
+	}
+
+	if rawGates, ok := rawFields["gates"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "gates",
+			Message:    fmt.Sprintf("%s %s missing required field gates", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["gates"] {
+		var gateItems []json.RawMessage
+		if err := json.Unmarshal(rawGates, &gateItems); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "gates",
+				Message:    fmt.Sprintf("%s %s field gates must be an array", receipt, formatRecordKey(parts)),
+			})
+		} else if len(gateItems) != len(c7CanonicalGateOrder) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "gates",
+				Message:    fmt.Sprintf("%s %s field gates must contain exactly %d canonical entries", receipt, formatRecordKey(parts), len(c7CanonicalGateOrder)),
+			})
+		} else {
+			for i, gRaw := range gateItems {
+				gPrefix := fmt.Sprintf("gates[%d]", i)
+				if bytes.Equal(bytes.TrimSpace(gRaw), []byte("null")) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix,
+						Message:    fmt.Sprintf("%s %s field %s must not be null", receipt, formatRecordKey(parts), gPrefix),
+					})
+					continue
+				}
+				var gf map[string]json.RawMessage
+				if err := json.Unmarshal(gRaw, &gf); err != nil || gf == nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix,
+						Message:    fmt.Sprintf("%s %s field %s must be a JSON object", receipt, formatRecordKey(parts), gPrefix),
+					})
+					continue
+				}
+				gfNull, gfIssues := checkC6ObjectFields(receipt, parts, gPrefix, gf, c7MonthlyCloseGateAllowedFields)
+				issues = append(issues, gfIssues...)
+
+				if rawCode, ok := gf["code"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix + ".code",
+						Message:    fmt.Sprintf("%s %s missing required field %s.code", receipt, formatRecordKey(parts), gPrefix),
+					})
+				} else if !gfNull["code"] {
+					var code string
+					if err := json.Unmarshal(rawCode, &code); err != nil || code != c7CanonicalGateOrder[i] {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      gPrefix + ".code",
+							Message:    fmt.Sprintf("%s %s expected canonical gate %q at %s.code", receipt, formatRecordKey(parts), c7CanonicalGateOrder[i], gPrefix),
+						})
+					}
+				}
+
+				if rawBlocking, ok := gf["blocking"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix + ".blocking",
+						Message:    fmt.Sprintf("%s %s missing required field %s.blocking", receipt, formatRecordKey(parts), gPrefix),
+					})
+				} else if !gfNull["blocking"] {
+					var blocking bool
+					wantBlocking := i < 4
+					if err := json.Unmarshal(rawBlocking, &blocking); err != nil || blocking != wantBlocking {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      gPrefix + ".blocking",
+							Message:    fmt.Sprintf("%s %s gate %s must have blocking=%t", receipt, formatRecordKey(parts), c7CanonicalGateOrder[i], wantBlocking),
+						})
+					}
+				}
+
+				if rawSt, ok := gf["status"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix + ".status",
+						Message:    fmt.Sprintf("%s %s missing required field %s.status", receipt, formatRecordKey(parts), gPrefix),
+					})
+				} else if !gfNull["status"] {
+					var st string
+					if err := json.Unmarshal(rawSt, &st); err != nil ||
+						(st != "pass" && st != "fail" && st != "warn" && st != "not_applicable") {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      gPrefix + ".status",
+							Message:    fmt.Sprintf("%s %s has invalid %s.status", receipt, formatRecordKey(parts), gPrefix),
+						})
+					}
+				}
+
+				if rawMsg, ok := gf["message"]; !ok {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      gPrefix + ".message",
+						Message:    fmt.Sprintf("%s %s missing required field %s.message", receipt, formatRecordKey(parts), gPrefix),
+					})
+				} else if !gfNull["message"] {
+					var msg string
+					if err := json.Unmarshal(rawMsg, &msg); err != nil || strings.TrimSpace(msg) == "" {
+						issues = append(issues, IntegrityIssue{
+							Code:       "invalid_json",
+							Collection: receipt,
+							Key:        parts,
+							Field:      gPrefix + ".message",
+							Message:    fmt.Sprintf("%s %s field %s.message must be nonblank", receipt, formatRecordKey(parts), gPrefix),
+						})
+					}
+				}
+
+				if rawDetails, ok := gf["details"]; ok && !gfNull["details"] {
+					_, dIssues := validateC7StringSlice(receipt, parts, gPrefix+".details", rawDetails)
+					issues = append(issues, dIssues...)
+				}
+			}
+		}
+	}
+
+	if rawBS, ok := rawFields["balanceSheet"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "balanceSheet",
+			Message:    fmt.Sprintf("%s %s missing required field balanceSheet", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["balanceSheet"] {
+		bsWantEnd := ""
+		if monthEndOK {
+			bsWantEnd = monthEnd
+		} else if monthValid {
+			bsWantEnd = wantEnd
+		}
+		issues = append(issues, validateC7BalanceSheet(receipt, parts, bsWantEnd, rawBS)...)
+	}
+
+	if rawSweep, ok := rawFields["sweepSummary"]; ok && !nullField["sweepSummary"] {
+		issues = append(issues, validateC7SweepSummary(receipt, parts, rawSweep)...)
+	}
+	if rawMandate, ok := rawFields["mandateSummary"]; ok && !nullField["mandateSummary"] {
+		issues = append(issues, validateC7MandateSummary(receipt, parts, rawMandate)...)
+	}
+	if rawReview, ok := rawFields["reviewSummary"]; ok && !nullField["reviewSummary"] {
+		issues = append(issues, validateC7ReviewSummary(receipt, parts, rawReview)...)
+	}
+
+	if rawNotes, ok := rawFields["notes"]; ok && !nullField["notes"] {
+		var notes string
+		if err := json.Unmarshal(rawNotes, &notes); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "notes",
+				Message:    fmt.Sprintf("%s %s field notes must be a string", receipt, formatRecordKey(parts)),
+			})
+		} else if !utf8.ValidString(notes) || len(notes) > 2048 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "notes",
+				Message:    fmt.Sprintf("%s %s has invalid notes", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			for _, r := range notes {
+				if unicode.IsControl(r) && r != '\n' && r != '\t' {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "notes",
+						Message:    fmt.Sprintf("%s %s notes must not contain control characters other than newline and tab", receipt, formatRecordKey(parts)),
+					})
+					break
+				}
+			}
 		}
 	}
 

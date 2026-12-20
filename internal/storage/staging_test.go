@@ -636,4 +636,158 @@ func TestOpenProposalStagingStorePostgres(t *testing.T) {
 	}); !errors.Is(err, ErrWriteNotPermitted) {
 		t.Fatalf("postgres canonical Put err = %v, want ErrWriteNotPermitted", err)
 	}
+	for _, k := range []Key{
+		K("monthlyclose", "2026-06"),
+		K("monthlycloserev", "2026-06", FormatRevisionKey(1)),
+	} {
+		if err := staged.Update(ctx, func(tx Writer) error {
+			return tx.Put(k, []byte(`{}`))
+		}); !errors.Is(err, ErrWriteNotPermitted) {
+			t.Fatalf("postgres Put(%v) err = %v, want ErrWriteNotPermitted", k, err)
+		}
+		if err := staged.Update(ctx, func(tx Writer) error {
+			return tx.Delete(k)
+		}); !errors.Is(err, ErrWriteNotPermitted) {
+			t.Fatalf("postgres Delete(%v) err = %v, want ErrWriteNotPermitted", k, err)
+		}
+	}
+}
+
+func TestProposalStagingStoreDeniesMonthlyCloseWrites(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v20",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v20-monthlyclose.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+
+			closeRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"month":"2026-06"}`))
+			updatedCloseRow := stagingEnvelopeRow(t, 2, json.RawMessage(`{"month":"2026-06"}`))
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-mc-rb","status":"pending"}`))
+
+			// Seed canonical v1/monthlyclose and v1/monthlycloserev via the full store.
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("monthlyclose", "2026-06"), closeRow); err != nil {
+					return err
+				}
+				return tx.Put(K("monthlycloserev", "2026-06", FormatRevisionKey(1)), closeRow)
+			}); err != nil {
+				t.Fatalf("seed monthlyclose: %v", err)
+			}
+
+			// 1. View reads seeded v1/monthlyclose and v1/monthlycloserev cleanly.
+			var beforeCur, beforeRev []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				var err error
+				beforeCur, err = r.Get(K("monthlyclose", "2026-06"))
+				if err != nil {
+					return fmt.Errorf("Get(monthlyclose): %w", err)
+				}
+				beforeRev, err = r.Get(K("monthlycloserev", "2026-06", FormatRevisionKey(1)))
+				if err != nil {
+					return fmt.Errorf("Get(monthlycloserev): %w", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View monthlyclose failed: %v", err)
+			}
+
+			// 2. Direct Put and Delete to v1/monthlyclose and v1/monthlycloserev fail closed with ErrWriteNotPermitted.
+			for _, target := range []Key{
+				K("monthlyclose", "2026-06"),
+				K("monthlyclose", "2026-07"),
+				K("monthlycloserev", "2026-06", FormatRevisionKey(2)),
+				K("monthlycloserev", "2026-07", FormatRevisionKey(1)),
+			} {
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(target, updatedCloseRow)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%v) err = %v, want ErrWriteNotPermitted", target, err)
+				}
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Delete(target)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", target, err)
+				}
+			}
+
+			// 3. Mixed allowed proposal Put + forbidden monthlyclose* Put/Delete (including swallowed error) rolls back atomically.
+			for _, tc := range []struct {
+				label string
+				op    func(tx Writer) error
+			}{
+				{"put_monthlyclose", func(tx Writer) error { return tx.Put(K("monthlyclose", "2026-07"), closeRow) }},
+				{"put_monthlycloserev", func(tx Writer) error { return tx.Put(K("monthlycloserev", "2026-07", FormatRevisionKey(1)), closeRow) }},
+				{"delete_monthlyclose", func(tx Writer) error { return tx.Delete(K("monthlyclose", "2026-06")) }},
+				{"delete_monthlycloserev", func(tx Writer) error { return tx.Delete(K("monthlycloserev", "2026-06", FormatRevisionKey(1))) }},
+			} {
+				propID := "prop-mc-" + tc.label
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+						return err
+					}
+					if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+						return err
+					}
+					_ = tc.op(tx) // intentionally swallow error; wrapper must still fail closed and roll back
+					return nil
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("%s swallowed err = %v, want ErrWriteNotPermitted", tc.label, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked changeproposal %s: err=%v", tc.label, propID, err)
+					}
+					if _, err := r.Get(K("monthlyclose", "2026-07")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked monthlyclose 2026-07: err=%v", tc.label, err)
+					}
+					gotCur, err := r.Get(K("monthlyclose", "2026-06"))
+					if err != nil || string(gotCur) != string(beforeCur) {
+						return fmt.Errorf("%s mutated monthlyclose 2026-06: err=%v", tc.label, err)
+					}
+					gotRev, err := r.Get(K("monthlycloserev", "2026-06", FormatRevisionKey(1)))
+					if err != nil || string(gotRev) != string(beforeRev) {
+						return fmt.Errorf("%s mutated monthlycloserev 2026-06: err=%v", tc.label, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after %s: %v", tc.label, err)
+				}
+			}
+		})
+	}
 }
