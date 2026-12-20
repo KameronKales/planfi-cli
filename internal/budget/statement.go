@@ -29,6 +29,11 @@ type BankPosting struct {
 	BankKind                          string `json:",omitempty"`
 	CloseDate                         string `json:",omitempty"`
 	CloseCents                        int64  `json:",omitempty"`
+	SourceID                          string `json:",omitempty"`
+	ExternalRecordID                  string `json:",omitempty"`
+	ObservedAt                        string `json:",omitempty"`
+	ImportedAt                        string `json:",omitempty"`
+	SourceDocID                       string `json:",omitempty"`
 }
 
 func SaveBankPosting(ctx context.Context, tx storage.Writer, p BankPosting) error {

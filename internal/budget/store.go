@@ -61,6 +61,21 @@ func (b *BankBatch) SaveLedgerBalance(ctx context.Context, bal BankLedgerBalance
 	return err
 }
 
+// DeleteLedgerBalance removes a previously stored bank ledger balance entry
+// (for example when a higher-authority DataSource explicitly supersedes a
+// lower-authority observation for the same destination and date).
+func (b *BankBatch) DeleteLedgerBalance(ctx context.Context, bal BankLedgerBalance) error {
+	key := bankRecordID("bank-balance", bal.Destination, bal.Date, fmt.Sprint(bal.Cents))
+	old, err := storage.Get[record](b.tx, storage.K("budget", key))
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return (store{b.tx}).changeWithCursor(key, old.Revision, nil, &b.cursor)
+}
+
 type record struct {
 	Revision string `json:"revision"`
 	Payload  string `json:"payload"`
