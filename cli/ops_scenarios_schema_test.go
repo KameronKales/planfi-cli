@@ -49,7 +49,7 @@ func runScenariosOperationContracts(h *contractHarness) {
 	}
 
 	stateRes := h.run("household-state", object{}).(object)
-	for _, key := range []string{"digest", "budget", "budgetCursor", "bank", "envelopes", "loans", "scenarios", "scenarioRevisions", "accounts", "accountRevisions", "quotes", "currency", "reportingCurrency", "reference", "reviews", "householdEntities", "estateInstruments", "ownershipEdges", "documents", "advisors", "otherAssets", "insurancePolicies", "householdMandate", "changeProposals", "decisionRecords", "exceptionStates", "monthlyCloses"} {
+	for _, key := range []string{"digest", "budget", "budgetCursor", "bank", "envelopes", "loans", "scenarios", "scenarioRevisions", "accounts", "accountRevisions", "quotes", "currency", "reportingCurrency", "reference", "reviews", "householdEntities", "estateInstruments", "ownershipEdges", "documents", "advisors", "otherAssets", "insurancePolicies", "householdMandate", "changeProposals", "decisionRecords", "exceptionStates", "monthlyCloses", "dataSources", "syncCoverages", "sourceRecords"} {
 		if _, ok := stateRes[key]; !ok {
 			t.Fatalf("household-state missing expected key %q in %+v", key, stateRes)
 		}
