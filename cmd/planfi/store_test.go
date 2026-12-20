@@ -3144,6 +3144,9 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"decision_record", "decision_record_revision",
 		"exception_state", "exception_state_revision",
 		"monthly_close", "monthly_close_revision",
+		"data_source", "data_source_revision",
+		"sync_coverage", "sync_coverage_revision",
+		"source_record", "source_record_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3573,10 +3576,244 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/monthlyclose", "v1/monthlycloserev", "2025-12", 1, "2025-12-31", ts1, mcOld); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/monthlyclose",
 					RevisionCollection: "v1/monthlycloserev",
 					EntityParts:        []string{"2025-12"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed A1 DataSource, SyncCoverage, and SourceRecord collections (migration 21):
+				// active, superseded, and tombstoned envelopes marshaled from real planning contracts.
+				mustCanonicalJSON := func(v any) string {
+					b, err := json.Marshal(v)
+					if err != nil {
+						t.Fatalf("marshal A1 fixture: %v", err)
+					}
+					return string(b)
+				}
+				staleDays3 := 3
+				staleDays2 := 2
+				globalRank10 := 10
+				dsActiveV1, err := (planning.DataSource{
+					ID:            "src-simplefin",
+					Name:          "SimpleFIN Primary",
+					Kind:          planning.DataSourceKindAggregator,
+					ProviderLabel: "SimpleFIN",
+					SupportedDomains: []planning.DataSourceDomain{
+						planning.DataSourceDomainBalances,
+						planning.DataSourceDomainPrices,
+						planning.DataSourceDomainTransactions,
+					},
+					ValuationPolicy: planning.ValuationPolicyObserved,
+					DomainPolicies: map[planning.DataSourceDomain]planning.DomainFreshnessPolicy{
+						planning.DataSourceDomainBalances: {MaxStaleDays: &staleDays3, ValuationPolicy: planning.ValuationPolicyObserved},
+						planning.DataSourceDomainPrices:   {MaxStaleDays: &staleDays2, GlobalAuthorityRank: &globalRank10},
+					},
+					Bindings: []planning.AccountSourceBinding{
+						{
+							TargetRef:         "bank:checking",
+							ExternalAccountID: "sf-chk-01",
+							BankAccountKind:   planning.BankAccountKindDeposit,
+							BankID:            "021000021",
+							SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainBalances, planning.DataSourceDomainTransactions},
+							DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainBalances: 20, planning.DataSourceDomainTransactions: 10},
+							ValuationPolicy:   planning.ValuationPolicyObserved,
+							MaxStaleDays:      &staleDays2,
+						},
+					},
+					DefaultMaxStaleDays: 7,
+					Notes:               "Initial feed config.",
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				dsActiveV2 := dsActiveV1
+				dsActiveV2.Name = "SimpleFIN Primary v2"
+				dsOld, err := (planning.DataSource{
+					ID:               "src-legacy-csv",
+					Name:             "Legacy CSV Drop",
+					Kind:             planning.DataSourceKindStatementFile,
+					SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+					ValuationPolicy:  planning.ValuationPolicyManualAttested,
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				if err := writeC1("v1/datasource", "v1/datasourcerev", dsActiveV1.ID, 1, "2026-01-31", ts1, mustCanonicalJSON(dsActiveV1)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/datasource", "v1/datasourcerev", dsActiveV2.ID, 2, "2026-02-01", ts2, mustCanonicalJSON(dsActiveV2)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/datasource", "v1/datasourcerev", dsOld.ID, 1, "2026-01-15", ts1, mustCanonicalJSON(dsOld)); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/datasource",
+					RevisionCollection: "v1/datasourcerev",
+					EntityParts:        []string{dsOld.ID},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				scActiveID, err := planning.FormatSyncCoverageID(dsActiveV1.ID, planning.DataSourceDomainTransactions, "bank:checking")
+				if err != nil {
+					return err
+				}
+				scActiveV1, err := (planning.SyncCoverage{
+					ID:                   scActiveID,
+					SourceID:             dsActiveV1.ID,
+					Domain:               planning.DataSourceDomainTransactions,
+					TargetRef:            "bank:checking",
+					Status:               planning.SyncCoverageStatusComplete,
+					CoveredFrom:          "2026-01-01",
+					CoveredThrough:       "2026-01-31",
+					CoveredWindows:       []planning.DateRange{{From: "2026-01-01", Through: "2026-01-31"}},
+					LastSyncedAt:         ts1.Format(time.RFC3339),
+					LastSuccessfulSyncAt: ts1.Format(time.RFC3339),
+					NewRecordCount:       4,
+					UnchangedRecordCount: 10,
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				scActiveV2, err := (planning.SyncCoverage{
+					ID:                   scActiveID,
+					SourceID:             dsActiveV1.ID,
+					Domain:               planning.DataSourceDomainTransactions,
+					TargetRef:            "bank:checking",
+					Status:               planning.SyncCoverageStatusNoActivity,
+					CoveredFrom:          "2026-01-01",
+					CoveredThrough:       "2026-02-02",
+					CoveredWindows:       []planning.DateRange{{From: "2026-01-01", Through: "2026-02-02"}},
+					LastSyncedAt:         ts2.Format(time.RFC3339),
+					LastSuccessfulSyncAt: ts2.Format(time.RFC3339),
+					NewRecordCount:       0,
+					UnchangedRecordCount: 14,
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				scOldID, err := planning.FormatSyncCoverageID(dsOld.ID, planning.DataSourceDomainPrices, "")
+				if err != nil {
+					return err
+				}
+				scOld, err := (planning.SyncCoverage{
+					ID:           scOldID,
+					SourceID:     dsOld.ID,
+					Domain:       planning.DataSourceDomainPrices,
+					Status:       planning.SyncCoverageStatusPartialFailure,
+					LastSyncedAt: ts1.Format(time.RFC3339),
+					ErrorCode:    "rate_limited",
+					ErrorMessage: "429 retry later",
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				if err := writeC1("v1/synccoverage", "v1/synccoveragerev", scActiveV1.ID, 1, "2026-01-31", ts1, mustCanonicalJSON(scActiveV1)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/synccoverage", "v1/synccoveragerev", scActiveV2.ID, 2, "2026-02-02", ts2, mustCanonicalJSON(scActiveV2)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/synccoverage", "v1/synccoveragerev", scOld.ID, 1, "2026-01-31", ts1, mustCanonicalJSON(scOld)); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/synccoverage",
+					RevisionCollection: "v1/synccoveragerev",
+					EntityParts:        []string{scOld.ID},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				srActiveID, err := planning.FormatSourceRecordID(dsActiveV1.ID, planning.DataSourceDomainTransactions, "tx|2026:01/001")
+				if err != nil {
+					return err
+				}
+				amtNeg := planning.USDFromCents(-4275)
+				srActiveV1, err := (planning.SourceRecord{
+					ID:               srActiveID,
+					SourceID:         dsActiveV1.ID,
+					ExternalRecordID: "tx|2026:01/001",
+					TargetRef:        "bank:checking",
+					Domain:           planning.DataSourceDomainTransactions,
+					LifecycleState:   planning.SourceRecordStatePending,
+					EffectiveDate:    "2026-01-15",
+					AuthorizedDate:   "2026-01-14",
+					ObservedAt:       ts1.Format(time.RFC3339),
+					ImportedAt:       ts1.Format(time.RFC3339),
+					ValuationPolicy:  planning.ValuationPolicyObserved,
+					AuthorityRank:    10,
+					Amount:           &amtNeg,
+					PayloadDigest:    mcDigest,
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				srActiveV2 := srActiveV1
+				srActiveV2.LifecycleState = planning.SourceRecordStatePosted
+				srActiveV2.ObservedAt = ts2.Format(time.RFC3339)
+				srActiveV2.ImportedAt = ts2.Format(time.RFC3339)
+				srActiveV2.CanonicalRecordRef = "bank-posting:norm/test001"
+				srActiveV2.FieldProvenance = map[string]planning.FieldProvenanceEntry{
+					"amount": {
+						SourceID:         dsActiveV1.ID,
+						ExternalRecordID: "tx|2026:01/001",
+						ObservedAt:       ts2.Format(time.RFC3339),
+						EffectiveDate:    "2026-01-15",
+						ValuationPolicy:  planning.ValuationPolicyObserved,
+						AuthorityRank:    10,
+					},
+				}
+				srOldID, err := planning.FormatSourceRecordID(dsOld.ID, planning.DataSourceDomainTransactions, "legacy-row-1")
+				if err != nil {
+					return err
+				}
+				srOld, err := (planning.SourceRecord{
+					ID:               srOldID,
+					SourceID:         dsOld.ID,
+					ExternalRecordID: "legacy-row-1",
+					TargetRef:        "bank:checking",
+					Domain:           planning.DataSourceDomainTransactions,
+					LifecycleState:   planning.SourceRecordStateExpired,
+					EffectiveDate:    "2026-01-10",
+					ObservedAt:       ts1.Format(time.RFC3339),
+					ImportedAt:       ts1.Format(time.RFC3339),
+					ValuationPolicy:  planning.ValuationPolicyManualAttested,
+					AuthorityRank:    50,
+					PayloadDigest:    mcDigest,
+				}).Canonical()
+				if err != nil {
+					return err
+				}
+				if err := writeC1("v1/sourcerecord", "v1/sourcerecordrev", srActiveV1.ID, 1, "2026-01-15", ts1, mustCanonicalJSON(srActiveV1)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/sourcerecord", "v1/sourcerecordrev", srActiveV2.ID, 2, "2026-01-16", ts2, mustCanonicalJSON(srActiveV2)); err != nil {
+					return err
+				}
+				if err := writeC1("v1/sourcerecord", "v1/sourcerecordrev", srOld.ID, 1, "2026-01-10", ts1, mustCanonicalJSON(srOld)); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/sourcerecord",
+					RevisionCollection: "v1/sourcerecordrev",
+					EntityParts:        []string{srOld.ID},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3590,7 +3827,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 51 logical collections are populated (count > 0).
+			// Confirm ALL 57 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

@@ -925,8 +925,8 @@ func TestFamilyJourney12MonthLifecycle(t *testing.T) {
 		"go":  goVerify,
 		"cli": cliVerifyEnv.Result,
 	} {
-		if !v.Valid || len(v.Issues) != 0 || v.SchemaVersion != 20 {
-			t.Fatalf("%s verify-household = (valid=%v, issues=%+v, schema=%d), want valid/0/20",
+		if !v.Valid || len(v.Issues) != 0 || v.SchemaVersion != 21 {
+			t.Fatalf("%s verify-household = (valid=%v, issues=%+v, schema=%d), want valid/0/21",
 				label, v.Valid, v.Issues, v.SchemaVersion)
 		}
 		for _, nonZeroKey := range []string{"plan", "plan_history", "investment_valuation", "investment_flow"} {

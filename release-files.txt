@@ -532,6 +532,8 @@ internal/storage/017.sql
 internal/storage/018.sql
 internal/storage/019.sql
 internal/storage/020.sql
+internal/storage/021.sql
+internal/storage/a1_verify.go
 internal/storage/as_of.go
 internal/storage/as_of_test.go
 internal/storage/backfill.go
