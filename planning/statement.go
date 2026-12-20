@@ -147,8 +147,14 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			transfers[p.TransferID] = append(transfers[p.TransferID], p)
 		}
 		same := p.Bank == q.BankID && p.Account == q.AccountID
-		if same && p.CreditCard != statement.creditCard {
+		if (same || (p.SourceID != "" && q.Destination == p.Destination)) && p.CreditCard != statement.creditCard {
 			return report, nil, errors.New("account type conflicts with a saved mapping: restore a pre-import backup or rebuild in a fresh household if the earlier type was incorrect; see docs/card-register.md")
+		}
+		if p.SourceID != "" {
+			if same && q.Destination != p.Destination {
+				return report, nil, errors.New("bank account and destination conflict with a saved mapping")
+			}
+			continue
 		}
 		if same != (q.Destination == p.Destination) {
 			return report, nil, errors.New("bank account and destination conflict with a saved mapping")

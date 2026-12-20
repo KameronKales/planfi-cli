@@ -138,6 +138,12 @@ func (c Card) payment(month time.Time) CardPayment {
 		Due:   cardDate(month, c.DueDay).Format(time.DateOnly)}
 }
 
+// ValidateCardStatement validates input against p using the same rules as SaveCardStatement.
+func ValidateCardStatement(p Plan, input CardStatementInput) error {
+	_, err := input.booked(p)
+	return err
+}
+
 func (i statementInput) booked(p Plan) (SavedEntry, error) {
 	if !slug.MatchString(i.CardID) {
 		return SavedEntry{}, contractjson.At("cardId", errors.New("provide a card ID, payment_month YYYY-MM, and a nonnegative total in cents within the supported range"))

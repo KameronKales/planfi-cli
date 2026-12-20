@@ -2375,8 +2375,10 @@ func (r SourceRecord) Canonical() (SourceRecord, error) {
 		if err := validateBoundedSingleLine("canonicalRecordRef", r.CanonicalRecordRef, SourceRecordMaxCanonicalRefBytes); err != nil {
 			return SourceRecord{}, err
 		}
-		if err := ValidateNoCredentialMaterial("canonicalRecordRef", r.CanonicalRecordRef); err != nil {
-			return SourceRecord{}, err
+		if !isCanonicalBankPostingSHA256Ref(r.CanonicalRecordRef) {
+			if err := ValidateNoCredentialMaterial("canonicalRecordRef", r.CanonicalRecordRef); err != nil {
+				return SourceRecord{}, err
+			}
 		}
 	}
 	if !isLowerHex64(r.PayloadDigest) {
