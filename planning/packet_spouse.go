@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
@@ -34,13 +36,19 @@ const (
 	SpousePacketDeadlineWindowDays = 30
 
 	// SpouseMandateStatusNotConfigured is emitted when no active
-	// HouseholdMandate exists as of AsOf (or when the active ViewScope omits
-	// household-mandate).
+	// HouseholdMandate exists as of AsOf under a scope permitted to read
+	// household-mandate.
 	SpouseMandateStatusNotConfigured = "not_configured"
+
+	// SpouseMandateStatusPolicyOmitted is emitted when the active ViewScope
+	// statically omits household-mandate.
+	SpouseMandateStatusPolicyOmitted = "policy_omitted"
 
 	// Canonical SpousePriorityDecision source tokens.
 	SpouseDecisionSourceRecord      = "decision_record"
 	SpouseDecisionSourceOpportunity = "opportunity_brief"
+
+	spousePolicyOmittedReason = "policy-omitted"
 )
 
 // SpousePacketRequest configures a read-only single-snapshot SpousePacket
@@ -151,64 +159,175 @@ func (r SpousePacketRequest) Canonical() (SpousePacketRequest, error) {
 	}, nil
 }
 
+// SpouseBalanceSheetSleeve summarizes one balance sheet sleeve in exact integer
+// USD cents for SpousePacket. When PolicyOmitted is true, the active ViewScope
+// omits this sleeve's financial balances so Complete is false and both Total
+// and KnownTotal remain explicitly Unknown (Unavailable) rather than fabricating
+// $0.00.
+type SpouseBalanceSheetSleeve struct {
+	PolicyOmitted bool    `json:"policyOmitted,omitempty"`
+	KnownTotal    Balance `json:"knownTotal"`
+	Total         Balance `json:"total"`
+	AccountCount  int     `json:"accountCount"`
+	MissingCount  int     `json:"missingCount"`
+	Complete      bool    `json:"complete"`
+}
+
+// UnmarshalJSON strictly decodes a SpouseBalanceSheetSleeve JSON object and
+// enforces its completeness and policy-omission invariants.
+func (s *SpouseBalanceSheetSleeve) UnmarshalJSON(raw []byte) error {
+	type wire SpouseBalanceSheetSleeve
+	if err := contractjson.Object(raw, (*wire)(s)); err != nil {
+		return err
+	}
+	return s.Validate()
+}
+
+// Validate verifies structural and completeness invariants on
+// SpouseBalanceSheetSleeve.
+func (s SpouseBalanceSheetSleeve) Validate() error {
+	if s.AccountCount < 0 {
+		return contractjson.At("accountCount", errors.New("accountCount must be nonnegative"))
+	}
+	if s.MissingCount < 0 || s.MissingCount > s.AccountCount {
+		return contractjson.At("missingCount", errors.New("missingCount must be between 0 and accountCount"))
+	}
+	knownVal, hasKnown := s.KnownTotal.Value()
+	totVal, hasTot := s.Total.Value()
+	if s.PolicyOmitted {
+		if s.Complete {
+			return contractjson.At("complete", errors.New("policy-omitted sleeve must have complete=false"))
+		}
+		if hasKnown {
+			return contractjson.At("knownTotal", errors.New("policy-omitted sleeve must carry unknown knownTotal"))
+		}
+		if hasTot {
+			return contractjson.At("total", errors.New("policy-omitted sleeve must carry unknown total"))
+		}
+		return nil
+	}
+	if !hasKnown {
+		return contractjson.At("knownTotal", errors.New("visible sleeve must carry known knownTotal"))
+	}
+	wantComplete := s.MissingCount == 0
+	if s.Complete != wantComplete {
+		return contractjson.At("complete", fmt.Errorf("complete must be %t when missingCount is %d", wantComplete, s.MissingCount))
+	}
+	if s.Complete && (!hasTot || totVal.Cents() != knownVal.Cents()) {
+		return contractjson.At("total", errors.New("complete sleeve must carry known total equal to knownTotal"))
+	}
+	if !s.Complete && hasTot {
+		return contractjson.At("total", errors.New("incomplete sleeve must carry unknown total"))
+	}
+	return nil
+}
+
+func spouseSleeveFromCanonical(s MonthlyCloseBalanceSheetSleeve) SpouseBalanceSheetSleeve {
+	return SpouseBalanceSheetSleeve{
+		KnownTotal:   KnownBalance(s.KnownTotal),
+		Total:        s.Total,
+		AccountCount: s.AccountCount,
+		MissingCount: s.MissingCount,
+		Complete:     s.Complete,
+	}
+}
+
+func policyOmittedSpouseSleeve(visibleIdentityCount int) SpouseBalanceSheetSleeve {
+	return SpouseBalanceSheetSleeve{
+		PolicyOmitted: true,
+		AccountCount:  visibleIdentityCount,
+		MissingCount:  0,
+		Complete:      false,
+	}
+}
+
 // SpouseBalanceSheetItem represents one visible household asset, cash source,
 // or liability row in the SpousePacket balance sheet with a human-readable
-// label and explicit known/unknown exact-cent valuation.
+// label, optional secured property linkage for loans, and explicit
+// known/unknown exact-cent valuation.
 type SpouseBalanceSheetItem struct {
-	Sleeve        string          `json:"sleeve"`
-	Source        string          `json:"source"`
-	ID            string          `json:"id"`
-	Label         string          `json:"label"`
-	Date          string          `json:"date,omitempty"`
-	Native        *CurrencyAmount `json:"native,omitempty"`
-	Value         Balance         `json:"value"`
-	MissingReason string          `json:"missingReason,omitempty"`
+	Sleeve            string          `json:"sleeve"`
+	Source            string          `json:"source"`
+	ID                string          `json:"id"`
+	Label             string          `json:"label"`
+	Date              string          `json:"date,omitempty"`
+	SecuredPropertyID string          `json:"securedPropertyId,omitempty"`
+	Native            *CurrencyAmount `json:"native,omitempty"`
+	Value             Balance         `json:"value"`
+	MissingReason     string          `json:"missingReason,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a SpouseBalanceSheetItem JSON object.
 func (i *SpouseBalanceSheetItem) UnmarshalJSON(raw []byte) error {
 	type wire SpouseBalanceSheetItem
-	return contractjson.Object(raw, (*wire)(i))
+	if err := contractjson.Object(raw, (*wire)(i)); err != nil {
+		return err
+	}
+	if !IsValidBalanceSheetSleeve(i.Sleeve) {
+		return contractjson.At("sleeve", errors.New("sleeve must be cash, investments, debt, realEstate, or otherAssets"))
+	}
+	if strings.TrimSpace(i.Source) == "" {
+		return contractjson.At("source", errors.New("source must be nonblank"))
+	}
+	if strings.TrimSpace(i.ID) == "" {
+		return contractjson.At("id", errors.New("id must be nonblank"))
+	}
+	if i.Date != "" {
+		if err := validateInsurancePolicyCivilDate("date", i.Date); err != nil {
+			return contractjson.At("date", err)
+		}
+	}
+	if _, known := i.Value.Value(); known {
+		if i.MissingReason != "" {
+			return contractjson.At("missingReason", errors.New("missingReason must be omitted when value is known"))
+		}
+	} else if strings.TrimSpace(i.MissingReason) == "" {
+		return contractjson.At("missingReason", errors.New("missingReason is required when value is unknown"))
+	}
+	return nil
 }
 
 // SpouseBalanceSheet projects the canonical householdBalanceSheetAsOfTx result
-// in exact integer USD cents with scope-filtered item rows (omitting raw
-// bank-register destination IDs on restricted scopes while preserving exact-cent
-// sleeve and net-worth parity).
+// in exact integer USD cents with scope-filtered sleeves and item rows. When
+// any sleeve is PolicyOmitted under a restricted ViewScope, aggregate totals
+// (KnownAssets, KnownLiabilities, KnownNetWorth, NetWorth) remain Unknown
+// (Unavailable) and Complete is false so restricted balances can never be
+// recovered or misrepresented as $0.00.
 type SpouseBalanceSheet struct {
-	AsOf                 string                         `json:"asOf"`
-	Currency             string                         `json:"currency"`
-	Complete             bool                           `json:"complete"`
-	KnownAssets          USD                            `json:"knownAssets"`
-	KnownLiabilities     USD                            `json:"knownLiabilities"`
-	KnownNetWorth        USD                            `json:"knownNetWorth"`
-	NetWorth             Balance                        `json:"netWorth"`
-	Cash                 MonthlyCloseBalanceSheetSleeve `json:"cash"`
-	Investments          MonthlyCloseBalanceSheetSleeve `json:"investments"`
-	Debt                 MonthlyCloseBalanceSheetSleeve `json:"debt"`
-	RealEstate           MonthlyCloseBalanceSheetSleeve `json:"realEstate"`
-	OtherAssets          MonthlyCloseBalanceSheetSleeve `json:"otherAssets"`
-	Items                []SpouseBalanceSheetItem       `json:"items"`
-	MissingValuationRefs []string                       `json:"missingValuationRefs"`
+	AsOf                 string                   `json:"asOf"`
+	Currency             string                   `json:"currency"`
+	Complete             bool                     `json:"complete"`
+	KnownAssets          Balance                  `json:"knownAssets"`
+	KnownLiabilities     Balance                  `json:"knownLiabilities"`
+	KnownNetWorth        Balance                  `json:"knownNetWorth"`
+	NetWorth             Balance                  `json:"netWorth"`
+	Cash                 SpouseBalanceSheetSleeve `json:"cash"`
+	Investments          SpouseBalanceSheetSleeve `json:"investments"`
+	Debt                 SpouseBalanceSheetSleeve `json:"debt"`
+	RealEstate           SpouseBalanceSheetSleeve `json:"realEstate"`
+	OtherAssets          SpouseBalanceSheetSleeve `json:"otherAssets"`
+	Items                []SpouseBalanceSheetItem `json:"items"`
+	MissingValuationRefs []string                 `json:"missingValuationRefs"`
 }
 
-// UnmarshalJSON strictly decodes a SpouseBalanceSheet JSON object.
+// UnmarshalJSON strictly decodes a SpouseBalanceSheet JSON object and verifies
+// sleeve and aggregate balance invariants.
 func (b *SpouseBalanceSheet) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                 string                         `json:"asOf"`
-		Currency             string                         `json:"currency"`
-		Complete             bool                           `json:"complete"`
-		KnownAssets          USD                            `json:"knownAssets"`
-		KnownLiabilities     USD                            `json:"knownLiabilities"`
-		KnownNetWorth        USD                            `json:"knownNetWorth"`
-		NetWorth             Balance                        `json:"netWorth"`
-		Cash                 MonthlyCloseBalanceSheetSleeve `json:"cash"`
-		Investments          MonthlyCloseBalanceSheetSleeve `json:"investments"`
-		Debt                 MonthlyCloseBalanceSheetSleeve `json:"debt"`
-		RealEstate           MonthlyCloseBalanceSheetSleeve `json:"realEstate"`
-		OtherAssets          MonthlyCloseBalanceSheetSleeve `json:"otherAssets"`
-		Items                json.RawMessage                `json:"items"`
-		MissingValuationRefs json.RawMessage                `json:"missingValuationRefs"`
+		AsOf                 string                   `json:"asOf"`
+		Currency             string                   `json:"currency"`
+		Complete             bool                     `json:"complete"`
+		KnownAssets          Balance                  `json:"knownAssets"`
+		KnownLiabilities     Balance                  `json:"knownLiabilities"`
+		KnownNetWorth        Balance                  `json:"knownNetWorth"`
+		NetWorth             Balance                  `json:"netWorth"`
+		Cash                 SpouseBalanceSheetSleeve `json:"cash"`
+		Investments          SpouseBalanceSheetSleeve `json:"investments"`
+		Debt                 SpouseBalanceSheetSleeve `json:"debt"`
+		RealEstate           SpouseBalanceSheetSleeve `json:"realEstate"`
+		OtherAssets          SpouseBalanceSheetSleeve `json:"otherAssets"`
+		Items                json.RawMessage          `json:"items"`
+		MissingValuationRefs json.RawMessage          `json:"missingValuationRefs"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -227,7 +346,7 @@ func (b *SpouseBalanceSheet) UnmarshalJSON(raw []byte) error {
 	if missingRefs == nil {
 		missingRefs = []string{}
 	}
-	*b = SpouseBalanceSheet{
+	decoded := SpouseBalanceSheet{
 		AsOf:                 wire.AsOf,
 		Currency:             wire.Currency,
 		Complete:             wire.Complete,
@@ -243,14 +362,231 @@ func (b *SpouseBalanceSheet) UnmarshalJSON(raw []byte) error {
 		Items:                items,
 		MissingValuationRefs: missingRefs,
 	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*b = decoded
+	return nil
+}
+
+// Validate verifies structural and completeness invariants on
+// SpouseBalanceSheet.
+func (b SpouseBalanceSheet) Validate() error {
+	if err := validateInsurancePolicyCivilDate("asOf", b.AsOf); err != nil {
+		return contractjson.At("asOf", err)
+	}
+	if b.Currency != "USD" {
+		return contractjson.At("currency", errors.New("currency must be USD"))
+	}
+	anyOmitted := false
+	for _, sc := range []struct {
+		field  string
+		sleeve SpouseBalanceSheetSleeve
+	}{
+		{"cash", b.Cash},
+		{"investments", b.Investments},
+		{"debt", b.Debt},
+		{"realEstate", b.RealEstate},
+		{"otherAssets", b.OtherAssets},
+	} {
+		if err := sc.sleeve.Validate(); err != nil {
+			return contractjson.At(sc.field, err)
+		}
+		if sc.sleeve.PolicyOmitted {
+			anyOmitted = true
+		}
+	}
+	if anyOmitted {
+		if b.Complete {
+			return contractjson.At("complete", errors.New("balanceSheet with policy-omitted sleeves must have complete=false"))
+		}
+		if _, ok := b.NetWorth.Value(); ok {
+			return contractjson.At("netWorth", errors.New("balanceSheet with policy-omitted sleeves must carry unknown netWorth"))
+		}
+		if _, ok := b.KnownAssets.Value(); ok {
+			return contractjson.At("knownAssets", errors.New("balanceSheet with policy-omitted sleeves must carry unknown knownAssets"))
+		}
+		if _, ok := b.KnownLiabilities.Value(); ok {
+			return contractjson.At("knownLiabilities", errors.New("balanceSheet with policy-omitted sleeves must carry unknown knownLiabilities"))
+		}
+		if _, ok := b.KnownNetWorth.Value(); ok {
+			return contractjson.At("knownNetWorth", errors.New("balanceSheet with policy-omitted sleeves must carry unknown knownNetWorth"))
+		}
+		return nil
+	}
+	ka, kaOK := b.KnownAssets.Value()
+	kl, klOK := b.KnownLiabilities.Value()
+	knw, knwOK := b.KnownNetWorth.Value()
+	if !kaOK || ka.Cents() < 0 {
+		return contractjson.At("knownAssets", errors.New("knownAssets must be known and nonnegative"))
+	}
+	if !klOK || kl.Cents() < 0 {
+		return contractjson.At("knownLiabilities", errors.New("knownLiabilities must be known and nonnegative"))
+	}
+	wantNW := new(big.Int).Sub(big.NewInt(ka.Cents()), big.NewInt(kl.Cents()))
+	if !knwOK || !wantNW.IsInt64() || wantNW.Int64() != knw.Cents() {
+		return contractjson.At("knownNetWorth", errors.New("knownNetWorth must equal knownAssets minus knownLiabilities"))
+	}
+	nw, nwOK := b.NetWorth.Value()
+	if b.Complete && (!nwOK || nw.Cents() != knw.Cents()) {
+		return contractjson.At("netWorth", errors.New("complete balanceSheet must carry known netWorth equal to knownNetWorth"))
+	}
+	if !b.Complete && nwOK {
+		return contractjson.At("netWorth", errors.New("incomplete balanceSheet must carry unknown netWorth"))
+	}
+	return nil
+}
+
+// SpouseNetWorthBridge wraps the canonical 7-term NetWorthBridgeResult when
+// all sleeves required for net-worth attribution are permitted by the active
+// ViewScope, or marks the bridge explicitly policy-unavailable
+// (Available=false, PolicyOmitted=true, Result=nil) under scopes that omit
+// financial sleeves (estate_attorney, insurance_broker) so uncomputed monetary
+// terms are never fabricated as $0.00 or reconciled.
+type SpouseNetWorthBridge struct {
+	Available         bool                  `json:"available"`
+	PolicyOmitted     bool                  `json:"policyOmitted,omitempty"`
+	UnavailableReason string                `json:"unavailableReason,omitempty"`
+	FromDate          string                `json:"fromDate"`
+	ToDate            string                `json:"toDate"`
+	Currency          string                `json:"currency"`
+	Result            *NetWorthBridgeResult `json:"result,omitempty"`
+}
+
+// UnmarshalJSON strictly decodes a SpouseNetWorthBridge JSON object and
+// enforces availability and canonical NetWorthBridgeResult invariants.
+func (b *SpouseNetWorthBridge) UnmarshalJSON(raw []byte) error {
+	type wire SpouseNetWorthBridge
+	if err := contractjson.Object(raw, (*wire)(b)); err != nil {
+		return err
+	}
+	return b.Validate()
+}
+
+// Validate checks availability and canonical NetWorthBridgeResult invariants.
+func (b SpouseNetWorthBridge) Validate() error {
+	if err := validateInsurancePolicyCivilDate("fromDate", b.FromDate); err != nil {
+		return contractjson.At("fromDate", err)
+	}
+	if err := validateInsurancePolicyCivilDate("toDate", b.ToDate); err != nil {
+		return contractjson.At("toDate", err)
+	}
+	if b.FromDate >= b.ToDate {
+		return contractjson.At("toDate", fmt.Errorf("toDate %s must be strictly after fromDate %s", b.ToDate, b.FromDate))
+	}
+	if b.Currency != "USD" {
+		return contractjson.At("currency", errors.New("currency must be USD"))
+	}
+	if b.Available {
+		if b.PolicyOmitted {
+			return contractjson.At("policyOmitted", errors.New("policyOmitted must be false when bridge is available"))
+		}
+		if b.UnavailableReason != "" {
+			return contractjson.At("unavailableReason", errors.New("unavailableReason must be omitted when bridge is available"))
+		}
+		if b.Result == nil {
+			return contractjson.At("result", errors.New("result is required when bridge is available"))
+		}
+		if err := b.Result.Validate(); err != nil {
+			return contractjson.At("result", err)
+		}
+		if b.Result.FromDate != b.FromDate || b.Result.ToDate != b.ToDate || b.Result.Currency != b.Currency {
+			return contractjson.At("result", errors.New("result window and currency must match bridge envelope"))
+		}
+		return nil
+	}
+	if !b.PolicyOmitted {
+		return contractjson.At("policyOmitted", errors.New("policyOmitted must be true when bridge is unavailable"))
+	}
+	if strings.TrimSpace(b.UnavailableReason) == "" {
+		return contractjson.At("unavailableReason", errors.New("unavailableReason is required when bridge is unavailable"))
+	}
+	if b.Result != nil {
+		return contractjson.At("result", errors.New("result must be omitted when bridge is unavailable"))
+	}
+	return nil
+}
+
+// SpouseMandateRule is a fail-closed allowlist projection of one canonical
+// EvaluateMandate rule for SpousePacket. Under restricted scopes, raw
+// bank-register destination IDs are never emitted in Message, SubjectRef, or
+// Diagnostics.
+type SpouseMandateRule struct {
+	RuleID               string                        `json:"ruleId"`
+	Status               string                        `json:"status"`
+	Material             bool                          `json:"material"`
+	ObservedUSD          Balance                       `json:"observedUsd"`
+	TargetUSD            Balance                       `json:"targetUsd"`
+	VarianceUSD          Balance                       `json:"varianceUsd"`
+	SecondaryVarianceUSD *Balance                      `json:"secondaryVarianceUsd,omitempty"`
+	ObservedBps          *int                          `json:"observedBps,omitempty"`
+	TargetBps            *int                          `json:"targetBps,omitempty"`
+	VarianceBps          *int                          `json:"varianceBps,omitempty"`
+	SubjectRef           string                        `json:"subjectRef,omitempty"`
+	Message              string                        `json:"message"`
+	AllocationDetails    []MandateAllocationEvaluation `json:"allocationDetails,omitempty"`
+	Diagnostics          []MandateRuleDiagnostic       `json:"diagnostics"`
+}
+
+// UnmarshalJSON strictly decodes a SpouseMandateRule JSON object.
+func (r *SpouseMandateRule) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		RuleID               string          `json:"ruleId"`
+		Status               string          `json:"status"`
+		Material             bool            `json:"material"`
+		ObservedUSD          Balance         `json:"observedUsd"`
+		TargetUSD            Balance         `json:"targetUsd"`
+		VarianceUSD          Balance         `json:"varianceUsd"`
+		SecondaryVarianceUSD *Balance        `json:"secondaryVarianceUsd,omitempty"`
+		ObservedBps          *int            `json:"observedBps,omitempty"`
+		TargetBps            *int            `json:"targetBps,omitempty"`
+		VarianceBps          *int            `json:"varianceBps,omitempty"`
+		SubjectRef           string          `json:"subjectRef,omitempty"`
+		Message              string          `json:"message"`
+		AllocationDetails    json.RawMessage `json:"allocationDetails,omitempty"`
+		Diagnostics          json.RawMessage `json:"diagnostics"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	details, err := decodeStrictObjectSlice[MandateAllocationEvaluation](wire.AllocationDetails)
+	if err != nil {
+		return contractjson.At("allocationDetails", err)
+	}
+	diagnostics, err := decodeStrictObjectSlice[MandateRuleDiagnostic](wire.Diagnostics)
+	if err != nil {
+		return contractjson.At("diagnostics", err)
+	}
+	if diagnostics == nil {
+		diagnostics = []MandateRuleDiagnostic{}
+	}
+	*r = SpouseMandateRule{
+		RuleID:               wire.RuleID,
+		Status:               wire.Status,
+		Material:             wire.Material,
+		ObservedUSD:          wire.ObservedUSD,
+		TargetUSD:            wire.TargetUSD,
+		VarianceUSD:          wire.VarianceUSD,
+		SecondaryVarianceUSD: wire.SecondaryVarianceUSD,
+		ObservedBps:          wire.ObservedBps,
+		TargetBps:            wire.TargetBps,
+		VarianceBps:          wire.VarianceBps,
+		SubjectRef:           wire.SubjectRef,
+		Message:              wire.Message,
+		AllocationDetails:    details,
+		Diagnostics:          diagnostics,
+	}
 	return nil
 }
 
 // SpouseMandateSection summarizes EvaluateMandate 5-rule compliance status for
-// the spouse executive briefing, or emits Configured=false with Status
-// "not_configured" when no active HouseholdMandate exists as of AsOf.
+// the spouse executive briefing, emits Configured=false with Status
+// "not_configured" when no active HouseholdMandate exists as of AsOf, or emits
+// PolicyOmitted=true with Status "policy_omitted" when the active ViewScope
+// omits household-mandate.
 type SpouseMandateSection struct {
 	Configured          bool                      `json:"configured"`
+	PolicyOmitted       bool                      `json:"policyOmitted,omitempty"`
 	Status              string                    `json:"status"`
 	Complete            bool                      `json:"complete"`
 	AsOf                string                    `json:"asOf"`
@@ -261,13 +597,14 @@ type SpouseMandateSection struct {
 	TaxPriorityOrder    []string                  `json:"taxPriorityOrder"`
 	FamilyPriorities    []string                  `json:"familyPriorities"`
 	Summary             *MandateComplianceSummary `json:"summary,omitempty"`
-	Rules               []MandateRuleEvaluation   `json:"rules"`
+	Rules               []SpouseMandateRule       `json:"rules"`
 }
 
 // UnmarshalJSON strictly decodes a SpouseMandateSection JSON object.
 func (m *SpouseMandateSection) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Configured          bool                      `json:"configured"`
+		PolicyOmitted       bool                      `json:"policyOmitted,omitempty"`
 		Status              string                    `json:"status"`
 		Complete            bool                      `json:"complete"`
 		AsOf                string                    `json:"asOf"`
@@ -291,7 +628,7 @@ func (m *SpouseMandateSection) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return contractjson.At("familyPriorities", err)
 	}
-	rules, err := decodeStrictSlice[MandateRuleEvaluation](wire.Rules)
+	rules, err := decodeStrictSlice[SpouseMandateRule](wire.Rules)
 	if err != nil {
 		return contractjson.At("rules", err)
 	}
@@ -302,10 +639,11 @@ func (m *SpouseMandateSection) UnmarshalJSON(raw []byte) error {
 		familyPriorities = []string{}
 	}
 	if rules == nil {
-		rules = []MandateRuleEvaluation{}
+		rules = []SpouseMandateRule{}
 	}
 	*m = SpouseMandateSection{
 		Configured:          wire.Configured,
+		PolicyOmitted:       wire.PolicyOmitted,
 		Status:              wire.Status,
 		Complete:            wire.Complete,
 		AsOf:                wire.AsOf,
@@ -427,7 +765,7 @@ type SpousePacket struct {
 	ScopeMeta         ScopeProjectionMeta      `json:"scopeMeta"`
 	Completeness      GraphCompleteness        `json:"completeness"`
 	BalanceSheet      SpouseBalanceSheet       `json:"balanceSheet"`
-	NetWorthBridge    NetWorthBridgeResult     `json:"netWorthBridge"`
+	NetWorthBridge    SpouseNetWorthBridge     `json:"netWorthBridge"`
 	Mandate           SpouseMandateSection     `json:"mandate"`
 	PriorityDecisions []SpousePriorityDecision `json:"priorityDecisions"`
 	Deadlines         SpouseDeadlinesSection   `json:"deadlines"`
@@ -442,7 +780,7 @@ func (p *SpousePacket) UnmarshalJSON(raw []byte) error {
 		ScopeMeta         ScopeProjectionMeta    `json:"scopeMeta"`
 		Completeness      GraphCompleteness      `json:"completeness"`
 		BalanceSheet      SpouseBalanceSheet     `json:"balanceSheet"`
-		NetWorthBridge    NetWorthBridgeResult   `json:"netWorthBridge"`
+		NetWorthBridge    SpouseNetWorthBridge   `json:"netWorthBridge"`
 		Mandate           SpouseMandateSection   `json:"mandate"`
 		PriorityDecisions json.RawMessage        `json:"priorityDecisions"`
 		Deadlines         SpouseDeadlinesSection `json:"deadlines"`
@@ -522,6 +860,17 @@ func buildSpousePacketTx(
 	return res, nil
 }
 
+func scopeAllowsSpouseNetWorthBridge(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
+		return true
+	default:
+		// estate_attorney omits checking registers and loan balances;
+		// insurance_broker omits cash, investment accounts, and loans.
+		return false
+	}
+}
+
 func assembleSpousePacketTx(
 	ctx context.Context,
 	tx household.Reader,
@@ -544,8 +893,15 @@ func assembleSpousePacketTx(
 	}
 	balanceSheet := projectSpouseBalanceSheet(rawBS, labels, scope)
 
+	// Derive completeness strictly from visible sleeve/item evidence so
+	// restricted scopes never leak the existence of excluded accounts.
+	visibleCount := balanceSheet.Cash.AccountCount +
+		balanceSheet.Investments.AccountCount +
+		balanceSheet.Debt.AccountCount +
+		balanceSheet.RealEstate.AccountCount +
+		balanceSheet.OtherAssets.AccountCount
 	completenessMissing := slices.Clone(balanceSheet.MissingValuationRefs)
-	if len(rawBS.Accounts) == 0 && len(completenessMissing) == 0 {
+	if visibleCount == 0 && len(completenessMissing) == 0 {
 		completenessMissing = []string{"no-observed-accounts"}
 	}
 	if completenessMissing == nil {
@@ -556,23 +912,39 @@ func assembleSpousePacketTx(
 		MissingInputs: completenessMissing,
 	}
 
-	// (b) NetWorthBridge 7-term waterfall.
+	// (b) NetWorthBridge 7-term waterfall (or explicit policy-unavailable
+	// envelope when the active scope omits financial sleeves).
 	bridgeReq, err := resolveSpouseBridgeRequestTx(tx, req, scope)
 	if err != nil {
 		return SpousePacket{}, err
 	}
-	var bridge NetWorthBridgeResult
-	if scope == ViewScopeInsuranceBroker {
-		bridge = redactedInsuranceBrokerBridge(bridgeReq, balanceSheet.MissingValuationRefs)
+	var bridge SpouseNetWorthBridge
+	if !scopeAllowsSpouseNetWorthBridge(scope) {
+		bridge = SpouseNetWorthBridge{
+			Available:         false,
+			PolicyOmitted:     true,
+			UnavailableReason: fmt.Sprintf("net worth bridge is omitted under %s scope policy", scope),
+			FromDate:          bridgeReq.FromDate,
+			ToDate:            bridgeReq.ToDate,
+			Currency:          "USD",
+		}
 	} else {
-		bridge, err = netWorthBridgeTx(ctx, tx, bridgeReq)
+		rawBridge, err := netWorthBridgeTx(ctx, tx, bridgeReq)
 		if err != nil {
 			return SpousePacket{}, err
 		}
-		bridge = sanitizeBridgeForScope(bridge, scope)
+		sanitized := sanitizeBridgeForScope(rawBridge, scope)
+		bridge = SpouseNetWorthBridge{
+			Available: true,
+			FromDate:  sanitized.FromDate,
+			ToDate:    sanitized.ToDate,
+			Currency:  sanitized.Currency,
+			Result:    &sanitized,
+		}
 	}
 
-	// (c) EvaluateMandate 5-rule compliance status (or explicit not_configured).
+	// (c) EvaluateMandate 5-rule compliance status (or explicit not_configured
+	// / policy_omitted state).
 	mandate, err := buildSpouseMandateSectionTx(ctx, tx, req, scope)
 	if err != nil {
 		return SpousePacket{}, err
@@ -606,10 +978,11 @@ func assembleSpousePacketTx(
 }
 
 type spouseBalanceSheetLabels struct {
-	investNames   map[string]string
-	propertyNames map[string]string
-	otherNames    map[string]string
-	otherKinds    map[string]OtherAssetKind
+	investNames     map[string]string
+	propertyNames   map[string]string
+	otherNames      map[string]string
+	otherKinds      map[string]OtherAssetKind
+	loanPropertyIDs map[string]string
 }
 
 func loadSpouseBalanceSheetLabelsTx(
@@ -621,15 +994,29 @@ func loadSpouseBalanceSheetLabelsTx(
 		return spouseBalanceSheetLabels{}, err
 	}
 	out := spouseBalanceSheetLabels{
-		investNames:   make(map[string]string),
-		propertyNames: make(map[string]string),
-		otherNames:    make(map[string]string),
-		otherKinds:    make(map[string]OtherAssetKind),
+		investNames:     make(map[string]string),
+		propertyNames:   make(map[string]string),
+		otherNames:      make(map[string]string),
+		otherKinds:      make(map[string]OtherAssetKind),
+		loanPropertyIDs: make(map[string]string),
 	}
 
-	if err := scanInvestmentAccounts(tx, func(d InvestmentAccountDetail) error {
-		if d.Account.Name != "" {
-			out.investNames[d.Account.ID] = d.Account.Name
+	// Resolve each investment account name strictly from the same as-of
+	// valuation detail used by householdBalanceSheetAsOfTx so post-asOf
+	// renames never leak backward into historical packets.
+	if err := scanInvestmentAccounts(tx, func(current InvestmentAccountDetail) error {
+		history, err := readValuations(tx, current.Account.ID)
+		if err != nil {
+			return err
+		}
+		if d, ok := valuationAsOf(history, asOf); ok {
+			if !d.Account.Archived && d.Account.Name != "" {
+				out.investNames[d.Account.ID] = d.Account.Name
+			}
+			return nil
+		}
+		if !current.Account.Archived && current.Account.AsOf == "" && current.Account.Name != "" {
+			out.investNames[current.Account.ID] = current.Account.Name
 		}
 		return nil
 	}); err != nil {
@@ -644,6 +1031,22 @@ func loadSpouseBalanceSheetLabelsTx(
 	for _, rec := range propRecords {
 		if rec.Property.Name != "" {
 			out.propertyNames[rec.Property.ID] = rec.Property.Name
+		}
+		if !rec.Property.Archived && rec.Property.PurchaseDate <= asOf && rec.Property.LenderLoanID != "" {
+			out.loanPropertyIDs[rec.Property.LenderLoanID] = rec.Property.ID
+		}
+	}
+
+	budgetPlan, err := budget.Records(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	for _, loan := range budgetPlan.LenderLoans {
+		if loan.Date > asOf {
+			continue
+		}
+		if loan.PropertyID != "" {
+			out.loanPropertyIDs[loan.ID] = loan.PropertyID
 		}
 	}
 
@@ -673,9 +1076,13 @@ func projectSpouseBalanceSheet(
 	labels spouseBalanceSheetLabels,
 	scope ViewScope,
 ) SpouseBalanceSheet {
-	if scope == ViewScopeInsuranceBroker {
+	switch scope {
+	case ViewScopeInsuranceBroker:
 		return projectInsuranceBrokerBalanceSheet(bs, labels)
+	case ViewScopeEstateAttorney:
+		return projectEstateAttorneyBalanceSheet(bs, labels)
 	}
+
 	allowBankRegister := ScopeAllowsBankRegister(scope)
 	items := make([]SpouseBalanceSheetItem, 0, len(bs.Accounts))
 	for _, acct := range bs.Accounts {
@@ -687,7 +1094,7 @@ func projectSpouseBalanceSheet(
 			cp := *acct.Native
 			nativeCopy = &cp
 		}
-		items = append(items, SpouseBalanceSheetItem{
+		item := SpouseBalanceSheetItem{
 			Sleeve:        acct.Sleeve,
 			Source:        acct.Source,
 			ID:            acct.ID,
@@ -696,7 +1103,11 @@ func projectSpouseBalanceSheet(
 			Native:        nativeCopy,
 			Value:         acct.Value,
 			MissingReason: acct.MissingReason,
-		})
+		}
+		if acct.Source == "lender-loan" {
+			item.SecuredPropertyID = labels.loanPropertyIDs[acct.ID]
+		}
+		items = append(items, item)
 	}
 
 	missingRefs := sanitizeMissingRefsForScope(bs.MissingValuationRefs, scope)
@@ -705,15 +1116,168 @@ func projectSpouseBalanceSheet(
 		AsOf:                 bs.AsOf,
 		Currency:             bs.Currency,
 		Complete:             bs.Complete,
-		KnownAssets:          bs.KnownAssets,
-		KnownLiabilities:     bs.KnownLiabilities,
-		KnownNetWorth:        bs.KnownNetWorth,
+		KnownAssets:          KnownBalance(bs.KnownAssets),
+		KnownLiabilities:     KnownBalance(bs.KnownLiabilities),
+		KnownNetWorth:        KnownBalance(bs.KnownNetWorth),
 		NetWorth:             bs.NetWorth,
-		Cash:                 bs.Cash,
-		Investments:          bs.Investments,
-		Debt:                 bs.Debt,
-		RealEstate:           bs.RealEstate,
-		OtherAssets:          bs.OtherAssets,
+		Cash:                 spouseSleeveFromCanonical(bs.Cash),
+		Investments:          spouseSleeveFromCanonical(bs.Investments),
+		Debt:                 spouseSleeveFromCanonical(bs.Debt),
+		RealEstate:           spouseSleeveFromCanonical(bs.RealEstate),
+		OtherAssets:          spouseSleeveFromCanonical(bs.OtherAssets),
+		Items:                items,
+		MissingValuationRefs: missingRefs,
+	}
+}
+
+func projectEstateAttorneyBalanceSheet(
+	bs MonthlyCloseBalanceSheet,
+	labels spouseBalanceSheetLabels,
+) SpouseBalanceSheet {
+	// Under estate_attorney:
+	// - Checking/bank registers and loan escrow balances are omitted (Cash sleeve policy-omitted).
+	// - LenderLoan rows expose identity and secured property ONLY (no principal,
+	//   remaining debt, or native amount; Debt sleeve policy-omitted).
+	// - InvestmentAccount summaries, RealEstateProperty, and OtherAsset valuations remain visible.
+	// - Aggregate totals remain Unknown (Unavailable) so restricted loan principals
+	//   or checking balances can never be recovered from any total.
+	items := make([]SpouseBalanceSheetItem, 0, len(bs.Accounts))
+	var (
+		invKnownCents   int64
+		invCount        int
+		invMissing      int
+		loanCount       int
+		reKnownCents    int64
+		reCount         int
+		reMissing       int
+		otherKnownCents int64
+		otherCount      int
+		otherMissing    int
+	)
+	for _, acct := range bs.Accounts {
+		switch acct.Source {
+		case "invest":
+			invCount++
+			if v, ok := acct.Value.Value(); ok {
+				invKnownCents += v.Cents()
+			} else {
+				invMissing++
+			}
+			var nativeCopy *CurrencyAmount
+			if acct.Native != nil {
+				cp := *acct.Native
+				nativeCopy = &cp
+			}
+			items = append(items, SpouseBalanceSheetItem{
+				Sleeve:        acct.Sleeve,
+				Source:        acct.Source,
+				ID:            acct.ID,
+				Label:         spouseBalanceSheetItemLabel(acct, labels),
+				Date:          acct.Date,
+				Native:        nativeCopy,
+				Value:         acct.Value,
+				MissingReason: acct.MissingReason,
+			})
+		case "lender-loan":
+			loanCount++
+			items = append(items, SpouseBalanceSheetItem{
+				Sleeve:            acct.Sleeve,
+				Source:            acct.Source,
+				ID:                acct.ID,
+				Label:             spouseBalanceSheetItemLabel(acct, labels),
+				Date:              acct.Date,
+				SecuredPropertyID: labels.loanPropertyIDs[acct.ID],
+				Native:            nil,
+				Value:             Balance{},
+				MissingReason:     spousePolicyOmittedReason,
+			})
+		case "real-estate":
+			reCount++
+			if v, ok := acct.Value.Value(); ok {
+				reKnownCents += v.Cents()
+			} else {
+				reMissing++
+			}
+			var nativeCopy *CurrencyAmount
+			if acct.Native != nil {
+				cp := *acct.Native
+				nativeCopy = &cp
+			}
+			items = append(items, SpouseBalanceSheetItem{
+				Sleeve:        acct.Sleeve,
+				Source:        acct.Source,
+				ID:            acct.ID,
+				Label:         spouseBalanceSheetItemLabel(acct, labels),
+				Date:          acct.Date,
+				Native:        nativeCopy,
+				Value:         acct.Value,
+				MissingReason: acct.MissingReason,
+			})
+		case "other-asset":
+			otherCount++
+			if v, ok := acct.Value.Value(); ok {
+				otherKnownCents += v.Cents()
+			} else {
+				otherMissing++
+			}
+			var nativeCopy *CurrencyAmount
+			if acct.Native != nil {
+				cp := *acct.Native
+				nativeCopy = &cp
+			}
+			items = append(items, SpouseBalanceSheetItem{
+				Sleeve:        acct.Sleeve,
+				Source:        acct.Source,
+				ID:            acct.ID,
+				Label:         spouseBalanceSheetItemLabel(acct, labels),
+				Date:          acct.Date,
+				Native:        nativeCopy,
+				Value:         acct.Value,
+				MissingReason: acct.MissingReason,
+			})
+		default:
+			// Omit budget-opening, bank-register, native-budget, transfer-in-transit, lender-escrow.
+			continue
+		}
+	}
+
+	buildVisibleSleeve := func(knownCents int64, count, missing int) SpouseBalanceSheetSleeve {
+		knownUSD := USDFromCents(knownCents)
+		s := SpouseBalanceSheetSleeve{
+			KnownTotal:   KnownBalance(knownUSD),
+			AccountCount: count,
+			MissingCount: missing,
+			Complete:     missing == 0,
+		}
+		if s.Complete {
+			s.Total = KnownBalance(knownUSD)
+		}
+		return s
+	}
+
+	missingRefs := make([]string, 0)
+	for _, ref := range bs.MissingValuationRefs {
+		if strings.HasPrefix(ref, "property:") ||
+			strings.HasPrefix(ref, "invest:") ||
+			strings.HasPrefix(ref, "other:") ||
+			strings.HasPrefix(ref, "other-asset:") {
+			missingRefs = append(missingRefs, ref)
+		}
+	}
+
+	return SpouseBalanceSheet{
+		AsOf:                 bs.AsOf,
+		Currency:             bs.Currency,
+		Complete:             false,
+		KnownAssets:          Balance{},
+		KnownLiabilities:     Balance{},
+		KnownNetWorth:        Balance{},
+		NetWorth:             Balance{},
+		Cash:                 policyOmittedSpouseSleeve(0),
+		Investments:          buildVisibleSleeve(invKnownCents, invCount, invMissing),
+		Debt:                 policyOmittedSpouseSleeve(loanCount),
+		RealEstate:           buildVisibleSleeve(reKnownCents, reCount, reMissing),
+		OtherAssets:          buildVisibleSleeve(otherKnownCents, otherCount, otherMissing),
 		Items:                items,
 		MissingValuationRefs: missingRefs,
 	}
@@ -726,13 +1290,12 @@ func projectInsuranceBrokerBalanceSheet(
 	items := make([]SpouseBalanceSheetItem, 0)
 	visibleOtherIDs := make(map[string]bool)
 	var (
-		knownAssetsCents int64
-		reKnownCents     int64
-		reCount          int
-		reMissing        int
-		otherKnownCents  int64
-		otherCount       int
-		otherMissing     int
+		reKnownCents    int64
+		reCount         int
+		reMissing       int
+		otherKnownCents int64
+		otherCount      int
+		otherMissing    int
 	)
 	for _, acct := range bs.Accounts {
 		switch acct.Source {
@@ -740,7 +1303,6 @@ func projectInsuranceBrokerBalanceSheet(
 			reCount++
 			if v, ok := acct.Value.Value(); ok {
 				reKnownCents += v.Cents()
-				knownAssetsCents += v.Cents()
 			} else {
 				reMissing++
 			}
@@ -753,7 +1315,6 @@ func projectInsuranceBrokerBalanceSheet(
 			otherCount++
 			if v, ok := acct.Value.Value(); ok {
 				otherKnownCents += v.Cents()
-				knownAssetsCents += v.Cents()
 			} else {
 				otherMissing++
 			}
@@ -777,69 +1338,58 @@ func projectInsuranceBrokerBalanceSheet(
 		})
 	}
 
-	reSleeve := MonthlyCloseBalanceSheetSleeve{
-		KnownTotal:   USDFromCents(reKnownCents),
+	reKnownUSD := USDFromCents(reKnownCents)
+	reSleeve := SpouseBalanceSheetSleeve{
+		KnownTotal:   KnownBalance(reKnownUSD),
 		AccountCount: reCount,
 		MissingCount: reMissing,
 		Complete:     reMissing == 0,
 	}
-	if reMissing == 0 {
-		reSleeve.Total = KnownBalance(USDFromCents(reKnownCents))
+	if reSleeve.Complete {
+		reSleeve.Total = KnownBalance(reKnownUSD)
 	}
 
-	otherSleeve := MonthlyCloseBalanceSheetSleeve{
-		KnownTotal:   USDFromCents(otherKnownCents),
+	otherKnownUSD := USDFromCents(otherKnownCents)
+	otherSleeve := SpouseBalanceSheetSleeve{
+		KnownTotal:   KnownBalance(otherKnownUSD),
 		AccountCount: otherCount,
 		MissingCount: otherMissing,
 		Complete:     otherMissing == 0,
 	}
-	if otherMissing == 0 {
-		otherSleeve.Total = KnownBalance(USDFromCents(otherKnownCents))
+	if otherSleeve.Complete {
+		otherSleeve.Total = KnownBalance(otherKnownUSD)
 	}
 
 	missingRefs := make([]string, 0)
 	for _, ref := range bs.MissingValuationRefs {
 		if strings.HasPrefix(ref, "property:") {
 			missingRefs = append(missingRefs, ref)
+		} else if id, ok := strings.CutPrefix(ref, "other:"); ok && visibleOtherIDs[id] {
+			missingRefs = append(missingRefs, ref)
 		} else if id, ok := strings.CutPrefix(ref, "other-asset:"); ok && visibleOtherIDs[id] {
 			missingRefs = append(missingRefs, ref)
 		}
 	}
 
-	// Omitted financial domains (cash, investments, debt) must never be reported
-	// as $0.00 or complete=true under insurance_broker scope.
-	omittedSleeve := MonthlyCloseBalanceSheetSleeve{
-		Complete: false,
-	}
+	// Omitted financial domains (cash, investments, debt) and aggregate totals
+	// remain explicitly PolicyOmitted / Unknown (Unavailable) under
+	// insurance_broker scope—never $0.00 or complete=true.
+	omitted := policyOmittedSpouseSleeve(0)
 	return SpouseBalanceSheet{
 		AsOf:                 bs.AsOf,
 		Currency:             bs.Currency,
 		Complete:             false,
-		KnownAssets:          USDFromCents(knownAssetsCents),
-		KnownLiabilities:     USD{},
-		KnownNetWorth:        USDFromCents(knownAssetsCents),
+		KnownAssets:          Balance{},
+		KnownLiabilities:     Balance{},
+		KnownNetWorth:        Balance{},
 		NetWorth:             Balance{},
-		Cash:                 omittedSleeve,
-		Investments:          omittedSleeve,
-		Debt:                 omittedSleeve,
+		Cash:                 omitted,
+		Investments:          omitted,
+		Debt:                 omitted,
 		RealEstate:           reSleeve,
 		OtherAssets:          otherSleeve,
 		Items:                items,
 		MissingValuationRefs: missingRefs,
-	}
-}
-
-func redactedInsuranceBrokerBridge(req NetWorthBridgeRequest, visibleMissing []string) NetWorthBridgeResult {
-	missing := make([]string, 0, len(visibleMissing))
-	for _, ref := range visibleMissing {
-		missing = append(missing, "closing:"+ref)
-	}
-	return NetWorthBridgeResult{
-		FromDate:         req.FromDate,
-		ToDate:           req.ToDate,
-		Currency:         "USD",
-		ReconciledToCent: true,
-		MissingInputs:    missing,
 	}
 }
 
@@ -910,15 +1460,13 @@ func resolveSpouseBridgeRequestTx(
 	scope ViewScope,
 ) (NetWorthBridgeRequest, error) {
 	if req.FromDate != "" {
-		fromMarketValues, err := filterActiveRealEstateMarketValuesTx(tx, req.FromDate, req.RealEstateMarketValues)
-		if err != nil {
-			return NetWorthBridgeRequest{}, err
-		}
+		// Never backdate as-of RealEstateMarketValues onto the opening endpoint:
+		// the opening endpoint stays unavailable unless an independent opening
+		// observation (such as a persisted MonthlyClose) exists.
 		return NetWorthBridgeRequest{
-			FromDate:                   req.FromDate,
-			ToDate:                     req.AsOf,
-			FromRealEstateMarketValues: fromMarketValues,
-			ToRealEstateMarketValues:   req.RealEstateMarketValues,
+			FromDate:                 req.FromDate,
+			ToDate:                   req.AsOf,
+			ToRealEstateMarketValues: req.RealEstateMarketValues,
 		}, nil
 	}
 
@@ -954,15 +1502,11 @@ func resolveSpouseBridgeRequestTx(
 	if err != nil {
 		return NetWorthBridgeRequest{}, err
 	}
-	fromMarketValues, err := filterActiveRealEstateMarketValuesTx(tx, fromDate, req.RealEstateMarketValues)
-	if err != nil {
-		return NetWorthBridgeRequest{}, err
-	}
+	// Never backdate as-of RealEstateMarketValues onto priorMonthEnd.
 	return NetWorthBridgeRequest{
-		FromDate:                   fromDate,
-		ToDate:                     req.AsOf,
-		FromRealEstateMarketValues: fromMarketValues,
-		ToRealEstateMarketValues:   req.RealEstateMarketValues,
+		FromDate:                 fromDate,
+		ToDate:                   req.AsOf,
+		ToRealEstateMarketValues: req.RealEstateMarketValues,
 	}, nil
 }
 
@@ -982,45 +1526,24 @@ func spouseDefaultBridgeFromDate(asOf string) (string, error) {
 	return priorMonthEnd.Format(time.DateOnly), nil
 }
 
-func filterActiveRealEstateMarketValuesTx(
-	tx household.Reader,
-	asOf string,
-	marketValues map[string]USD,
-) (map[string]USD, error) {
-	if len(marketValues) == 0 {
-		return nil, nil
-	}
-	sq := storage.AsOfQuery{EffectiveDate: asOf}
-	propRecords, err := realEstatePropertiesAsOfTx(tx, sq, nil, RealEstatePropertyFilter{IncludeArchived: true})
-	if err != nil {
-		return nil, err
-	}
-	activeIDs := make(map[string]bool, len(propRecords))
-	for _, rec := range propRecords {
-		prop := rec.Property
-		if prop.Archived || prop.PurchaseDate > asOf {
-			continue
-		}
-		activeIDs[prop.ID] = true
-	}
-	filtered := make(map[string]USD, len(marketValues))
-	for id, val := range marketValues {
-		if activeIDs[id] {
-			filtered[id] = val
-		}
-	}
-	if len(filtered) == 0 {
-		return nil, nil
-	}
-	return filtered, nil
-}
-
 func buildSpouseMandateSectionTx(
 	ctx context.Context,
 	tx household.Reader,
 	req SpousePacketRequest,
 	scope ViewScope,
 ) (SpouseMandateSection, error) {
+	if !ScopeAllowsAuditDomain(scope, "household-mandate") {
+		return SpouseMandateSection{
+			Configured:       false,
+			PolicyOmitted:    true,
+			Status:           SpouseMandateStatusPolicyOmitted,
+			Complete:         false,
+			AsOf:             req.AsOf,
+			TaxPriorityOrder: []string{},
+			FamilyPriorities: []string{},
+			Rules:            []SpouseMandateRule{},
+		}, nil
+	}
 	unconfigured := SpouseMandateSection{
 		Configured:       false,
 		Status:           SpouseMandateStatusNotConfigured,
@@ -1028,10 +1551,7 @@ func buildSpouseMandateSectionTx(
 		AsOf:             req.AsOf,
 		TaxPriorityOrder: []string{},
 		FamilyPriorities: []string{},
-		Rules:            []MandateRuleEvaluation{},
-	}
-	if !ScopeAllowsAuditDomain(scope, "household-mandate") {
-		return unconfigured, nil
+		Rules:            []SpouseMandateRule{},
 	}
 	evalRes, err := evaluateMandateTx(ctx, tx, EvaluateMandateRequest{
 		AsOf:                   req.AsOf,
@@ -1053,9 +1573,9 @@ func buildSpouseMandateSectionTx(
 	if familyPriorities == nil {
 		familyPriorities = []string{}
 	}
-	rules := slices.Clone(evalRes.Rules)
-	if rules == nil {
-		rules = []MandateRuleEvaluation{}
+	rules := make([]SpouseMandateRule, 0, len(evalRes.Rules))
+	for _, r := range evalRes.Rules {
+		rules = append(rules, projectSpouseMandateRule(r, evalRes.AsOf, scope))
 	}
 	return SpouseMandateSection{
 		Configured:          true,
@@ -1071,6 +1591,72 @@ func buildSpouseMandateSectionTx(
 		Summary:             &summary,
 		Rules:               rules,
 	}, nil
+}
+
+// projectSpouseMandateRule builds a fresh allowlisted SpouseMandateRule from a
+// canonical MandateRuleEvaluation, preventing raw bank-register destination IDs
+// from leaking into messages or diagnostics under restricted scopes.
+func projectSpouseMandateRule(r MandateRuleEvaluation, asOf string, scope ViewScope) SpouseMandateRule {
+	var secVar *Balance
+	if r.SecondaryVarianceUSD != nil {
+		cp := *r.SecondaryVarianceUSD
+		secVar = &cp
+	}
+	out := SpouseMandateRule{
+		RuleID:               r.RuleID,
+		Status:               r.Status,
+		Material:             r.Material,
+		ObservedUSD:          r.ObservedUSD,
+		TargetUSD:            r.TargetUSD,
+		VarianceUSD:          r.VarianceUSD,
+		SecondaryVarianceUSD: secVar,
+		ObservedBps:          cloneIntPtr(r.ObservedBps),
+		TargetBps:            cloneIntPtr(r.TargetBps),
+		VarianceBps:          cloneIntPtr(r.VarianceBps),
+		SubjectRef:           r.SubjectRef,
+		Message:              r.Message,
+		AllocationDetails:    slices.Clone(r.AllocationDetails),
+		Diagnostics:          make([]MandateRuleDiagnostic, 0, len(r.Diagnostics)),
+	}
+	if ScopeAllowsBankRegister(scope) {
+		out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
+		return out
+	}
+
+	out.SubjectRef = sanitizeBankRegisterToken(out.SubjectRef)
+
+	// Scope-safe missing-cash summary: never disclose raw bank destination IDs.
+	safeMissingCashMsg := fmt.Sprintf("liquid deposit cash is unavailable as of %s (deposit cash valuation unavailable)", asOf)
+	if r.RuleID == MandateRuleCashReserve && r.Status == MandateStatusIncomplete {
+		out.Message = safeMissingCashMsg
+	} else if strings.Contains(out.Message, "bank-register:") || strings.Contains(out.Message, "bank-register ") {
+		out.Message = fmt.Sprintf("mandate rule %s cannot be fully evaluated as of %s due to unavailable deposit cash valuation", r.RuleID, asOf)
+	}
+
+	seenDiag := make(map[MandateRuleDiagnostic]struct{}, len(r.Diagnostics))
+	for _, d := range r.Diagnostics {
+		proj := MandateRuleDiagnostic{
+			Code:       d.Code,
+			SubjectRef: sanitizeBankRegisterToken(d.SubjectRef),
+			Message:    d.Message,
+		}
+		switch {
+		case r.RuleID == MandateRuleCashReserve && d.Code == "missing_liquid_cash":
+			proj.SubjectRef = "household"
+			proj.Message = safeMissingCashMsg
+		case strings.HasPrefix(d.SubjectRef, "bank-register:") ||
+			strings.Contains(d.Message, "bank-register:") ||
+			strings.Contains(d.Message, "bank-register "):
+			proj.SubjectRef = "bank-register"
+			proj.Message = fmt.Sprintf("deposit cash input is unavailable as of %s", asOf)
+		}
+		if _, dup := seenDiag[proj]; dup {
+			continue
+		}
+		seenDiag[proj] = struct{}{}
+		out.Diagnostics = append(out.Diagnostics, proj)
+	}
+	return out
 }
 
 func spouseDecisionStatusRank(status DecisionStatus) int {
@@ -1212,7 +1798,6 @@ func scopeAllowsSpouseDeadlineCategory(scope ViewScope, category string) bool {
 		case DeadlineCategoryDocumentExpiration,
 			DeadlineCategoryEstateReview,
 			DeadlineCategoryInsuranceRenewal,
-			DeadlineCategoryPropertyTax,
 			DeadlineCategoryLLCFiling:
 			return true
 		default:
@@ -1243,12 +1828,16 @@ func buildSpouseDeadlinesSectionTx(
 		}
 	}
 
+	deadlineScenario := ""
+	if ScopeAllowsAuditDomain(scope, "scenario") {
+		deadlineScenario = req.Scenario
+	}
 	dlRes, err := householdDeadlinesTx(ctx, tx, HouseholdDeadlinesRequest{
 		From:       req.AsOf,
 		Through:    through,
 		AsOf:       req.AsOf,
 		Categories: allowedCats,
-		Scenario:   req.Scenario,
+		Scenario:   deadlineScenario,
 	})
 	if err != nil {
 		return SpouseDeadlinesSection{}, err

@@ -12,6 +12,26 @@ import (
 	"github.com/KameronKales/planfi-cli/household/memory"
 )
 
+func assertSpousePacketRoundTrip(t *testing.T, label string, pkt SpousePacket) []byte {
+	t.Helper()
+	raw, err := json.Marshal(pkt)
+	if err != nil {
+		t.Fatalf("%s: json.Marshal: %v", label, err)
+	}
+	var decoded SpousePacket
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("%s: json.Unmarshal round-trip failed: %v\npayload=%s", label, err, string(raw))
+	}
+	raw2, err := json.Marshal(decoded)
+	if err != nil {
+		t.Fatalf("%s: json.Marshal(decoded): %v", label, err)
+	}
+	if string(raw) != string(raw2) {
+		t.Fatalf("%s: JSON round-trip drifted:\nbefore=%s\nafter =%s", label, string(raw), string(raw2))
+	}
+	return raw
+}
+
 func TestSpousePacketRequestValidation(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -107,6 +127,11 @@ func TestSpousePacketRequestValidation(t *testing.T) {
 
 func seedSpouseWorkedCase2Household(t *testing.T) *Household {
 	t.Helper()
+	return seedSpouseWorkedCase2HouseholdWithMortgage(t, 20_000_000, nil)
+}
+
+func seedSpouseWorkedCase2HouseholdWithMortgage(t *testing.T, mortgagePrincipalCents int64, openingEscrow *USD) *Household {
+	t.Helper()
 	h, err := WithStore(memory.New())
 	if err != nil {
 		t.Fatalf("WithStore: %v", err)
@@ -148,14 +173,15 @@ func seedSpouseWorkedCase2Household(t *testing.T) *Household {
 		t.Fatalf("SaveInvestmentAccount(June): %v", err)
 	}
 
-	// Mortgage: -$200,000.00 remaining debt
+	// Mortgage: secured by primary residence "home"
 	apr := 0.06
 	term := 360
 	pi := USDFromCents(119_910)
 	if _, err := h.SaveLenderLoan(ctx, LenderLoan{
 		ID:                 "home-mortgage",
 		Date:               "2020-05-01",
-		Principal:          USDFromCents(20_000_000),
+		Principal:          USDFromCents(mortgagePrincipalCents),
+		OpeningEscrow:      openingEscrow,
 		DefaultAPR:         &apr,
 		OriginalTermMonths: &term,
 		MonthlyPI:          &pi,
@@ -174,6 +200,7 @@ func seedSpouseWorkedCase2Household(t *testing.T) *Household {
 			PrimaryResidenceStartDate: "2020-05-01",
 			PrimaryResidenceEndDate:   "2030-05-01",
 			PurchasePrice:             USDFromCents(40_000_000),
+			LenderLoanID:              "home-mortgage",
 		},
 	}); err != nil {
 		t.Fatalf("SaveRealEstateProperty: %v", err)
@@ -234,8 +261,9 @@ func TestSpousePacket_WorkedCase2A_And_2B_KnownZeroVsUnvaluedAndBridgeParity(t *
 		t.Fatalf("Case 2A: RealEstate sleeve should be Unavailable, got known=%v", pkt2A.BalanceSheet.RealEstate.Total)
 	}
 	// KnownNetWorth excludes unvalued home: $12,500 + $100,000 - $200,000 + $0 = -$87,500.00
-	if pkt2A.BalanceSheet.KnownNetWorth.Cents() != -8_750_000 {
-		t.Fatalf("Case 2A: KnownNetWorth = %s, want -$87,500.00 (never purchase price)", pkt2A.BalanceSheet.KnownNetWorth)
+	knw2A, knw2AKnown := pkt2A.BalanceSheet.KnownNetWorth.Value()
+	if !knw2AKnown || knw2A.Cents() != -8_750_000 {
+		t.Fatalf("Case 2A: KnownNetWorth = (%s, %t), want (-$87,500.00, true)", knw2A, knw2AKnown)
 	}
 
 	// OtherAssets sleeve and vehicle item MUST be Known=true with literal $0.00
@@ -266,19 +294,10 @@ func TestSpousePacket_WorkedCase2A_And_2B_KnownZeroVsUnvaluedAndBridgeParity(t *
 	if !foundHome || !foundCar {
 		t.Fatalf("Case 2A: expected home (%t) and car (%t) in balance sheet items", foundHome, foundCar)
 	}
-	if !pkt2A.NetWorthBridge.ReconciledToCent {
-		t.Fatalf("Case 2A: NetWorthBridge must reconcile to the cent")
+	if !pkt2A.NetWorthBridge.Available || pkt2A.NetWorthBridge.Result == nil || !pkt2A.NetWorthBridge.Result.ReconciledToCent {
+		t.Fatalf("Case 2A: NetWorthBridge must be available and reconcile to the cent")
 	}
-
-	// JSON round-trip check
-	raw2A, err := json.Marshal(pkt2A)
-	if err != nil {
-		t.Fatalf("json.Marshal(2A): %v", err)
-	}
-	var roundTrip2A SpousePacket
-	if err := json.Unmarshal(raw2A, &roundTrip2A); err != nil {
-		t.Fatalf("json.Unmarshal(2A): %v", err)
-	}
+	assertSpousePacketRoundTrip(t, "Case 2A", pkt2A)
 
 	// === Worked Case 2B: supply realEstateMarketValues={"home":"450000.00"} ===
 	marketVals := map[string]USD{"home": USDFromCents(45_000_000)}
@@ -316,16 +335,44 @@ func TestSpousePacket_WorkedCase2A_And_2B_KnownZeroVsUnvaluedAndBridgeParity(t *
 		t.Fatalf("Case 2B: parity mismatch vs householdBalanceSheetAsOfTx: packet=%s canonical=%s", nw2B, canonNW)
 	}
 
-	// Verify exact-cent parity with NetWorthBridge closing net worth
-	if !pkt2B.NetWorthBridge.ReconciledToCent {
+	// Verify exact-cent parity with canonical NetWorthBridge without backdating
+	// the June 15 real-estate valuation onto May 31:
+	// - OpeningNetWorth MUST remain Unknown (no May 31 home mark exists).
+	// - MissingInputs MUST carry canonical "missing-real-estate-valuation:property:home".
+	// - ClosingNetWorth MUST remain Known $362,500.00.
+	canonicalBridge, err := h.NetWorthBridge(ctx, NetWorthBridgeRequest{
+		FromDate:                 "2026-05-31",
+		ToDate:                   "2026-06-15",
+		ToRealEstateMarketValues: marketVals,
+	})
+	if err != nil {
+		t.Fatalf("canonical NetWorthBridge: %v", err)
+	}
+	if !pkt2B.NetWorthBridge.Available || pkt2B.NetWorthBridge.Result == nil {
+		t.Fatalf("Case 2B: NetWorthBridge must be available")
+	}
+	br2B := pkt2B.NetWorthBridge.Result
+	if !br2B.ReconciledToCent {
 		t.Fatalf("Case 2B: NetWorthBridge.ReconciledToCent = false, want true")
 	}
-	bridgeClose, bridgeCloseKnown := pkt2B.NetWorthBridge.ClosingNetWorth.Value()
+	if _, openKnown := br2B.OpeningNetWorth.Value(); openKnown {
+		t.Fatalf("Case 2B: NetWorthBridge.OpeningNetWorth must stay Unavailable without an opening home mark, got %v", br2B.OpeningNetWorth)
+	}
+	if br2B.KnownOpeningNetWorth.Cents() != canonicalBridge.KnownOpeningNetWorth.Cents() {
+		t.Fatalf("Case 2B: KnownOpeningNetWorth = %s, want canonical %s", br2B.KnownOpeningNetWorth, canonicalBridge.KnownOpeningNetWorth)
+	}
+	if !slices.Contains(br2B.MissingInputs, "missing-real-estate-valuation:property:home") {
+		t.Fatalf("Case 2B: NetWorthBridge.MissingInputs = %v, want canonical missing-real-estate-valuation:property:home", br2B.MissingInputs)
+	}
+	if !slices.Equal(br2B.MissingInputs, canonicalBridge.MissingInputs) {
+		t.Fatalf("Case 2B: bridge MissingInputs = %v, want canonical %v", br2B.MissingInputs, canonicalBridge.MissingInputs)
+	}
+	bridgeClose, bridgeCloseKnown := br2B.ClosingNetWorth.Value()
 	if !bridgeCloseKnown || bridgeClose.Cents() != wantNetWorthCents {
 		t.Fatalf("Case 2B: NetWorthBridge.ClosingNetWorth = (%s, %t), want ($362,500.00, true)", bridgeClose, bridgeCloseKnown)
 	}
-	if pkt2B.NetWorthBridge.KnownClosingNetWorth.Cents() != wantNetWorthCents {
-		t.Fatalf("Case 2B: NetWorthBridge.KnownClosingNetWorth = %s, want $362,500.00", pkt2B.NetWorthBridge.KnownClosingNetWorth)
+	if br2B.KnownClosingNetWorth.Cents() != wantNetWorthCents {
+		t.Fatalf("Case 2B: NetWorthBridge.KnownClosingNetWorth = %s, want $362,500.00", br2B.KnownClosingNetWorth)
 	}
 
 	// Vehicle MUST stay fixed at Known=true / $0.00
@@ -333,6 +380,7 @@ func TestSpousePacket_WorkedCase2A_And_2B_KnownZeroVsUnvaluedAndBridgeParity(t *
 	if !other2BKnown || other2B.Cents() != 0 {
 		t.Fatalf("Case 2B: vehicle sleeve drifted: (%s, %t), want ($0.00, true)", other2B, other2BKnown)
 	}
+	assertSpousePacketRoundTrip(t, "Case 2B", pkt2B)
 }
 
 func TestSpousePacket_EmptyAndUnconfiguredMandate(t *testing.T) {
@@ -361,8 +409,8 @@ func TestSpousePacket_EmptyAndUnconfiguredMandate(t *testing.T) {
 	if pkt.Completeness.Complete {
 		t.Fatalf("empty household: Completeness.Complete = true, want false")
 	}
-	if !pkt.NetWorthBridge.ReconciledToCent {
-		t.Fatalf("empty household: NetWorthBridge.ReconciledToCent = false, want true")
+	if !pkt.NetWorthBridge.Available || pkt.NetWorthBridge.Result == nil || !pkt.NetWorthBridge.Result.ReconciledToCent {
+		t.Fatalf("empty household: NetWorthBridge must be available and reconcile to the cent")
 	}
 	if pkt.PriorityDecisions == nil {
 		t.Fatalf("empty household: PriorityDecisions should be non-nil")
@@ -370,6 +418,7 @@ func TestSpousePacket_EmptyAndUnconfiguredMandate(t *testing.T) {
 	if pkt.Deadlines.Highlights == nil {
 		t.Fatalf("empty household: Deadlines.Highlights should be non-nil")
 	}
+	assertSpousePacketRoundTrip(t, "empty", pkt)
 }
 
 func TestSpousePacket_MandateDecisionsDeadlinesAndSavedCloses(t *testing.T) {
@@ -518,10 +567,13 @@ func TestSpousePacket_MandateDecisionsDeadlinesAndSavedCloses(t *testing.T) {
 	}
 
 	// NetWorthBridge used latest two persisted MonthlyClose records (2026-04 -> 2026-05)
-	if pkt.NetWorthBridge.FromCloseMonth != "2026-04" || pkt.NetWorthBridge.ToCloseMonth != "2026-05" {
-		t.Fatalf("Bridge closes = (%q -> %q), want (2026-04 -> 2026-05)", pkt.NetWorthBridge.FromCloseMonth, pkt.NetWorthBridge.ToCloseMonth)
+	if !pkt.NetWorthBridge.Available || pkt.NetWorthBridge.Result == nil {
+		t.Fatalf("NetWorthBridge must be available")
 	}
-	if !pkt.NetWorthBridge.ReconciledToCent {
+	if pkt.NetWorthBridge.Result.FromCloseMonth != "2026-04" || pkt.NetWorthBridge.Result.ToCloseMonth != "2026-05" {
+		t.Fatalf("Bridge closes = (%q -> %q), want (2026-04 -> 2026-05)", pkt.NetWorthBridge.Result.FromCloseMonth, pkt.NetWorthBridge.Result.ToCloseMonth)
+	}
+	if !pkt.NetWorthBridge.Result.ReconciledToCent {
 		t.Fatalf("NetWorthBridge must reconcile to the cent")
 	}
 
@@ -560,6 +612,7 @@ func TestSpousePacket_MandateDecisionsDeadlinesAndSavedCloses(t *testing.T) {
 	if !foundTuition {
 		t.Fatalf("expected Summer Tuition Payment in 30-day deadline highlights: %+v", pkt.Deadlines.Highlights)
 	}
+	assertSpousePacketRoundTrip(t, "saved-closes", pkt)
 
 	// Explicit FromDate overrides saved-close mode
 	pktExplicitFrom, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
@@ -570,9 +623,95 @@ func TestSpousePacket_MandateDecisionsDeadlinesAndSavedCloses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildSpousePacket(explicit fromDate): %v", err)
 	}
-	if pktExplicitFrom.NetWorthBridge.FromCloseMonth != "" || pktExplicitFrom.NetWorthBridge.FromDate != "2026-05-15" {
+	if !pktExplicitFrom.NetWorthBridge.Available || pktExplicitFrom.NetWorthBridge.Result == nil {
+		t.Fatalf("explicit fromDate bridge must be available")
+	}
+	if pktExplicitFrom.NetWorthBridge.Result.FromCloseMonth != "" || pktExplicitFrom.NetWorthBridge.Result.FromDate != "2026-05-15" {
 		t.Fatalf("explicit fromDate bridge = (%q, %q -> %q), want date mode 2026-05-15 -> 2026-06-15",
-			pktExplicitFrom.NetWorthBridge.FromCloseMonth, pktExplicitFrom.NetWorthBridge.FromDate, pktExplicitFrom.NetWorthBridge.ToDate)
+			pktExplicitFrom.NetWorthBridge.Result.FromCloseMonth, pktExplicitFrom.NetWorthBridge.Result.FromDate, pktExplicitFrom.NetWorthBridge.Result.ToDate)
+	}
+	if _, openKnown := pktExplicitFrom.NetWorthBridge.Result.OpeningNetWorth.Value(); openKnown {
+		t.Fatalf("explicit fromDate bridge must not backdate June 15 home valuation onto 2026-05-15")
+	}
+	assertSpousePacketRoundTrip(t, "explicit-fromDate", pktExplicitFrom)
+}
+
+func TestSpousePacket_HistoricalAccountRenameUsesAsOfName(t *testing.T) {
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	ctx := context.Background()
+
+	savedJune, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "acct-renamed",
+			Name:        "June Original Brokerage",
+			Owners:      []string{"Alice"},
+			Institution: "Vanguard",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     KnownBalance(USDFromCents(10_000_000)),
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveInvestmentAccount(June): %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "acct-renamed",
+			Name:        "July Future Renamed Brokerage",
+			Owners:      []string{"Alice"},
+			Institution: "Vanguard",
+			Kind:        "brokerage",
+			AsOf:        "2026-07-01",
+			Balance:     KnownBalance(USDFromCents(12_500_000)),
+		},
+		Revision: savedJune.Revision,
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount(July): %v", err)
+	}
+
+	pktJune, err := h.BuildSpousePacket(ctx, SpousePacketRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(June): %v", err)
+	}
+	rawJune := assertSpousePacketRoundTrip(t, "historical-june", pktJune)
+	if strings.Contains(string(rawJune), "July Future Renamed Brokerage") {
+		t.Fatalf("June 15 historical packet leaked future July 1 account rename")
+	}
+	foundJune := false
+	for _, it := range pktJune.BalanceSheet.Items {
+		if it.Source == "invest" && it.ID == "acct-renamed" {
+			foundJune = true
+			if it.Label != "June Original Brokerage" {
+				t.Fatalf("June 15 account label = %q, want %q", it.Label, "June Original Brokerage")
+			}
+			v, ok := it.Value.Value()
+			if !ok || v.Cents() != 10_000_000 {
+				t.Fatalf("June 15 account balance = (%s, %t), want ($100,000.00, true)", v, ok)
+			}
+		}
+	}
+	if !foundJune {
+		t.Fatalf("expected acct-renamed in June 15 balance sheet items")
+	}
+
+	pktJuly, err := h.BuildSpousePacket(ctx, SpousePacketRequest{AsOf: "2026-07-15"})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(July): %v", err)
+	}
+	foundJuly := false
+	for _, it := range pktJuly.BalanceSheet.Items {
+		if it.Source == "invest" && it.ID == "acct-renamed" {
+			foundJuly = true
+			if it.Label != "July Future Renamed Brokerage" {
+				t.Fatalf("July 15 account label = %q, want %q", it.Label, "July Future Renamed Brokerage")
+			}
+		}
+	}
+	if !foundJuly {
+		t.Fatalf("expected acct-renamed in July 15 balance sheet items")
 	}
 }
 
@@ -695,10 +834,7 @@ func TestSpousePacket_WorkedCase3_SpouseRedactionZeroLeakage(t *testing.T) {
 		t.Fatalf("BuildSpousePacket(redaction): %v", err)
 	}
 
-	raw, err := json.Marshal(pkt)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
+	raw := assertSpousePacketRoundTrip(t, "Case 3 spouse", pkt)
 	payload := string(raw)
 
 	forbidden := []string{
@@ -729,7 +865,10 @@ func TestSpousePacket_WorkedCase3_SpouseRedactionZeroLeakage(t *testing.T) {
 		t.Fatalf("PolicyOmittedDomains = %v, want bank-register and document-uri", pkt.ScopeMeta.PolicyOmittedDomains)
 	}
 
-	// Negative control without opening cash: raw bank-register destination ID must still never leak.
+	// Negative control without opening cash AND with a configured HouseholdMandate
+	// (including non-zero umbrella ratio so both cash_reserve and umbrella_coverage
+	// evaluate against the unvalued deposit register): raw bank-register destination ID
+	// must NEVER leak in balance sheet, bridge, or mandate rule messages/diagnostics.
 	hNoOpening, err := WithStore(memory.New())
 	if err != nil {
 		t.Fatalf("WithStore(no-opening): %v", err)
@@ -743,26 +882,67 @@ func TestSpousePacket_WorkedCase3_SpouseRedactionZeroLeakage(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveManualPosting(no-opening): %v", err)
 	}
+	if _, err := hNoOpening.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: HouseholdMandate{
+			CashReserveFloor:    USDFromCents(1_000_000),
+			CashReserveTarget:   USDFromCents(2_000_000),
+			MonthlyInvestTarget: USDFromCents(500_000),
+			AllocationTargets: []MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 10000,
+			AlertMaterialityUSD:         USDFromCents(50_000),
+			TaxPriorityOrder:            []string{"401k_match"},
+			FamilyPriorities:            []string{"Protect liquidity"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate(no-opening): %v", err)
+	}
+
 	pktNoOpening, err := hNoOpening.BuildSpousePacket(ctx, SpousePacketRequest{AsOf: "2026-06-15"})
 	if err != nil {
 		t.Fatalf("BuildSpousePacket(no-opening): %v", err)
 	}
-	rawNoOpening, err := json.Marshal(pktNoOpening)
-	if err != nil {
-		t.Fatalf("json.Marshal(no-opening): %v", err)
+	if !pktNoOpening.Mandate.Configured {
+		t.Fatalf("expected configured mandate in no-opening negative control")
 	}
+	var sawCashRule, sawUmbrellaRule bool
+	for _, rule := range pktNoOpening.Mandate.Rules {
+		if rule.RuleID == MandateRuleCashReserve {
+			sawCashRule = true
+			if rule.Status != MandateStatusIncomplete {
+				t.Fatalf("cash_reserve status = %q, want incomplete", rule.Status)
+			}
+			if !strings.Contains(rule.Message, "deposit cash valuation unavailable") {
+				t.Fatalf("cash_reserve message = %q, want scope-safe missing-cash reason", rule.Message)
+			}
+		}
+		if rule.RuleID == MandateRuleUmbrellaCoverage {
+			sawUmbrellaRule = true
+			if rule.Status != MandateStatusIncomplete {
+				t.Fatalf("umbrella_coverage status = %q, want incomplete", rule.Status)
+			}
+		}
+	}
+	if !sawCashRule || !sawUmbrellaRule {
+		t.Fatalf("expected cash_reserve (%t) and umbrella_coverage (%t) rules", sawCashRule, sawUmbrellaRule)
+	}
+	rawNoOpening := assertSpousePacketRoundTrip(t, "no-opening-mandate-spouse", pktNoOpening)
 	for _, needle := range []string{"canary-acct-8842", "canary-fitid-999", "CANARY_CARD_SWIPE_PHARMACY"} {
 		if strings.Contains(string(rawNoOpening), needle) {
-			t.Errorf("SpousePacket(no-opening) leaked raw bank-register canary %q", needle)
+			t.Errorf("SpousePacket(no-opening+mandate) leaked raw bank-register canary %q in %s", needle, string(rawNoOpening))
 		}
 	}
 }
 
-func TestSpousePacket_AllSixScopesAndZeroExistenceOracle(t *testing.T) {
-	h := seedSpouseWorkedCase2Household(t)
+func seedFullSixScopeMatrixHousehold(t *testing.T, mortgagePrincipalCents int64, openingEscrow *USD, includeExtraTaxDoc bool) *Household {
+	t.Helper()
+	h := seedSpouseWorkedCase2HouseholdWithMortgage(t, mortgagePrincipalCents, openingEscrow)
 	ctx := context.Background()
 
-	// Seed entity, non-insurable OtherAsset, expiring estate trust doc, and expiring 1040 tax doc.
 	if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
 		EffectiveAt: "2025-01-01",
 		Payload:     HouseholdEntity{ID: "alice", Kind: HouseholdEntityPerson, DisplayName: "Alice Example"},
@@ -798,96 +978,440 @@ func TestSpousePacket_AllSixScopesAndZeroExistenceOracle(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveDocumentRef(trust): %v", err)
 	}
-
-	// Capture estate_attorney baseline BEFORE adding a 1040 tax return expiring inside 30 days.
-	eaBefore, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
-		AsOf:                   "2026-06-15",
-		ViewScope:              ViewScopeEstateAttorney,
-		RealEstateMarketValues: map[string]USD{"home": USDFromCents(45_000_000)},
-	})
-	if err != nil {
-		t.Fatalf("BuildSpousePacket(estate_attorney before): %v", err)
-	}
-	rawEABefore, err := json.Marshal(eaBefore)
-	if err != nil {
-		t.Fatalf("json.Marshal(eaBefore): %v", err)
-	}
-
-	// Add an expiring 1040 tax document (forbidden under estate_attorney) + persisted closes.
-	if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+	if _, err := h.SaveInsurancePolicy(ctx, SaveInsurancePolicyRequest{
 		EffectiveAt: "2025-01-01",
-		Payload: DocumentRef{
-			ID:            "doc-1040-canary",
-			Kind:          DocumentKind1040,
-			Title:         "CANARY_1040_TAX_RETURN",
-			URI:           "file:///Users/alice/vault/CANARY_1040_URI.pdf",
-			SHA256:        strings.Repeat("d", 64),
-			EffectiveDate: "2025-01-01",
-			ExpiresOn:     "2026-06-29",
-			TaxYear:       2025,
-			LinkedRefs:    []AssetRef{"entity:alice"},
+		Payload: InsurancePolicy{
+			ID:              "pol-home",
+			Kind:            InsurancePolicyTermLife,
+			Carrier:         "SafeHome Insurance",
+			PolicyNumber:    "CANARY_POL_NUM_99",
+			InsuredEntityID: "alice",
+			OwnerEntityID:   "alice",
+			LinkedAssetRef:  "property:home",
+			CoverageAmount:  USDFromCents(50_000_000),
+			Deductible:      USDFromCents(250_000),
+			AnnualPremium:   USDFromCents(240_000),
+			RenewalDate:     "2026-07-02",
+			TermEndDate:     "2035-07-02",
+			Beneficiaries:   &PolicyBeneficiaries{Primary: []PolicyBeneficiaryShare{{EntityID: "alice", Bps: 10000}}},
 		},
 	}); err != nil {
-		t.Fatalf("SaveDocumentRef(1040): %v", err)
+		t.Fatalf("SaveInsurancePolicy: %v", err)
 	}
-
-	eaAfter, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
-		AsOf:                   "2026-06-15",
-		ViewScope:              ViewScopeEstateAttorney,
-		RealEstateMarketValues: map[string]USD{"home": USDFromCents(45_000_000)},
-	})
+	if _, err := h.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: HouseholdMandate{
+			CashReserveFloor:    USDFromCents(1_000_000),
+			CashReserveTarget:   USDFromCents(2_000_000),
+			MonthlyInvestTarget: USDFromCents(500_000),
+			AllocationTargets: []MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 0,
+			AlertMaterialityUSD:         USDFromCents(50_000),
+			TaxPriorityOrder:            []string{"401k_match", "hsa"},
+			FamilyPriorities:            []string{"Keep estate documents current"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+	state, err := h.StateSummary(ctx)
 	if err != nil {
-		t.Fatalf("BuildSpousePacket(estate_attorney after): %v", err)
+		t.Fatalf("StateSummary: %v", err)
 	}
-	rawEAAfter, err := json.Marshal(eaAfter)
-	if err != nil {
-		t.Fatalf("json.Marshal(eaAfter): %v", err)
-	}
-	if string(rawEABefore) != string(rawEAAfter) {
-		t.Fatalf("estate_attorney zero-existence-oracle violated after adding forbidden 1040 doc")
-	}
-	if strings.Contains(string(rawEAAfter), "CANARY_1040_TAX_RETURN") || strings.Contains(string(rawEAAfter), "CANARY_TRUST_URI") {
-		t.Fatalf("estate_attorney leaked forbidden 1040 doc or local URI")
-	}
-	if !strings.Contains(string(rawEAAfter), "Alice Trust Restatement") {
-		t.Fatalf("estate_attorney should retain allowed expiring trust document")
-	}
-
-	// Insurance broker scope must omit investment accounts, lender loans, non-insurable other assets,
-	// and never fabricate $0.00 NetWorth or Complete=true.
-	ibPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
-		AsOf:                   "2026-06-15",
-		ViewScope:              ViewScopeInsuranceBroker,
-		RealEstateMarketValues: map[string]USD{"home": USDFromCents(45_000_000)},
-	})
-	if err != nil {
-		t.Fatalf("BuildSpousePacket(insurance_broker): %v", err)
-	}
-	if ibPkt.Completeness.Complete || ibPkt.BalanceSheet.Complete {
-		t.Fatalf("insurance_broker must not mark redacted aggregate balance sheet complete=true")
-	}
-	if _, known := ibPkt.BalanceSheet.NetWorth.Value(); known {
-		t.Fatalf("insurance_broker NetWorth must be Unavailable, got %v", ibPkt.BalanceSheet.NetWorth)
-	}
-	if _, known := ibPkt.BalanceSheet.Investments.Total.Value(); known {
-		t.Fatalf("insurance_broker omitted Investments sleeve must be Unavailable, not $0.00")
-	}
-	if _, known := ibPkt.BalanceSheet.Debt.Total.Value(); known {
-		t.Fatalf("insurance_broker omitted Debt sleeve must be Unavailable, not $0.00")
-	}
-	if !ibPkt.NetWorthBridge.ReconciledToCent {
-		t.Fatalf("insurance_broker bridge must preserve ReconciledToCent=true")
-	}
-	rawIB, err := json.Marshal(ibPkt)
-	if err != nil {
-		t.Fatalf("json.Marshal(ibPkt): %v", err)
-	}
-	for _, needle := range []string{"acct-brokerage", "Joint Taxable Brokerage", "home-mortgage", "CANARY_PRIVATE_EQUITY_STAKE", "CANARY_1040_TAX_RETURN", "CANARY_CUSTODY_VAULT"} {
-		if strings.Contains(string(rawIB), needle) {
-			t.Errorf("insurance_broker SpousePacket leaked forbidden sentinel %q", needle)
+	for _, dr := range []DecisionRecord{
+		{
+			ID:             "dec-estate",
+			Title:          "Update trust funding schedule",
+			Status:         DecisionStatusProposed,
+			Category:       DecisionCategoryEstate,
+			SnapshotDigest: state.Digest,
+			Summary:        "Retitle brokerage into revocable trust.",
+			Rationale:      "CANARY_DECISION_RATIONALE_ESTATE",
+			Alternatives:   []DecisionAlternative{},
+			ApprovedBy:     []string{},
+		},
+		{
+			ID:             "dec-tax",
+			Title:          "Review Q2 estimated tax payment",
+			Status:         DecisionStatusProposed,
+			Category:       DecisionCategoryTax,
+			SnapshotDigest: state.Digest,
+			Summary:        "Verify safe-harbor withholding.",
+			Rationale:      "CANARY_DECISION_RATIONALE_TAX",
+			Alternatives:   []DecisionAlternative{},
+			ApprovedBy:     []string{},
+		},
+		{
+			ID:             "dec-ins",
+			Title:          "Increase homeowners coverage",
+			Status:         DecisionStatusProposed,
+			Category:       DecisionCategoryInsurance,
+			SnapshotDigest: state.Digest,
+			Summary:        "Adjust replacement cost endorsement.",
+			Rationale:      "CANARY_DECISION_RATIONALE_INS",
+			Alternatives:   []DecisionAlternative{},
+			ApprovedBy:     []string{},
+		},
+	} {
+		if _, err := h.SaveDecisionRecord(ctx, SaveDecisionRecordRequest{
+			EffectiveAt: "2026-06-01",
+			Payload:     dr,
+		}); err != nil {
+			t.Fatalf("SaveDecisionRecord(%s): %v", dr.ID, err)
 		}
 	}
-	if !strings.Contains(string(rawIB), "Primary Residence") || !strings.Contains(string(rawIB), "Family Sedan") {
-		t.Errorf("insurance_broker SpousePacket should retain insurable property and vehicle")
+
+	if includeExtraTaxDoc {
+		if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+			EffectiveAt: "2025-01-01",
+			Payload: DocumentRef{
+				ID:            "doc-1040-canary",
+				Kind:          DocumentKind1040,
+				Title:         "CANARY_1040_TAX_RETURN",
+				URI:           "file:///Users/alice/vault/CANARY_1040_URI.pdf",
+				SHA256:        strings.Repeat("d", 64),
+				EffectiveDate: "2025-01-01",
+				ExpiresOn:     "2026-06-29",
+				TaxYear:       2025,
+				LinkedRefs:    []AssetRef{"entity:alice"},
+			},
+		}); err != nil {
+			t.Fatalf("SaveDocumentRef(1040): %v", err)
+		}
+	}
+
+	return h
+}
+
+func TestSpousePacket_AllSixScopesAndZeroExistenceOracle(t *testing.T) {
+	ctx := context.Background()
+	marketVals := map[string]USD{"home": USDFromCents(45_000_000)}
+
+	// 1. Exercise ALL SIX canonical scopes in the public round-trip and projection matrix.
+	hMatrix := seedFullSixScopeMatrixHousehold(t, 20_000_000, nil, true)
+	for _, scope := range AllViewScopes() {
+		t.Run("scope="+string(scope), func(t *testing.T) {
+			pkt, err := hMatrix.BuildSpousePacket(ctx, SpousePacketRequest{
+				AsOf:                   "2026-06-15",
+				ViewScope:              scope,
+				RealEstateMarketValues: marketVals,
+			})
+			if err != nil {
+				t.Fatalf("BuildSpousePacket(%s): %v", scope, err)
+			}
+			if pkt.ScopeMeta.ViewScope != scope {
+				t.Fatalf("ScopeMeta.ViewScope = %q, want %q", pkt.ScopeMeta.ViewScope, scope)
+			}
+			if err := pkt.ScopeMeta.Validate(); err != nil {
+				t.Fatalf("ScopeMeta.Validate(%s): %v", scope, err)
+			}
+			raw := assertSpousePacketRoundTrip(t, string(scope), pkt)
+			payload := string(raw)
+
+			// Local URIs and private notes/policy numbers never appear in SpousePacket.
+			for _, alwaysForbidden := range []string{"CANARY_TRUST_URI", "CANARY_1040_URI", "CANARY_POL_NUM_99", "CANARY_CUSTODY_VAULT"} {
+				if strings.Contains(payload, alwaysForbidden) {
+					t.Errorf("scope %s leaked %q", scope, alwaysForbidden)
+				}
+			}
+
+			switch scope {
+			case ViewScopeFull, ViewScopeSpouse:
+				if !pkt.Completeness.Complete || !pkt.BalanceSheet.Complete {
+					t.Fatalf("scope %s expected complete balance sheet", scope)
+				}
+				if !pkt.NetWorthBridge.Available || pkt.NetWorthBridge.Result == nil || !pkt.NetWorthBridge.Result.ReconciledToCent {
+					t.Fatalf("scope %s expected available reconciled bridge", scope)
+				}
+				if !pkt.Mandate.Configured || len(pkt.Mandate.Rules) != MandateRuleCount {
+					t.Fatalf("scope %s expected configured 5-rule mandate", scope)
+				}
+			case ViewScopeExecutor:
+				if !pkt.BalanceSheet.Complete {
+					t.Fatalf("executor expected complete balance sheet")
+				}
+				if !pkt.NetWorthBridge.Available || pkt.NetWorthBridge.Result == nil || pkt.NetWorthBridge.Result.FromCloseMonth != "" {
+					t.Fatalf("executor expected date-mode reconciled bridge")
+				}
+				if !pkt.Mandate.PolicyOmitted || pkt.Mandate.Status != SpouseMandateStatusPolicyOmitted {
+					t.Fatalf("executor expected policy-omitted mandate, got %+v", pkt.Mandate)
+				}
+				if strings.Contains(payload, "dec-tax") {
+					t.Fatalf("executor must not surface tax decision record")
+				}
+			case ViewScopeCPA:
+				if !pkt.BalanceSheet.Complete {
+					t.Fatalf("cpa expected complete balance sheet")
+				}
+				if !pkt.NetWorthBridge.Available || pkt.NetWorthBridge.Result == nil || !pkt.NetWorthBridge.Result.ReconciledToCent {
+					t.Fatalf("cpa expected available reconciled bridge")
+				}
+				if !pkt.Mandate.PolicyOmitted || pkt.Mandate.Status != SpouseMandateStatusPolicyOmitted {
+					t.Fatalf("cpa expected policy-omitted mandate")
+				}
+				if strings.Contains(payload, "CANARY_DECISION_RATIONALE") || strings.Contains(payload, "dec-estate") || strings.Contains(payload, "dec-ins") {
+					t.Fatalf("cpa leaked decision rationale or non-tax decision")
+				}
+			case ViewScopeEstateAttorney:
+				if pkt.Completeness.Complete || pkt.BalanceSheet.Complete {
+					t.Fatalf("estate_attorney must not mark aggregate balance sheet complete=true")
+				}
+				if !pkt.BalanceSheet.Cash.PolicyOmitted || !pkt.BalanceSheet.Debt.PolicyOmitted {
+					t.Fatalf("estate_attorney must mark Cash and Debt sleeves policyOmitted=true")
+				}
+				if _, ok := pkt.BalanceSheet.NetWorth.Value(); ok {
+					t.Fatalf("estate_attorney NetWorth must be Unavailable")
+				}
+				if _, ok := pkt.BalanceSheet.KnownLiabilities.Value(); ok {
+					t.Fatalf("estate_attorney KnownLiabilities must be Unavailable")
+				}
+				if pkt.NetWorthBridge.Available || !pkt.NetWorthBridge.PolicyOmitted || pkt.NetWorthBridge.Result != nil {
+					t.Fatalf("estate_attorney bridge must be policy-omitted with nil Result, got %+v", pkt.NetWorthBridge)
+				}
+				if !pkt.Mandate.PolicyOmitted {
+					t.Fatalf("estate_attorney mandate must be policy-omitted")
+				}
+				// Verify mortgage identity & secured property ONLY (zero principal/native amount).
+				var foundLoan bool
+				for _, it := range pkt.BalanceSheet.Items {
+					if it.Source == "lender-loan" && it.ID == "home-mortgage" {
+						foundLoan = true
+						if it.SecuredPropertyID != "home" {
+							t.Fatalf("estate_attorney home-mortgage SecuredPropertyID = %q, want home", it.SecuredPropertyID)
+						}
+						if it.Native != nil {
+							t.Fatalf("estate_attorney home-mortgage Native must be nil, got %+v", it.Native)
+						}
+						if _, ok := it.Value.Value(); ok {
+							t.Fatalf("estate_attorney home-mortgage Value must be Unavailable, got %v", it.Value)
+						}
+						if it.MissingReason != spousePolicyOmittedReason {
+							t.Fatalf("estate_attorney home-mortgage MissingReason = %q, want %q", it.MissingReason, spousePolicyOmittedReason)
+						}
+					}
+				}
+				if !foundLoan {
+					t.Fatalf("estate_attorney expected home-mortgage identity row")
+				}
+				for _, needle := range []string{"200000.00", "CANARY_1040_TAX_RETURN", "CANARY_DECISION_RATIONALE", "dec-tax", "dec-ins"} {
+					if strings.Contains(payload, needle) {
+						t.Errorf("estate_attorney leaked forbidden token %q", needle)
+					}
+				}
+				if !strings.Contains(payload, "Alice Trust Restatement") {
+					t.Errorf("estate_attorney should retain allowed expiring trust document")
+				}
+			case ViewScopeInsuranceBroker:
+				if pkt.Completeness.Complete || pkt.BalanceSheet.Complete {
+					t.Fatalf("insurance_broker must not mark aggregate balance sheet complete=true")
+				}
+				if !pkt.BalanceSheet.Cash.PolicyOmitted || !pkt.BalanceSheet.Investments.PolicyOmitted || !pkt.BalanceSheet.Debt.PolicyOmitted {
+					t.Fatalf("insurance_broker must mark Cash, Investments, Debt sleeves policyOmitted=true")
+				}
+				if _, ok := pkt.BalanceSheet.NetWorth.Value(); ok {
+					t.Fatalf("insurance_broker NetWorth must be Unavailable")
+				}
+				if _, ok := pkt.BalanceSheet.KnownAssets.Value(); ok {
+					t.Fatalf("insurance_broker KnownAssets must be Unavailable")
+				}
+				if _, ok := pkt.BalanceSheet.KnownLiabilities.Value(); ok {
+					t.Fatalf("insurance_broker KnownLiabilities must be Unavailable")
+				}
+				if pkt.NetWorthBridge.Available || !pkt.NetWorthBridge.PolicyOmitted || pkt.NetWorthBridge.Result != nil {
+					t.Fatalf("insurance_broker bridge must be policy-omitted with nil Result, got %+v", pkt.NetWorthBridge)
+				}
+				if !pkt.Mandate.PolicyOmitted {
+					t.Fatalf("insurance_broker mandate must be policy-omitted")
+				}
+				for _, needle := range []string{
+					"acct-brokerage",
+					"Joint Taxable Brokerage",
+					"home-mortgage",
+					"200000.00",
+					"CANARY_PRIVATE_EQUITY_STAKE",
+					"CANARY_1040_TAX_RETURN",
+					"CANARY_DECISION_RATIONALE",
+					"dec-estate",
+					"dec-tax",
+				} {
+					if strings.Contains(payload, needle) {
+						t.Errorf("insurance_broker leaked forbidden sentinel %q", needle)
+					}
+				}
+				if !strings.Contains(payload, "Primary Residence") || !strings.Contains(payload, "Family Sedan") {
+					t.Errorf("insurance_broker should retain insurable property and vehicle")
+				}
+			}
+		})
+	}
+
+	// 2. Estate-attorney mortgage principal & escrow invariance:
+	// Changing mortgage principal from $200,000.00 to $750,000.00 AND adding
+	// opening escrow + a loan payment bank posting MUST produce byte-identical
+	// estate_attorney JSON so restricted principal cannot be recovered from any row,
+	// total, or bridge.
+	hEstateA := seedFullSixScopeMatrixHousehold(t, 20_000_000, nil, false)
+	escrowAmt := USDFromCents(450_000)
+	hEstateB := seedFullSixScopeMatrixHousehold(t, 75_000_000, &escrowAmt, false)
+	postedLoanPay, err := hEstateB.SaveManualPosting(ctx, ManualPostingRequest{
+		ID:          "loan-pay-fitid-1",
+		Destination: "checking-canary",
+		Date:        "2026-06-05",
+		Payee:       "Mortgage Servicer",
+		Amount:      USDFromCents(-275_000),
+	})
+	if err != nil {
+		t.Fatalf("SaveManualPosting(loan payment): %v", err)
+	}
+	escrowPay := USDFromCents(25_000)
+	if _, err := hEstateB.RecordLoanPayment(ctx, RecordLoanPaymentRequest{
+		LoanID:      "home-mortgage",
+		Destination: "checking-canary",
+		FITID:       postedLoanPay.FITID,
+		Revision:    postedLoanPay.Revision,
+		Principal:   USDFromCents(150_000),
+		Interest:    USDFromCents(100_000),
+		Escrow:      &escrowPay,
+	}); err != nil {
+		t.Fatalf("RecordLoanPayment: %v", err)
+	}
+	eaA, err := hEstateA.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:                   "2026-06-15",
+		ViewScope:              ViewScopeEstateAttorney,
+		RealEstateMarketValues: marketVals,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(estate A): %v", err)
+	}
+	eaB, err := hEstateB.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:                   "2026-06-15",
+		ViewScope:              ViewScopeEstateAttorney,
+		RealEstateMarketValues: marketVals,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(estate B): %v", err)
+	}
+	rawEstateA := assertSpousePacketRoundTrip(t, "estate-principal-A", eaA)
+	rawEstateB := assertSpousePacketRoundTrip(t, "estate-principal-B", eaB)
+	if string(rawEstateA) != string(rawEstateB) {
+		t.Fatalf("estate_attorney packet changed when mortgage principal/escrow/payment changed:\nA=%s\nB=%s", string(rawEstateA), string(rawEstateB))
+	}
+
+	// 3. Estate-attorney zero-existence-oracle when adding a forbidden 1040 tax doc.
+	hEstateWith1040 := seedFullSixScopeMatrixHousehold(t, 20_000_000, nil, true)
+	eaWith1040, err := hEstateWith1040.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:                   "2026-06-15",
+		ViewScope:              ViewScopeEstateAttorney,
+		RealEstateMarketValues: marketVals,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(estate with 1040): %v", err)
+	}
+	rawEstateWith1040 := assertSpousePacketRoundTrip(t, "estate-with-1040", eaWith1040)
+	if string(rawEstateA) != string(rawEstateWith1040) {
+		t.Fatalf("estate_attorney zero-existence-oracle violated after adding forbidden 1040 doc")
+	}
+
+	// 4. Insurance-broker zero-existence-oracle equality:
+	// An empty household and a household containing ONLY broker-excluded records
+	// (investment account, mortgage, cash, bank posting, private business, mandate,
+	// 1040 doc, estate decision) MUST produce byte-identical serialized JSON
+	// packets (both emitting no-observed-accounts).
+	hEmpty, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore(empty): %v", err)
+	}
+	hExcludedOnly, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore(excluded-only): %v", err)
+	}
+	if _, err := hExcludedOnly.SetOpeningCash(ctx, "2026-05-01", USDFromCents(5_000_000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := hExcludedOnly.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:          "acct-secret-brokerage",
+			Name:        "Secret Brokerage",
+			Owners:      []string{"Alice"},
+			Institution: "Vanguard",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     KnownBalance(USDFromCents(50_000_000)),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+	if _, err := hExcludedOnly.SaveLenderLoan(ctx, LenderLoan{
+		ID:        "secret-loan",
+		Date:      "2025-01-01",
+		Principal: USDFromCents(10_000_000),
+	}); err != nil {
+		t.Fatalf("SaveLenderLoan: %v", err)
+	}
+	privVal := USDFromCents(7_500_000)
+	if _, err := hExcludedOnly.SaveOtherAsset(ctx, SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: OtherAsset{
+			ID:           "secret-llc",
+			Kind:         OtherAssetPrivateBusiness,
+			Name:         "Secret LLC Equity",
+			ValuationUSD: &privVal,
+			ValuedAsOf:   "2026-05-01",
+		},
+	}); err != nil {
+		t.Fatalf("SaveOtherAsset: %v", err)
+	}
+
+	ibEmpty, err := hEmpty.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:      "2026-06-15",
+		ViewScope: ViewScopeInsuranceBroker,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(ibEmpty): %v", err)
+	}
+	ibExcluded, err := hExcludedOnly.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:      "2026-06-15",
+		ViewScope: ViewScopeInsuranceBroker,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(ibExcluded): %v", err)
+	}
+	rawIBEmpty := assertSpousePacketRoundTrip(t, "ib-empty", ibEmpty)
+	rawIBExcluded := assertSpousePacketRoundTrip(t, "ib-excluded-only", ibExcluded)
+	if !slices.Contains(ibEmpty.Completeness.MissingInputs, "no-observed-accounts") {
+		t.Fatalf("ibEmpty MissingInputs = %v, want no-observed-accounts", ibEmpty.Completeness.MissingInputs)
+	}
+	if string(rawIBEmpty) != string(rawIBExcluded) {
+		t.Fatalf("insurance_broker zero-existence-oracle violated between empty and excluded-only households:\nempty   =%s\nexcluded=%s", string(rawIBEmpty), string(rawIBExcluded))
+	}
+
+	// 5. Insurance-broker unvalued insurable vehicle emits canonical "other:boat-1" missing ref.
+	hUnvaluedBoat, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore(boat): %v", err)
+	}
+	if _, err := hUnvaluedBoat.SaveOtherAsset(ctx, SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: OtherAsset{
+			ID:   "boat-1",
+			Kind: OtherAssetBoat,
+			Name: "Family Sailboat",
+		},
+	}); err != nil {
+		t.Fatalf("SaveOtherAsset(boat): %v", err)
+	}
+	ibBoat, err := hUnvaluedBoat.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:      "2026-06-15",
+		ViewScope: ViewScopeInsuranceBroker,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(ibBoat): %v", err)
+	}
+	assertSpousePacketRoundTrip(t, "ib-unvalued-boat", ibBoat)
+	if !slices.Contains(ibBoat.Completeness.MissingInputs, "other:boat-1") {
+		t.Fatalf("ibBoat MissingInputs = %v, want other:boat-1", ibBoat.Completeness.MissingInputs)
 	}
 }

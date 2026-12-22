@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
 	"html/template"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/planning"
@@ -16,36 +18,56 @@ var spousePacketDocument string
 
 var spousePacketTemplate = template.Must(template.New("spouse-packet").Parse(spousePacketDocument))
 
+// spousePrintMaxHoldingRows caps the inline Key Holdings & Liabilities summary
+// table so a populated household (e.g., 100 holdings) stays on a single printed
+// executive briefing page alongside the Net Worth Bridge, Mandate Compliance,
+// Priority Decisions, and 30-Day Deadlines sections.
+const spousePrintMaxHoldingRows = 6
+
+// spousePrintMaxFamilyPriorities caps inline family priority pills in print so
+// large priority lists stay compact on a single page.
+const spousePrintMaxFamilyPriorities = 4
+
 type spouseSleeveHTMLCard struct {
-	Key          string
-	Label        string
-	Total        reviewDigestBalance
-	KnownTotal   string
-	AccountCount int
-	MissingCount int
+	Key           string
+	Label         string
+	PolicyOmitted bool
+	Total         reviewDigestBalance
+	KnownTotal    string
+	AccountCount  int
+	MissingCount  int
 }
 
 type spouseBalanceItemHTMLRow struct {
-	Source        string
-	ID            string
-	Label         string
-	SleeveLabel   string
-	Date          string
-	Value         reviewDigestBalance
-	MissingReason string
+	Source            string
+	ID                string
+	Label             string
+	SleeveLabel       string
+	Date              string
+	SecuredPropertyID string
+	Value             reviewDigestBalance
+	MissingReason     string
 }
 
 type spouseBalanceSheetHTML struct {
-	Currency         string
-	NetWorth         reviewDigestBalance
-	KnownNetWorth    string
-	KnownAssets      string
-	KnownLiabilities string
-	Sleeves          []spouseSleeveHTMLCard
-	Items            []spouseBalanceItemHTMLRow
+	Currency          string
+	HasPolicyOmitted  bool
+	NetWorth          reviewDigestBalance
+	KnownNetWorth     reviewDigestBalance
+	KnownAssets       reviewDigestBalance
+	KnownLiabilities  reviewDigestBalance
+	Sleeves           []spouseSleeveHTMLCard
+	SummaryItems      []spouseBalanceItemHTMLRow
+	OverflowItems     []spouseBalanceItemHTMLRow
+	TotalItemCount    int
+	SummaryItemCount  int
+	OverflowItemCount int
 }
 
 type spouseBridgeHTML struct {
+	Available            bool
+	PolicyOmitted        bool
+	UnavailableReason    string
 	FromDate             string
 	ToDate               string
 	FromCloseMonth       string
@@ -78,14 +100,21 @@ type spouseMandateRuleHTMLRow struct {
 	Message             string
 }
 
+type spouseMandatePriorityPill struct {
+	Text          string
+	PrintOverflow bool
+}
+
 type spouseMandateHTML struct {
-	Configured       bool
-	Status           string
-	StatusLabel      string
-	StatusBadgeClass string
-	SummaryLine      string
-	FamilyPriorities []string
-	Rules            []spouseMandateRuleHTMLRow
+	Configured              bool
+	PolicyOmitted           bool
+	Status                  string
+	StatusLabel             string
+	StatusBadgeClass        string
+	SummaryLine             string
+	FamilyPriorities        []spouseMandatePriorityPill
+	PrintOmittedPriorityCnt int
+	Rules                   []spouseMandateRuleHTMLRow
 }
 
 type spouseDecisionHTMLCard struct {
@@ -135,6 +164,7 @@ type spousePacketHTMLDoc struct {
 	PolicyOmittedDomains        []string
 	AuthorizationBoundaryNotice string
 	Complete                    bool
+	HasPolicyOmitted            bool
 	MissingInputs               []string
 	BalanceSheet                spouseBalanceSheetHTML
 	Bridge                      spouseBridgeHTML
@@ -156,6 +186,7 @@ func RenderSpousePacketHTML(w io.Writer, packet planning.SpousePacket) error {
 }
 
 func buildSpousePacketHTMLDoc(packet planning.SpousePacket) spousePacketHTMLDoc {
+	bsHTML := mapSpouseBalanceSheetHTML(packet.BalanceSheet)
 	return spousePacketHTMLDoc{
 		AsOf:                        packet.AsOf,
 		Scenario:                    packet.Scenario,
@@ -163,8 +194,9 @@ func buildSpousePacketHTMLDoc(packet planning.SpousePacket) spousePacketHTMLDoc 
 		PolicyOmittedDomains:        packet.ScopeMeta.PolicyOmittedDomains,
 		AuthorizationBoundaryNotice: packet.ScopeMeta.AuthorizationBoundaryNotice,
 		Complete:                    packet.Completeness.Complete,
+		HasPolicyOmitted:            bsHTML.HasPolicyOmitted || packet.NetWorthBridge.PolicyOmitted,
 		MissingInputs:               packet.Completeness.MissingInputs,
-		BalanceSheet:                mapSpouseBalanceSheetHTML(packet.BalanceSheet),
+		BalanceSheet:                bsHTML,
 		Bridge:                      mapSpouseBridgeHTML(packet.NetWorthBridge),
 		Mandate:                     mapSpouseMandateHTML(packet.Mandate),
 		PriorityDecisions:           mapSpouseDecisionsHTML(packet.PriorityDecisions),
@@ -180,37 +212,129 @@ func mapSpouseBalanceSheetHTML(bs planning.SpouseBalanceSheet) spouseBalanceShee
 		mapSpouseSleeveCard(planning.BalanceSheetSleeveRealEstate, "Real Estate", bs.RealEstate),
 		mapSpouseSleeveCard(planning.BalanceSheetSleeveOtherAssets, "Other Assets", bs.OtherAssets),
 	}
-	items := make([]spouseBalanceItemHTMLRow, 0, len(bs.Items))
-	for _, it := range bs.Items {
-		items = append(items, spouseBalanceItemHTMLRow{
-			Source:        it.Source,
-			ID:            it.ID,
-			Label:         it.Label,
-			SleeveLabel:   spouseSleeveDisplayLabel(it.Sleeve),
-			Date:          it.Date,
-			Value:         formatReviewBalance(it.Value, it.MissingReason),
-			MissingReason: it.MissingReason,
-		})
-	}
+	hasPolicyOmitted := bs.Cash.PolicyOmitted ||
+		bs.Investments.PolicyOmitted ||
+		bs.Debt.PolicyOmitted ||
+		bs.RealEstate.PolicyOmitted ||
+		bs.OtherAssets.PolicyOmitted
+
+	summaryItems, overflowItems := partitionSpouseBalanceSheetItems(bs.Items, spousePrintMaxHoldingRows)
 	return spouseBalanceSheetHTML{
-		Currency:         bs.Currency,
-		NetWorth:         formatReviewBalance(bs.NetWorth, ""),
-		KnownNetWorth:    formatReviewUSD(bs.KnownNetWorth),
-		KnownAssets:      formatReviewUSD(bs.KnownAssets),
-		KnownLiabilities: formatReviewUSD(bs.KnownLiabilities),
-		Sleeves:          sleeves,
-		Items:            items,
+		Currency:          bs.Currency,
+		HasPolicyOmitted:  hasPolicyOmitted,
+		NetWorth:          formatReviewBalance(bs.NetWorth, ""),
+		KnownNetWorth:     formatReviewBalance(bs.KnownNetWorth, ""),
+		KnownAssets:       formatReviewBalance(bs.KnownAssets, ""),
+		KnownLiabilities:  formatReviewBalance(bs.KnownLiabilities, ""),
+		Sleeves:           sleeves,
+		SummaryItems:      summaryItems,
+		OverflowItems:     overflowItems,
+		TotalItemCount:    len(bs.Items),
+		SummaryItemCount:  len(summaryItems),
+		OverflowItemCount: len(overflowItems),
 	}
 }
 
-func mapSpouseSleeveCard(key, label string, s planning.MonthlyCloseBalanceSheetSleeve) spouseSleeveHTMLCard {
+func partitionSpouseBalanceSheetItems(
+	items []planning.SpouseBalanceSheetItem,
+	limit int,
+) (summary []spouseBalanceItemHTMLRow, overflow []spouseBalanceItemHTMLRow) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	toRow := func(it planning.SpouseBalanceSheetItem) spouseBalanceItemHTMLRow {
+		reason := it.MissingReason
+		if reason == "policy-omitted" {
+			reason = "Balance omitted by scope policy"
+		}
+		return spouseBalanceItemHTMLRow{
+			Source:            it.Source,
+			ID:                it.ID,
+			Label:             it.Label,
+			SleeveLabel:       spouseSleeveDisplayLabel(it.Sleeve),
+			Date:              it.Date,
+			SecuredPropertyID: it.SecuredPropertyID,
+			Value:             formatReviewBalance(it.Value, reason),
+			MissingReason:     reason,
+		}
+	}
+	if len(items) <= limit {
+		summary = make([]spouseBalanceItemHTMLRow, len(items))
+		for i, it := range items {
+			summary[i] = toRow(it)
+		}
+		return summary, nil
+	}
+
+	// Deterministic representative selection:
+	// 1. Always surface unvalued items first so missing valuations remain visible.
+	// 2. Fill remaining slots by largest absolute exact-cent magnitude descending,
+	//    tie-broken by original canonical order.
+	type rankedItem struct {
+		idx      int
+		unvalued bool
+		absCents uint64
+	}
+	ranked := make([]rankedItem, len(items))
+	for i, it := range items {
+		v, known := it.Value.Value()
+		var abs uint64
+		if known {
+			c := v.Cents()
+			if c < 0 {
+				abs = uint64(-c)
+			} else {
+				abs = uint64(c)
+			}
+		}
+		ranked[i] = rankedItem{
+			idx:      i,
+			unvalued: !known,
+			absCents: abs,
+		}
+	}
+	slices.SortFunc(ranked, func(a, b rankedItem) int {
+		if a.unvalued != b.unvalued {
+			if a.unvalued {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(b.absCents, a.absCents); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.idx, b.idx)
+	})
+	selected := make([]bool, len(items))
+	for i := 0; i < limit && i < len(ranked); i++ {
+		selected[ranked[i].idx] = true
+	}
+
+	summary = make([]spouseBalanceItemHTMLRow, 0, limit)
+	overflow = make([]spouseBalanceItemHTMLRow, 0, len(items)-limit)
+	for i, it := range items {
+		if selected[i] {
+			summary = append(summary, toRow(it))
+		} else {
+			overflow = append(overflow, toRow(it))
+		}
+	}
+	return summary, overflow
+}
+
+func mapSpouseSleeveCard(key, label string, s planning.SpouseBalanceSheetSleeve) spouseSleeveHTMLCard {
+	knownStr := "Unavailable"
+	if v, ok := s.KnownTotal.Value(); ok {
+		knownStr = formatReviewUSD(v)
+	}
 	return spouseSleeveHTMLCard{
-		Key:          key,
-		Label:        label,
-		Total:        formatReviewBalance(s.Total, ""),
-		KnownTotal:   formatReviewUSD(s.KnownTotal),
-		AccountCount: s.AccountCount,
-		MissingCount: s.MissingCount,
+		Key:           key,
+		Label:         label,
+		PolicyOmitted: s.PolicyOmitted,
+		Total:         formatReviewBalance(s.Total, ""),
+		KnownTotal:    knownStr,
+		AccountCount:  s.AccountCount,
+		MissingCount:  s.MissingCount,
 	}
 }
 
@@ -231,36 +355,51 @@ func spouseSleeveDisplayLabel(sleeve string) string {
 	}
 }
 
-func mapSpouseBridgeHTML(b planning.NetWorthBridgeResult) spouseBridgeHTML {
-	var mrParts []string
-	if b.MarketReturnBreakdown.RecordedDividends.Cents() != 0 {
-		mrParts = append(mrParts, "Dividends "+formatReviewSignedUSD(b.MarketReturnBreakdown.RecordedDividends))
+func mapSpouseBridgeHTML(b planning.SpouseNetWorthBridge) spouseBridgeHTML {
+	if !b.Available || b.Result == nil {
+		reason := b.UnavailableReason
+		if reason == "" {
+			reason = "Net worth bridge is unavailable under the active scope policy."
+		}
+		return spouseBridgeHTML{
+			Available:         false,
+			PolicyOmitted:     b.PolicyOmitted,
+			UnavailableReason: reason,
+			FromDate:          b.FromDate,
+			ToDate:            b.ToDate,
+		}
 	}
-	if b.MarketReturnBreakdown.RecordedInterest.Cents() != 0 {
-		mrParts = append(mrParts, "Interest "+formatReviewSignedUSD(b.MarketReturnBreakdown.RecordedInterest))
+	res := b.Result
+	var mrParts []string
+	if res.MarketReturnBreakdown.RecordedDividends.Cents() != 0 {
+		mrParts = append(mrParts, "Dividends "+formatReviewSignedUSD(res.MarketReturnBreakdown.RecordedDividends))
+	}
+	if res.MarketReturnBreakdown.RecordedInterest.Cents() != 0 {
+		mrParts = append(mrParts, "Interest "+formatReviewSignedUSD(res.MarketReturnBreakdown.RecordedInterest))
 	}
 	if len(mrParts) > 0 {
-		mrParts = append(mrParts, "Price/Other "+formatReviewSignedUSD(b.MarketReturnBreakdown.PriceAndOtherReturn))
+		mrParts = append(mrParts, "Price/Other "+formatReviewSignedUSD(res.MarketReturnBreakdown.PriceAndOtherReturn))
 	}
 	return spouseBridgeHTML{
-		FromDate:             b.FromDate,
-		ToDate:               b.ToDate,
-		FromCloseMonth:       b.FromCloseMonth,
-		ToCloseMonth:         b.ToCloseMonth,
-		ReconciledToCent:     b.ReconciledToCent,
-		OpeningNetWorth:      formatReviewBalance(b.OpeningNetWorth, ""),
-		ClosingNetWorth:      formatReviewBalance(b.ClosingNetWorth, ""),
-		NetWorthChange:       formatSpouseSignedBalance(b.NetWorthChange),
-		KnownOpeningNetWorth: formatReviewUSD(b.KnownOpeningNetWorth),
-		KnownClosingNetWorth: formatReviewUSD(b.KnownClosingNetWorth),
-		NetCashSavings:       formatReviewSignedUSD(b.NetCashSavings),
-		MarketReturn:         formatReviewSignedUSD(b.MarketReturn),
+		Available:            true,
+		FromDate:             res.FromDate,
+		ToDate:               res.ToDate,
+		FromCloseMonth:       res.FromCloseMonth,
+		ToCloseMonth:         res.ToCloseMonth,
+		ReconciledToCent:     res.ReconciledToCent,
+		OpeningNetWorth:      formatReviewBalance(res.OpeningNetWorth, ""),
+		ClosingNetWorth:      formatReviewBalance(res.ClosingNetWorth, ""),
+		NetWorthChange:       formatSpouseSignedBalance(res.NetWorthChange),
+		KnownOpeningNetWorth: formatReviewUSD(res.KnownOpeningNetWorth),
+		KnownClosingNetWorth: formatReviewUSD(res.KnownClosingNetWorth),
+		NetCashSavings:       formatReviewSignedUSD(res.NetCashSavings),
+		MarketReturn:         formatReviewSignedUSD(res.MarketReturn),
 		MarketReturnNote:     strings.Join(mrParts, " · "),
-		DebtPrincipalPaydown: formatReviewSignedUSD(b.DebtPrincipalPaydown),
-		AssetValuationDelta:  formatReviewSignedUSD(b.AssetValuationDelta),
-		TaxesAndFees:         formatReviewUSD(b.TaxesAndFees),
-		UnexplainedResidual:  formatReviewSignedUSD(b.UnexplainedResidual),
-		MissingInputs:        b.MissingInputs,
+		DebtPrincipalPaydown: formatReviewSignedUSD(res.DebtPrincipalPaydown),
+		AssetValuationDelta:  formatReviewSignedUSD(res.AssetValuationDelta),
+		TaxesAndFees:         formatReviewUSD(res.TaxesAndFees),
+		UnexplainedResidual:  formatReviewSignedUSD(res.UnexplainedResidual),
+		MissingInputs:        res.MissingInputs,
 	}
 }
 
@@ -278,6 +417,15 @@ func formatSpouseSignedBalance(b planning.Balance) reviewDigestBalance {
 }
 
 func mapSpouseMandateHTML(m planning.SpouseMandateSection) spouseMandateHTML {
+	if m.PolicyOmitted {
+		return spouseMandateHTML{
+			Configured:       false,
+			PolicyOmitted:    true,
+			Status:           planning.SpouseMandateStatusPolicyOmitted,
+			StatusLabel:      "Unavailable (policy)",
+			StatusBadgeClass: "badge-muted",
+		}
+	}
 	if !m.Configured {
 		return spouseMandateHTML{
 			Configured:       false,
@@ -299,6 +447,18 @@ func mapSpouseMandateHTML(m planning.SpouseMandateSection) spouseMandateHTML {
 			m.Month,
 		)
 	}
+	priorities := make([]spouseMandatePriorityPill, 0, len(m.FamilyPriorities))
+	omittedPriorities := 0
+	for i, text := range m.FamilyPriorities {
+		overflow := i >= spousePrintMaxFamilyPriorities
+		if overflow {
+			omittedPriorities++
+		}
+		priorities = append(priorities, spouseMandatePriorityPill{
+			Text:          text,
+			PrintOverflow: overflow,
+		})
+	}
 	rules := make([]spouseMandateRuleHTMLRow, 0, len(m.Rules))
 	for _, r := range m.Rules {
 		rLabel, rBadge := spouseMandateBadge(r.Status)
@@ -317,13 +477,14 @@ func mapSpouseMandateHTML(m planning.SpouseMandateSection) spouseMandateHTML {
 		})
 	}
 	return spouseMandateHTML{
-		Configured:       true,
-		Status:           m.Status,
-		StatusLabel:      statusLabel,
-		StatusBadgeClass: badgeClass,
-		SummaryLine:      summaryLine,
-		FamilyPriorities: m.FamilyPriorities,
-		Rules:            rules,
+		Configured:              true,
+		Status:                  m.Status,
+		StatusLabel:             statusLabel,
+		StatusBadgeClass:        badgeClass,
+		SummaryLine:             summaryLine,
+		FamilyPriorities:        priorities,
+		PrintOmittedPriorityCnt: omittedPriorities,
+		Rules:                   rules,
 	}
 }
 
@@ -377,6 +538,8 @@ func spouseMandateBadge(status string) (string, string) {
 		return "N/A", "badge-muted"
 	case planning.SpouseMandateStatusNotConfigured:
 		return "Not configured", "badge-muted"
+	case planning.SpouseMandateStatusPolicyOmitted:
+		return "Unavailable (policy)", "badge-muted"
 	default:
 		return status, "badge-muted"
 	}

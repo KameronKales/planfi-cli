@@ -251,6 +251,16 @@ tfoot th,tfoot td{
   gap:.35rem .5rem;
   margin:.4rem 0;
 }
+details.overflow-drawer{
+  margin-top:.55rem;
+}
+details.overflow-drawer summary{
+  cursor:pointer;
+  color:var(--accent);
+  font-size:.88rem;
+  font-weight:600;
+}
+.print-only{display:none}
 code{
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   font-size:.84em;
@@ -278,6 +288,7 @@ footer.packet-footer{
   .cards.cards-5{grid-template-columns:repeat(5,minmax(0,1fr))}
 }
 @media print{
+  @page{size:letter portrait;margin:.28in}
   :root{
     --paper:#ffffff;
     --card:#ffffff;
@@ -286,15 +297,34 @@ footer.packet-footer{
     --muted:#444444;
     --line:#bbbbbb;
   }
-  body{font-size:9.2pt;line-height:1.35}
+  body{font-size:7pt;line-height:1.18}
   main{max-width:none;padding:0}
-  header.packet-header{margin-bottom:.65rem;padding-bottom:.5rem}
-  section.panel{margin:.6rem 0;padding:.65rem .75rem;break-inside:avoid}
-  .card,.decision-card,.banner{break-inside:avoid}
+  header.packet-header{margin-bottom:.25rem;padding-bottom:.2rem}
+  h1{font-size:11.5pt;margin:.04rem 0 .12rem}
+  h2{font-size:8.4pt;margin:0 0 .18rem}
+  h3{font-size:7.2pt;margin:.22rem 0 .12rem}
+  p{margin:.1rem 0}
+  section.panel{margin:.2rem 0;padding:.26rem .38rem;break-inside:avoid}
+  .section-head{margin-bottom:.18rem}
+  .banner{margin:.18rem 0;padding:.22rem .38rem}
+  .card,.decision-card,.banner{break-inside:avoid;padding:.22rem .34rem}
+  .card-value{font-size:9pt;margin:.08rem 0 .04rem}
+  .card-sub,.note{font-size:6.2pt;line-height:1.14}
+  .decision-title{font-size:7.6pt;margin:.08rem 0 .12rem}
+  .cards{gap:.25rem}
   .cards.cards-4{grid-template-columns:repeat(4,minmax(0,1fr))}
   .cards.cards-5{grid-template-columns:repeat(5,minmax(0,1fr))}
-  .decision-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .table-wrap{overflow:visible}
+  .decision-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
+  .print-two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:.3rem;align-items:start}
+  .print-two-col>section.panel{margin:.12rem 0}
+  table{font-size:6.5pt}
+  th,td{padding:.14rem .24rem}
+  .table-wrap{overflow:visible;margin-top:.16rem}
+  .pill-row{gap:.2rem .3rem;margin:.2rem 0}
+  .badge{font-size:6pt;padding:.05rem .32rem}
+  .screen-only{display:none!important}
+  .print-only{display:inline-block!important}
+  footer.packet-footer{margin:.25rem 0 0;padding-top:.18rem;font-size:6pt}
 }
 </style>
 </head>
@@ -315,8 +345,8 @@ footer.packet-footer{
 
     {{if not .Complete}}
     <aside role="status" class="banner banner-warn" id="completeness-banner">
-      <p class="banner-title">Incomplete Valuations — Missing Inputs</p>
-      <p>Totals affected by unvalued holdings are shown as <strong>Unavailable</strong> rather than substituting purchase price or $0.00.</p>
+      <p class="banner-title">{{if .MissingInputs}}Incomplete Valuations — Missing Inputs{{else}}Scope-Restricted Executive Summary{{end}}</p>
+      <p>Totals affected by unvalued holdings or policy-omitted sleeves are shown as <strong>Unavailable</strong> rather than substituting purchase price or $0.00.</p>
       {{if .MissingInputs}}
       <p class="note"><strong>Missing inputs:</strong> {{range $i, $m := .MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
       {{end}}
@@ -327,7 +357,7 @@ footer.packet-footer{
   <section class="panel" id="balance-sheet" aria-labelledby="heading-balance-sheet">
     <div class="section-head">
       <h2 id="heading-balance-sheet">Household Balance Sheet</h2>
-      <span class="badge {{if .Complete}}badge-ok{{else}}badge-warn{{end}}">{{if .Complete}}Complete{{else}}Incomplete{{end}}</span>
+      <span class="badge {{if .Complete}}badge-ok{{else}}badge-warn{{end}}">{{if .Complete}}Complete{{else if .HasPolicyOmitted}}Scope-Restricted{{else}}Incomplete{{end}}</span>
     </div>
 
     <div class="cards cards-4">
@@ -335,20 +365,24 @@ footer.packet-footer{
         <div class="card-label"><span>Total Net Worth</span></div>
         <div class="card-value{{if not .BalanceSheet.NetWorth.Known}} is-unavailable{{end}}" data-metric="net-worth" data-known="{{.BalanceSheet.NetWorth.Known}}">{{.BalanceSheet.NetWorth.Display}}</div>
         {{if not .BalanceSheet.NetWorth.Known}}
-        <p class="card-sub">Known subtotal: {{.BalanceSheet.KnownNetWorth}}</p>
+          {{if .BalanceSheet.KnownNetWorth.Known}}
+          <p class="card-sub">Known subtotal: {{.BalanceSheet.KnownNetWorth.Display}}</p>
+          {{else}}
+          <p class="card-sub">Omitted by scope policy</p>
+          {{end}}
         {{end}}
       </div>
       <div class="card">
         <div class="card-label"><span>Known Assets</span></div>
-        <div class="card-value" data-metric="known-assets">{{.BalanceSheet.KnownAssets}}</div>
+        <div class="card-value{{if not .BalanceSheet.KnownAssets.Known}} is-unavailable{{end}}" data-metric="known-assets" data-known="{{.BalanceSheet.KnownAssets.Known}}">{{.BalanceSheet.KnownAssets.Display}}</div>
       </div>
       <div class="card">
         <div class="card-label"><span>Known Liabilities</span></div>
-        <div class="card-value" data-metric="known-liabilities">{{.BalanceSheet.KnownLiabilities}}</div>
+        <div class="card-value{{if not .BalanceSheet.KnownLiabilities.Known}} is-unavailable{{end}}" data-metric="known-liabilities" data-known="{{.BalanceSheet.KnownLiabilities.Known}}">{{.BalanceSheet.KnownLiabilities.Display}}</div>
       </div>
       <div class="card">
         <div class="card-label"><span>Valuation Coverage</span></div>
-        <div class="card-value" data-metric="valuation-coverage">{{if .Complete}}All valued{{else}}{{len .MissingInputs}} missing{{end}}</div>
+        <div class="card-value" data-metric="valuation-coverage">{{if .Complete}}All valued{{else if .MissingInputs}}{{len .MissingInputs}} missing{{else}}Scope-restricted{{end}}</div>
         <p class="card-sub">As of {{.AsOf}} ({{.BalanceSheet.Currency}})</p>
       </div>
     </div>
@@ -356,17 +390,25 @@ footer.packet-footer{
     <h3>Balance Sheet Sleeves</h3>
     <div class="cards cards-5">
       {{range .BalanceSheet.Sleeves}}
-      <div class="card" data-sleeve="{{.Key}}">
+      <div class="card" data-sleeve="{{.Key}}" data-policy-omitted="{{.PolicyOmitted}}">
         <div class="card-label"><span>{{.Label}}</span></div>
         <div class="card-value{{if not .Total.Known}} is-unavailable{{end}}" data-known="{{.Total.Known}}">{{.Total.Display}}</div>
+        {{if .PolicyOmitted}}
+          {{if gt .AccountCount 0}}
+          <p class="card-sub">{{.AccountCount}} item{{if ne .AccountCount 1}}s{{end}} · balances omitted by policy</p>
+          {{else}}
+          <p class="card-sub">Omitted by policy</p>
+          {{end}}
+        {{else}}
         <p class="card-sub">{{.AccountCount}} item{{if ne .AccountCount 1}}s{{end}}{{if gt .MissingCount 0}} · {{.MissingCount}} unvalued (known {{.KnownTotal}}){{end}}</p>
+        {{end}}
       </div>
       {{end}}
     </div>
 
-    {{if .BalanceSheet.Items}}
+    {{if .BalanceSheet.SummaryItems}}
     <h3>Key Holdings &amp; Liabilities</h3>
-    <div class="table-wrap" role="region" aria-label="Household balance sheet holdings">
+    <div class="table-wrap" role="region" aria-label="Household balance sheet holdings" id="key-holdings-summary">
       <table>
         <thead>
           <tr>
@@ -377,9 +419,9 @@ footer.packet-footer{
           </tr>
         </thead>
         <tbody>
-          {{range .BalanceSheet.Items}}
+          {{range .BalanceSheet.SummaryItems}}
           <tr data-item-source="{{.Source}}" data-item-id="{{.ID}}">
-            <td><strong>{{.Label}}</strong>{{if .MissingReason}}<br><small class="note">{{.MissingReason}}</small>{{end}}</td>
+            <td><strong>{{.Label}}</strong>{{if .SecuredPropertyID}}<br><small class="note">Secured by <code>{{.SecuredPropertyID}}</code></small>{{end}}{{if .MissingReason}}<br><small class="note">{{.MissingReason}}</small>{{end}}</td>
             <td>{{.SleeveLabel}}</td>
             <td>{{if .Date}}{{.Date}}{{else}}<span class="note">—</span>{{end}}</td>
             <td class="num"><span class="{{if not .Value.Known}}is-unavailable{{end}}" data-known="{{.Value.Known}}">{{.Value.Display}}</span></td>
@@ -388,23 +430,59 @@ footer.packet-footer{
         </tbody>
       </table>
     </div>
+      {{if gt .BalanceSheet.OverflowItemCount 0}}
+      <p class="note" id="holdings-summary-note">Showing {{.BalanceSheet.SummaryItemCount}} of {{.BalanceSheet.TotalItemCount}} representative holdings ({{.BalanceSheet.OverflowItemCount}} additional holdings are summarized in Balance Sheet Sleeves above).</p>
+      <details class="overflow-drawer screen-only" id="holdings-overflow-details">
+        <summary>Show {{.BalanceSheet.OverflowItemCount}} additional holdings (screen only)</summary>
+        <div class="table-wrap" role="region" aria-label="Additional balance sheet holdings">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Sleeve</th>
+                <th scope="col">As Of</th>
+                <th scope="col" class="num">Value (USD)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .BalanceSheet.OverflowItems}}
+              <tr data-item-source="{{.Source}}" data-item-id="{{.ID}}">
+                <td><strong>{{.Label}}</strong>{{if .SecuredPropertyID}}<br><small class="note">Secured by <code>{{.SecuredPropertyID}}</code></small>{{end}}{{if .MissingReason}}<br><small class="note">{{.MissingReason}}</small>{{end}}</td>
+                <td>{{.SleeveLabel}}</td>
+                <td>{{if .Date}}{{.Date}}{{else}}<span class="note">—</span>{{end}}</td>
+                <td class="num"><span class="{{if not .Value.Known}}is-unavailable{{end}}" data-known="{{.Value.Known}}">{{.Value.Display}}</span></td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {{end}}
     {{else}}
-    <p class="note" id="balance-sheet-empty">No household accounts, properties, loans, or assets are recorded as of {{.AsOf}}.</p>
+    <p class="note" id="balance-sheet-empty">No household accounts, properties, loans, or assets are visible as of {{.AsOf}}.</p>
     {{end}}
   </section>
 
+  <div class="print-two-col">
   <section class="panel" id="net-worth-bridge" aria-labelledby="heading-bridge">
     <div class="section-head">
       <h2 id="heading-bridge">Net Worth Bridge (7-Term Waterfall)</h2>
       <div>
-        <span class="badge {{if .Bridge.ReconciledToCent}}badge-ok{{else}}badge-danger{{end}}">{{if .Bridge.ReconciledToCent}}Reconciled to the cent{{else}}Unreconciled{{end}}</span>
+        {{if .Bridge.Available}}
+        <span class="badge {{if .Bridge.ReconciledToCent}}badge-ok{{else}}badge-danger{{end}}" data-bridge-status="{{if .Bridge.ReconciledToCent}}reconciled{{else}}unreconciled{{end}}">{{if .Bridge.ReconciledToCent}}Reconciled to the cent{{else}}Unreconciled{{end}}</span>
         {{if .Bridge.FromCloseMonth}}
         <span class="badge badge-info">Saved Closes {{.Bridge.FromCloseMonth}} → {{.Bridge.ToCloseMonth}}</span>
+        {{end}}
+        {{else}}
+        <span class="badge badge-muted" data-bridge-status="policy_omitted">Unavailable (policy)</span>
         {{end}}
       </div>
     </div>
     <p class="note">Window: <strong>{{.Bridge.FromDate}}</strong> through <strong>{{.Bridge.ToDate}}</strong></p>
 
+    {{if not .Bridge.Available}}
+    <p class="note" id="bridge-policy-omitted">{{.Bridge.UnavailableReason}}</p>
+    {{else}}
     <div class="table-wrap" role="region" aria-label="Net worth bridge 7-term waterfall">
       <table>
         <thead>
@@ -458,6 +536,7 @@ footer.packet-footer{
     {{if .Bridge.MissingInputs}}
     <p class="note"><strong>Bridge missing inputs:</strong> {{range $i, $m := .Bridge.MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
     {{end}}
+    {{end}}
   </section>
 
   <section class="panel" id="mandate-compliance" aria-labelledby="heading-mandate">
@@ -466,13 +545,16 @@ footer.packet-footer{
       <span class="badge {{.Mandate.StatusBadgeClass}}" data-mandate-status="{{.Mandate.Status}}">{{.Mandate.StatusLabel}}</span>
     </div>
 
-    {{if not .Mandate.Configured}}
+    {{if .Mandate.PolicyOmitted}}
+    <p class="note" id="mandate-policy-omitted">Household Mandate compliance is omitted under <code>{{.ViewScope}}</code> scope policy.</p>
+    {{else if not .Mandate.Configured}}
     <p class="note" id="mandate-not-configured">Not configured — no active Household Mandate is saved as of {{.AsOf}}.</p>
     {{else}}
     <p class="note">{{.Mandate.SummaryLine}}</p>
     {{if .Mandate.FamilyPriorities}}
     <div class="pill-row">
-      {{range .Mandate.FamilyPriorities}}<span class="badge badge-accent">{{.}}</span>{{end}}
+      {{range .Mandate.FamilyPriorities}}<span class="badge badge-accent{{if .PrintOverflow}} screen-only{{end}}">{{.Text}}</span>{{end}}
+      {{if gt .Mandate.PrintOmittedPriorityCnt 0}}<span class="badge badge-muted print-only">+{{.Mandate.PrintOmittedPriorityCnt}} more</span>{{end}}
     </div>
     {{end}}
     <div class="table-wrap" role="region" aria-label="Household mandate rules">
@@ -501,6 +583,7 @@ footer.packet-footer{
     </div>
     {{end}}
   </section>
+  </div>
 
   <section class="panel" id="priority-decisions" aria-labelledby="heading-decisions">
     <div class="section-head">

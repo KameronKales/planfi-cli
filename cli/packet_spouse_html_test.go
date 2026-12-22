@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -93,6 +94,7 @@ func seedSpouseHTMLWorkedCase2Household(t *testing.T) *planning.Household {
 			PrimaryResidenceStartDate: "2020-05-01",
 			PrimaryResidenceEndDate:   "2030-05-01",
 			PurchasePrice:             planning.USDFromCents(40_000_000),
+			LenderLoanID:              "home-mortgage",
 		},
 	}); err != nil {
 		t.Fatalf("SaveRealEstateProperty: %v", err)
@@ -180,6 +182,8 @@ func TestPacketSpouseHTML_WorkedCase2A_And_2B(t *testing.T) {
 	}
 	for _, want := range []string{
 		`data-metric="net-worth" data-known="true">$362,500.00`,
+		`data-metric="bridge-opening" data-known="false">Unavailable`,
+		`<code>missing-real-estate-valuation:property:home</code>`,
 		`data-metric="bridge-closing" data-known="true">$362,500.00`,
 		`$450,000.00`,
 		`data-known="true">$0.00`,
@@ -215,6 +219,359 @@ func TestPacketSpouseHTML_EmptyAndUnconfiguredMandate(t *testing.T) {
 		if !strings.Contains(htmlStr, want) {
 			t.Errorf("empty Spouse HTML missing %q", want)
 		}
+	}
+}
+
+func TestPacketSpouseHTML_MandateUnvaluedDepositRegisterRedaction(t *testing.T) {
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	ctx := context.Background()
+
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "canary-fitid-999",
+		Destination: "canary-acct-8842",
+		Date:        "2026-06-10",
+		Payee:       "CANARY_SWIPE",
+		Amount:      planning.USDFromCents(-4250),
+	}); err != nil {
+		t.Fatalf("SaveManualPosting: %v", err)
+	}
+	if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(1_000_000),
+			CashReserveTarget:   planning.USDFromCents(2_000_000),
+			MonthlyInvestTarget: planning.USDFromCents(500_000),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 10000,
+			AlertMaterialityUSD:         planning.USDFromCents(50_000),
+			TaxPriorityOrder:            []string{"401k_match"},
+			FamilyPriorities:            []string{"Maintain liquid reserve"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+
+	pkt, err := h.BuildSpousePacket(ctx, planning.SpousePacketRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := RenderSpousePacketHTML(&buf, pkt); err != nil {
+		t.Fatalf("RenderSpousePacketHTML: %v", err)
+	}
+	htmlStr := buf.String()
+	assertSpouseHTMLSecurityInvariants(t, htmlStr)
+
+	for _, forbidden := range []string{"canary-acct-8842", "canary-fitid-999", "CANARY_SWIPE"} {
+		if strings.Contains(htmlStr, forbidden) {
+			t.Errorf("Spouse HTML leaked raw bank register canary %q", forbidden)
+		}
+	}
+	for _, want := range []string{
+		`data-rule-id="cash_reserve"`,
+		`deposit cash valuation unavailable`,
+		`Incomplete`,
+	} {
+		if !strings.Contains(htmlStr, want) {
+			t.Errorf("Spouse HTML missing %q", want)
+		}
+	}
+}
+
+func TestPacketSpouseHTML_AllSixScopesStatusAndNoFabricatedZeros(t *testing.T) {
+	h := seedSpouseHTMLWorkedCase2Household(t)
+	ctx := context.Background()
+	marketVals := map[string]planning.USD{"home": planning.USDFromCents(45_000_000)}
+
+	for _, scope := range planning.AllViewScopes() {
+		t.Run("scope="+string(scope), func(t *testing.T) {
+			pkt, err := h.BuildSpousePacket(ctx, planning.SpousePacketRequest{
+				AsOf:                   "2026-06-15",
+				ViewScope:              scope,
+				RealEstateMarketValues: marketVals,
+			})
+			if err != nil {
+				t.Fatalf("BuildSpousePacket(%s): %v", scope, err)
+			}
+			var buf bytes.Buffer
+			if err := RenderSpousePacketHTML(&buf, pkt); err != nil {
+				t.Fatalf("RenderSpousePacketHTML(%s): %v", scope, err)
+			}
+			htmlStr := buf.String()
+			assertSpouseHTMLSecurityInvariants(t, htmlStr)
+
+			switch scope {
+			case planning.ViewScopeInsuranceBroker:
+				if strings.Contains(htmlStr, "Reconciled to the cent") {
+					t.Errorf("insurance_broker HTML must NOT render 'Reconciled to the cent' badge for policy-omitted bridge")
+				}
+				for _, want := range []string{
+					`data-bridge-status="policy_omitted"`,
+					`id="bridge-policy-omitted"`,
+					`Unavailable (policy)`,
+					`data-sleeve="cash" data-policy-omitted="true"`,
+					`data-sleeve="investments" data-policy-omitted="true"`,
+					`data-sleeve="debt" data-policy-omitted="true"`,
+					`Omitted by policy`,
+					`data-metric="net-worth" data-known="false">Unavailable`,
+					`data-metric="known-liabilities" data-known="false">Unavailable`,
+					`data-item-source="other-asset" data-item-id="car"`,
+					`data-known="true">$0.00`,
+				} {
+					if !strings.Contains(htmlStr, want) {
+						t.Errorf("insurance_broker HTML missing %q", want)
+					}
+				}
+				for _, forbidden := range []string{"acct-brokerage", "home-mortgage", "$200,000.00", "+ Net Cash Savings"} {
+					if strings.Contains(htmlStr, forbidden) {
+						t.Errorf("insurance_broker HTML must not contain %q", forbidden)
+					}
+				}
+			case planning.ViewScopeEstateAttorney:
+				if strings.Contains(htmlStr, "Reconciled to the cent") {
+					t.Errorf("estate_attorney HTML must NOT render 'Reconciled to the cent' badge for policy-omitted bridge")
+				}
+				if strings.Contains(htmlStr, "$200,000.00") {
+					t.Errorf("estate_attorney HTML leaked mortgage principal $200,000.00")
+				}
+				for _, want := range []string{
+					`data-bridge-status="policy_omitted"`,
+					`data-sleeve="cash" data-policy-omitted="true"`,
+					`data-sleeve="debt" data-policy-omitted="true"`,
+					`data-item-source="lender-loan" data-item-id="home-mortgage"`,
+					`Secured by <code>home</code>`,
+					`Balance omitted by scope policy`,
+				} {
+					if !strings.Contains(htmlStr, want) {
+						t.Errorf("estate_attorney HTML missing %q", want)
+					}
+				}
+			default:
+				if !strings.Contains(htmlStr, `data-bridge-status="reconciled"`) {
+					t.Errorf("scope %s HTML expected reconciled bridge badge", scope)
+				}
+			}
+		})
+	}
+}
+
+func TestPacketSpouseHTML_PopulatedHouseholdBoundedOnePagePrint(t *testing.T) {
+	h := seedSpouseHTMLWorkedCase2Household(t)
+	ctx := context.Background()
+
+	// Add 95 additional investment accounts so the household has 100 total balance-sheet items
+	// (5 from worked case + 95 investment accounts = 100 holdings).
+	for i := 1; i <= 95; i++ {
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          fmt.Sprintf("acct-extra-%03d", i),
+				Name:        fmt.Sprintf("Extra Account %03d", i),
+				Owners:      []string{"Alice"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-15",
+				Balance:     planning.KnownBalance(planning.USDFromCents(int64(i) * 100_000)),
+			},
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(%d): %v", i, err)
+		}
+	}
+
+	// Configure a mandate with 8 priorities, 3 decisions, and 5 deadlines to stress-test 1-page print bounds.
+	priorities := make([]string, 0, 8)
+	for i := 1; i <= 8; i++ {
+		priorities = append(priorities, fmt.Sprintf("Family priority %d", i))
+	}
+	if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(1_000_000),
+			CashReserveTarget:   planning.USDFromCents(2_000_000),
+			MonthlyInvestTarget: planning.USDFromCents(500_000),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 0,
+			AlertMaterialityUSD:         planning.USDFromCents(50_000),
+			TaxPriorityOrder:            []string{"401k_match", "hsa"},
+			FamilyPriorities:            priorities,
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+	state, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("StateSummary: %v", err)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+			EffectiveAt: "2026-06-01",
+			Payload: planning.DecisionRecord{
+				ID:             fmt.Sprintf("dec-%d", i),
+				Title:          fmt.Sprintf("Executive Decision %d", i),
+				Status:         planning.DecisionStatusProposed,
+				Category:       planning.DecisionCategoryCashReserve,
+				SnapshotDigest: state.Digest,
+				Summary:        "Compact summary for executive briefing.",
+				Rationale:      "Concise rationale.",
+				Alternatives:   []planning.DecisionAlternative{},
+				ApprovedBy:     []string{},
+			},
+		}); err != nil {
+			t.Fatalf("SaveDecisionRecord(%d): %v", i, err)
+		}
+	}
+	for i := 1; i <= 6; i++ {
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID:        fmt.Sprintf("bill-%d", i),
+			Name:      fmt.Sprintf("Upcoming Bill %d", i),
+			Kind:      planning.Expense,
+			Frequency: planning.Monthly,
+			StartDate: fmt.Sprintf("2026-06-%02d", 16+i),
+			Category:  "utilities",
+			Amount:    planning.USDFromCents(15_000),
+		}, ""); err != nil {
+			t.Fatalf("SaveEntry(%d): %v", i, err)
+		}
+	}
+
+	pkt, err := h.BuildSpousePacket(ctx, planning.SpousePacketRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(100 holdings): %v", err)
+	}
+	if len(pkt.BalanceSheet.Items) != 100 {
+		t.Fatalf("len(BalanceSheet.Items) = %d, want 100", len(pkt.BalanceSheet.Items))
+	}
+
+	var buf bytes.Buffer
+	if err := RenderSpousePacketHTML(&buf, pkt); err != nil {
+		t.Fatalf("RenderSpousePacketHTML(100 holdings): %v", err)
+	}
+	htmlStr := buf.String()
+	assertSpouseHTMLSecurityInvariants(t, htmlStr)
+
+	// Extract the primary #key-holdings-summary table (the only holdings table printed)
+	// and verify it contains strictly spousePrintMaxHoldingRows (6) rows, NOT 100.
+	startIdx := strings.Index(htmlStr, `id="key-holdings-summary"`)
+	endIdx := strings.Index(htmlStr, `id="holdings-summary-note"`)
+	if startIdx < 0 || endIdx <= startIdx {
+		t.Fatalf("expected #key-holdings-summary followed by #holdings-summary-note")
+	}
+	summaryTable := htmlStr[startIdx:endIdx]
+	summaryRows := strings.Count(summaryTable, `<tr data-item-source=`)
+	if summaryRows != spousePrintMaxHoldingRows {
+		t.Fatalf("printed summary table row count = %d, want bounded %d", summaryRows, spousePrintMaxHoldingRows)
+	}
+	// Unvalued primary residence AND largest holdings MUST be included in the representative summary.
+	for _, wantInSummary := range []string{`data-item-id="home"`, `data-item-id="home-mortgage"`, `data-item-id="acct-brokerage"`} {
+		if !strings.Contains(summaryTable, wantInSummary) {
+			t.Errorf("representative print summary missing %q", wantInSummary)
+		}
+	}
+
+	// Verify overflow note, screen-only drawer, and 1-page print CSS rules.
+	for _, want := range []string{
+		`Showing 6 of 100 representative holdings (94 additional holdings are summarized in Balance Sheet Sleeves above).`,
+		`<details class="overflow-drawer screen-only" id="holdings-overflow-details">`,
+		`@page{size:letter portrait;margin:.28in}`,
+		`.screen-only{display:none!important}`,
+		`.print-two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:.3rem;align-items:start}`,
+		`+4 more`,
+	} {
+		if !strings.Contains(htmlStr, want) {
+			t.Errorf("100-holding HTML missing %q", want)
+		}
+	}
+
+	// Verify overflow drawer holds the remaining 94 rows (hidden in @media print).
+	drawerIdx := strings.Index(htmlStr, `id="holdings-overflow-details"`)
+	drawerEnd := strings.Index(htmlStr[drawerIdx:], `</details>`)
+	if drawerIdx < 0 || drawerEnd < 0 {
+		t.Fatalf("expected #holdings-overflow-details drawer")
+	}
+	drawerHTML := htmlStr[drawerIdx : drawerIdx+drawerEnd]
+	overflowRows := strings.Count(drawerHTML, `<tr data-item-source=`)
+	if overflowRows != 94 {
+		t.Fatalf("overflow drawer row count = %d, want 94", overflowRows)
+	}
+
+	// Content-driven 1-page US Letter print height verification (printable height =
+	// 11in - 0.56in = 751.68pt; printable width = 8.5in - 0.56in = 571.68pt).
+	// Computes line-wrapped vertical height from the actual rendered content of every
+	// printed section so unbounded tables or text growth fail the 1-page budget.
+	doc := buildSpousePacketHTMLDoc(pkt)
+	wrapLines := func(text string, charsPerLine int) int {
+		if len(text) == 0 {
+			return 0
+		}
+		return (len(text) + charsPerLine - 1) / charsPerLine
+	}
+	headerPt := 34.0 + 26.0 // title block + scope privacy banner
+	if !doc.Complete {
+		headerPt += 26.0 + float64(wrapLines(strings.Join(doc.MissingInputs, ", "), 120))*8.0
+	}
+	holdingsTablePt := 12.0
+	for _, row := range doc.BalanceSheet.SummaryItems {
+		lines := wrapLines(row.Label, 48)
+		if row.MissingReason != "" {
+			lines += wrapLines(row.MissingReason, 52)
+		}
+		if row.SecuredPropertyID != "" {
+			lines++
+		}
+		holdingsTablePt += 3.5 + float64(max(1, lines))*7.8
+	}
+	balanceSheetPt := 18.0 + 32.0 + 12.0 + 32.0 + 12.0 + holdingsTablePt + 11.0
+
+	bridgePt := 26.0 + 10.0*11.5 // 10-row waterfall table (header + 7 rows + 2 footer)
+	if len(doc.Bridge.MissingInputs) > 0 {
+		bridgePt += 9.0 * float64(wrapLines(strings.Join(doc.Bridge.MissingInputs, ", "), 52))
+	}
+	mandatePt := 28.0 + 13.0 // header + summary + bounded 4-pill priority row
+	for _, rule := range doc.Mandate.Rules {
+		msgLines := wrapLines(rule.Message, 34)
+		mandatePt += 3.5 + float64(max(1, msgLines))*7.8
+	}
+	bridgeAndMandatePt := max(bridgePt, mandatePt)
+
+	maxDecisionCardPt := 0.0
+	for _, d := range doc.PriorityDecisions {
+		cardPt := 22.0 + float64(wrapLines(d.Title, 32))*9.2 + float64(wrapLines(d.Summary, 38))*8.2
+		if d.Rationale != "" {
+			cardPt += float64(wrapLines(d.Rationale, 40)) * 7.6
+		}
+		if d.HasMetric {
+			cardPt += 8.0
+		}
+		if cardPt > maxDecisionCardPt {
+			maxDecisionCardPt = cardPt
+		}
+	}
+	decisionsPt := 20.0 + maxDecisionCardPt
+
+	deadlinesPt := 34.0 + 12.0 // header + window + category pills + table header
+	for _, dl := range doc.Deadlines.Highlights {
+		lines := wrapLines(dl.Title, 52)
+		if dl.Description != "" {
+			lines += wrapLines(dl.Description, 58)
+		}
+		deadlinesPt += 3.5 + float64(max(1, lines))*7.8
+	}
+	footerPt := 14.0
+	totalPrintPt := headerPt + balanceSheetPt + bridgeAndMandatePt + decisionsPt + deadlinesPt + footerPt
+	const letterPrintableHeightPt = (11.0 - 0.56) * 72.0 // 751.68pt
+	if totalPrintPt > letterPrintableHeightPt {
+		t.Fatalf("populated 100-holding print height %.1fpt exceeds 1 US Letter page (%.1fpt) [header=%.1f bs=%.1f bridge/mandate=%.1f decisions=%.1f deadlines=%.1f]",
+			totalPrintPt, letterPrintableHeightPt, headerPt, balanceSheetPt, bridgeAndMandatePt, decisionsPt, deadlinesPt)
 	}
 }
 
