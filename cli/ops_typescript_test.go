@@ -442,6 +442,33 @@ func TestOperationTypescript(t *testing.T) {
 		if strings.Contains(closeText, `  "budget-records": { request: `) {
 			t.Fatal("close bundle should not include budget-records")
 		}
+
+		var sourcesCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "sources"), &sourcesCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(sourcesCatalog) != 7 {
+			t.Fatalf("sources catalog len = %d, want 7", len(sourcesCatalog))
+		}
+		var sourcesOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "sources"}, nil, &sourcesOut); err != nil {
+			t.Fatal(err)
+		}
+		sourcesText := sourcesOut.String()
+		if !strings.HasPrefix(sourcesText, "// PlanFi operations (domain: sources). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected sources domain header")
+		}
+		if strings.Contains(sourcesText, "export type Plan = ") {
+			t.Fatal("sources domain bundle must not emit unused Plan type")
+		}
+		for _, op := range sourcesCatalog {
+			if !strings.Contains(sourcesText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("sources bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(sourcesText, `  "budget-records": { request: `) {
+			t.Fatal("sources bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -506,6 +533,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		{"planfi-forecast.d.ts", []string{"ops", "typescript", "-domain", "forecast"}},
 		{"planfi-governance.d.ts", []string{"ops", "typescript", "-domain", "governance"}},
 		{"planfi-close.d.ts", []string{"ops", "typescript", "-domain", "close"}},
+		{"planfi-sources.d.ts", []string{"ops", "typescript", "-domain", "sources"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {

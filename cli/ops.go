@@ -53,6 +53,7 @@ var opsUsageDomainOrder = []string{
 	"mandate",
 	"governance",
 	"close",
+	"sources",
 }
 
 var opsUsageFootnotes = map[string][]string{
