@@ -180,6 +180,7 @@ cmd/planfi/mcp_test.go
 cmd/planfi/operations_test.go
 cmd/planfi/ownership_test.go
 cmd/planfi/posting_test.go
+cmd/planfi/adapter_contract_test.go
 cmd/planfi/provider_contract_test.go
 cmd/planfi/purchase_test.go
 cmd/planfi/reference_test.go
@@ -1365,6 +1366,8 @@ planning/ingest_normalized.go
 planning/ingest_normalized_test.go
 planning/ingest_portfolio.go
 planning/ingest_portfolio_test.go
+planning/adapter_conformance.go
+planning/adapter_conformance_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
