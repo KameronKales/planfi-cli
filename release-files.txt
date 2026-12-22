@@ -105,6 +105,9 @@ cli/ops_governance_test.go
 cli/ops_close.go
 cli/ops_close_schema.go
 cli/ops_close_test.go
+cli/ops_sources.go
+cli/ops_sources_schema.go
+cli/ops_sources_test.go
 cli/ops_merchant_rules.go
 cli/ops_opportunity_brief_quiet_test.go
 cli/ops_opportunity_brief_schema.go

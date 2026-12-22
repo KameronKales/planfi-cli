@@ -1221,7 +1221,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 197
+        assert len(c6.catalog(exclude_deprecated=True)) == 204
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1496,6 +1496,158 @@ def main() -> None:
         })
         assert deadlines["from"] == "2026-06-01"
         assert deadlines["count"] == len(deadlines["deadlines"]) and deadlines["count"] > 0
+
+        # A1 Sources domain end-to-end integration (7 ops + Python codegen + ingest/coverage/archive lifecycle).
+        sources_db = Path(work) / "a1_sources.sqlite"
+        a1 = PlanFiClient(binary=binary, db=str(sources_db))
+        sources_catalog = a1.catalog(domain="sources")
+        assert [(op["name"], op["householdAccess"]) for op in sources_catalog] == [
+            ("archive-data-source", "write"),
+            ("assess-source-coverage", "read"),
+            ("get-data-source", "read"),
+            ("ingest-normalized-batch", "write"),
+            ("list-data-sources", "read"),
+            ("record-sync-coverage", "write"),
+            ("save-data-source", "write"),
+        ]
+        sources_py = subprocess.check_output(
+            [binary, "ops", "python", "-domain", "sources"],
+            text=True,
+        )
+        for op in sources_catalog:
+            assert f'"{op["name"]}"' in sources_py, f"Python sources declarations missing {op['name']}"
+
+        saved_src = a1.call("save-data-source", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "synth-checking-feed",
+                "name": "Synthetic Checking Feed",
+                "kind": "aggregator",
+                "providerLabel": "synthetic-aggregator",
+                "supportedDomains": ["balances", "transactions"],
+                "valuationPolicy": "observed",
+                "defaultMaxStaleDays": 7,
+                "bindings": [
+                    {
+                        "targetRef": "bank:sources-checking",
+                        "externalAccountId": "ext-checking-001",
+                        "bankAccountKind": "deposit",
+                        "bankId": "synth-bank",
+                        "supportedDomains": ["balances", "transactions"],
+                        "domainAuthority": {"balances": 10, "transactions": 10},
+                    }
+                ],
+            },
+        })
+        assert saved_src["revision"] == "1" and saved_src["status"] == "active"
+        assert saved_src["payload"]["id"] == "synth-checking-feed"
+
+        fetched_src = a1.call("get-data-source", {"id": "synth-checking-feed", "asOf": "2026-06-15"})
+        assert fetched_src["revision"] == "1" and fetched_src["payload"]["id"] == "synth-checking-feed"
+
+        listed_srcs = a1.call("list-data-sources", {
+            "targetRef": "bank:sources-checking",
+            "domain": "transactions",
+            "kind": "aggregator",
+            "includeArchived": False,
+        })
+        assert [s["payload"]["id"] for s in listed_srcs] == ["synth-checking-feed"]
+
+        cov_rec = a1.call("record-sync-coverage", {
+            "sourceId": "synth-checking-feed",
+            "domain": "transactions",
+            "targetRef": "bank:sources-checking",
+            "status": "complete",
+            "coveredFrom": "2026-06-01",
+            "coveredThrough": "2026-06-15",
+            "lastSyncedAt": "2026-06-15T12:00:00Z",
+            "newRecordCount": 1,
+            "unchangedRecordCount": 0,
+            "effectiveAt": "2026-06-15",
+        })
+        assert cov_rec["revision"] == "1" and cov_rec["payload"]["status"] == "complete"
+
+        batch_body = {
+            "sourceId": "synth-checking-feed",
+            "conflictPolicy": "fail_closed",
+            "importedAt": "2026-06-15T12:05:00Z",
+            "effectiveAt": "2026-06-15",
+            "bankTransactions": [
+                {
+                    "externalRecordId": "tx-posted-101",
+                    "targetRef": "bank:sources-checking",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-14",
+                    "amount": usd("-42.15"),
+                    "payee": "Corner Market",
+                    "memo": "Weekly groceries",
+                    "observedAt": "2026-06-15T12:00:00Z",
+                }
+            ],
+            "bankBalances": [
+                {
+                    "externalRecordId": "bal-2026-06-15",
+                    "targetRef": "bank:sources-checking",
+                    "effectiveDate": "2026-06-15",
+                    "balance": usd("4957.85"),
+                    "observedAt": "2026-06-15T12:00:00Z",
+                }
+            ],
+            "coverageUpdate": {
+                "sourceId": "synth-checking-feed",
+                "domain": "balances",
+                "targetRef": "bank:sources-checking",
+                "status": "complete",
+                "coveredFrom": "2026-06-01",
+                "coveredThrough": "2026-06-15",
+                "lastSyncedAt": "2026-06-15T12:05:00Z",
+                "newRecordCount": 1,
+            },
+        }
+        dry_ingest = a1.call("ingest-normalized-batch", {**batch_body, "dryRun": True})
+        assert (
+            dry_ingest["dryRun"] is True
+            and dry_ingest["applied"] is False
+            and dry_ingest["ready"] is True
+            and dry_ingest["totalItems"] == 2
+            and dry_ingest["appliedCount"] == 0
+            and dry_ingest["conflictCount"] == 0
+        )
+        live_ingest = a1.call("ingest-normalized-batch", {**batch_body, "dryRun": False})
+        assert (
+            live_ingest["dryRun"] is False
+            and live_ingest["applied"] is True
+            and live_ingest["ready"] is True
+            and live_ingest["totalItems"] == 2
+            and live_ingest["appliedCount"] == 2
+            and live_ingest["conflictCount"] == 0
+        )
+
+        cov_assess = a1.call("assess-source-coverage", {
+            "asOf": "2026-06-15",
+            "evaluatedAt": "2026-06-15T18:00:00Z",
+            "windowFrom": "2026-06-01",
+            "windowThrough": "2026-06-15",
+            "sourceIds": ["synth-checking-feed"],
+            "targetRefs": ["bank:sources-checking"],
+            "domains": ["balances", "transactions"],
+            "includeUnboundTargets": True,
+        })
+        assert cov_assess["ready"] is True
+        assert len(cov_assess["sources"]) == 2
+        assert len(cov_assess["targets"]) == 2
+
+        archived_src = a1.call("archive-data-source", {
+            "id": "synth-checking-feed",
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "1",
+        })
+        assert archived_src["revision"] == "2" and archived_src["status"] == "tombstoned"
+        try:
+            a1.call("get-data-source", {"id": "synth-checking-feed"})
+            raise AssertionError("expected not_found after archive-data-source")
+        except PlanFiError as err:
+            assert err.code == "not_found"
 
         print("PASS Python SDK end-to-end integration")
 

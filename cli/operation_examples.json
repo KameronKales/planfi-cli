@@ -2648,5 +2648,124 @@
     ],
     "includeStatutoryDefaults": true,
     "estateReviewIntervalYears": 3
+  },
+  "save-data-source": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "synth-checking-feed",
+      "name": "Synthetic Checking Feed",
+      "kind": "aggregator",
+      "providerLabel": "synthetic-aggregator",
+      "supportedDomains": [
+        "balances",
+        "transactions"
+      ],
+      "valuationPolicy": "observed",
+      "defaultMaxStaleDays": 7,
+      "bindings": [
+        {
+          "targetRef": "bank:sources-checking",
+          "externalAccountId": "ext-checking-001",
+          "bankAccountKind": "deposit",
+          "bankId": "synth-bank",
+          "supportedDomains": [
+            "balances",
+            "transactions"
+          ],
+          "domainAuthority": {
+            "balances": 10,
+            "transactions": 10
+          }
+        }
+      ]
+    }
+  },
+  "get-data-source": {
+    "id": "synth-checking-feed",
+    "asOf": "2026-06-15"
+  },
+  "list-data-sources": {
+    "targetRef": "bank:sources-checking",
+    "domain": "transactions",
+    "kind": "aggregator",
+    "includeArchived": false
+  },
+  "record-sync-coverage": {
+    "sourceId": "synth-checking-feed",
+    "domain": "transactions",
+    "targetRef": "bank:sources-checking",
+    "status": "complete",
+    "coveredFrom": "2026-06-01",
+    "coveredThrough": "2026-06-15",
+    "lastSyncedAt": "2026-06-15T12:00:00Z",
+    "newRecordCount": 1,
+    "unchangedRecordCount": 0,
+    "effectiveAt": "2026-06-15"
+  },
+  "ingest-normalized-batch": {
+    "sourceId": "synth-checking-feed",
+    "dryRun": false,
+    "conflictPolicy": "fail_closed",
+    "importedAt": "2026-06-15T12:05:00Z",
+    "effectiveAt": "2026-06-15",
+    "bankTransactions": [
+      {
+        "externalRecordId": "tx-posted-101",
+        "targetRef": "bank:sources-checking",
+        "status": "posted",
+        "effectiveDate": "2026-06-14",
+        "amount": {
+          "currency": "USD",
+          "amount": "-42.15"
+        },
+        "payee": "Corner Market",
+        "memo": "Weekly groceries",
+        "observedAt": "2026-06-15T12:00:00Z"
+      }
+    ],
+    "bankBalances": [
+      {
+        "externalRecordId": "bal-2026-06-15",
+        "targetRef": "bank:sources-checking",
+        "effectiveDate": "2026-06-15",
+        "balance": {
+          "currency": "USD",
+          "amount": "4957.85"
+        },
+        "observedAt": "2026-06-15T12:00:00Z"
+      }
+    ],
+    "coverageUpdate": {
+      "sourceId": "synth-checking-feed",
+      "domain": "balances",
+      "targetRef": "bank:sources-checking",
+      "status": "complete",
+      "coveredFrom": "2026-06-15",
+      "coveredThrough": "2026-06-15",
+      "lastSyncedAt": "2026-06-15T12:05:00Z",
+      "newRecordCount": 1
+    }
+  },
+  "assess-source-coverage": {
+    "asOf": "2026-06-15",
+    "evaluatedAt": "2026-06-15T18:00:00Z",
+    "windowFrom": "2026-06-01",
+    "windowThrough": "2026-06-15",
+    "sourceIds": [
+      "synth-checking-feed"
+    ],
+    "targetRefs": [
+      "bank:sources-checking"
+    ],
+    "domains": [
+      "balances",
+      "transactions"
+    ],
+    "includeUnboundTargets": true
+  },
+  "archive-data-source": {
+    "id": "synth-checking-feed",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1"
   }
 }

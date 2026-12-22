@@ -3716,6 +3716,199 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 	}
 }
 
+func TestMCPA1SourcesDomainControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-a1-sources.sqlite")
+
+	hSeed, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if _, err := hSeed.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DataSource{
+			ID:               "mcp-checking",
+			Name:             "MCP Checking Source",
+			Kind:             planning.DataSourceKindAggregator,
+			SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainBalances, planning.DataSourceDomainTransactions},
+			ValuationPolicy:  planning.ValuationPolicyObserved,
+			Bindings: []planning.AccountSourceBinding{
+				{
+					TargetRef:         "bank:checking",
+					ExternalAccountID: "mcp-ext-1",
+					BankAccountKind:   planning.BankAccountKindDeposit,
+					SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainBalances, planning.DataSourceDomainTransactions},
+					DomainAuthority: map[planning.DataSourceDomain]int{
+						planning.DataSourceDomainBalances:     10,
+						planning.DataSourceDomainTransactions: 10,
+					},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDataSource: %v", err)
+	}
+	if err := hSeed.Close(); err != nil {
+		t.Fatalf("close seed db: %v", err)
+	}
+
+	hInit, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open read-only initial: %v", err)
+	}
+	beforeState, err := hInit.StateSummary(ctx)
+	_ = hInit.Close()
+	if err != nil {
+		t.Fatalf("StateSummary(before): %v", err)
+	}
+
+	// 1. Default read-only planfi mcp:
+	//    - preserves exact 7 curated MCP tool names unchanged,
+	//    - catalogs 3 read sources ops by default (and marks all 4 write ops permitted=false with includeWriteOps:true),
+	//    - executes get-data-source, list-data-sources, and assess-source-coverage via mode=ro,
+	//    - rejects save-data-source, archive-data-source, record-sync-coverage, and ingest-normalized-batch
+	//      with write_not_permitted, exact mcpWriteBlockedMessage, and zero mutation.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-data-source","request":{"id":"mcp-checking"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-data-sources","request":{"domain":"transactions"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-source-coverage","request":{"asOf":"2026-06-15","evaluatedAt":"2026-06-15T12:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-06-15","payload":{"id":"blocked-src","name":"Blocked","kind":"manual","supportedDomains":["transactions"],"valuationPolicy":"manual_attested"}}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-data-source","request":{"id":"mcp-checking","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"record-sync-coverage","request":{"sourceId":"mcp-checking","domain":"transactions","targetRef":"bank:checking","status":"no_activity","lastSyncedAt":"2026-06-15T12:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":true,"bankTransactions":[{"externalRecordId":"tx-ro","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+	)
+	if len(roResps) != 11 {
+		t.Fatalf("read-only A1 MCP session got %d responses, want 11", len(roResps))
+	}
+
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	wantTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+	if !slices.Equal(gotTools, wantTools) {
+		t.Fatalf("curated MCP tools = %v, want exact unchanged 7 tools %v", gotTools, wantTools)
+	}
+
+	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
+	if roCatCall.IsError || roCatObj["count"] != float64(3) {
+		t.Fatalf("read-only sources catalog = isError:%v %+v, want count=3", roCatCall.IsError, roCatObj)
+	}
+	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
+	if roAllCatCall.IsError || roAllCatObj["count"] != float64(7) {
+		t.Fatalf("read-only sources catalog(includeWrites) = isError:%v %+v, want count=7", roAllCatCall.IsError, roAllCatObj)
+	}
+	permittedByOp := map[string]bool{}
+	for _, rawOp := range roAllCatObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		permittedByOp[opObj["name"].(string)] = opObj["permitted"].(bool)
+	}
+	wantPermitted := map[string]bool{
+		"get-data-source":         true,
+		"list-data-sources":       true,
+		"assess-source-coverage":  true,
+		"save-data-source":        false,
+		"archive-data-source":     false,
+		"record-sync-coverage":    false,
+		"ingest-normalized-batch": false,
+	}
+	for opName, want := range wantPermitted {
+		if permittedByOp[opName] != want {
+			t.Errorf("read-only sources catalog permitted[%s] = %v, want %v", opName, permittedByOp[opName], want)
+		}
+	}
+
+	getCall, getEnv := decodeCallToolResult(t, roResps[4])
+	if getCall.IsError || getEnv["result"].(map[string]any)["revision"] != "1" {
+		t.Fatalf("read-only get-data-source = isError:%v %+v", getCall.IsError, getEnv)
+	}
+	listCall, listEnv := decodeCallToolResult(t, roResps[5])
+	if listCall.IsError || len(listEnv["result"].([]any)) != 1 {
+		t.Fatalf("read-only list-data-sources = isError:%v %+v", listCall.IsError, listEnv)
+	}
+	assessCall, assessEnv := decodeCallToolResult(t, roResps[6])
+	if assessCall.IsError || assessEnv["result"].(map[string]any)["asOf"] != "2026-06-15" {
+		t.Fatalf("read-only assess-source-coverage = isError:%v %+v", assessCall.IsError, assessEnv)
+	}
+
+	for _, idx := range []int{7, 8, 9, 10} {
+		blockedCall, blockedObj := decodeCallToolResult(t, roResps[idx])
+		if !blockedCall.IsError || blockedObj["code"] != "write_not_permitted" {
+			t.Fatalf("read-only write op[%d] = isError:%v %+v, want write_not_permitted", idx, blockedCall.IsError, blockedObj)
+		}
+		if msg, _ := blockedObj["message"].(string); !strings.Contains(msg, "Write operations require starting planfi mcp with --allow-writes.") {
+			t.Fatalf("read-only write op[%d] message = %q, want mcpWriteBlockedMessage", idx, msg)
+		}
+	}
+
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only A1 MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// 2. planfi mcp --allow-writes permits all 4 write ops and preserves exact 7 curated tools.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-06-05","payload":{"id":"mcp-manual","name":"MCP Manual Feed","kind":"manual","supportedDomains":["prices"],"valuationPolicy":"manual_attested"}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"record-sync-coverage","request":{"sourceId":"mcp-checking","domain":"transactions","targetRef":"bank:checking","status":"complete","coveredFrom":"2026-06-01","coveredThrough":"2026-06-15","lastSyncedAt":"2026-06-15T12:00:00Z","newRecordCount":1,"effectiveAt":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","importedAt":"2026-06-15T12:05:00Z","effectiveAt":"2026-06-15","bankTransactions":[{"externalRecordId":"tx-mcp-1","targetRef":"bank:checking","status":"posted","effectiveDate":"2026-06-14","amount":{"currency":"USD","amount":"-21.05"},"payee":"MCP Grocer","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-data-source","request":{"id":"mcp-manual","effectiveAt":"2026-06-20","expectedRevision":"1"}}}}`,
+	)
+	if len(rwResps) != 6 {
+		t.Fatalf("allow-writes A1 MCP session got %d responses, want 6", len(rwResps))
+	}
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
+	if rwCatCall.IsError || rwCatObj["count"] != float64(7) {
+		t.Fatalf("allow-writes sources catalog = isError:%v %+v, want count=7", rwCatCall.IsError, rwCatObj)
+	}
+	saveCall, saveEnv := decodeCallToolResult(t, rwResps[2])
+	if saveCall.IsError || saveEnv["result"].(map[string]any)["revision"] != "1" {
+		t.Fatalf("allow-writes save-data-source failed: %+v", saveEnv)
+	}
+	covCall, covEnv := decodeCallToolResult(t, rwResps[3])
+	if covCall.IsError || covEnv["result"].(map[string]any)["revision"] != "1" {
+		t.Fatalf("allow-writes record-sync-coverage failed: %+v", covEnv)
+	}
+	ingCall, ingEnv := decodeCallToolResult(t, rwResps[4])
+	if ingCall.IsError || ingEnv["result"].(map[string]any)["applied"] != true {
+		t.Fatalf("allow-writes ingest-normalized-batch failed: %+v", ingEnv)
+	}
+	archCall, archEnv := decodeCallToolResult(t, rwResps[5])
+	if archCall.IsError || archEnv["result"].(map[string]any)["status"] != "tombstoned" {
+		t.Fatalf("allow-writes archive-data-source failed: %+v", archEnv)
+	}
+}
+
 func ptrUSD(cents int64) *planning.USD {
 	v := planning.USDFromCents(cents)
 	return &v

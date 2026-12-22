@@ -1684,7 +1684,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 197, `expected 197 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 204, `expected 204 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2078,6 +2078,176 @@ async function main(): Promise<void> {
     assert.equal(deadlines.from, "2026-06-01");
     assert.equal(deadlines.count, deadlines.deadlines.length);
     assert(deadlines.count > 0, "expected statutory and budget deadlines");
+
+    // A1 Sources domain end-to-end integration (7 ops + TS codegen + ingest/coverage/archive lifecycle).
+    const sourcesDb = path.join(work, "a1-sources.sqlite");
+    const a1 = new PlanFiClient({ binary, db: sourcesDb });
+    const sourcesCatalog = await a1.catalog({ domain: "sources" });
+    assert.deepEqual(
+      sourcesCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-data-source", "write"],
+        ["assess-source-coverage", "read"],
+        ["get-data-source", "read"],
+        ["ingest-normalized-batch", "write"],
+        ["list-data-sources", "read"],
+        ["record-sync-coverage", "write"],
+        ["save-data-source", "write"],
+      ],
+    );
+    const sourcesDts = execFileSync(binary, ["ops", "typescript", "-domain", "sources"], {
+      encoding: "utf8",
+    });
+    for (const op of sourcesCatalog) {
+      assert(sourcesDts.includes(`"${op.name}"`), `TypeScript sources declarations missing ${op.name}`);
+    }
+
+    const savedSource = await a1.call<Record<string, unknown>, { revision: string; status: string; payload: { id: string } }>(
+      "save-data-source",
+      {
+        effectiveAt: "2026-06-01",
+        payload: {
+          id: "synth-checking-feed",
+          name: "Synthetic Checking Feed",
+          kind: "aggregator",
+          providerLabel: "synthetic-aggregator",
+          supportedDomains: ["balances", "transactions"],
+          valuationPolicy: "observed",
+          defaultMaxStaleDays: 7,
+          bindings: [
+            {
+              targetRef: "bank:sources-checking",
+              externalAccountId: "ext-checking-001",
+              bankAccountKind: "deposit",
+              bankId: "synth-bank",
+              supportedDomains: ["balances", "transactions"],
+              domainAuthority: { balances: 10, transactions: 10 },
+            },
+          ],
+        },
+      },
+    );
+    assert.equal(savedSource.revision, "1");
+    assert.equal(savedSource.status, "active");
+    assert.equal(savedSource.payload.id, "synth-checking-feed");
+
+    const fetchedSource = await a1.call<Record<string, unknown>, { revision: string; payload: { id: string } }>(
+      "get-data-source",
+      { id: "synth-checking-feed", asOf: "2026-06-15" },
+    );
+    assert.equal(fetchedSource.revision, "1");
+    assert.equal(fetchedSource.payload.id, "synth-checking-feed");
+
+    const listedSources = await a1.call<Record<string, unknown>, Array<{ payload: { id: string } }>>(
+      "list-data-sources",
+      { targetRef: "bank:sources-checking", domain: "transactions", kind: "aggregator", includeArchived: false },
+    );
+    assert.deepEqual(
+      listedSources.map((s) => s.payload.id),
+      ["synth-checking-feed"],
+    );
+
+    const covRec = await a1.call<Record<string, unknown>, { revision: string; payload: { status: string } }>(
+      "record-sync-coverage",
+      {
+        sourceId: "synth-checking-feed",
+        domain: "transactions",
+        targetRef: "bank:sources-checking",
+        status: "complete",
+        coveredFrom: "2026-06-01",
+        coveredThrough: "2026-06-15",
+        lastSyncedAt: "2026-06-15T12:00:00Z",
+        newRecordCount: 1,
+        unchangedRecordCount: 0,
+        effectiveAt: "2026-06-15",
+      },
+    );
+    assert.equal(covRec.revision, "1");
+    assert.equal(covRec.payload.status, "complete");
+
+    const batchBody = {
+      sourceId: "synth-checking-feed",
+      conflictPolicy: "fail_closed",
+      importedAt: "2026-06-15T12:05:00Z",
+      effectiveAt: "2026-06-15",
+      bankTransactions: [
+        {
+          externalRecordId: "tx-posted-101",
+          targetRef: "bank:sources-checking",
+          status: "posted",
+          effectiveDate: "2026-06-14",
+          amount: usd("-42.15"),
+          payee: "Corner Market",
+          memo: "Weekly groceries",
+          observedAt: "2026-06-15T12:00:00Z",
+        },
+      ],
+      bankBalances: [
+        {
+          externalRecordId: "bal-2026-06-15",
+          targetRef: "bank:sources-checking",
+          effectiveDate: "2026-06-15",
+          balance: usd("4957.85"),
+          observedAt: "2026-06-15T12:00:00Z",
+        },
+      ],
+      coverageUpdate: {
+        sourceId: "synth-checking-feed",
+        domain: "balances",
+        targetRef: "bank:sources-checking",
+        status: "complete",
+        coveredFrom: "2026-06-01",
+        coveredThrough: "2026-06-15",
+        lastSyncedAt: "2026-06-15T12:05:00Z",
+        newRecordCount: 1,
+      },
+    };
+    const dryRunIngest = await a1.call<
+      Record<string, unknown>,
+      { dryRun: boolean; applied: boolean; ready: boolean; totalItems: number; appliedCount: number; conflictCount: number }
+    >("ingest-normalized-batch", { ...batchBody, dryRun: true });
+    assert.equal(dryRunIngest.dryRun, true);
+    assert.equal(dryRunIngest.applied, false);
+    assert.equal(dryRunIngest.ready, true);
+    assert.equal(dryRunIngest.totalItems, 2);
+    assert.equal(dryRunIngest.appliedCount, 0);
+    assert.equal(dryRunIngest.conflictCount, 0);
+
+    const liveIngest = await a1.call<
+      Record<string, unknown>,
+      { dryRun: boolean; applied: boolean; ready: boolean; totalItems: number; appliedCount: number; conflictCount: number }
+    >("ingest-normalized-batch", { ...batchBody, dryRun: false });
+    assert.equal(liveIngest.dryRun, false);
+    assert.equal(liveIngest.applied, true);
+    assert.equal(liveIngest.ready, true);
+    assert.equal(liveIngest.totalItems, 2);
+    assert.equal(liveIngest.appliedCount, 2);
+    assert.equal(liveIngest.conflictCount, 0);
+
+    const coverageAssessment = await a1.call<
+      Record<string, unknown>,
+      { ready: boolean; sources: unknown[]; targets: unknown[] }
+    >("assess-source-coverage", {
+      asOf: "2026-06-15",
+      evaluatedAt: "2026-06-15T18:00:00Z",
+      windowFrom: "2026-06-01",
+      windowThrough: "2026-06-15",
+      sourceIds: ["synth-checking-feed"],
+      targetRefs: ["bank:sources-checking"],
+      domains: ["balances", "transactions"],
+      includeUnboundTargets: true,
+    });
+    assert.equal(coverageAssessment.ready, true);
+    assert.equal(coverageAssessment.sources.length, 2);
+    assert.equal(coverageAssessment.targets.length, 2);
+
+    const archivedSource = await a1.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-data-source",
+      { id: "synth-checking-feed", effectiveAt: "2026-06-30", expectedRevision: "1" },
+    );
+    assert.equal(archivedSource.revision, "2");
+    assert.equal(archivedSource.status, "tombstoned");
+    await expectPlanFiError(() => a1.call("get-data-source", { id: "synth-checking-feed" }), "not_found");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

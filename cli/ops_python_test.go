@@ -694,6 +694,33 @@ func TestOperationPython(t *testing.T) {
 		if strings.Contains(closeText, `"budget-records"`) {
 			t.Fatal("close bundle should not include budget-records")
 		}
+
+		var sourcesCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "sources"), &sourcesCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(sourcesCatalog) != 7 {
+			t.Fatalf("sources catalog len = %d, want 7", len(sourcesCatalog))
+		}
+		var sourcesOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "sources"}, nil, &sourcesOut); err != nil {
+			t.Fatal(err)
+		}
+		sourcesText := sourcesOut.String()
+		if !strings.HasPrefix(sourcesText, "# PlanFi operations (domain: sources). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected sources domain header: %q", sourcesText[:min(120, len(sourcesText))])
+		}
+		if containsTopLevelSymbol(sourcesText, "Plan") {
+			t.Fatal("sources domain bundle must not emit unused Plan type")
+		}
+		for _, op := range sourcesCatalog {
+			if !strings.Contains(sourcesText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("sources bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(sourcesText, `"budget-records"`) {
+			t.Fatal("sources bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -745,6 +772,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"quotes.py", []string{"--db", db, "ops", "python", "-domain", "quotes"}, []string{"ops", "catalog", "-domain", "quotes"}},
 		{"governance.py", []string{"--db", db, "ops", "python", "-domain", "governance"}, []string{"ops", "catalog", "-domain", "governance"}},
 		{"close.py", []string{"--db", db, "ops", "python", "-domain", "close"}, []string{"ops", "catalog", "-domain", "close"}},
+		{"sources.py", []string{"--db", db, "ops", "python", "-domain", "sources"}, []string{"ops", "catalog", "-domain", "sources"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {
