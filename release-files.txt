@@ -1379,6 +1379,8 @@ planning/audit_log_view_scope_test.go
 planning/household_graph_types.go
 planning/household_graph.go
 planning/household_graph_test.go
+planning/household_graph_svg.go
+planning/household_graph_svg_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
