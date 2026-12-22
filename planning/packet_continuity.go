@@ -1050,10 +1050,40 @@ func projectContinuityProperties(
 		var titling *PropertyTitlingSummary
 		if item.Titling != nil && scope != ViewScopeInsuranceBroker {
 			cp := *item.Titling
+			cp.CurrentTitling.HolderRefs = slices.Clone(item.Titling.CurrentTitling.HolderRefs)
+			cp.TargetTitling.HolderRefs = slices.Clone(item.Titling.TargetTitling.HolderRefs)
 			cp.Owners = slices.Clone(item.Titling.Owners)
-			cp.Entities = slices.Clone(item.Titling.Entities)
 			if !ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) {
 				cp.Beneficiaries = BeneficiaryDesignations{}
+				allowedEntityRefs := make(map[AssetRef]struct{}, len(cp.Owners)+len(cp.CurrentTitling.HolderRefs)+len(cp.TargetTitling.HolderRefs)+2)
+				for _, o := range cp.Owners {
+					allowedEntityRefs[o.EntityRef] = struct{}{}
+				}
+				for _, r := range cp.CurrentTitling.HolderRefs {
+					allowedEntityRefs[r] = struct{}{}
+				}
+				if cp.CurrentTitling.CustodianRef != "" {
+					allowedEntityRefs[cp.CurrentTitling.CustodianRef] = struct{}{}
+				}
+				for _, r := range cp.TargetTitling.HolderRefs {
+					allowedEntityRefs[r] = struct{}{}
+				}
+				if cp.TargetTitling.CustodianRef != "" {
+					allowedEntityRefs[cp.TargetTitling.CustodianRef] = struct{}{}
+				}
+				filteredEntities := make([]HouseholdEntity, 0, len(item.Titling.Entities))
+				for _, ent := range item.Titling.Entities {
+					if ref, refErr := ent.Ref(); refErr == nil {
+						if _, ok := allowedEntityRefs[ref]; ok {
+							filteredEntities = append(filteredEntities, ent)
+						}
+					}
+				}
+				cp.Entities = filteredEntities
+			} else {
+				cp.Beneficiaries.Primary = slices.Clone(item.Titling.Beneficiaries.Primary)
+				cp.Beneficiaries.Contingent = slices.Clone(item.Titling.Beneficiaries.Contingent)
+				cp.Entities = slices.Clone(item.Titling.Entities)
 			}
 			titling = &cp
 		}

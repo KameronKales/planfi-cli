@@ -639,6 +639,40 @@ func TestContinuityPacketWorkedCase3AllSixScopesAndZeroExistenceOracle(t *testin
 	if !bytes.Equal(cpaBeforeBytes, cpaAfterBytes) {
 		t.Fatalf("adding hidden med_poa records altered cpa ContinuityPacket JSON (existence oracle)")
 	}
+
+	// Zero-existence-oracle (cpa): adding a non-owner beneficiary to a property's
+	// ownership edge must not leak that beneficiary into Titling.Entities or alter
+	// CPA ContinuityPacket JSON.
+	existingHomeEdge, err := h.GetOwnershipEdge(ctx, "property:home")
+	if err != nil {
+		t.Fatalf("GetOwnershipEdge(property:home): %v", err)
+	}
+	updatedHomeEdge := existingHomeEdge.Payload
+	updatedHomeEdge.Beneficiaries = planning.BeneficiaryDesignations{
+		Applicability: planning.BeneficiaryApplicabilityDesignated,
+		Primary: []planning.OwnershipShare{
+			{EntityRef: "entity:child", Bps: 10000},
+		},
+	}
+	if _, err := h.SaveOwnershipEdge(ctx, planning.SaveOwnershipEdgeRequest{
+		Payload:          updatedHomeEdge,
+		EffectiveAt:      "2026-02-01",
+		ExpectedRevision: existingHomeEdge.Revision,
+	}); err != nil {
+		t.Fatalf("SaveOwnershipEdge(home beneficiary): %v", err)
+	}
+	cpaAfterBen, err := h.BuildContinuityPacket(ctx, planning.ContinuityPacketRequest{
+		AsOf:                   "2026-06-15",
+		ViewScope:              planning.ViewScopeCPA,
+		RealEstateMarketValues: marketValues,
+	})
+	if err != nil {
+		t.Fatalf("BuildContinuityPacket(cpa after beneficiary): %v", err)
+	}
+	cpaAfterBenBytes, _ := json.Marshal(cpaAfterBen)
+	if !bytes.Equal(cpaBeforeBytes, cpaAfterBenBytes) {
+		t.Fatalf("adding property beneficiary altered cpa ContinuityPacket JSON (existence oracle):\nbefore: %s\nafter:  %s", cpaBeforeBytes, cpaAfterBenBytes)
+	}
 }
 
 func TestContinuityPacketErrorsAndCancellation(t *testing.T) {
