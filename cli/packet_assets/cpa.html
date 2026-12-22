@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CPA Tax-Year Organizer · {{.TaxYear}} · {{.AsOf}} · PlanFi</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --paper:#faf9f5;
+  --card:#ffffff;
+  --subtle:#f1f3ef;
+  --ink:#192f32;
+  --muted:#465e60;
+  --line:#c3ceca;
+  --accent:#135f56;
+  --accent-bg:#e5f3ef;
+  --danger:#9a2b20;
+  --danger-bg:#fdeceb;
+  --warn:#8a4f08;
+  --warn-bg:#fef4e5;
+  --info:#1c4d7a;
+  --info-bg:#e8f2fb;
+  --ok:#166534;
+  --ok-bg:#e7f6ec;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#131f20;
+    --card:#1b2b2d;
+    --subtle:#223538;
+    --ink:#eff4ef;
+    --muted:#b4c6c2;
+    --line:#3b5452;
+    --accent:#7ed1b6;
+    --accent-bg:#1c3b35;
+    --danger:#f89489;
+    --danger-bg:#3c1d1b;
+    --warn:#f4c16f;
+    --warn-bg:#3a2c14;
+    --info:#8ec5f8;
+    --info-bg:#182e44;
+    --ok:#7fe0a0;
+    --ok-bg:#183625;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font:1rem/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{
+  max-width:72rem;
+  margin:0 auto;
+  padding:1rem;
+}
+header.packet-header{
+  border-bottom:2px solid var(--line);
+  padding-bottom:1rem;
+  margin-bottom:1.25rem;
+}
+.eyebrow{
+  margin:0 0 .25rem;
+  font-size:.8rem;
+  font-weight:700;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--accent);
+}
+h1{
+  margin:.15rem 0 .4rem;
+  font:600 clamp(1.65rem,4vw,2.35rem)/1.15 Georgia,serif;
+}
+h2{
+  margin:0 0 .65rem;
+  font:600 1.28rem/1.25 Georgia,serif;
+}
+h3{
+  margin:1rem 0 .45rem;
+  font-size:1.02rem;
+  line-height:1.3;
+}
+p{margin:.4rem 0}
+section.panel{
+  margin:1.25rem 0;
+  padding:1rem;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:.65rem;
+}
+.meta-grid{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:.6rem 1.25rem;
+  margin:.85rem 0 0;
+}
+.meta-item dt{
+  font-size:.76rem;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  color:var(--muted);
+}
+.meta-item dd{
+  margin:.1rem 0 0;
+  font-weight:600;
+  word-break:break-word;
+}
+.cards{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:.75rem;
+  margin:.65rem 0;
+}
+.card{
+  background:var(--subtle);
+  border:1px solid var(--line);
+  border-radius:.55rem;
+  padding:.8rem .95rem;
+}
+.card-label{
+  font-size:.82rem;
+  font-weight:600;
+  color:var(--muted);
+}
+.card-value{
+  margin:.25rem 0 .1rem;
+  font-size:1.35rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  line-height:1.2;
+}
+.card-sub{
+  margin:.2rem 0 0;
+  font-size:.82rem;
+  color:var(--muted);
+  word-break:break-word;
+}
+.is-unavailable{
+  color:var(--warn);
+  font-weight:700;
+}
+.banner{
+  margin:.9rem 0;
+  padding:.8rem .95rem;
+  border-radius:.55rem;
+  border:1px solid var(--line);
+  border-left-width:4px;
+}
+.banner-scope{
+  background:var(--info-bg);
+  border-color:var(--info);
+}
+.banner-warn{
+  background:var(--warn-bg);
+  border-color:var(--warn);
+}
+.banner-ok{
+  background:var(--ok-bg);
+  border-color:var(--ok);
+}
+.banner-title{
+  font-weight:700;
+  margin:0 0 .25rem;
+}
+.badge{
+  display:inline-block;
+  padding:.12rem .5rem;
+  border-radius:999px;
+  font-size:.74rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  border:1px solid transparent;
+  vertical-align:middle;
+}
+.badge-info{background:var(--info-bg);color:var(--info);border-color:var(--info)}
+.badge-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.badge-danger{background:var(--danger-bg);color:var(--danger);border-color:var(--danger)}
+.badge-muted{background:var(--subtle);color:var(--muted);border-color:var(--line)}
+.note{
+  color:var(--muted);
+  font-size:.9rem;
+}
+.list-clean{
+  margin:.45rem 0;
+  padding-left:1.25rem;
+}
+.list-clean li{
+  margin:.25rem 0;
+  word-break:break-word;
+}
+.table-wrap{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:.5rem;
+  background:var(--card);
+  margin-top:.65rem;
+}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-variant-numeric:tabular-nums;
+  font-size:.9rem;
+}
+th,td{
+  padding:.55rem .65rem;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+  vertical-align:top;
+  word-break:break-word;
+}
+th.num,td.num{
+  text-align:right;
+  white-space:nowrap;
+}
+thead th{
+  background:var(--subtle);
+  font-size:.78rem;
+  text-transform:uppercase;
+  letter-spacing:.03em;
+  color:var(--muted);
+}
+tfoot td,tfoot th{
+  background:var(--subtle);
+  font-weight:700;
+  border-bottom:0;
+}
+code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.84em;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:.25rem;
+  padding:.05rem .3rem;
+}
+footer.packet-footer{
+  margin:1.5rem 0 .5rem;
+  padding-top:.85rem;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:.85rem;
+}
+@media (min-width:640px){
+  main{padding:1.75rem 2rem}
+  section.panel{padding:1.25rem 1.4rem}
+  .meta-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cards.cards-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards.cards-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cards.cards-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:960px){
+  .cards.cards-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media print{
+  :root{
+    --paper:#ffffff;
+    --card:#ffffff;
+    --subtle:#f7f7f7;
+    --ink:#111111;
+    --muted:#444444;
+    --line:#bbbbbb;
+  }
+  body{font-size:9.5pt}
+  main{max-width:none;padding:0}
+  section.panel,.card,.banner{break-inside:avoid}
+  .table-wrap{overflow:visible}
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="packet-header" id="header">
+    <p class="eyebrow">PlanFi Offline CPA Tax-Year Organizer</p>
+    <h1>Tax Year {{.TaxYear}} CPA Packet</h1>
+    <p class="note">Tax-year window <strong>{{.WindowStart}}</strong> through <strong>{{.WindowEnd}}</strong> · As of <strong>{{.AsOf}}</strong></p>
+
+    <aside role="status" class="banner banner-scope" id="scope-privacy-banner">
+      <p class="banner-title">Scope &amp; Privacy Banner · ViewScope: <code>{{.Scope}}</code></p>
+      <p>{{.AuthorizationBoundaryNotice}}</p>
+      {{if .PolicyOmittedDomains}}
+      <p class="note">Statically omitted by <code>{{.Scope}}</code> policy: {{.PolicyOmittedDomainsSummary}}</p>
+      {{else}}
+      <p class="note">Unrestricted full household scope (no policy-omitted domains).</p>
+      {{end}}
+      <p class="note">{{.NonFabricationNotice}}</p>
+    </aside>
+
+    {{if .MissingInputs}}
+    <aside role="status" class="banner banner-warn" id="missing-inputs-banner">
+      <p class="banner-title">Incomplete Tax-Year Organizer · Missing Inputs ({{len .MissingInputs}})</p>
+      <p>Taxable income is <strong>Unavailable</strong> and is never fabricated as $0.00. Supply the following missing records to your CPA:</p>
+      <ul class="list-clean">
+        {{range .MissingInputs}}<li><code>{{.}}</code></li>{{end}}
+      </ul>
+    </aside>
+    {{else}}
+    <aside role="status" class="banner banner-ok" id="complete-banner">
+      <p class="banner-title">Organizer Inputs Complete</p>
+      <p>All checked CPA organizer input categories have persisted records in the tax-year window. Verify all items against official Forms W-2, 1099, 5498, and 1040.</p>
+    </aside>
+    {{end}}
+
+    <dl class="meta-grid">
+      <div class="meta-item">
+        <dt>Tax Year</dt>
+        <dd>{{.TaxYear}}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Cutoff Window</dt>
+        <dd>{{.WindowStart}} to {{.WindowEnd}}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>As-Of Date</dt>
+        <dd>{{.AsOf}}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>View Scope</dt>
+        <dd><code>{{.Scope}}</code></dd>
+      </div>
+      <div class="meta-item">
+        <dt>Completeness</dt>
+        <dd>{{if .Complete}}<span class="badge badge-ok">complete</span>{{else}}<span class="badge badge-warn">incomplete ({{len .MissingInputs}} missing)</span>{{end}}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Packet Digest (SHA-256)</dt>
+        <dd><code>{{.PacketDigest}}</code></dd>
+      </div>
+    </dl>
+  </header>
+
+  <section class="panel" id="realized-lots" aria-labelledby="heading-realized-lots">
+    <h2 id="heading-realized-lots">Realized Brokerage Lots <span class="badge badge-info">{{.RealizedLots.Annotation}}</span></h2>
+    <p class="note">Realized capital gains and losses from recorded taxable brokerage sales in {{.WindowStart}} through {{.WindowEnd}} ({{.RealizedLots.Annotation}}). Inherited lots retain IRC §1223(9) long-term holding period.</p>
+
+    {{if .RealizedLots.Lots}}
+    <div class="cards cards-5">
+      <div class="card">
+        <div class="card-label">Total Net Proceeds</div>
+        <div class="card-value" data-metric="total-net-proceeds">{{.RealizedLots.TotalNetProceeds}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Allocated Basis</div>
+        <div class="card-value" data-metric="total-allocated-basis">{{.RealizedLots.TotalAllocatedBasis}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Short-Term Net Gain/Loss</div>
+        <div class="card-value" data-metric="short-term-net-gain">{{.RealizedLots.ShortTermNetGain}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Long-Term Net Gain/Loss</div>
+        <div class="card-value" data-metric="long-term-net-gain">{{.RealizedLots.LongTermNetGain}}</div>
+      </div>
+      {{if .RealizedLots.UnknownTermNetGain}}
+      <div class="card">
+        <div class="card-label">Unknown-Term Net Gain/Loss</div>
+        <div class="card-value" data-metric="unknown-term-net-gain">{{.RealizedLots.UnknownTermNetGain}}</div>
+      </div>
+      {{end}}
+      <div class="card">
+        <div class="card-label">Total Net Realized Gain/Loss</div>
+        <div class="card-value" data-metric="total-net-realized-gain">{{.RealizedLots.TotalNetRealizedGain}}</div>
+        <p class="card-sub">{{.RealizedLots.Annotation}}</p>
+      </div>
+    </div>
+
+    <div class="table-wrap" role="region" aria-label="Realized brokerage lots">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Trade Date</th>
+            <th scope="col">Account</th>
+            <th scope="col">Symbol</th>
+            <th scope="col">Lot ID</th>
+            <th scope="col" class="num">Shares</th>
+            <th scope="col">Acquired</th>
+            <th scope="col">Term</th>
+            <th scope="col" class="num">Net Proceeds</th>
+            <th scope="col" class="num">Allocated Basis</th>
+            <th scope="col" class="num">Realized Gain/Loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .RealizedLots.Lots}}
+          <tr>
+            <td>{{.TradeDate}}</td>
+            <td>{{.AccountName}}<br><small class="note">{{.Institution}}</small></td>
+            <td><strong>{{.Symbol}}</strong></td>
+            <td><code>{{.LotID}}</code></td>
+            <td class="num">{{.Shares}}</td>
+            <td>{{if .Acquired}}{{.Acquired}}{{else}}—{{end}}{{if .AcquisitionType}}<br><small class="note">{{.AcquisitionType}}</small>{{end}}</td>
+            <td><span class="badge badge-muted">{{.Term}}</span></td>
+            <td class="num">{{.NetProceeds}}</td>
+            <td class="num">{{.AllocatedBasis}}</td>
+            <td class="num">{{.RealizedGain}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="7">Totals ({{len .RealizedLots.Lots}} realized lot sales · {{.RealizedLots.Annotation}})</th>
+            <td class="num">{{.RealizedLots.TotalNetProceeds}}</td>
+            <td class="num">{{.RealizedLots.TotalAllocatedBasis}}</td>
+            <td class="num">{{.RealizedLots.TotalNetRealizedGain}}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No realized brokerage lot sales recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="dividends-interest" aria-labelledby="heading-dividends-interest">
+    <h2 id="heading-dividends-interest">Dividends &amp; Brokerage Interest</h2>
+    <div class="cards cards-5">
+      <div class="card">
+        <div class="card-label">Qualified Dividends</div>
+        <div class="card-value" data-metric="qualified-dividends">{{.DividendsAndInterest.QualifiedDividends}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Ordinary Dividends</div>
+        <div class="card-value" data-metric="ordinary-dividends">{{.DividendsAndInterest.OrdinaryDividends}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Unclassified Dividends</div>
+        <div class="card-value" data-metric="unknown-dividends">{{.DividendsAndInterest.UnknownDividends}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Dividends</div>
+        <div class="card-value" data-metric="total-dividends">{{.DividendsAndInterest.TotalDividends}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Brokerage Interest</div>
+        <div class="card-value" data-metric="total-interest">{{.DividendsAndInterest.TotalInterest}}</div>
+      </div>
+    </div>
+
+    <h3>Dividends</h3>
+    {{if .DividendsAndInterest.Dividends}}
+    <div class="table-wrap" role="region" aria-label="Brokerage dividends">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Account</th>
+            <th scope="col">Symbol</th>
+            <th scope="col">Tax Character</th>
+            <th scope="col" class="num">Amount</th>
+            <th scope="col" class="num">Reinvested Basis</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .DividendsAndInterest.Dividends}}
+          <tr>
+            <td>{{.Date}}</td>
+            <td>{{.AccountName}}<br><small class="note">{{.Institution}}</small></td>
+            <td><strong>{{.Symbol}}</strong></td>
+            <td><span class="badge badge-muted">{{.TaxCharacter}}</span></td>
+            <td class="num">{{.Amount}}</td>
+            <td class="num">{{.ReinvestedBasis}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No brokerage dividends recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+
+    <h3>Brokerage Interest</h3>
+    {{if .DividendsAndInterest.Interest}}
+    <div class="table-wrap" role="region" aria-label="Brokerage interest">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Account</th>
+            <th scope="col">Credit ID</th>
+            <th scope="col" class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .DividendsAndInterest.Interest}}
+          <tr>
+            <td>{{.Date}}</td>
+            <td>{{.AccountName}}<br><small class="note">{{.Institution}}</small></td>
+            <td><code>{{.CreditID}}</code></td>
+            <td class="num">{{.Amount}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No brokerage interest credits recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="tax-advantaged" aria-labelledby="heading-tax-advantaged">
+    <h2 id="heading-tax-advantaged">Tax-Advantaged Account Flows &amp; Evidence</h2>
+    <p class="note">{{.TaxAdvantagedFlows.VerificationNotice}}</p>
+
+    <h3>Roth Conversion Flows (Total: {{.TaxAdvantagedFlows.TotalRothConversions}})</h3>
+    {{if .TaxAdvantagedFlows.RothConversions}}
+    <div class="table-wrap" role="region" aria-label="Roth conversion flows">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">From Account</th>
+            <th scope="col">To Account</th>
+            <th scope="col" class="num">Amount</th>
+            <th scope="col">Verification Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxAdvantagedFlows.RothConversions}}
+          <tr>
+            <td>{{.Date}}</td>
+            <td>{{.FromAccountName}} ({{.FromAccountKind}})</td>
+            <td>{{.ToAccountName}}</td>
+            <td class="num">{{.Amount}}</td>
+            <td>{{.VerificationNote}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No household-recorded Roth conversion flows in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+
+    <h3>529 Education Accounts &amp; Deposits (YTD Deposits: {{.TaxAdvantagedFlows.Total529Deposits}})</h3>
+    {{if .TaxAdvantagedFlows.Plan529Accounts}}
+    <div class="table-wrap" role="region" aria-label="529 accounts">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Account</th>
+            <th scope="col">Beneficiary</th>
+            <th scope="col">Opened On</th>
+            <th scope="col">As Of</th>
+            <th scope="col" class="num">Balance</th>
+            <th scope="col" class="num">Contribution Basis</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxAdvantagedFlows.Plan529Accounts}}
+          <tr>
+            <td>{{.AccountName}}<br><small class="note">{{.Institution}}</small></td>
+            <td>{{if .Beneficiary}}{{.Beneficiary}}{{else}}—{{end}}</td>
+            <td>{{if .OpenedOn}}{{.OpenedOn}}{{else}}—{{end}}</td>
+            <td>{{if .AsOf}}{{.AsOf}}{{else}}—{{end}}</td>
+            <td class="num{{if not .BalanceKnown}} is-unavailable{{end}}">{{.Balance}}</td>
+            <td class="num">{{.ContributionBasis}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No active 529 education accounts recorded as of {{.WindowEnd}}.</p>
+    {{end}}
+
+    {{if .TaxAdvantagedFlows.Plan529Deposits}}
+    <div class="table-wrap" role="region" aria-label="529 deposits">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Flow ID</th>
+            <th scope="col">529 Account</th>
+            <th scope="col" class="num">Amount</th>
+            <th scope="col">Verification Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxAdvantagedFlows.Plan529Deposits}}
+          <tr>
+            <td>{{.Date}}</td>
+            <td><code>{{.FlowID}}</code></td>
+            <td>{{.ToAccountName}}</td>
+            <td class="num">{{.Amount}}</td>
+            <td>{{.VerificationNote}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+
+    <h3>401(k) Designated Roth Balances &amp; Basis</h3>
+    {{if .TaxAdvantagedFlows.Plan401kRothAccounts}}
+    <div class="table-wrap" role="region" aria-label="401k designated Roth accounts">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Account</th>
+            <th scope="col">Employer</th>
+            <th scope="col">As Of</th>
+            <th scope="col" class="num">Plan Balance</th>
+            <th scope="col" class="num">Designated Roth Balance</th>
+            <th scope="col" class="num">Designated Roth Basis</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxAdvantagedFlows.Plan401kRothAccounts}}
+          <tr>
+            <td>{{.AccountName}}<br><small class="note">{{.Institution}}</small></td>
+            <td>{{if .Employer}}{{.Employer}}{{else}}—{{end}}</td>
+            <td>{{if .AsOf}}{{.AsOf}}{{else}}—{{end}}</td>
+            <td class="num{{if not .BalanceKnown}} is-unavailable{{end}}">{{.Balance}}</td>
+            <td class="num">{{.DesignatedRothBalance}}</td>
+            <td class="num">{{.DesignatedRothBasis}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No 401(k) designated Roth balance or basis records as of {{.WindowEnd}}.</p>
+    {{end}}
+
+    <h3>Verified Tax &amp; Retirement Decision Receipts (Form 1099-R / 5498 / Charity Verification)</h3>
+    {{if .TaxAdvantagedFlows.EvidenceRecords}}
+    <div class="table-wrap" role="region" aria-label="Tax-advantaged decision evidence">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Effective</th>
+            <th scope="col">Title</th>
+            <th scope="col">Category</th>
+            <th scope="col">Status</th>
+            <th scope="col">Receipt ID</th>
+            <th scope="col">Summary &amp; Verification Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxAdvantagedFlows.EvidenceRecords}}
+          <tr>
+            <td>{{.EffectiveAt}}</td>
+            <td><strong>{{.Title}}</strong></td>
+            <td><span class="badge badge-muted">{{.Category}}</span></td>
+            <td><span class="badge badge-ok">{{.Status}}</span></td>
+            <td><code>{{.ReceiptID}}</code></td>
+            <td>{{.Summary}}<br><small class="note">{{.VerificationNote}}</small></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No executed or verified tax/retirement decision receipts recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="hsa-shoebox" aria-labelledby="heading-hsa-shoebox">
+    <h2 id="heading-hsa-shoebox">HSA QME Shoebox Ledger (IRC §223(d)(2))</h2>
+    <div class="cards cards-3">
+      <div class="card">
+        <div class="card-label">Tax-Year Reimbursed ({{.TaxYear}})</div>
+        <div class="card-value" data-metric="hsa-tax-year-reimbursed">{{.HSAShoebox.TaxYearReimbursed}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Tax-Year Incurred ({{.TaxYear}})</div>
+        <div class="card-value" data-metric="hsa-tax-year-incurred">{{.HSAShoebox.TaxYearIncurred}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Cumulative Unreimbursed as of {{.WindowEnd}}</div>
+        <div class="card-value" data-metric="hsa-cumulative-unreimbursed">{{.HSAShoebox.CumulativeUnreimbursedAsOf}}</div>
+      </div>
+    </div>
+
+    {{if .HSAShoebox.Receipts}}
+    <div class="table-wrap" role="region" aria-label="HSA receipts">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Service Date</th>
+            <th scope="col">HSA Account</th>
+            <th scope="col">Provider</th>
+            <th scope="col">Description</th>
+            <th scope="col" class="num">Amount</th>
+            <th scope="col" class="num">Reimbursed</th>
+            <th scope="col">Reimbursed On</th>
+            <th scope="col" class="num">Unreimbursed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .HSAShoebox.Receipts}}
+          <tr>
+            <td>{{.ServiceDate}}</td>
+            <td><code>{{.HSAAccountID}}</code></td>
+            <td>{{.Provider}}</td>
+            <td>{{if .Description}}{{.Description}}{{else}}—{{end}}</td>
+            <td class="num">{{.Amount}}</td>
+            <td class="num">{{.ReimbursedAmount}}</td>
+            <td>{{if .ReimbursedOn}}{{.ReimbursedOn}}{{else}}—{{end}}</td>
+            <td class="num">{{.UnreimbursedAmount}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No active HSA QME receipts recorded on or before {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="equity-comp" aria-labelledby="heading-equity-comp">
+    <h2 id="heading-equity-comp">Equity Compensation ({{.TaxYear}})</h2>
+
+    <h3>RSU &amp; ISO Vesting Tranches</h3>
+    {{if .EquityComp.VestingTranches}}
+    <div class="table-wrap" role="region" aria-label="Equity vesting tranches">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Vest Date</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Symbol</th>
+            <th scope="col">Owner</th>
+            <th scope="col">Employer</th>
+            <th scope="col">Grant / Tranche</th>
+            <th scope="col" class="num">Shares</th>
+            <th scope="col" class="num">Strike Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .EquityComp.VestingTranches}}
+          <tr>
+            <td>{{.VestDate}}</td>
+            <td><span class="badge badge-muted">{{.Kind}}</span></td>
+            <td><strong>{{.Symbol}}</strong></td>
+            <td>{{.Owner}}</td>
+            <td>{{if .Employer}}{{.Employer}}{{else}}—{{end}}</td>
+            <td><code>{{.GrantID}}</code> / <code>{{.TrancheID}}</code></td>
+            <td class="num">{{.Shares}}</td>
+            <td class="num">{{.StrikePrice}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No RSU or ISO vesting tranches in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+
+    <h3>ESPP Purchases</h3>
+    {{if .EquityComp.ESPPPurchases}}
+    <div class="table-wrap" role="region" aria-label="ESPP purchases">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Purchase Date</th>
+            <th scope="col">Symbol</th>
+            <th scope="col">Owner</th>
+            <th scope="col">Employer</th>
+            <th scope="col">Grant ID</th>
+            <th scope="col" class="num">Shares</th>
+            <th scope="col" class="num">Offering FMV</th>
+            <th scope="col" class="num">Purchase FMV</th>
+            <th scope="col" class="num">Purchase Price</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .EquityComp.ESPPPurchases}}
+          <tr>
+            <td>{{.PurchaseDate}}</td>
+            <td><strong>{{.Symbol}}</strong></td>
+            <td>{{.Owner}}</td>
+            <td>{{if .Employer}}{{.Employer}}{{else}}—{{end}}</td>
+            <td><code>{{.GrantID}}</code></td>
+            <td class="num">{{.Shares}}</td>
+            <td class="num">{{.OfferingFMV}}</td>
+            <td class="num">{{.PurchaseFMV}}</td>
+            <td class="num">{{.PurchasePrice}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No ESPP purchases recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="real-estate" aria-labelledby="heading-real-estate">
+    <h2 id="heading-real-estate">Real Estate IRC §121/§1016 Cost Basis &amp; YTD Property-Tax Escrow</h2>
+    <div class="cards cards-2">
+      <div class="card">
+        <div class="card-label">Tracked Properties</div>
+        <div class="card-value">{{len .RealEstate.Properties}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total YTD Property-Tax Escrow ({{.TaxYear}})</div>
+        <div class="card-value" data-metric="total-property-tax-escrow">{{.RealEstate.TotalPropertyTaxEscrowYTD}}</div>
+      </div>
+    </div>
+
+    {{if .RealEstate.Properties}}
+    <div class="table-wrap" role="region" aria-label="Real estate cost basis and property tax escrow">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Property</th>
+            <th scope="col">Purchased</th>
+            <th scope="col" class="num">Purchase Price</th>
+            <th scope="col" class="num">Closing Costs</th>
+            <th scope="col" class="num">Capital Improvements</th>
+            <th scope="col" class="num">Basis Adjustment</th>
+            <th scope="col" class="num">Adjusted Basis</th>
+            <th scope="col">Basis Audit</th>
+            <th scope="col" class="num">YTD Property-Tax Escrow</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .RealEstate.Properties}}
+          <tr>
+            <td><strong>{{.Name}}</strong><br><small class="note">{{.Kind}} · {{.Owner}}</small></td>
+            <td>{{.PurchaseDate}}</td>
+            <td class="num">{{.PurchasePriceUSD}}</td>
+            <td class="num">{{.ClosingCostsUSD}}</td>
+            <td class="num">{{.CapitalImprovementsUSD}}</td>
+            <td class="num">{{.CostBasisAdjustmentUSD}}</td>
+            <td class="num"><strong>{{.AdjustedBasisUSD}}</strong></td>
+            <td><span class="badge badge-muted">{{.BasisAuditStatus}}</span></td>
+            <td class="num">{{.PropertyTaxEscrowYTD}}{{if gt .PropertyTaxEscrowCount 0}}<br><small class="note">({{.PropertyTaxEscrowCount}} disb.)</small>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No real estate properties recorded on or before {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="paycheck-tax" aria-labelledby="heading-paycheck-tax">
+    <h2 id="heading-paycheck-tax">Paycheck Actuals &amp; Tax Decisions</h2>
+
+    <h3>Paycheck Actuals Records</h3>
+    {{if .PaycheckAndTax.PaycheckActuals}}
+    <div class="table-wrap" role="region" aria-label="Paycheck actuals decisions">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Window</th>
+            <th scope="col">Title</th>
+            <th scope="col">Earner</th>
+            <th scope="col">Metric</th>
+            <th scope="col" class="num">Expected Amount</th>
+            <th scope="col">Status</th>
+            <th scope="col">Receipt ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .PaycheckAndTax.PaycheckActuals}}
+          <tr>
+            <td>{{.WindowStart}} to {{.WindowEnd}}</td>
+            <td><strong>{{.Title}}</strong><br><small class="note">{{.Summary}}</small></td>
+            <td><code>{{.EarnerID}}</code></td>
+            <td><code>{{.Metric}}</code></td>
+            <td class="num">{{.ExpectedAmount}}</td>
+            <td><span class="badge badge-muted">{{.Status}}</span></td>
+            <td>{{if .ReceiptID}}<code>{{.ReceiptID}}</code>{{else}}—{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No paycheck_actuals decision records overlapping {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+
+    <h3>Other Tax &amp; Retirement Decisions</h3>
+    {{if .PaycheckAndTax.TaxDecisions}}
+    <div class="table-wrap" role="region" aria-label="Tax and retirement decisions">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Effective</th>
+            <th scope="col">Title</th>
+            <th scope="col">Category</th>
+            <th scope="col">Status</th>
+            <th scope="col">Receipt ID</th>
+            <th scope="col">Summary</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .PaycheckAndTax.TaxDecisions}}
+          <tr>
+            <td>{{.EffectiveAt}}</td>
+            <td><strong>{{.Title}}</strong></td>
+            <td><span class="badge badge-muted">{{.Category}}</span></td>
+            <td><span class="badge badge-muted">{{.Status}}</span></td>
+            <td>{{if .ReceiptID}}<code>{{.ReceiptID}}</code>{{else}}—{{end}}</td>
+            <td>{{.Summary}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No additional tax or retirement decisions recorded in {{.WindowStart}} through {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="documents" aria-labelledby="heading-documents">
+    <h2 id="heading-documents">Tax &amp; Supporting Documents</h2>
+    <p class="note">Filtered by <code>RedactDocumentRef</code> under scope <code>{{.Scope}}</code>. Local file URIs are omitted on every restricted scope.</p>
+    {{if .Documents}}
+    <div class="table-wrap" role="region" aria-label="Tax and supporting documents">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Kind</th>
+            <th scope="col">Title</th>
+            <th scope="col">Tax Year</th>
+            <th scope="col">Effective Date</th>
+            <th scope="col">Verified At</th>
+            <th scope="col">SHA-256</th>
+            {{if .ShowDocumentURI}}<th scope="col">URI (full scope only)</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Documents}}
+          <tr>
+            <td><span class="badge badge-muted">{{.Kind}}</span></td>
+            <td><strong>{{.Title}}</strong><br><small class="note"><code>{{.ID}}</code></small></td>
+            <td>{{if gt .TaxYear 0}}{{.TaxYear}}{{else}}—{{end}}</td>
+            <td>{{.EffectiveDate}}</td>
+            <td>{{if .VerifiedAt}}{{.VerifiedAt}}{{else}}Unverified{{end}}</td>
+            <td><code>{{.SHA256}}</code></td>
+            {{if $.ShowDocumentURI}}<td>{{if .URI}}<code>{{.URI}}</code>{{else}}—{{end}}</td>{{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No scope-permitted tax or supporting documents recorded for tax year {{.TaxYear}} as of {{.WindowEnd}}.</p>
+    {{end}}
+  </section>
+
+  <footer class="packet-footer">
+    <p>PlanFi Offline CPA Packet · Tax Year {{.TaxYear}} · As of {{.AsOf}} · Scope <code>{{.Scope}}</code></p>
+    <p>Generated offline with zero scripts and zero external resources. Realized brokerage gains and losses are {{.RealizedLots.Annotation}}.</p>
+  </footer>
+</main>
+</body>
+</html>
