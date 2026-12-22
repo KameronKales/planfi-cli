@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spouse Executive Briefing · {{.AsOf}} · {{.ViewScope}} · PlanFi</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --paper:#faf9f5;
+  --card:#ffffff;
+  --subtle:#f1f3ef;
+  --ink:#192f32;
+  --muted:#465e60;
+  --line:#c3ceca;
+  --accent:#135f56;
+  --accent-bg:#e5f3ef;
+  --danger:#9a2b20;
+  --danger-bg:#fdeceb;
+  --warn:#8a4f08;
+  --warn-bg:#fef4e5;
+  --info:#1c4d7a;
+  --info-bg:#e8f2fb;
+  --ok:#166534;
+  --ok-bg:#e7f6ec;
+  --archive:#5b3d8a;
+  --archive-bg:#f2ecfb;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#131f20;
+    --card:#1b2b2d;
+    --subtle:#223538;
+    --ink:#eff4ef;
+    --muted:#b4c6c2;
+    --line:#3b5452;
+    --accent:#7ed1b6;
+    --accent-bg:#1c3b35;
+    --danger:#f89489;
+    --danger-bg:#3c1d1b;
+    --warn:#f4c16f;
+    --warn-bg:#3a2c14;
+    --info:#8ec5f8;
+    --info-bg:#182e44;
+    --ok:#7fe0a0;
+    --ok-bg:#183625;
+    --archive:#cbb3f7;
+    --archive-bg:#2c2240;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font:1rem/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{
+  max-width:68rem;
+  margin:0 auto;
+  padding:1rem;
+}
+header.packet-header{
+  border-bottom:2px solid var(--line);
+  padding-bottom:.9rem;
+  margin-bottom:1.1rem;
+}
+.eyebrow{
+  margin:0 0 .2rem;
+  font-size:.78rem;
+  font-weight:700;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--accent);
+}
+h1{
+  margin:.1rem 0 .35rem;
+  font:600 clamp(1.55rem,4vw,2.2rem)/1.15 Georgia,serif;
+}
+h2{
+  margin:0 0 .65rem;
+  font:600 1.2rem/1.25 Georgia,serif;
+}
+h3{
+  margin:.9rem 0 .45rem;
+  font-size:.98rem;
+  line-height:1.3;
+}
+p{margin:.35rem 0}
+section.panel{
+  margin:1rem 0;
+  padding:.95rem;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:.6rem;
+}
+.section-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:.4rem .75rem;
+  margin-bottom:.6rem;
+}
+.section-head h2{margin:0}
+.banner{
+  margin:.75rem 0;
+  padding:.75rem .9rem;
+  border-radius:.5rem;
+  border:1px solid var(--line);
+  border-left-width:4px;
+}
+.banner-scope{
+  background:var(--info-bg);
+  border-color:var(--info);
+}
+.banner-warn{
+  background:var(--warn-bg);
+  border-color:var(--warn);
+}
+.banner-ok{
+  background:var(--ok-bg);
+  border-color:var(--ok);
+}
+.banner-title{
+  font-weight:700;
+  margin:0 0 .2rem;
+}
+.cards{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:.65rem;
+}
+.card{
+  background:var(--subtle);
+  border:1px solid var(--line);
+  border-radius:.5rem;
+  padding:.75rem .85rem;
+}
+.card-label{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.4rem;
+  font-size:.8rem;
+  font-weight:600;
+  color:var(--muted);
+}
+.card-value{
+  margin:.25rem 0 .1rem;
+  font-size:1.35rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  line-height:1.2;
+}
+.card-sub{
+  margin:.15rem 0 0;
+  font-size:.82rem;
+  color:var(--muted);
+  word-break:break-word;
+}
+.is-unavailable{
+  color:var(--warn);
+  font-weight:700;
+}
+.badge{
+  display:inline-block;
+  padding:.1rem .48rem;
+  border-radius:999px;
+  font-size:.72rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  border:1px solid transparent;
+  vertical-align:middle;
+}
+.badge-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.badge-danger{background:var(--danger-bg);color:var(--danger);border-color:var(--danger)}
+.badge-info{background:var(--info-bg);color:var(--info);border-color:var(--info)}
+.badge-muted{background:var(--subtle);color:var(--muted);border-color:var(--line)}
+.badge-accent{background:var(--accent-bg);color:var(--accent);border-color:var(--accent)}
+.badge-archive{background:var(--archive-bg);color:var(--archive);border-color:var(--archive)}
+.note{
+  color:var(--muted);
+  font-size:.88rem;
+}
+.table-wrap{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:.45rem;
+  background:var(--card);
+  margin-top:.55rem;
+}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-variant-numeric:tabular-nums;
+  font-size:.88rem;
+}
+th,td{
+  padding:.5rem .6rem;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+  vertical-align:top;
+}
+th.num,td.num{
+  text-align:right;
+  white-space:nowrap;
+}
+thead th{
+  background:var(--subtle);
+  font-size:.76rem;
+  text-transform:uppercase;
+  letter-spacing:.03em;
+  color:var(--muted);
+}
+tfoot th,tfoot td{
+  background:var(--subtle);
+  font-weight:700;
+  border-bottom:0;
+}
+.decision-grid{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:.65rem;
+}
+.decision-card{
+  background:var(--subtle);
+  border:1px solid var(--line);
+  border-radius:.5rem;
+  padding:.75rem .85rem;
+}
+.decision-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.35rem .5rem;
+  margin-bottom:.25rem;
+}
+.decision-title{
+  margin:.15rem 0 .25rem;
+  font-size:.98rem;
+  font-weight:700;
+  word-break:break-word;
+}
+.pill-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:.35rem .5rem;
+  margin:.4rem 0;
+}
+details.overflow-drawer{
+  margin-top:.55rem;
+}
+details.overflow-drawer summary{
+  cursor:pointer;
+  color:var(--accent);
+  font-size:.88rem;
+  font-weight:600;
+}
+.print-only{display:none}
+code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.84em;
+  background:var(--subtle);
+  border:1px solid var(--line);
+  border-radius:.25rem;
+  padding:.05rem .28rem;
+}
+footer.packet-footer{
+  margin:1.25rem 0 .4rem;
+  padding-top:.7rem;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:.82rem;
+}
+@media (min-width:640px){
+  main{padding:1.4rem 1.75rem}
+  section.panel{padding:1.1rem 1.25rem}
+  .cards.cards-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards.cards-5{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .decision-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:920px){
+  .cards.cards-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .cards.cards-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media print{
+  @page{size:letter portrait;margin:.28in}
+  :root{
+    --paper:#ffffff;
+    --card:#ffffff;
+    --subtle:#f7f7f7;
+    --ink:#111111;
+    --muted:#444444;
+    --line:#bbbbbb;
+  }
+  body{font-size:7pt;line-height:1.18}
+  main{max-width:none;padding:0}
+  header.packet-header{margin-bottom:.25rem;padding-bottom:.2rem}
+  h1{font-size:11.5pt;margin:.04rem 0 .12rem}
+  h2{font-size:8.4pt;margin:0 0 .18rem}
+  h3{font-size:7.2pt;margin:.22rem 0 .12rem}
+  p{margin:.1rem 0}
+  section.panel{margin:.2rem 0;padding:.26rem .38rem;break-inside:avoid}
+  .section-head{margin-bottom:.18rem}
+  .banner{margin:.18rem 0;padding:.22rem .38rem}
+  .card,.decision-card,.banner{break-inside:avoid;padding:.22rem .34rem}
+  .card-value{font-size:9pt;margin:.08rem 0 .04rem}
+  .card-sub,.note{font-size:6.2pt;line-height:1.14}
+  .decision-title{font-size:7.6pt;margin:.08rem 0 .12rem}
+  .cards{gap:.25rem}
+  .cards.cards-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .cards.cards-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .decision-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
+  .print-two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:.3rem;align-items:start}
+  .print-two-col>section.panel{margin:.12rem 0}
+  table{font-size:6.5pt}
+  th,td{padding:.14rem .24rem}
+  .table-wrap{overflow:visible;margin-top:.16rem}
+  .pill-row{gap:.2rem .3rem;margin:.2rem 0}
+  .badge{font-size:6pt;padding:.05rem .32rem}
+  .screen-only{display:none!important}
+  .print-only{display:inline-block!important}
+  footer.packet-footer{margin:.25rem 0 0;padding-top:.18rem;font-size:6pt}
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="packet-header" id="header">
+    <p class="eyebrow">PlanFi Offline Packet · Spouse Executive Briefing</p>
+    <h1>Household Executive Briefing</h1>
+    <p class="note">As of <strong>{{.AsOf}}</strong> · Effective Scope <strong>{{.ViewScope}}</strong>{{if .Scenario}} · Scenario <strong>{{.Scenario}}</strong>{{end}}</p>
+
+    <aside role="status" class="banner banner-scope" id="scope-privacy-banner">
+      <p class="banner-title">Scope &amp; Privacy Notice — <code>{{.ViewScope}}</code></p>
+      <p>{{.AuthorizationBoundaryNotice}}</p>
+      {{if .PolicyOmittedDomains}}
+      <p class="note"><strong>Policy-omitted domains:</strong> {{range $i, $d := .PolicyOmittedDomains}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}</p>
+      {{end}}
+    </aside>
+
+    {{if not .Complete}}
+    <aside role="status" class="banner banner-warn" id="completeness-banner">
+      <p class="banner-title">{{if .MissingInputs}}Incomplete Valuations — Missing Inputs{{else}}Scope-Restricted Executive Summary{{end}}</p>
+      <p>Totals affected by unvalued holdings or policy-omitted sleeves are shown as <strong>Unavailable</strong> rather than substituting purchase price or $0.00.</p>
+      {{if .MissingInputs}}
+      <p class="note"><strong>Missing inputs:</strong> {{range $i, $m := .MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
+      {{end}}
+    </aside>
+    {{end}}
+  </header>
+
+  <section class="panel" id="balance-sheet" aria-labelledby="heading-balance-sheet">
+    <div class="section-head">
+      <h2 id="heading-balance-sheet">Household Balance Sheet</h2>
+      <span class="badge {{if .Complete}}badge-ok{{else}}badge-warn{{end}}">{{if .Complete}}Complete{{else if .HasPolicyOmitted}}Scope-Restricted{{else}}Incomplete{{end}}</span>
+    </div>
+
+    <div class="cards cards-4">
+      <div class="card">
+        <div class="card-label"><span>Total Net Worth</span></div>
+        <div class="card-value{{if not .BalanceSheet.NetWorth.Known}} is-unavailable{{end}}" data-metric="net-worth" data-known="{{.BalanceSheet.NetWorth.Known}}">{{.BalanceSheet.NetWorth.Display}}</div>
+        {{if not .BalanceSheet.NetWorth.Known}}
+          {{if .BalanceSheet.KnownNetWorth.Known}}
+          <p class="card-sub">Known subtotal: {{.BalanceSheet.KnownNetWorth.Display}}</p>
+          {{else}}
+          <p class="card-sub">Omitted by scope policy</p>
+          {{end}}
+        {{end}}
+      </div>
+      <div class="card">
+        <div class="card-label"><span>Known Assets</span></div>
+        <div class="card-value{{if not .BalanceSheet.KnownAssets.Known}} is-unavailable{{end}}" data-metric="known-assets" data-known="{{.BalanceSheet.KnownAssets.Known}}">{{.BalanceSheet.KnownAssets.Display}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span>Known Liabilities</span></div>
+        <div class="card-value{{if not .BalanceSheet.KnownLiabilities.Known}} is-unavailable{{end}}" data-metric="known-liabilities" data-known="{{.BalanceSheet.KnownLiabilities.Known}}">{{.BalanceSheet.KnownLiabilities.Display}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span>Valuation Coverage</span></div>
+        <div class="card-value" data-metric="valuation-coverage">{{if .Complete}}All valued{{else if .MissingInputs}}{{len .MissingInputs}} missing{{else}}Scope-restricted{{end}}</div>
+        <p class="card-sub">As of {{.AsOf}} ({{.BalanceSheet.Currency}})</p>
+      </div>
+    </div>
+
+    <h3>Balance Sheet Sleeves</h3>
+    <div class="cards cards-5">
+      {{range .BalanceSheet.Sleeves}}
+      <div class="card" data-sleeve="{{.Key}}" data-policy-omitted="{{.PolicyOmitted}}">
+        <div class="card-label"><span>{{.Label}}</span></div>
+        <div class="card-value{{if not .Total.Known}} is-unavailable{{end}}" data-known="{{.Total.Known}}">{{.Total.Display}}</div>
+        {{if .PolicyOmitted}}
+          {{if gt .AccountCount 0}}
+          <p class="card-sub">{{.AccountCount}} item{{if ne .AccountCount 1}}s{{end}} · balances omitted by policy</p>
+          {{else}}
+          <p class="card-sub">Omitted by policy</p>
+          {{end}}
+        {{else}}
+        <p class="card-sub">{{.AccountCount}} item{{if ne .AccountCount 1}}s{{end}}{{if gt .MissingCount 0}} · {{.MissingCount}} unvalued (known {{.KnownTotal}}){{end}}</p>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+
+    {{if .BalanceSheet.SummaryItems}}
+    <h3>Key Holdings &amp; Liabilities</h3>
+    <div class="table-wrap" role="region" aria-label="Household balance sheet holdings" id="key-holdings-summary">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Sleeve</th>
+            <th scope="col">As Of</th>
+            <th scope="col" class="num">Value (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .BalanceSheet.SummaryItems}}
+          <tr data-item-source="{{.Source}}" data-item-id="{{.ID}}">
+            <td><strong>{{.Label}}</strong>{{if .SecuredPropertyID}}<br><small class="note">Secured by <code>{{.SecuredPropertyID}}</code></small>{{end}}{{if .MissingReason}}<br><small class="note">{{.MissingReason}}</small>{{end}}</td>
+            <td>{{.SleeveLabel}}</td>
+            <td>{{if .Date}}{{.Date}}{{else}}<span class="note">—</span>{{end}}</td>
+            <td class="num"><span class="{{if not .Value.Known}}is-unavailable{{end}}" data-known="{{.Value.Known}}">{{.Value.Display}}</span></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+      {{if gt .BalanceSheet.OverflowItemCount 0}}
+      <p class="note" id="holdings-summary-note">Showing {{.BalanceSheet.SummaryItemCount}} of {{.BalanceSheet.TotalItemCount}} representative holdings ({{.BalanceSheet.OverflowItemCount}} additional holdings are summarized in Balance Sheet Sleeves above).</p>
+      <details class="overflow-drawer screen-only" id="holdings-overflow-details">
+        <summary>Show {{.BalanceSheet.OverflowItemCount}} additional holdings (screen only)</summary>
+        <div class="table-wrap" role="region" aria-label="Additional balance sheet holdings">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Sleeve</th>
+                <th scope="col">As Of</th>
+                <th scope="col" class="num">Value (USD)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .BalanceSheet.OverflowItems}}
+              <tr data-item-source="{{.Source}}" data-item-id="{{.ID}}">
+                <td><strong>{{.Label}}</strong>{{if .SecuredPropertyID}}<br><small class="note">Secured by <code>{{.SecuredPropertyID}}</code></small>{{end}}{{if .MissingReason}}<br><small class="note">{{.MissingReason}}</small>{{end}}</td>
+                <td>{{.SleeveLabel}}</td>
+                <td>{{if .Date}}{{.Date}}{{else}}<span class="note">—</span>{{end}}</td>
+                <td class="num"><span class="{{if not .Value.Known}}is-unavailable{{end}}" data-known="{{.Value.Known}}">{{.Value.Display}}</span></td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {{end}}
+    {{else}}
+    <p class="note" id="balance-sheet-empty">No household accounts, properties, loans, or assets are visible as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <div class="print-two-col">
+  <section class="panel" id="net-worth-bridge" aria-labelledby="heading-bridge">
+    <div class="section-head">
+      <h2 id="heading-bridge">Net Worth Bridge (7-Term Waterfall)</h2>
+      <div>
+        {{if .Bridge.Available}}
+        <span class="badge {{if .Bridge.ReconciledToCent}}badge-ok{{else}}badge-danger{{end}}" data-bridge-status="{{if .Bridge.ReconciledToCent}}reconciled{{else}}unreconciled{{end}}">{{if .Bridge.ReconciledToCent}}Reconciled to the cent{{else}}Unreconciled{{end}}</span>
+        {{if .Bridge.FromCloseMonth}}
+        <span class="badge badge-info">Saved Closes {{.Bridge.FromCloseMonth}} → {{.Bridge.ToCloseMonth}}</span>
+        {{end}}
+        {{else}}
+        <span class="badge badge-muted" data-bridge-status="policy_omitted">Unavailable (policy)</span>
+        {{end}}
+      </div>
+    </div>
+    <p class="note">Window: <strong>{{.Bridge.FromDate}}</strong> through <strong>{{.Bridge.ToDate}}</strong></p>
+
+    {{if not .Bridge.Available}}
+    <p class="note" id="bridge-policy-omitted">{{.Bridge.UnavailableReason}}</p>
+    {{else}}
+    <div class="table-wrap" role="region" aria-label="Net worth bridge 7-term waterfall">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Component</th>
+            <th scope="col" class="num">Amount (USD)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Opening Net Worth</strong>{{if not .Bridge.OpeningNetWorth.Known}} <small class="note">(known subtotal {{.Bridge.KnownOpeningNetWorth}})</small>{{end}}</td>
+            <td class="num"><span class="{{if not .Bridge.OpeningNetWorth.Known}}is-unavailable{{end}}" data-metric="bridge-opening" data-known="{{.Bridge.OpeningNetWorth.Known}}">{{.Bridge.OpeningNetWorth.Display}}</span></td>
+          </tr>
+          <tr>
+            <td>+ Net Cash Savings</td>
+            <td class="num">{{.Bridge.NetCashSavings}}</td>
+          </tr>
+          <tr>
+            <td>+ Market Return{{if .Bridge.MarketReturnNote}}<br><small class="note">{{.Bridge.MarketReturnNote}}</small>{{end}}</td>
+            <td class="num">{{.Bridge.MarketReturn}}</td>
+          </tr>
+          <tr>
+            <td>+ Debt Principal Paydown</td>
+            <td class="num">{{.Bridge.DebtPrincipalPaydown}}</td>
+          </tr>
+          <tr>
+            <td>+ Asset Valuation Change</td>
+            <td class="num">{{.Bridge.AssetValuationDelta}}</td>
+          </tr>
+          <tr>
+            <td>− Taxes &amp; Fees</td>
+            <td class="num">{{.Bridge.TaxesAndFees}}</td>
+          </tr>
+          <tr>
+            <td>+ Unexplained Residual</td>
+            <td class="num">{{.Bridge.UnexplainedResidual}}</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Closing Net Worth{{if not .Bridge.ClosingNetWorth.Known}} <small class="note">(known subtotal {{.Bridge.KnownClosingNetWorth}})</small>{{end}}</th>
+            <td class="num"><span class="{{if not .Bridge.ClosingNetWorth.Known}}is-unavailable{{end}}" data-metric="bridge-closing" data-known="{{.Bridge.ClosingNetWorth.Known}}">{{.Bridge.ClosingNetWorth.Display}}</span></td>
+          </tr>
+          <tr>
+            <th scope="row">Net Worth Change</th>
+            <td class="num"><span class="{{if not .Bridge.NetWorthChange.Known}}is-unavailable{{end}}" data-metric="bridge-change" data-known="{{.Bridge.NetWorthChange.Known}}">{{.Bridge.NetWorthChange.Display}}</span></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {{if .Bridge.MissingInputs}}
+    <p class="note"><strong>Bridge missing inputs:</strong> {{range $i, $m := .Bridge.MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
+    {{end}}
+    {{end}}
+  </section>
+
+  <section class="panel" id="mandate-compliance" aria-labelledby="heading-mandate">
+    <div class="section-head">
+      <h2 id="heading-mandate">Household Mandate Compliance</h2>
+      <span class="badge {{.Mandate.StatusBadgeClass}}" data-mandate-status="{{.Mandate.Status}}">{{.Mandate.StatusLabel}}</span>
+    </div>
+
+    {{if .Mandate.PolicyOmitted}}
+    <p class="note" id="mandate-policy-omitted">Household Mandate compliance is omitted under <code>{{.ViewScope}}</code> scope policy.</p>
+    {{else if not .Mandate.Configured}}
+    <p class="note" id="mandate-not-configured">Not configured — no active Household Mandate is saved as of {{.AsOf}}.</p>
+    {{else}}
+    <p class="note">{{.Mandate.SummaryLine}}</p>
+    {{if .Mandate.FamilyPriorities}}
+    <div class="pill-row">
+      {{range .Mandate.FamilyPriorities}}<span class="badge badge-accent{{if .PrintOverflow}} screen-only{{end}}">{{.Text}}</span>{{end}}
+      {{if gt .Mandate.PrintOmittedPriorityCnt 0}}<span class="badge badge-muted print-only">+{{.Mandate.PrintOmittedPriorityCnt}} more</span>{{end}}
+    </div>
+    {{end}}
+    <div class="table-wrap" role="region" aria-label="Household mandate rules">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Rule</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num">Observed</th>
+            <th scope="col" class="num">Target</th>
+            <th scope="col">Summary</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Mandate.Rules}}
+          <tr data-rule-id="{{.RuleID}}">
+            <td><strong>{{.Label}}</strong></td>
+            <td><span class="badge {{.BadgeClass}}">{{.StatusLabel}}</span></td>
+            <td class="num"><span class="{{if .ObservedUnavailable}}is-unavailable{{end}}">{{.ObservedDisplay}}</span></td>
+            <td class="num"><span class="{{if .TargetUnavailable}}is-unavailable{{end}}">{{.TargetDisplay}}</span></td>
+            <td>{{.Message}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+  </section>
+  </div>
+
+  <section class="panel" id="priority-decisions" aria-labelledby="heading-decisions">
+    <div class="section-head">
+      <h2 id="heading-decisions">Top Priority Decisions</h2>
+      <span class="badge badge-info">{{len .PriorityDecisions}} item{{if ne (len .PriorityDecisions) 1}}s{{end}}</span>
+    </div>
+
+    {{if .PriorityDecisions}}
+    <div class="decision-grid">
+      {{range .PriorityDecisions}}
+      <article class="decision-card" data-decision-source="{{.Source}}" data-decision-id="{{.ID}}">
+        <div class="decision-head">
+          <span class="badge {{.SourceBadgeClass}}">{{.SourceLabel}}</span>
+          {{if .StatusLabel}}<span class="badge {{.StatusBadgeClass}}">{{.StatusLabel}}</span>{{end}}
+          {{if .Category}}<span class="note">{{.Category}}</span>{{end}}
+        </div>
+        <p class="decision-title">{{.Title}}</p>
+        <p>{{.Summary}}</p>
+        {{if .Rationale}}<p class="card-sub"><strong>Rationale:</strong> {{.Rationale}}</p>{{end}}
+        {{if .HasMetric}}
+        <p class="card-sub"><strong>{{.MetricLabel}}:</strong> <span class="{{if not .MetricValue.Known}}is-unavailable{{end}}" data-known="{{.MetricValue.Known}}">{{.MetricValue.Display}}</span></p>
+        {{end}}
+        {{if .DueDate}}<p class="card-sub"><strong>Date:</strong> {{.DueDate}}</p>{{end}}
+      </article>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="note" id="decisions-empty">No open proposed or approved decisions or urgent opportunities as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="deadlines" aria-labelledby="heading-deadlines">
+    <div class="section-head">
+      <h2 id="heading-deadlines">Next 30-Day Deadlines</h2>
+      <div>
+        <span class="badge badge-info" data-deadline-count="{{.Deadlines.Count}}">{{.Deadlines.Count}} total</span>
+        {{if gt .Deadlines.OverdueCount 0}}<span class="badge badge-danger">{{.Deadlines.OverdueCount}} overdue</span>{{end}}
+        {{if gt .Deadlines.CriticalCount 0}}<span class="badge badge-warn">{{.Deadlines.CriticalCount}} critical</span>{{end}}
+      </div>
+    </div>
+    <p class="note">Window: <strong>{{.Deadlines.From}}</strong> through <strong>{{.Deadlines.Through}}</strong></p>
+
+    {{if .Deadlines.CountsByCategory}}
+    <div class="pill-row">
+      {{range .Deadlines.CountsByCategory}}<span class="badge badge-muted">{{.Category}}: {{.Count}}</span>{{end}}
+    </div>
+    {{end}}
+
+    {{if .Deadlines.Highlights}}
+    <div class="table-wrap" role="region" aria-label="Upcoming 30-day deadlines">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Due Date</th>
+            <th scope="col">Category</th>
+            <th scope="col">Priority</th>
+            <th scope="col">Item</th>
+            <th scope="col" class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Deadlines.Highlights}}
+          <tr data-deadline-id="{{.ID}}">
+            <td>{{.DueDate}}</td>
+            <td>{{.Category}}</td>
+            <td><span class="badge {{.BadgeClass}}">{{.Severity}}</span></td>
+            <td><strong>{{.Title}}</strong>{{if .Description}}<br><small class="note">{{.Description}}</small>{{end}}</td>
+            <td class="num">{{if .HasAmount}}<span class="{{if not .Amount.Known}}is-unavailable{{end}}" data-known="{{.Amount.Known}}">{{.Amount.Display}}</span>{{else}}<span class="note">—</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note" id="deadlines-empty">No deadlines scheduled between {{.Deadlines.From}} and {{.Deadlines.Through}}.</p>
+    {{end}}
+
+    {{if .Deadlines.MissingInputs}}
+    <p class="note"><strong>Deadline schedule gaps:</strong> {{range $i, $m := .Deadlines.MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}</p>
+    {{end}}
+  </section>
+
+  <footer class="packet-footer">
+    <p>Generated offline by PlanFi with zero scripts and zero external resources. Effective ViewScope: <code>{{.ViewScope}}</code>.</p>
+  </footer>
+</main>
+</body>
+</html>

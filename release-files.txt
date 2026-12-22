@@ -147,6 +147,9 @@ cli/packet_continuity_html_test.go
 cli/packet_assets/cpa.html
 cli/packet_cpa_html.go
 cli/packet_cpa_html_test.go
+cli/packet_assets/spouse.html
+cli/packet_spouse_html.go
+cli/packet_spouse_html_test.go
 cli/review_assets/digest.html
 cli/review_brief.go
 cli/review_html.go
@@ -1397,6 +1400,8 @@ planning/packet_continuity.go
 planning/packet_continuity_test.go
 planning/packet_cpa.go
 planning/packet_cpa_test.go
+planning/packet_spouse.go
+planning/packet_spouse_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
