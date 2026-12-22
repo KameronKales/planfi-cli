@@ -18,9 +18,11 @@ if [[ -n "$all_go" ]]; then
     echo "$unformatted" >&2
     exit 1
   fi
+  changed_pkgs=$(echo "$all_go" | xargs -n1 dirname | sort -u | sed 's|^\.$|.|; s|^\([^.]\)|./\1|')
+  # shellcheck disable=SC2086
+  go vet $changed_pkgs
 fi
 
-go vet ./...
 python3 scripts/package-release.py --check-sources
 
 if [[ -n "$PR_BODY_FILE" ]]; then

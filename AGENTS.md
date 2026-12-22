@@ -36,7 +36,7 @@ go vet ./...
 
 Use the complete Invest plan schema for plan inputs in Go, Invest commands and `ops`. The shared sample lives in `examples/plan.json`. Both forecast commands accept this document directly or inside a request with `plan` and `months`.
 
-The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library with an in-memory household. Run `go test -race ./...` for changes to shared state or concurrent operations.
+The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library with an in-memory household. Run `go test -race ./...` on 48-bit VMA hosts or rely on GitHub Actions CI for changes to shared state or concurrent operations (never run `-race` on 39-bit VMA arm64 factory workers like `pi1`, where ThreadSanitizer crashes with `unsupported VMA range`).
 
 Before shipping, run the decision conformance suite and its negative control as described in the [shipping skill](.agents/skills/planfi-ship-work/SKILL.md). Record unsupported elections and incomplete inputs separately.
 
