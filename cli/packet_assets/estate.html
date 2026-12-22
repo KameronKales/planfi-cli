@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estate Planning Packet · {{.AsOf}} · {{.ViewScope}} · PlanFi</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --paper:#faf9f5;
+  --card:#ffffff;
+  --subtle:#f1f3ef;
+  --ink:#192f32;
+  --muted:#465e60;
+  --line:#c3ceca;
+  --accent:#135f56;
+  --accent-bg:#e5f3ef;
+  --danger:#9a2b20;
+  --danger-bg:#fdeceb;
+  --warn:#8a4f08;
+  --warn-bg:#fef4e5;
+  --info:#1c4d7a;
+  --info-bg:#e8f2fb;
+  --ok:#166534;
+  --ok-bg:#e7f6ec;
+  --archive:#5b3d8a;
+  --archive-bg:#f2ecfb;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#131f20;
+    --card:#1b2b2d;
+    --subtle:#223538;
+    --ink:#eff4ef;
+    --muted:#b4c6c2;
+    --line:#3b5452;
+    --accent:#7ed1b6;
+    --accent-bg:#1c3b35;
+    --danger:#f89489;
+    --danger-bg:#3c1d1b;
+    --warn:#f4c16f;
+    --warn-bg:#3a2c14;
+    --info:#8ec5f8;
+    --info-bg:#182e44;
+    --ok:#7fe0a0;
+    --ok-bg:#183625;
+    --archive:#cbb3f7;
+    --archive-bg:#2c2240;
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font:1rem/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{
+  max-width:74rem;
+  margin:0 auto;
+  padding:1rem;
+}
+header.packet-header{
+  border-bottom:2px solid var(--line);
+  padding-bottom:1rem;
+  margin-bottom:1.25rem;
+}
+.eyebrow{
+  margin:0 0 .25rem;
+  font-size:.8rem;
+  font-weight:700;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--accent);
+}
+h1{
+  margin:.15rem 0 .4rem;
+  font:600 clamp(1.65rem,4vw,2.35rem)/1.15 Georgia,serif;
+}
+h2{
+  margin:0 0 .75rem;
+  font:600 1.28rem/1.25 Georgia,serif;
+}
+h3{
+  margin:1rem 0 .5rem;
+  font-size:1rem;
+  line-height:1.3;
+}
+p{margin:.4rem 0}
+section.panel{
+  margin:1.25rem 0;
+  padding:1rem;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:.65rem;
+}
+.meta-grid{
+  display:grid;
+  grid-template-columns:1fr;
+  gap:.6rem 1.25rem;
+  margin:.85rem 0 0;
+}
+.meta-item dt{
+  font-size:.76rem;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  color:var(--muted);
+}
+.meta-item dd{
+  margin:.1rem 0 0;
+  font-weight:600;
+  word-break:break-word;
+}
+.banner{
+  margin:.9rem 0;
+  padding:.8rem .95rem;
+  border-radius:.55rem;
+  border:1px solid var(--line);
+  border-left-width:4px;
+}
+.banner-scope{
+  background:var(--info-bg);
+  border-color:var(--info);
+}
+.banner-warn{
+  background:var(--warn-bg);
+  border-color:var(--warn);
+}
+.banner-title{
+  font-weight:700;
+  margin:0 0 .25rem;
+}
+.badge{
+  display:inline-block;
+  padding:.12rem .5rem;
+  border-radius:999px;
+  font-size:.74rem;
+  font-weight:700;
+  letter-spacing:.02em;
+  border:1px solid transparent;
+  vertical-align:middle;
+}
+.badge-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.badge-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.badge-danger{background:var(--danger-bg);color:var(--danger);border-color:var(--danger)}
+.badge-info{background:var(--info-bg);color:var(--info);border-color:var(--info)}
+.badge-muted{background:var(--subtle);color:var(--muted);border-color:var(--line)}
+.badge-archive{background:var(--archive-bg);color:var(--archive);border-color:var(--archive)}
+.is-unavailable{
+  color:var(--warn);
+  font-weight:700;
+}
+.note{
+  color:var(--muted);
+  font-size:.9rem;
+}
+.svg-frame{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:.55rem;
+  background:#faf9f5;
+  padding:.5rem;
+}
+.svg-frame svg{
+  max-width:100%;
+  height:auto;
+  display:block;
+}
+.list-clean{
+  margin:.25rem 0;
+  padding-left:1.15rem;
+}
+.list-clean li{
+  margin:.2rem 0;
+  word-break:break-word;
+}
+.table-wrap{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:.5rem;
+  background:var(--card);
+  margin-top:.65rem;
+}
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-variant-numeric:tabular-nums;
+  font-size:.9rem;
+}
+th,td{
+  padding:.55rem .65rem;
+  border-bottom:1px solid var(--line);
+  text-align:left;
+  vertical-align:top;
+}
+th.num,td.num{
+  text-align:right;
+  white-space:nowrap;
+}
+thead th{
+  background:var(--subtle);
+  font-size:.78rem;
+  text-transform:uppercase;
+  letter-spacing:.03em;
+  color:var(--muted);
+}
+code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.84em;
+  background:var(--subtle);
+  border:1px solid var(--line);
+  border-radius:.25rem;
+  padding:.05rem .3rem;
+}
+footer.packet-footer{
+  margin:1.5rem 0 .5rem;
+  padding-top:.85rem;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:.85rem;
+}
+@media (min-width:640px){
+  main{padding:1.75rem 2rem}
+  section.panel{padding:1.25rem 1.4rem}
+  .meta-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media print{
+  :root{
+    --paper:#ffffff;
+    --card:#ffffff;
+    --subtle:#f7f7f7;
+    --ink:#111111;
+    --muted:#444444;
+    --line:#bbbbbb;
+  }
+  body{font-size:10pt}
+  main{max-width:none;padding:0}
+  section.panel,.banner,.svg-frame{break-inside:avoid}
+  .table-wrap{overflow:visible}
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="packet-header" id="header">
+    <p class="eyebrow">PlanFi Offline Packet · Estate Attorney Review</p>
+    <h1>Estate Planning &amp; Trust-Funding Packet</h1>
+    <p class="note">As of <strong>{{.AsOf}}</strong> · Effective Scope <strong>{{.ViewScope}}</strong></p>
+
+    <aside role="status" class="banner banner-scope" id="scope-privacy-banner">
+      <p class="banner-title">Scope &amp; Privacy Notice — <code>{{.ViewScope}}</code></p>
+      <p>{{.AuthorizationBoundaryNotice}}</p>
+      {{if .PolicyOmittedDomains}}
+      <p class="note"><strong>Policy-omitted domains:</strong> {{range $i, $d := .PolicyOmittedDomains}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}</p>
+      {{else}}
+      <p class="note"><strong>Policy-omitted domains:</strong> none (unredacted full scope).</p>
+      {{end}}
+    </aside>
+
+    <dl class="meta-grid">
+      <div class="meta-item">
+        <dt>Snapshot Date (asOf)</dt>
+        <dd>{{.AsOf}}</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Effective ViewScope</dt>
+        <dd><code>{{.ViewScope}}</code></dd>
+      </div>
+      <div class="meta-item">
+        <dt>Graph Digest (SHA-256)</dt>
+        <dd><code>{{.GraphDigestShort}}</code></dd>
+      </div>
+      <div class="meta-item">
+        <dt>Trust-Funding &amp; Audit</dt>
+        <dd><span class="badge {{.AuditBadgeClass}}">{{.AuditStatusLabel}}</span> ({{.AssetsReviewed}} assets · {{len .AuditFindings}} findings)</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Estate Instruments &amp; Docs</dt>
+        <dd>{{len .EstateInstruments}} instruments · {{len .DocumentChecklist}} documents</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Valuation Completeness</dt>
+        <dd>{{if .Complete}}<span class="badge badge-ok">Complete</span>{{else}}<span class="badge badge-warn">Incomplete ({{len .MissingInputs}} missing)</span>{{end}}</dd>
+      </div>
+    </dl>
+
+    {{if not .Complete}}
+    <aside role="status" class="banner banner-warn" id="completeness-banner">
+      <p class="banner-title">Missing Valuations</p>
+      <p>The following visible assets do not have market valuations as of {{.AsOf}} and render as <strong>Unavailable</strong>: {{range $i, $m := .MissingInputs}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}.</p>
+    </aside>
+    {{end}}
+  </header>
+
+  <section class="panel" id="estate-graph" aria-labelledby="heading-estate-graph">
+    <h2 id="heading-estate-graph">Titling &amp; Fiduciary Relationship Graph</h2>
+    <div class="svg-frame" role="region" aria-label="Estate titling and fiduciary diagram">
+      {{.GraphSVG}}
+    </div>
+  </section>
+
+  <section class="panel" id="trust-funding-audit" aria-labelledby="heading-trust-funding-audit">
+    <h2 id="heading-trust-funding-audit">Trust-Funding Audit ({{len .TrustFundingAudit}})</h2>
+    {{if .TrustFundingAudit}}
+    <div class="table-wrap" role="region" aria-label="Trust funding audit table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Asset</th>
+            <th scope="col" class="num">Valuation</th>
+            <th scope="col">Current Titling</th>
+            <th scope="col">Target Titling</th>
+            <th scope="col">Funding Status</th>
+            <th scope="col">Owners (Exact BPS)</th>
+            <th scope="col">Transfer Evidence</th>
+            <th scope="col">Verified As Of</th>
+            <th scope="col">Findings</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TrustFundingAudit}}
+          <tr>
+            <td><strong>{{.AssetLabel}}</strong><br><code>{{.AssetRef}}</code></td>
+            <td class="num">{{if .HasValuation}}<span class="{{if not .Valuation.Known}}is-unavailable{{end}}">{{.Valuation.Display}}</span>{{else}}<span class="note">—</span>{{end}}</td>
+            <td>{{.CurrentTitling}}</td>
+            <td>{{.TargetTitling}}</td>
+            <td><span class="badge {{.FundingBadgeClass}}">{{.FundingStatus}}</span></td>
+            <td>
+              <ul class="list-clean">
+                {{range .Owners}}<li>{{.EntityName}}: <strong>{{.Percent}}</strong> (<code>{{.Bps}} bps</code>)</li>{{end}}
+              </ul>
+            </td>
+            <td><code>{{.TransferEvidence}}</code></td>
+            <td>{{if .VerifiedAsOf}}{{.VerifiedAsOf}}{{else}}<span class="note">Unverified</span>{{end}}</td>
+            <td>
+              {{if .FindingCodes}}
+              <ul class="list-clean">
+                {{range .FindingCodes}}<li><code>{{.}}</code></li>{{end}}
+              </ul>
+              {{else}}
+              <span class="badge badge-ok">Clean</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No visible ownership edges recorded for trust-funding review as of {{.AsOf}}.</p>
+    {{end}}
+
+    <h3>Ownership Audit Findings ({{len .AuditFindings}})</h3>
+    {{if .AuditFindings}}
+    <div class="table-wrap" role="region" aria-label="Ownership audit findings table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Asset Ref</th>
+            <th scope="col">Finding Code</th>
+            <th scope="col">Field Path</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .AuditFindings}}
+          <tr>
+            <td><code>{{.Ref}}</code></td>
+            <td><span class="badge {{.BadgeClass}}">{{.Code}}</span></td>
+            <td>{{if .Path}}<code>{{.Path}}</code>{{else}}<span class="note">—</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No ownership audit findings for visible assets as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="estate-instruments" aria-labelledby="heading-estate-instruments">
+    <h2 id="heading-estate-instruments">Estate Instruments &amp; Fiduciary Succession Schedule ({{len .EstateInstruments}})</h2>
+    {{if .EstateInstruments}}
+    <div class="table-wrap" role="region" aria-label="Fiduciary succession schedule">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Instrument</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Subjects</th>
+            <th scope="col">Succession &amp; Guardian Wards</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .EstateInstruments}}
+          <tr>
+            <td><code>{{.ID}}</code></td>
+            <td><span class="badge badge-archive">{{.Kind}}</span></td>
+            <td>{{.SubjectsDisplay}}</td>
+            <td>
+              {{if .Appointments}}
+              <ul class="list-clean">
+                {{range .Appointments}}
+                <li><strong>{{.Role}}</strong> (#{{.Priority}}): {{.EntityName}} (<code>{{.EntityRef}}</code>){{if .WardName}} — ward: {{.WardName}} (<code>{{.WardRef}}</code>){{end}}</li>
+                {{end}}
+              </ul>
+              {{else}}
+              <span class="note">None visible in scope</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No visible estate instruments recorded as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="property-deeds" aria-labelledby="heading-property-deeds">
+    <h2 id="heading-property-deeds">Real Estate Deeds &amp; Property Titling Status ({{len .PropertyDeeds}})</h2>
+    {{if .PropertyDeeds}}
+    <div class="table-wrap" role="region" aria-label="Real estate deeds and property titling table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Property</th>
+            <th scope="col" class="num">Valuation</th>
+            <th scope="col">Current Titling</th>
+            <th scope="col">Target Titling</th>
+            <th scope="col">Funding / Verified</th>
+            <th scope="col">Linked Deed Documents</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .PropertyDeeds}}
+          <tr>
+            <td><strong>{{.Name}}</strong><br><code>{{.PropertyRef}}</code> · {{.Kind}} · Purchased {{.PurchaseDate}}</td>
+            <td class="num"><span class="{{if not .Valuation.Known}}is-unavailable{{end}}">{{.Valuation.Display}}</span></td>
+            <td>{{.CurrentTitling}}</td>
+            <td>{{.TargetTitling}}</td>
+            <td>
+              {{if .HasOwnershipEdge}}
+              <span class="badge {{.FundingBadgeClass}}">{{.FundingStatus}}</span><br>
+              <span class="note">{{.TransferEvidence}}{{if .VerifiedAsOf}} · Verified {{.VerifiedAsOf}}{{else}} · Unverified{{end}}</span>
+              {{else}}
+              <span class="badge badge-danger">missing_ownership_edge</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .DeedDocuments}}
+              <ul class="list-clean">
+                {{range .DeedDocuments}}
+                <li><strong>{{.Title}}</strong> (<code>{{.ID}}</code>) <span class="badge {{.StatusClass}}">{{.Status}}</span> · Eff. {{.EffectiveDate}} · SHA-256 <code>{{.SHA256Short}}</code></li>
+                {{end}}
+              </ul>
+              {{else}}
+              <span class="badge badge-warn">No linked deed</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No active real estate properties recorded as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="insurance-policies" aria-labelledby="heading-insurance-policies">
+    <h2 id="heading-insurance-policies">Insurance Policy Ownership &amp; Beneficiaries ({{len .InsurancePolicies}})</h2>
+    {{if .InsurancePolicies}}
+    <div class="table-wrap" role="region" aria-label="Insurance policies ownership and beneficiaries table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Policy</th>
+            <th scope="col">Carrier &amp; Kind</th>
+            {{if .ShowPolicyNumber}}<th scope="col">Policy Number</th>{{end}}
+            <th scope="col">Owner / Insured</th>
+            <th scope="col" class="num">Coverage</th>
+            <th scope="col">Renewal / Status</th>
+            <th scope="col">Beneficiaries (Exact BPS)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .InsurancePolicies}}
+          <tr>
+            <td><code>{{.PolicyRef}}</code>{{if .LinkedAssetRef}}<br><span class="note">Covers <code>{{.LinkedAssetRef}}</code></span>{{end}}</td>
+            <td><strong>{{.Carrier}}</strong><br><span class="badge badge-info">{{.Kind}}</span>{{if .EmployerSponsored}} <span class="badge badge-warn">employer-sponsored</span>{{end}}</td>
+            {{if $.ShowPolicyNumber}}<td>{{if .PolicyNumber}}<code>{{.PolicyNumber}}</code>{{else}}<span class="note">—</span>{{end}}</td>{{end}}
+            <td>Owner: {{.OwnerEntityName}}<br>Insured: {{.InsuredEntityName}}</td>
+            <td class="num"><strong>{{.CoverageAmount}}</strong><br><span class="note">Ded. {{.Deductible}} · Prem. {{.AnnualPremium}}/yr</span></td>
+            <td><span class="badge {{.StatusClass}}">{{.Status}}</span><br><span class="note">Renews {{.RenewalDate}}{{if .TermEndDate}}<br>Ends {{.TermEndDate}}{{end}}</span></td>
+            <td>
+              {{if .PrimaryBeneficiaries}}
+              <div><strong>Primary:</strong>
+                <ul class="list-clean">
+                  {{range .PrimaryBeneficiaries}}<li>{{.EntityName}}: <strong>{{.Percent}}</strong> (<code>{{.Bps}} bps</code>)</li>{{end}}
+                </ul>
+              </div>
+              {{end}}
+              {{if .ContingentBeneficiaries}}
+              <div><strong>Contingent:</strong>
+                <ul class="list-clean">
+                  {{range .ContingentBeneficiaries}}<li>{{.EntityName}}: <strong>{{.Percent}}</strong> (<code>{{.Bps}} bps</code>)</li>{{end}}
+                </ul>
+              </div>
+              {{end}}
+              {{if and (not .PrimaryBeneficiaries) (not .ContingentBeneficiaries)}}
+              <span class="note">None</span>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No visible insurance policies recorded as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="document-checklist" aria-labelledby="heading-document-checklist">
+    <h2 id="heading-document-checklist">Estate Document Checklist ({{len .DocumentChecklist}})</h2>
+    {{if .DocumentChecklist}}
+    <div class="table-wrap" role="region" aria-label="Estate document checklist table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Document</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Status</th>
+            <th scope="col">Dates</th>
+            <th scope="col">SHA-256 &amp; Links</th>
+            {{if .ShowDocumentURI}}<th scope="col">URI</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .DocumentChecklist}}
+          <tr>
+            <td><strong>{{.Title}}</strong><br><code>{{.ID}}</code></td>
+            <td><span class="badge badge-info">{{.Kind}}</span>{{if .POAType}} <span class="badge badge-archive">{{.POAType}}</span>{{end}}</td>
+            <td><span class="badge {{.StatusClass}}">{{.Status}}</span></td>
+            <td>Eff. {{.EffectiveDate}}{{if .ExpiresOn}}<br>Exp. {{.ExpiresOn}}{{end}}{{if .VerifiedAt}}<br>Ver. {{.VerifiedAt}}{{end}}</td>
+            <td><code>{{.SHA256Short}}</code>{{if .LinkedRefsDisplay}}<br><span class="note">{{.LinkedRefsDisplay}}</span>{{end}}</td>
+            {{if $.ShowDocumentURI}}<td>{{if .URI}}<code>{{.URI}}</code>{{else}}<span class="note">—</span>{{end}}</td>{{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No visible estate documents recorded as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <section class="panel" id="advisor-contacts" aria-labelledby="heading-advisor-contacts">
+    <h2 id="heading-advisor-contacts">Estate Attorney Contacts ({{len .AdvisorContacts}})</h2>
+    {{if .AdvisorContacts}}
+    <div class="table-wrap" role="region" aria-label="Estate attorney contacts table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Firm</th>
+            <th scope="col">Contact Details</th>
+            <th scope="col">Linked Records</th>
+            {{if .ShowAdvisorNotes}}<th scope="col">Notes</th>{{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .AdvisorContacts}}
+          <tr>
+            <td><strong>{{.Name}}</strong><br><code>{{.ID}}</code></td>
+            <td>{{if .Firm}}{{.Firm}}{{else}}<span class="note">—</span>{{end}}</td>
+            <td>{{if .Email}}Email: <code>{{.Email}}</code>{{end}}{{if and .Email .Phone}}<br>{{end}}{{if .Phone}}Phone: <code>{{.Phone}}</code>{{end}}{{if and (not .Email) (not .Phone)}}<span class="note">—</span>{{end}}</td>
+            <td>{{if .LinkedRefsDisplay}}{{.LinkedRefsDisplay}}{{else}}<span class="note">—</span>{{end}}</td>
+            {{if $.ShowAdvisorNotes}}<td>{{if .Notes}}{{.Notes}}{{else}}<span class="note">—</span>{{end}}</td>{{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="note">No visible estate attorney contacts recorded as of {{.AsOf}}.</p>
+    {{end}}
+  </section>
+
+  <footer class="packet-footer">
+    <p>PlanFi Estate Planning Packet · As of {{.AsOf}} · Scope <code>{{.ViewScope}}</code> · Digest <code>{{.GraphDigestShort}}</code></p>
+    <p>Generated offline with zero scripts and zero external resources.</p>
+  </footer>
+</main>
+</body>
+</html>

@@ -137,6 +137,10 @@ cli/ops_typescript.go
 cli/ops_typescript_test.go
 cli/testdata/bundled-consumer.ts
 cli/testdata/operation-consumer.ts
+cli/packet_assets/estate.html
+cli/packet_assets/ownership.html
+cli/packet_ownership_estate_html.go
+cli/packet_ownership_estate_html_test.go
 cli/review_assets/digest.html
 cli/review_brief.go
 cli/review_html.go
@@ -1381,6 +1385,8 @@ planning/household_graph.go
 planning/household_graph_test.go
 planning/household_graph_svg.go
 planning/household_graph_svg_test.go
+planning/packet_ownership_estate.go
+planning/packet_ownership_estate_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
