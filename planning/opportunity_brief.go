@@ -520,21 +520,29 @@ type opportunityWork struct {
 	tlhHasConflicts bool
 }
 
-// OpportunityBrief evaluates all available household domains inside one
-// read-only snapshot transaction and returns prioritized opportunities with
-// explicit per-section completeness semantics.
-func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRequest) (OpportunityBriefResult, error) {
-	var empty OpportunityBriefResult
-	if err := ctx.Err(); err != nil {
-		return empty, err
-	}
+type validatedOpportunityBriefInput struct {
+	lookbackFrom             string
+	forwardThrough           string
+	asOfDate                 time.Time
+	asOfUTC                  time.Time
+	month                    string
+	throughMonth             string
+	reserveFloor             USD
+	hasExplicitReserveFloor  bool
+	hasExplicitAlertMaterial bool
+	quietMode                bool
+	includeSuppressed        bool
+}
+
+func validateOpportunityBriefRequest(req OpportunityBriefRequest) (validatedOpportunityBriefInput, error) {
+	var zero validatedOpportunityBriefInput
 	lookbackFrom, forwardThrough, err := screenAsOfDates(req.AsOf)
 	if err != nil {
-		return empty, err
+		return zero, err
 	}
 	asOfDate, err := time.Parse(time.DateOnly, req.AsOf)
 	if err != nil || asOfDate.Year() < 1900 || asOfDate.Year() > 2199 {
-		return empty, contractjson.At("asOf", errors.New("supply asOf as YYYY-MM-DD from 1900 through 2199"))
+		return zero, contractjson.At("asOf", errors.New("supply asOf as YYYY-MM-DD from 1900 through 2199"))
 	}
 	asOfUTC := time.Date(asOfDate.Year(), asOfDate.Month(), asOfDate.Day(), 12, 0, 0, 0, time.UTC)
 	month := req.AsOf[:7]
@@ -548,7 +556,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		}
 		if req.CashCalendar.ReserveFloor != nil {
 			if req.CashCalendar.ReserveFloor.Cents() < 0 {
-				return empty, contractjson.At("cashCalendar", contractjson.At("reserveFloor", errors.New("reserveFloor must be nonnegative")))
+				return zero, contractjson.At("cashCalendar", contractjson.At("reserveFloor", errors.New("reserveFloor must be nonnegative")))
 			}
 			reserveFloor = *req.CashCalendar.ReserveFloor
 			hasExplicitReserveFloor = true
@@ -556,294 +564,348 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 	}
 
 	if req.AlertMaterialityUSD != nil && req.AlertMaterialityUSD.Cents() < 0 {
-		return empty, contractjson.At("alertMaterialityUsd", errors.New("alertMaterialityUsd must be nonnegative"))
+		return zero, contractjson.At("alertMaterialityUsd", errors.New("alertMaterialityUsd must be nonnegative"))
 	}
 	hasExplicitAlertMateriality := req.AlertMaterialityUSD != nil
 
 	quietMode := req.QuietMode != nil && *req.QuietMode
 	includeSuppressed := req.IncludeSuppressed != nil && *req.IncludeSuppressed
 	if includeSuppressed && !quietMode {
-		return empty, contractjson.At("includeSuppressed", errors.New("includeSuppressed requires quietMode to be true"))
+		return zero, contractjson.At("includeSuppressed", errors.New("includeSuppressed requires quietMode to be true"))
 	}
 
 	if req.Scenario != "" {
 		if err := validScenarioID(req.Scenario); err != nil {
-			return empty, contractjson.At("scenario", err)
+			return zero, contractjson.At("scenario", err)
 		}
 	}
 
 	if req.RothConversion != nil {
 		if err := validScenarioID(req.RothConversion.Scenario); err != nil {
-			return empty, contractjson.At("rothConversion", contractjson.At("scenario", err))
+			return zero, contractjson.At("rothConversion", contractjson.At("scenario", err))
 		}
 	}
 
-	return transaction(ctx, h.db.View, func(tx household.Reader) (OpportunityBriefResult, error) {
-		if err := ctx.Err(); err != nil {
-			return empty, err
-		}
-		state, err := stateSummaryTx(tx)
-		if err != nil {
-			return empty, err
-		}
-		budgetPlan, err := budget.Records(ctx, tx)
-		if err != nil {
-			return empty, err
-		}
-		briefScenario, err := resolveBriefScenario(tx, req.Scenario, asOfUTC)
-		if err != nil {
-			return empty, err
-		}
+	return validatedOpportunityBriefInput{
+		lookbackFrom:             lookbackFrom,
+		forwardThrough:           forwardThrough,
+		asOfDate:                 asOfDate,
+		asOfUTC:                  asOfUTC,
+		month:                    month,
+		throughMonth:             throughMonth,
+		reserveFloor:             reserveFloor,
+		hasExplicitReserveFloor:  hasExplicitReserveFloor,
+		hasExplicitAlertMaterial: hasExplicitAlertMateriality,
+		quietMode:                quietMode,
+		includeSuppressed:        includeSuppressed,
+	}, nil
+}
 
-		var (
-			mandateLoaded  bool
-			mandateEnv     *VersionedEnvelope[HouseholdMandate]
-			mandateFound   bool
-			hydratedFields []string
-		)
-		resolveMandate := func() (*VersionedEnvelope[HouseholdMandate], bool, error) {
-			if mandateLoaded {
-				return mandateEnv, mandateFound, nil
-			}
-			env, ok, err := readMandateAsOfTx(tx, req.AsOf)
-			if err != nil {
-				return nil, false, err
-			}
-			mandateLoaded = true
-			mandateEnv = env
-			mandateFound = ok
+// OpportunityBrief evaluates all available household domains inside one
+// read-only snapshot transaction and returns prioritized opportunities with
+// explicit per-section completeness semantics.
+func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRequest) (OpportunityBriefResult, error) {
+	var empty OpportunityBriefResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if _, err := validateOpportunityBriefRequest(req); err != nil {
+		return empty, err
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (OpportunityBriefResult, error) {
+		return opportunityBriefTx(ctx, tx, req)
+	})
+}
+
+func opportunityBriefTx(
+	ctx context.Context,
+	tx household.Reader,
+	req OpportunityBriefRequest,
+) (OpportunityBriefResult, error) {
+	var empty OpportunityBriefResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if tx == nil {
+		return empty, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	v, err := validateOpportunityBriefRequest(req)
+	if err != nil {
+		return empty, err
+	}
+	lookbackFrom := v.lookbackFrom
+	forwardThrough := v.forwardThrough
+	asOfDate := v.asOfDate
+	asOfUTC := v.asOfUTC
+	month := v.month
+	throughMonth := v.throughMonth
+	reserveFloor := v.reserveFloor
+	hasExplicitReserveFloor := v.hasExplicitReserveFloor
+	hasExplicitAlertMateriality := v.hasExplicitAlertMaterial
+	quietMode := v.quietMode
+	includeSuppressed := v.includeSuppressed
+
+	state, err := stateSummaryTx(tx)
+	if err != nil {
+		return empty, err
+	}
+	budgetPlan, err := budget.Records(ctx, tx)
+	if err != nil {
+		return empty, err
+	}
+	briefScenario, err := resolveBriefScenario(tx, req.Scenario, asOfUTC)
+	if err != nil {
+		return empty, err
+	}
+
+	var (
+		mandateLoaded  bool
+		mandateEnv     *VersionedEnvelope[HouseholdMandate]
+		mandateFound   bool
+		hydratedFields []string
+	)
+	resolveMandate := func() (*VersionedEnvelope[HouseholdMandate], bool, error) {
+		if mandateLoaded {
 			return mandateEnv, mandateFound, nil
 		}
+		env, ok, err := readMandateAsOfTx(tx, req.AsOf)
+		if err != nil {
+			return nil, false, err
+		}
+		mandateLoaded = true
+		mandateEnv = env
+		mandateFound = ok
+		return mandateEnv, mandateFound, nil
+	}
 
-		effectiveReserveFloor := reserveFloor
-		effectiveAlertMateriality := req.AlertMaterialityUSD
-		if !hasExplicitReserveFloor || !hasExplicitAlertMateriality {
-			env, ok, err := resolveMandate()
-			if err != nil {
-				return empty, err
+	effectiveReserveFloor := reserveFloor
+	effectiveAlertMateriality := req.AlertMaterialityUSD
+	if !hasExplicitReserveFloor || !hasExplicitAlertMateriality {
+		env, ok, err := resolveMandate()
+		if err != nil {
+			return empty, err
+		}
+		if ok {
+			if !hasExplicitReserveFloor {
+				effectiveReserveFloor = env.Payload.CashReserveFloor
+				hydratedFields = append(hydratedFields, "cashCalendar.reserveFloor")
 			}
-			if ok {
-				if !hasExplicitReserveFloor {
-					effectiveReserveFloor = env.Payload.CashReserveFloor
-					hydratedFields = append(hydratedFields, "cashCalendar.reserveFloor")
-				}
-				if !hasExplicitAlertMateriality {
-					m := env.Payload.AlertMaterialityUSD
-					effectiveAlertMateriality = &m
-					hydratedFields = append(hydratedFields, "alertMaterialityUsd")
-				}
+			if !hasExplicitAlertMateriality {
+				m := env.Payload.AlertMaterialityUSD
+				effectiveAlertMateriality = &m
+				hydratedFields = append(hydratedFields, "alertMaterialityUsd")
 			}
 		}
+	}
 
-		sections := make([]OpportunitySectionSummary, 0, 12)
-		var work []opportunityWork
+	sections := make([]OpportunitySectionSummary, 0, 12)
+	var work []opportunityWork
 
-		// 1. cash_calendar
-		secCash, cashItems, err := briefCashCalendar(ctx, budgetPlan, month, throughMonth, effectiveReserveFloor)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secCash)
-		work = append(work, cashItems...)
+	// 1. cash_calendar
+	secCash, cashItems, err := briefCashCalendar(ctx, budgetPlan, month, throughMonth, effectiveReserveFloor)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secCash)
+	work = append(work, cashItems...)
 
-		// 2. bill_variance
-		secBill, billItems, err := briefBillVariance(ctx, budgetPlan, month, req.AsOf)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secBill)
-		work = append(work, billItems...)
+	// 2. bill_variance
+	secBill, billItems, err := briefBillVariance(ctx, budgetPlan, month, req.AsOf)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secBill)
+	work = append(work, billItems...)
 
-		// 3. tax_loss_harvesting
-		secTLH, tlhItems, err := briefTaxLossHarvesting(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secTLH)
-		work = append(work, tlhItems...)
+	// 3. tax_loss_harvesting
+	secTLH, tlhItems, err := briefTaxLossHarvesting(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secTLH)
+	work = append(work, tlhItems...)
 
-		// 4. roth_conversion
-		secRoth, rothItems, err := briefRothConversion(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RothConversion)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secRoth)
-		work = append(work, rothItems...)
+	// 4. roth_conversion
+	secRoth, rothItems, err := briefRothConversion(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RothConversion)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secRoth)
+	work = append(work, rothItems...)
 
-		// 5. debt_payoff
-		secDebt, debtItems, err := briefDebtPayoff(ctx, budgetPlan, req.AsOf, req.DebtPayoff)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secDebt)
-		work = append(work, debtItems...)
+	// 5. debt_payoff
+	secDebt, debtItems, err := briefDebtPayoff(ctx, budgetPlan, req.AsOf, req.DebtPayoff)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secDebt)
+	work = append(work, debtItems...)
 
-		// 6. mortgage_refinance
-		secRefi, refiItems, err := briefMortgageRefinance(ctx, budgetPlan, req.AsOf, req.MortgageRefinance)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secRefi)
-		work = append(work, refiItems...)
+	// 6. mortgage_refinance
+	secRefi, refiItems, err := briefMortgageRefinance(ctx, budgetPlan, req.AsOf, req.MortgageRefinance)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secRefi)
+	work = append(work, refiItems...)
 
-		// 7. rmd_qcd
-		secRMD, rmdItems, err := briefRMDQCD(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RMD)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secRMD)
-		work = append(work, rmdItems...)
+	// 7. rmd_qcd
+	secRMD, rmdItems, err := briefRMDQCD(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RMD)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secRMD)
+	work = append(work, rmdItems...)
 
-		// 8. social_security
-		secSS, ssItems, err := briefSocialSecurity(ctx, tx, briefScenario, req.SocialSecurity)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secSS)
-		work = append(work, ssItems...)
+	// 8. social_security
+	secSS, ssItems, err := briefSocialSecurity(ctx, tx, briefScenario, req.SocialSecurity)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secSS)
+	work = append(work, ssItems...)
 
-		// 9. education_529
-		sec529, eduItems, err := briefEducation529(ctx, tx, req.AsOf, asOfDate, req.Education529)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, sec529)
-		work = append(work, eduItems...)
+	// 9. education_529
+	sec529, eduItems, err := briefEducation529(ctx, tx, req.AsOf, asOfDate, req.Education529)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, sec529)
+	work = append(work, eduItems...)
 
-		// 10. hsa_strategy
-		secHSA, hsaItems, err := briefHSAStrategy(ctx, tx, asOfDate, briefScenario, req.HSAStrategy)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secHSA)
-		work = append(work, hsaItems...)
+	// 10. hsa_strategy
+	secHSA, hsaItems, err := briefHSAStrategy(ctx, tx, asOfDate, briefScenario, req.HSAStrategy)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secHSA)
+	work = append(work, hsaItems...)
 
-		// 11. healthcare_bridge
-		secHB, hbItems, err := briefHealthcareBridge(ctx, tx, briefScenario, req.HealthcareBridge)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secHB)
-		work = append(work, hbItems...)
+	// 11. healthcare_bridge
+	secHB, hbItems, err := briefHealthcareBridge(ctx, tx, briefScenario, req.HealthcareBridge)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secHB)
+	work = append(work, hbItems...)
 
-		// 12. household_risk
-		secRisk, riskItems, riskHydrated, err := briefHouseholdRisk(ctx, tx, req.AsOf, req.HouseholdRisk, resolveMandate)
-		if err != nil {
-			return empty, err
-		}
-		sections = append(sections, secRisk)
-		work = append(work, riskItems...)
-		hydratedFields = append(hydratedFields, riskHydrated...)
+	// 12. household_risk
+	secRisk, riskItems, riskHydrated, err := briefHouseholdRisk(ctx, tx, req.AsOf, req.HouseholdRisk, resolveMandate)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secRisk)
+	work = append(work, riskItems...)
+	hydratedFields = append(hydratedFields, riskHydrated...)
 
-		sortOpportunityWork(work)
+	sortOpportunityWork(work)
 
-		var (
-			opportunities           []OpportunityItem
-			quietSummary            *OpportunityQuietModeSummary
-			suppressedOpportunities []SuppressedOpportunityItem
-		)
-		if !quietMode {
-			opportunities = make([]OpportunityItem, len(work))
-			for i, w := range work {
-				item := w.item
-				if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
-					item.BelowMateriality = true
-				}
-				opportunities[i] = item
+	var (
+		opportunities           []OpportunityItem
+		quietSummary            *OpportunityQuietModeSummary
+		suppressedOpportunities []SuppressedOpportunityItem
+	)
+	if !quietMode {
+		opportunities = make([]OpportunityItem, len(work))
+		for i, w := range work {
+			item := w.item
+			if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
+				item.BelowMateriality = true
 			}
-		} else {
-			exceptions, err := readActiveExceptionStatesTx(tx)
-			if err != nil {
-				return empty, err
+			opportunities[i] = item
+		}
+	} else {
+		exceptions, err := readActiveExceptionStatesTx(tx)
+		if err != nil {
+			return empty, err
+		}
+		summary := OpportunityQuietModeSummary{
+			Enabled:              true,
+			TotalBeforeFiltering: len(work),
+		}
+		if effectiveAlertMateriality != nil {
+			m := *effectiveAlertMateriality
+			summary.MaterialityThresholdUSD = &m
+		}
+		opportunities = make([]OpportunityItem, 0, len(work))
+		countsBySection := make(map[string]int, len(sections))
+		for _, w := range work {
+			item := w.item
+			if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
+				item.BelowMateriality = true
 			}
-			summary := OpportunityQuietModeSummary{
-				Enabled:              true,
-				TotalBeforeFiltering: len(work),
-			}
-			if effectiveAlertMateriality != nil {
-				m := *effectiveAlertMateriality
-				summary.MaterialityThresholdUSD = &m
-			}
-			opportunities = make([]OpportunityItem, 0, len(work))
-			countsBySection := make(map[string]int, len(sections))
-			for _, w := range work {
-				item := w.item
-				if effectiveAlertMateriality != nil && isOpportunityBelowMateriality(item.Metric, effectiveAlertMateriality.Cents()) {
-					item.BelowMateriality = true
-				}
 
-				var (
-					reason        OpportunitySuppressionReason
-					snoozedUntil  string
-					exceptionNote string
-				)
-				if ex, ok := exceptions[item.ID]; ok {
-					switch ex.Status {
-					case ExceptionStatusResolved:
-						reason = OpportunitySuppressionReasonResolved
+			var (
+				reason        OpportunitySuppressionReason
+				snoozedUntil  string
+				exceptionNote string
+			)
+			if ex, ok := exceptions[item.ID]; ok {
+				switch ex.Status {
+				case ExceptionStatusResolved:
+					reason = OpportunitySuppressionReasonResolved
+					exceptionNote = ex.Note
+					summary.SuppressedByResolve++
+				case ExceptionStatusAcknowledged:
+					reason = OpportunitySuppressionReasonAcknowledged
+					exceptionNote = ex.Note
+					summary.SuppressedByAcknowledge++
+				case ExceptionStatusSnoozed:
+					if req.AsOf < ex.SnoozedUntil {
+						reason = OpportunitySuppressionReasonSnoozed
+						snoozedUntil = ex.SnoozedUntil
 						exceptionNote = ex.Note
-						summary.SuppressedByResolve++
-					case ExceptionStatusAcknowledged:
-						reason = OpportunitySuppressionReasonAcknowledged
-						exceptionNote = ex.Note
-						summary.SuppressedByAcknowledge++
-					case ExceptionStatusSnoozed:
-						if req.AsOf < ex.SnoozedUntil {
-							reason = OpportunitySuppressionReasonSnoozed
-							snoozedUntil = ex.SnoozedUntil
-							exceptionNote = ex.Note
-							summary.SuppressedBySnooze++
-						}
+						summary.SuppressedBySnooze++
 					}
 				}
-				if reason == "" && item.BelowMateriality && !w.isOverdraft {
-					reason = OpportunitySuppressionReasonMateriality
-					summary.SuppressedByMateriality++
+			}
+			if reason == "" && item.BelowMateriality && !w.isOverdraft {
+				reason = OpportunitySuppressionReasonMateriality
+				summary.SuppressedByMateriality++
+			}
+
+			if reason != "" {
+				summary.SuppressedCount++
+				if includeSuppressed {
+					suppressedOpportunities = append(suppressedOpportunities, SuppressedOpportunityItem{
+						Item:          item,
+						Reason:        reason,
+						SnoozedUntil:  snoozedUntil,
+						ExceptionNote: exceptionNote,
+					})
 				}
-
-				if reason != "" {
-					summary.SuppressedCount++
-					if includeSuppressed {
-						suppressedOpportunities = append(suppressedOpportunities, SuppressedOpportunityItem{
-							Item:          item,
-							Reason:        reason,
-							SnoozedUntil:  snoozedUntil,
-							ExceptionNote: exceptionNote,
-						})
-					}
-					continue
-				}
-
-				opportunities = append(opportunities, item)
-				countsBySection[item.Section]++
+				continue
 			}
-			summary.RemainingCount = len(opportunities)
-			for i := range sections {
-				sections[i].OpportunityCount = countsBySection[sections[i].Section]
-			}
-			quietSummary = &summary
+
+			opportunities = append(opportunities, item)
+			countsBySection[item.Section]++
 		}
-
-		var mandateApplied *MandateHydrationInfo
-		if len(hydratedFields) > 0 && mandateEnv != nil {
-			slices.Sort(hydratedFields)
-			mandateApplied = &MandateHydrationInfo{
-				Revision:       mandateEnv.Revision,
-				EffectiveAt:    mandateEnv.EffectiveAt,
-				HydratedFields: hydratedFields,
-			}
+		summary.RemainingCount = len(opportunities)
+		for i := range sections {
+			sections[i].OpportunityCount = countsBySection[sections[i].Section]
 		}
+		quietSummary = &summary
+	}
 
-		return OpportunityBriefResult{
-			AsOf:                    req.AsOf,
-			SnapshotDigest:          state.Digest,
-			Sections:                sections,
-			Opportunities:           opportunities,
-			MandateApplied:          mandateApplied,
-			QuietSummary:            quietSummary,
-			SuppressedOpportunities: suppressedOpportunities,
-		}, nil
-	})
+	var mandateApplied *MandateHydrationInfo
+	if len(hydratedFields) > 0 && mandateEnv != nil {
+		slices.Sort(hydratedFields)
+		mandateApplied = &MandateHydrationInfo{
+			Revision:       mandateEnv.Revision,
+			EffectiveAt:    mandateEnv.EffectiveAt,
+			HydratedFields: hydratedFields,
+		}
+	}
+
+	return OpportunityBriefResult{
+		AsOf:                    req.AsOf,
+		SnapshotDigest:          state.Digest,
+		Sections:                sections,
+		Opportunities:           opportunities,
+		MandateApplied:          mandateApplied,
+		QuietSummary:            quietSummary,
+		SuppressedOpportunities: suppressedOpportunities,
+	}, nil
 }
 
 func briefCashCalendar(ctx context.Context, p budget.Plan, month, throughMonth string, reserveFloor USD) (OpportunitySectionSummary, []opportunityWork, error) {
