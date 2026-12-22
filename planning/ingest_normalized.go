@@ -12,6 +12,9 @@ import (
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 const (
@@ -51,13 +54,19 @@ type plannedCardStatementWrite struct {
 }
 
 type ingestBatchEvaluation struct {
-	result               IngestNormalizedBatchResult
-	overlay              *sourceRecordOverlay
-	bankPostings         []budget.BankPosting
-	deletedBankBalances  []budget.BankLedgerBalance
-	savedBankBalances    []budget.BankLedgerBalance
-	savedCardStatements  []plannedCardStatementWrite
-	initialCardEntryRevs map[string]string
+	result                  IngestNormalizedBatchResult
+	overlay                 *sourceRecordOverlay
+	bankPostings            []budget.BankPosting
+	deletedBankBalances     []budget.BankLedgerBalance
+	savedBankBalances       []budget.BankLedgerBalance
+	savedCardStatements     []plannedCardStatementWrite
+	initialCardEntryRevs    map[string]string
+	plannedAccountWrites    []plannedInvestmentAccountWrite
+	plannedOtherAssetWrites []SaveOtherAssetRequest
+	plannedQuotes           []quotes.Quote
+	acctSim                 map[string]*ingestAccountSimState
+	otherSim                map[string]*ingestOtherAssetSimState
+	quoteSim                map[string]*storage.Quote
 }
 
 // IngestNormalizedBatch validates, dry-runs, or atomically ingests a provider-
@@ -140,25 +149,6 @@ func evaluateIngestNormalizedBatchTx(ctx context.Context, tx household.Reader, n
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Fail closed on Wave 4 item types / coverageUpdate until wired by sibling slice #956.
-	if len(req.BrokerageActivities) > 0 {
-		return nil, contractjson.At("brokerageActivities", errors.New("brokerageActivities ingestion is not yet enabled"))
-	}
-	if len(req.AccountValuations) > 0 {
-		return nil, contractjson.At("accountValuations", errors.New("accountValuations ingestion is not yet enabled"))
-	}
-	if len(req.Quotes) > 0 {
-		return nil, contractjson.At("quotes", errors.New("quotes ingestion is not yet enabled"))
-	}
-	if len(req.LiabilityBalances) > 0 {
-		return nil, contractjson.At("liabilityBalances", errors.New("liabilityBalances ingestion is not yet enabled"))
-	}
-	if len(req.PayrollObservations) > 0 {
-		return nil, contractjson.At("payrollObservations", errors.New("payrollObservations ingestion is not yet enabled"))
-	}
-	if req.CoverageUpdate != nil {
-		return nil, contractjson.At("coverageUpdate", errors.New("atomic coverageUpdate ingestion is not yet enabled"))
-	}
 
 	_, sourceEnv, err := loadActiveDataSourceTx(tx, req.SourceID)
 	if err != nil {
@@ -198,6 +188,9 @@ func evaluateIngestNormalizedBatchTx(ctx context.Context, tx household.Reader, n
 		},
 		overlay:              overlay,
 		initialCardEntryRevs: make(map[string]string),
+		acctSim:              make(map[string]*ingestAccountSimState),
+		otherSim:             make(map[string]*ingestOtherAssetSimState),
+		quoteSim:             make(map[string]*storage.Quote),
 	}
 
 	seenBatchIDs := make(map[sourceDomainExternalKey]struct{}, req.ItemCount())
@@ -230,6 +223,24 @@ func evaluateIngestNormalizedBatchTx(ctx context.Context, tx household.Reader, n
 		return nil, err
 	}
 	if err := evaluateNormalizedCardStatements(ctx, sourceEnv, req, conflictPolicy, importedAt, seenBatchIDs, budgetPlan, cardsByID, cardEntriesByID, eval); err != nil {
+		return nil, err
+	}
+	if err := evaluateNormalizedBrokerageActivities(ctx, tx, sourceEnv, req, importedAt, seenBatchIDs, eval); err != nil {
+		return nil, err
+	}
+	if err := evaluateNormalizedAccountValuations(ctx, tx, sourceEnv, req, conflictPolicy, importedAt, seenBatchIDs, eval); err != nil {
+		return nil, err
+	}
+	if err := evaluateNormalizedQuotes(ctx, tx, sourceEnv, req, conflictPolicy, importedAt, seenBatchIDs, eval); err != nil {
+		return nil, err
+	}
+	if err := evaluateNormalizedLiabilityBalances(ctx, sourceEnv, req, importedAt, seenBatchIDs, budgetPlan, eval); err != nil {
+		return nil, err
+	}
+	if err := evaluateNormalizedPayrollObservations(ctx, tx, sourceEnv, req, conflictPolicy, importedAt, seenBatchIDs, eval); err != nil {
+		return nil, err
+	}
+	if err := validateIngestCoverageUpdateTx(ctx, tx, now, req); err != nil {
 		return nil, err
 	}
 
@@ -1238,6 +1249,32 @@ func applyIngestNormalizedBatchTx(
 			}
 			liveRevs[entryID] = saved.Revision
 		}
+	}
+
+	for _, w := range eval.plannedAccountWrites {
+		if _, err := writeInvestmentSnapshot(tx, w.detail, w.baseRevision); err != nil {
+			return err
+		}
+	}
+
+	for _, w := range eval.plannedOtherAssetWrites {
+		if _, err := saveOtherAssetTx(tx, now, w); err != nil {
+			return err
+		}
+	}
+
+	for _, q := range eval.plannedQuotes {
+		if err := invest.SaveDatedQuote(tx, q); err != nil {
+			return err
+		}
+	}
+
+	if req.CoverageUpdate != nil {
+		covEnv, err := recordSyncCoverageAtTx(ctx, tx, now, *req.CoverageUpdate)
+		if err != nil {
+			return contractjson.At("coverageUpdate", err)
+		}
+		eval.result.Coverage = &covEnv
 	}
 
 	return nil

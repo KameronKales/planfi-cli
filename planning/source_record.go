@@ -557,6 +557,54 @@ func (ov *sourceRecordOverlay) postedCardStatementsForTarget(targetRef SourceTar
 	return out
 }
 
+// postedValuationRecordsForTargetDate returns all active posted SourceRecord
+// rows across valuation domains (balances, holdings, tax_lots) for
+// (targetRef, effectiveDate), sorted ascending by (AuthorityRank, SourceID, ID).
+func (ov *sourceRecordOverlay) postedValuationRecordsForTargetDate(targetRef SourceTargetRef, effectiveDate string) []SourceRecord {
+	out := make([]SourceRecord, 0)
+	for _, rec := range ov.byID {
+		if rec.TargetRef != targetRef || rec.LifecycleState != SourceRecordStatePosted || rec.EffectiveDate != effectiveDate {
+			continue
+		}
+		switch rec.Domain {
+		case DataSourceDomainBalances, DataSourceDomainHoldings, DataSourceDomainTaxLots:
+			out = append(out, rec)
+		}
+	}
+	slices.SortFunc(out, func(a, b SourceRecord) int {
+		if c := cmp.Compare(a.AuthorityRank, b.AuthorityRank); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.SourceID, b.SourceID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// postedQuotesForCanonicalRef returns all active posted SourceRecord rows in
+// the global prices domain matching canonRef ("quote:<symbol>/<asOf>"), sorted
+// ascending by (AuthorityRank, SourceID, ID).
+func (ov *sourceRecordOverlay) postedQuotesForCanonicalRef(canonRef string) []SourceRecord {
+	out := make([]SourceRecord, 0)
+	for _, rec := range ov.byID {
+		if rec.Domain == DataSourceDomainPrices && rec.LifecycleState == SourceRecordStatePosted && rec.CanonicalRecordRef == canonRef {
+			out = append(out, rec)
+		}
+	}
+	slices.SortFunc(out, func(a, b SourceRecord) int {
+		if c := cmp.Compare(a.AuthorityRank, b.AuthorityRank); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.SourceID, b.SourceID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
 type pendingPostedInput struct {
 	SourceID                  string
 	Domain                    DataSourceDomain
