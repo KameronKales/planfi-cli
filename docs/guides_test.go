@@ -259,6 +259,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(monthly-close-status, true) missing monthly-close-net-worth-bridge")
 	}
 
+	exDataSources, err := Search("assess-source-coverage", true)
+	if err != nil {
+		t.Fatalf("Search(assess-source-coverage, true): %v", err)
+	}
+	if !hasTopic(exDataSources, "data-source-ingestion") {
+		t.Fatalf("Search(assess-source-coverage, true) missing data-source-ingestion")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)

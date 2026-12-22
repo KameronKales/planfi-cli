@@ -1,0 +1,2047 @@
+{
+  "groups": [
+    {
+      "id": "a1-pending-to-posted-and-out-of-order",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 SourceRecord pending-to-posted bank lifecycle, strict settled-cash segregation, stale pending suppression, fail-closed mutation rollback, and out-of-order posted-before-pending parity (v1)",
+      "scope": "Verify ops ingest-normalized-batch, assess-source-coverage, and preview-bank-reconciliation across Financial Cases 1A and 1B: pending authorization (-$50.00) and hold (-$250.00) remain strictly segregated from settled cash ($2,000.00), idempotent replay yields zero writes, tip settlement (-$61.25 replacing ext-pend-1) plus hold expiry settles checking-1 to exactly $1,938.75 with pendingCount=0, stale pending replay returns ignored_stale_pending, mutated posted amount (-$62.00) fails closed with mutated_posted_record and atomic rollback, and out-of-order posted-before-pending (-$42.10) converges identically to pending-before-posted ($1,957.90).",
+      "authority": [
+        "PlanFi capability #928 AC-3 (Financial Cases 1A & 1B) and slice #959",
+        "docs/operations.md#sources",
+        "docs/storage.md#a1-financial-data-sources-sync-coverage-and-source-records-schema-v21"
+      ],
+      "assumptions": "Synthetic household with bank:checking-1 opened at $2,000.00 on 2026-06-01 (via 2026-05-31 OFX opening deposit reconciled through 2026-06-01) and bound to active DataSource chase-agg (kind=aggregator, valuationPolicy=observed, authorityRank=20 on transactions and balances).",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM-DD civil dates, UTC RFC3339 timestamps, and canonical SourceTargetRef identifiers.",
+      "derivation": "Case 1A: opening settled cash is $2,000.00. Batch 1 inserts pending ext-pend-1 (-$50.00) and ext-pend-2 (-$250.00), so settled cash remains $2,000.00 while pendingCount=2 and pendingNetAmount=-$300.00. Batch 2 replays Batch 1 identically with duplicateCount=2 and appliedCount=0. Batch 3 posts ext-post-1 (replacesPendingExternalId=ext-pend-1, -$61.25) and expires ext-pend-2, bringing settled cash to $2,000.00 - $61.25 = $1,938.75 with pendingCount=0. Batch 4 replays stale pending ext-pend-1 -> ignored_stale_pending (ignoredStaleCount=1), settled cash unchanged at $1,938.75. Batch 5 mutates ext-post-1 to -$62.00 alongside a valid tx -> conflictCount=1 (mutated_posted_record), ready=false, applied=false, atomic rollback keeps settled cash at $1,938.75. Case 1B: posted ext-post-2 (replacesPendingExternalId=ext-pend-ghost, -$42.10) before ext-pend-ghost (pending, -$42.10) settles cash to $2,000.00 - $42.10 = $1,957.90 and ignores ext-pend-ghost as ignored_stale_pending; the opposite arrival order (pending then posted) reaches the exact same $1,957.90 settled balance and pendingCount=0.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {"currency": "USD", "amount": "2000.00"}
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "CHASE-OFX",
+            "accountId": "CHK-0001",
+            "destination": "checking-1",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>CHASE-OFX<ACCTID>CHK-0001<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260531<TRNAMT>2000.00<FITID>OPEN-20260531<NAME>OPENING DEPOSIT</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking-1",
+            "date": "2026-06-01",
+            "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+            "bankClose": {"currency": "USD", "amount": "2000.00"}
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "chase-agg",
+              "name": "Synthetic Chase Aggregator",
+              "kind": "aggregator",
+              "providerLabel": "synthetic-agg",
+              "supportedDomains": ["balances", "transactions"],
+              "valuationPolicy": "observed",
+              "defaultMaxStaleDays": 7,
+              "bindings": [
+                {
+                  "targetRef": "bank:checking-1",
+                  "externalAccountId": "ext-chk-0001",
+                  "bankAccountKind": "deposit",
+                  "bankId": "CHASE-OFX",
+                  "supportedDomains": ["balances", "transactions"],
+                  "domainAuthority": {
+                    "balances": 20,
+                    "transactions": 20
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "preview-bank-reconciliation"],
+      "input": {
+        "destination": "checking-1",
+        "date": "2026-06-15",
+        "bankClose": {"currency": "USD", "amount": "2000.00"}
+      },
+      "cases": [
+        {
+          "id": "case1a-pending-auth-and-hold-segregated-from-settled-cash",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "balanced",
+            "/calculated": {"status": "known", "value": {"currency": "USD", "amount": "2000.00"}},
+            "/difference": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "case1a-pending-replay-idempotent-and-tracked-in-coverage",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "ingest-normalized-batch"],
+          "input": {
+            "sourceId": "chase-agg",
+            "importedAt": "2026-06-11T12:00:00Z",
+            "effectiveAt": "2026-06-11",
+            "bankTransactions": [
+              {
+                "externalRecordId": "ext-pend-1",
+                "targetRef": "bank:checking-1",
+                "status": "pending",
+                "effectiveDate": "2026-06-10",
+                "amount": {"currency": "USD", "amount": "-50.00"},
+                "payee": "BISTRO ALPHA",
+                "observedAt": "2026-06-11T11:55:00Z"
+              },
+              {
+                "externalRecordId": "ext-pend-2",
+                "targetRef": "bank:checking-1",
+                "status": "pending",
+                "effectiveDate": "2026-06-10",
+                "amount": {"currency": "USD", "amount": "-250.00"},
+                "payee": "GRAND HOTEL HOLD",
+                "observedAt": "2026-06-11T11:55:00Z"
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/appliedCount": 0,
+            "/duplicateCount": 2,
+            "/pendingCount": 0,
+            "/conflictCount": 0
+          }
+        },
+        {
+          "id": "case1a-pending-count-and-net-amount-visible-in-assess-coverage",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "assess-source-coverage"],
+          "input": {
+            "asOf": "2026-06-11",
+            "targetRefs": ["bank:checking-1"],
+            "domains": ["transactions"],
+            "includeUnboundTargets": false
+          },
+          "changes": {},
+          "expected": {
+            "/targets/0/targetRef": "bank:checking-1",
+            "/targets/0/domain": "transactions",
+            "/targets/0/pendingCount": 2,
+            "/targets/0/pendingNetAmount": {"currency": "USD", "amount": "-300.00"}
+          }
+        },
+        {
+          "id": "case1a-tip-settlement-and-hold-expiry-settle-to-1938-75",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-12T12:00:00Z",
+                "effectiveAt": "2026-06-12",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "replacesPendingExternalId": "ext-pend-1",
+                    "effectiveDate": "2026-06-12",
+                    "authorizedDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-61.25"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "expired",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {
+            "/bankClose/amount": "1938.75"
+          },
+          "expected": {
+            "/status": "balanced",
+            "/calculated": {"status": "known", "value": {"currency": "USD", "amount": "1938.75"}},
+            "/difference": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "case1a-pending-count-zero-after-settlement-and-expiry",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-12T12:00:00Z",
+                "effectiveAt": "2026-06-12",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "replacesPendingExternalId": "ext-pend-1",
+                    "effectiveDate": "2026-06-12",
+                    "authorizedDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-61.25"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "expired",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "assess-source-coverage"],
+          "input": {
+            "asOf": "2026-06-12",
+            "targetRefs": ["bank:checking-1"],
+            "domains": ["transactions"],
+            "includeUnboundTargets": false
+          },
+          "changes": {},
+          "expected": {
+            "/targets/0/targetRef": "bank:checking-1",
+            "/targets/0/domain": "transactions",
+            "/targets/0/pendingCount": 0
+          }
+        },
+        {
+          "id": "case1a-stale-pending-replay-ignored-and-pending-cleared",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-10T12:00:00Z",
+                "effectiveAt": "2026-06-10",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-50.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-10T11:55:00Z"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-12T12:00:00Z",
+                "effectiveAt": "2026-06-12",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "replacesPendingExternalId": "ext-pend-1",
+                    "effectiveDate": "2026-06-12",
+                    "authorizedDate": "2026-06-10",
+                    "amount": {"currency": "USD", "amount": "-61.25"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-pend-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "expired",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-250.00"},
+                    "payee": "GRAND HOTEL HOLD",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "ingest-normalized-batch"],
+          "input": {
+            "sourceId": "chase-agg",
+            "importedAt": "2026-06-13T12:00:00Z",
+            "effectiveAt": "2026-06-13",
+            "bankTransactions": [
+              {
+                "externalRecordId": "ext-pend-1",
+                "targetRef": "bank:checking-1",
+                "status": "pending",
+                "effectiveDate": "2026-06-10",
+                "amount": {"currency": "USD", "amount": "-50.00"},
+                "payee": "BISTRO ALPHA",
+                "observedAt": "2026-06-13T11:55:00Z"
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/appliedCount": 0,
+            "/ignoredStaleCount": 1,
+            "/items/0/status": "ignored_stale_pending"
+          }
+        },
+        {
+          "id": "case1a-mutated-posted-record-fails-closed-and-rolls-back",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-12T12:00:00Z",
+                "effectiveAt": "2026-06-12",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-61.25"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-14T12:00:00Z",
+                "effectiveAt": "2026-06-14",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-rollback-victim",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-14",
+                    "amount": {"currency": "USD", "amount": "-15.00"},
+                    "payee": "SHOULD ROLL BACK",
+                    "observedAt": "2026-06-14T11:55:00Z"
+                  },
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-62.00"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-14T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {
+            "/bankClose/amount": "1938.75"
+          },
+          "expected": {
+            "/status": "balanced",
+            "/calculated": {"status": "known", "value": {"currency": "USD", "amount": "1938.75"}},
+            "/difference": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        },
+        {
+          "id": "case1a-mutated-posted-record-reports-conflict-code",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-12T12:00:00Z",
+                "effectiveAt": "2026-06-12",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-12",
+                    "amount": {"currency": "USD", "amount": "-61.25"},
+                    "payee": "BISTRO ALPHA",
+                    "observedAt": "2026-06-12T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "ingest-normalized-batch"],
+          "input": {
+            "sourceId": "chase-agg",
+            "importedAt": "2026-06-14T12:00:00Z",
+            "effectiveAt": "2026-06-14",
+            "bankTransactions": [
+              {
+                "externalRecordId": "ext-post-1",
+                "targetRef": "bank:checking-1",
+                "status": "posted",
+                "effectiveDate": "2026-06-12",
+                "amount": {"currency": "USD", "amount": "-62.00"},
+                "payee": "BISTRO ALPHA",
+                "observedAt": "2026-06-14T11:55:00Z"
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/ready": false,
+            "/applied": false,
+            "/conflictCount": 1,
+            "/conflicts/0/code": "mutated_posted_record",
+            "/items/0/status": "conflict"
+          }
+        },
+        {
+          "id": "case1b-out-of-order-posted-before-pending-ignored",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-14T12:00:00Z",
+                "effectiveAt": "2026-06-14",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "replacesPendingExternalId": "ext-pend-ghost",
+                    "effectiveDate": "2026-06-14",
+                    "amount": {"currency": "USD", "amount": "-42.10"},
+                    "payee": "CORNER MARKET",
+                    "observedAt": "2026-06-14T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "ingest-normalized-batch"],
+          "input": {
+            "sourceId": "chase-agg",
+            "importedAt": "2026-06-14T13:00:00Z",
+            "effectiveAt": "2026-06-14",
+            "bankTransactions": [
+              {
+                "externalRecordId": "ext-pend-ghost",
+                "targetRef": "bank:checking-1",
+                "status": "pending",
+                "effectiveDate": "2026-06-14",
+                "amount": {"currency": "USD", "amount": "-42.10"},
+                "payee": "CORNER MARKET",
+                "observedAt": "2026-06-14T12:55:00Z"
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/appliedCount": 0,
+            "/pendingCount": 0,
+            "/ignoredStaleCount": 1,
+            "/items/0/status": "ignored_stale_pending"
+          }
+        },
+        {
+          "id": "case1b-in-order-pending-before-posted-matches-1957-90",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-13T12:00:00Z",
+                "effectiveAt": "2026-06-13",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-pend-ghost",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-14",
+                    "amount": {"currency": "USD", "amount": "-42.10"},
+                    "payee": "CORNER MARKET",
+                    "observedAt": "2026-06-13T11:55:00Z"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-14T12:00:00Z",
+                "effectiveAt": "2026-06-14",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "ext-post-2",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "replacesPendingExternalId": "ext-pend-ghost",
+                    "effectiveDate": "2026-06-14",
+                    "amount": {"currency": "USD", "amount": "-42.10"},
+                    "payee": "CORNER MARKET",
+                    "observedAt": "2026-06-14T11:55:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {
+            "/bankClose/amount": "1957.90"
+          },
+          "expected": {
+            "/status": "balanced",
+            "/calculated": {"status": "known", "value": {"currency": "USD", "amount": "1957.90"}},
+            "/difference": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "a1-sync-coverage-freshness-and-gaps",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 SyncCoverage coalesced window watermark ledger, 8-state AssessSourceCoverage freshness cutoff, partial_failure preservation, disjoint gap detection, and backfill coalescing (v1)",
+      "scope": "Verify ops record-sync-coverage and assess-source-coverage across Financial Cases 2A and 2B: no_activity with newRecordCount=0 stays fresh and ready on exact day-3 cutoff (maxStaleDays=3) and flips stale on day 4, no_activity with newRecordCount>0 fails closed at /newRecordCount, partial_failure requires errorCode and preserves coveredThrough/lastSuccessfulSyncAt, disjoint Q1 + May-June windows expose exact April gap [2026-04-01..2026-04-30] with effectiveStatus=incomplete_history, overlapping backfill [2026-03-28..2026-05-03] coalesces to single [2026-01-01..2026-06-15] ready window, plus explicit INSUFFICIENT_INPUT and UNSUPPORTED cases.",
+      "authority": [
+        "PlanFi capability #928 AC-2 (Financial Cases 2A & 2B) and slice #959",
+        "docs/operations.md#sources",
+        "docs/storage.md#a1-financial-data-sources-sync-coverage-and-source-records-schema-v21"
+      ],
+      "assumptions": "Synthetic household with bank:checking-1 bound to chase-agg (transactions, maxStaleDays=3) and account:vanguard-taxable bound to vanguard-csv (transactions, maxStaleDays=31).",
+      "units": "YYYY-MM-DD civil dates, UTC RFC3339 timestamps, integer calendar-day staleness counts, and canonical 8-state EffectiveCoverageStatus tokens.",
+      "derivation": "Case 2A: clean no_activity sync on 2026-06-10T10:00:00Z covering [2026-06-01, 2026-06-10] with newRecordCount=0. At asOf=2026-06-13, stalenessDays = 13 - 10 = 3 <= maxStaleDays(3) -> effectiveStatus=no_activity, fresh=true, ready=true. At asOf=2026-06-14, stalenessDays = 14 - 10 = 4 > 3 -> effectiveStatus=stale, fresh=false, ready=false. Case 2B: complete [2026-01-01, 2026-03-31], partial_failure on [2026-04-01, 2026-04-30] with errorCode=timeout (watermark stays 2026-03-31, lastSuccessfulSyncAt preserved), then complete [2026-05-01, 2026-06-15] -> coveredWindows=[{2026-01-01..2026-03-31},{2026-05-01..2026-06-15}], gaps=[{2026-04-01..2026-04-30}], effectiveStatus=incomplete_history, ready=false. Backfill [2026-03-28, 2026-05-03] with allowBackfill=true coalesces to single [{2026-01-01..2026-06-15}], gaps=[], effectiveStatus=complete, ready=true.",
+      "setup": [
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "seed-chk",
+            "destination": "checking-1",
+            "date": "2026-06-01",
+            "payee": "Opening Seed",
+            "amount": {"currency": "USD", "amount": "100.00"},
+            "category": "income"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "vanguard-taxable",
+              "name": "Vanguard Taxable",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "chase-agg",
+              "name": "Chase Aggregator",
+              "kind": "aggregator",
+              "providerLabel": "synthetic-agg",
+              "supportedDomains": ["transactions"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "bank:checking-1",
+                  "externalAccountId": "ext-chase-chk-1",
+                  "bankAccountKind": "deposit",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 20},
+                  "maxStaleDays": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "vanguard-csv",
+              "name": "Vanguard CSV Export",
+              "kind": "statement_file",
+              "providerLabel": "vanguard-csv",
+              "supportedDomains": ["transactions"],
+              "valuationPolicy": "observed",
+              "defaultMaxStaleDays": 31,
+              "bindings": [
+                {
+                  "targetRef": "account:vanguard-taxable",
+                  "externalAccountId": "vg-taxable-01",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 10},
+                  "maxStaleDays": 31
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "assess-source-coverage"],
+      "input": {
+        "asOf": "2026-06-13",
+        "sourceIds": ["chase-agg"],
+        "includeUnboundTargets": false
+      },
+      "cases": [
+        {
+          "id": "case2a-no-activity-exact-3-day-cutoff-fresh-and-ready",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "chase-agg",
+                "domain": "transactions",
+                "targetRef": "bank:checking-1",
+                "status": "no_activity",
+                "coveredFrom": "2026-06-01",
+                "coveredThrough": "2026-06-10",
+                "lastSyncedAt": "2026-06-10T10:00:00Z",
+                "newRecordCount": 1
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/newRecordCount"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "chase-agg",
+                "domain": "transactions",
+                "targetRef": "bank:checking-1",
+                "status": "no_activity",
+                "coveredFrom": "2026-06-01",
+                "coveredThrough": "2026-06-10",
+                "lastSyncedAt": "2026-06-10T10:00:00Z",
+                "newRecordCount": 0
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/sources/0/effectiveStatus": "no_activity",
+            "/sources/0/fresh": true,
+            "/sources/0/ready": true,
+            "/sources/0/requiresAttention": false,
+            "/sources/0/stalenessDays": 3,
+            "/sources/0/maxStaleDays": 3,
+            "/targets/0/effectiveStatus": "no_activity",
+            "/targets/0/ready": true
+          }
+        },
+        {
+          "id": "case2a-no-activity-day-4-past-cutoff-becomes-stale",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "chase-agg",
+                "domain": "transactions",
+                "targetRef": "bank:checking-1",
+                "status": "no_activity",
+                "coveredFrom": "2026-06-01",
+                "coveredThrough": "2026-06-10",
+                "lastSyncedAt": "2026-06-10T10:00:00Z",
+                "newRecordCount": 0
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-06-14"
+          },
+          "expected": {
+            "/ready": false,
+            "/sources/0/effectiveStatus": "stale",
+            "/sources/0/fresh": false,
+            "/sources/0/ready": false,
+            "/sources/0/requiresAttention": true,
+            "/sources/0/stalenessDays": 4,
+            "/targets/0/effectiveStatus": "stale",
+            "/targets/0/ready": false
+          }
+        },
+        {
+          "id": "case2b-partial-failure-preserves-watermark-and-detects-april-gap",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-01-01",
+                "coveredThrough": "2026-03-31",
+                "lastSyncedAt": "2026-04-01T10:00:00Z",
+                "newRecordCount": 12
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "partial_failure",
+                "failedWindowFrom": "2026-04-01",
+                "failedWindowThrough": "2026-04-30",
+                "lastSyncedAt": "2026-05-01T10:00:00Z"
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/errorCode"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "partial_failure",
+                "failedWindowFrom": "2026-04-01",
+                "failedWindowThrough": "2026-04-30",
+                "lastSyncedAt": "2026-05-01T10:00:00Z",
+                "errorCode": "timeout"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-06-15",
+                "lastSyncedAt": "2026-06-15T12:00:00Z",
+                "newRecordCount": 5
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-15",
+            "windowFrom": "2026-01-01",
+            "windowThrough": "2026-06-15",
+            "sourceIds": ["vanguard-csv"],
+            "includeUnboundTargets": false
+          },
+          "changes": {},
+          "expected": {
+            "/ready": false,
+            "/sources/0/effectiveStatus": "incomplete_history",
+            "/sources/0/ready": false,
+            "/sources/0/coveredWindows": [
+              {"from": "2026-01-01", "through": "2026-03-31"},
+              {"from": "2026-05-01", "through": "2026-06-15"}
+            ],
+            "/sources/0/gaps/0/from": "2026-04-01",
+            "/sources/0/gaps/0/through": "2026-04-30",
+            "/sources/0/lastSuccessfulSyncAt": "2026-06-15T12:00:00Z"
+          }
+        },
+        {
+          "id": "case2b-partial-failure-preserves-prior-coveredThrough-watermark",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-01-01",
+                "coveredThrough": "2026-03-31",
+                "lastSyncedAt": "2026-04-01T10:00:00Z",
+                "newRecordCount": 12
+              }
+            }
+          ],
+          "command": ["ops", "record-sync-coverage"],
+          "input": {
+            "sourceId": "vanguard-csv",
+            "domain": "transactions",
+            "targetRef": "account:vanguard-taxable",
+            "status": "partial_failure",
+            "failedWindowFrom": "2026-04-01",
+            "failedWindowThrough": "2026-04-30",
+            "lastSyncedAt": "2026-05-01T10:00:00Z",
+            "errorCode": "timeout"
+          },
+          "changes": {},
+          "expected": {
+            "/payload/status": "partial_failure",
+            "/payload/coveredThrough": "2026-03-31",
+            "/payload/lastSuccessfulSyncAt": "2026-04-01T10:00:00Z",
+            "/payload/errorCode": "timeout"
+          }
+        },
+        {
+          "id": "case2b-overlapping-backfill-coalesces-april-gap-to-ready",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-01-01",
+                "coveredThrough": "2026-03-31",
+                "lastSyncedAt": "2026-04-01T10:00:00Z",
+                "newRecordCount": 12
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "partial_failure",
+                "failedWindowFrom": "2026-04-01",
+                "failedWindowThrough": "2026-04-30",
+                "lastSyncedAt": "2026-05-01T10:00:00Z",
+                "errorCode": "timeout"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-06-15",
+                "lastSyncedAt": "2026-06-15T12:00:00Z",
+                "newRecordCount": 5
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "vanguard-csv",
+                "domain": "transactions",
+                "targetRef": "account:vanguard-taxable",
+                "status": "complete",
+                "coveredFrom": "2026-03-28",
+                "coveredThrough": "2026-05-03",
+                "lastSyncedAt": "2026-06-16T08:00:00Z",
+                "newRecordCount": 3,
+                "allowBackfill": true
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-16",
+            "windowFrom": "2026-01-01",
+            "windowThrough": "2026-06-15",
+            "sourceIds": ["vanguard-csv"],
+            "includeUnboundTargets": false
+          },
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/sources/0/effectiveStatus": "complete",
+            "/sources/0/fresh": true,
+            "/sources/0/ready": true,
+            "/sources/0/coveredWindows": [
+              {"from": "2026-01-01", "through": "2026-06-15"}
+            ]
+          },
+          "absent": [
+            "/sources/0/gaps"
+          ]
+        },
+        {
+          "id": "insufficient-input-never-synced-source-and-unbound-account",
+          "missing_input": "Registered source chase-agg has never synced and active account:ira-unbound has no active DataSource binding",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "ira-unbound",
+                  "name": "Unbound Roth IRA",
+                  "owners": ["Alex"],
+                  "institution": "Example",
+                  "kind": "roth-ira",
+                  "asOf": "2026-06-01",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "5000.00"}}
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-15",
+            "sourceIds": ["chase-agg"],
+            "includeUnboundTargets": true
+          },
+          "changes": {},
+          "expected": {
+            "/ready": false,
+            "/sources/0/effectiveStatus": "never_synced",
+            "/sources/0/fresh": false,
+            "/sources/0/ready": false,
+            "/unboundTargets/0/targetRef": "account:ira-unbound"
+          }
+        },
+        {
+          "id": "unsupported-live-aggregator-http-polling-daemon",
+          "unsupported": "Embedded live aggregator HTTP connectors, stored provider credentials/OAuth tokens, and background polling daemons inside planfi-cli",
+          "expected_behavior": "PlanFi remains strictly local-first and offline: external adapters fetch and normalize data outside planfi-cli, validate offline with planning.VerifyAdapterContract, and submit normalized batches via ops ingest-normalized-batch with zero stored credentials."
+        }
+      ]
+    },
+    {
+      "id": "a1-multi-source-authority-and-valuations",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 multi-source single-account strict authority precedence (rank 10 vs 20), exact-cent corroboration, fail-closed authority_conflict, out-of-order valuation guard, and duplicate rank rejection (v1)",
+      "scope": "Verify Financial Case 3 across save-data-source, ingest-normalized-batch, and get-investment-account: single account:vanguard-taxable bound to vanguard-stmt (rank 10) and agg-feed (rank 20) rejects duplicate rank 10 registration, fails closed with authority_conflict when agg-feed submits $10,449.80 against authoritative $10,450.25, corroborates exact-cent $10,450.25 with zero drift, and ignores out-of-order 2026-06-15 $10,200.00 valuation while keeping $10,450.25 asOf 2026-06-30.",
+      "authority": [
+        "PlanFi capability #928 AC-1/AC-3 (Financial Case 3) and slice #959",
+        "docs/operations.md#sources"
+      ],
+      "assumptions": "Single canonical account:vanguard-taxable initialized at $10,000.00 on 2026-06-01, bound to vanguard-stmt (authorityRank 10 on balances/holdings) and agg-feed (authorityRank 20 on balances/holdings).",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM-DD civil dates, and positive integer authority ranks (1 = highest, 1000 = lowest).",
+      "derivation": "Authoritative vanguard-stmt (rank 10) updates account:vanguard-taxable to $10,450.25 on 2026-06-30. (a) agg-feed (rank 20) submits $10,449.80 on 2026-06-30 -> conflictCount=1, code=authority_conflict, existingValue=10450.25, incomingValue=10449.80, ready=false, applied=false. (b) agg-feed submits $10,450.25 on 2026-06-30 -> corroboratedCount=1, items/0/status=corroborated. (c) Out-of-order 2026-06-15 valuation $10,200.00 -> ignoredStaleCount=1, items/0/status=ignored_stale_observation; get-investment-account still returns $10,450.25 asOf 2026-06-30. Registering a second source with authorityRank=10 on (account:vanguard-taxable, balances) fails closed with invalid_input.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "vanguard-taxable",
+              "name": "Vanguard Taxable",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "vanguard-stmt",
+              "name": "Vanguard Monthly Statement",
+              "kind": "statement_file",
+              "providerLabel": "vanguard-stmt",
+              "supportedDomains": ["balances", "holdings"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "account:vanguard-taxable",
+                  "externalAccountId": "vg-001",
+                  "supportedDomains": ["balances", "holdings"],
+                  "domainAuthority": {"balances": 10, "holdings": 10}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "agg-feed",
+              "name": "Aggregator Feed",
+              "kind": "aggregator",
+              "providerLabel": "synthetic-agg",
+              "supportedDomains": ["balances", "holdings"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "account:vanguard-taxable",
+                  "externalAccountId": "agg-vg-001",
+                  "supportedDomains": ["balances", "holdings"],
+                  "domainAuthority": {"balances": 20, "holdings": 20}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "ingest-normalized-batch",
+          "input": {
+            "sourceId": "vanguard-stmt",
+            "importedAt": "2026-06-30T21:05:00Z",
+            "effectiveAt": "2026-06-30",
+            "accountValuations": [
+              {
+                "externalRecordId": "vg-bal-2026-06-30",
+                "targetRef": "account:vanguard-taxable",
+                "effectiveDate": "2026-06-30",
+                "balance": {"currency": "USD", "amount": "10450.25"},
+                "observedAt": "2026-06-30T21:00:00Z"
+              }
+            ]
+          }
+        }
+      ],
+      "command": ["ops", "ingest-normalized-batch"],
+      "input": {
+        "sourceId": "agg-feed",
+        "importedAt": "2026-06-30T22:05:00Z",
+        "effectiveAt": "2026-06-30",
+        "accountValuations": [
+          {
+            "externalRecordId": "agg-bal-2026-06-30",
+            "targetRef": "account:vanguard-taxable",
+            "effectiveDate": "2026-06-30",
+            "balance": {"currency": "USD", "amount": "10449.80"},
+            "observedAt": "2026-06-30T22:00:00Z"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "case3a-duplicate-rank-rejected-and-lower-authority-conflict",
+          "setup": [
+            {
+              "operation": "save-data-source",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "dup-rank-source",
+                  "name": "Duplicate Rank 10 Source",
+                  "kind": "statement_file",
+                  "supportedDomains": ["balances"],
+                  "valuationPolicy": "observed",
+                  "bindings": [
+                    {
+                      "targetRef": "account:vanguard-taxable",
+                      "externalAccountId": "dup-001",
+                      "supportedDomains": ["balances"],
+                      "domainAuthority": {"balances": 10}
+                    }
+                  ]
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/ready": false,
+            "/applied": false,
+            "/conflictCount": 1,
+            "/conflicts/0/code": "authority_conflict",
+            "/conflicts/0/existingValue": "10450.25",
+            "/conflicts/0/incomingValue": "10449.80",
+            "/conflicts/0/existingSourceId": "vanguard-stmt",
+            "/conflicts/0/incomingSourceId": "agg-feed"
+          }
+        },
+        {
+          "id": "case3b-lower-authority-exact-cent-corroboration",
+          "changes": {
+            "/accountValuations/0/balance/amount": "10450.25"
+          },
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/corroboratedCount": 1,
+            "/appliedCount": 0,
+            "/conflictCount": 0,
+            "/items/0/status": "corroborated"
+          }
+        },
+        {
+          "id": "case3c-out-of-order-older-valuation-ignored-and-balance-fixed",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "agg-feed",
+                "importedAt": "2026-07-01T08:05:00Z",
+                "effectiveAt": "2026-07-01",
+                "accountValuations": [
+                  {
+                    "externalRecordId": "agg-bal-2026-06-15",
+                    "targetRef": "account:vanguard-taxable",
+                    "effectiveDate": "2026-06-15",
+                    "balance": {"currency": "USD", "amount": "10200.00"},
+                    "observedAt": "2026-07-01T08:00:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "get-investment-account"],
+          "input": {
+            "account": "vanguard-taxable"
+          },
+          "changes": {},
+          "expected": {
+            "/account/asOf": "2026-06-30",
+            "/account/balance/status": "known",
+            "/account/balance/value": {"currency": "USD", "amount": "10450.25"}
+          }
+        },
+        {
+          "id": "case3c-out-of-order-valuation-reports-ignored-stale-observation",
+          "changes": {
+            "/accountValuations/0/externalRecordId": "agg-bal-2026-06-15",
+            "/accountValuations/0/effectiveDate": "2026-06-15",
+            "/accountValuations/0/balance/amount": "10200.00"
+          },
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/appliedCount": 0,
+            "/ignoredStaleCount": 1,
+            "/items/0/status": "ignored_stale_observation"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a1-payroll-conservation-secrets-and-observed-zero",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 exact-cent payroll conservation, sanitized secret/credential rejection (URL credentials, Bearer tokens, BIP-39 mnemonics), and explicit $0.00 observed balance preservation (v1)",
+      "scope": "Verify Financial Case 4 across save-data-source, ingest-normalized-batch, get-investment-account, and upcoming-card-statements: payroll grossPay $5,000.00 minus $2,500.00 deductions accepts netPay $2,500.00 and rejects $2,500.01 with arithmetic_contradiction and zero write; credential URLs, Bearer tokens, and BIP-39 phrases fail closed with sanitized invalid_input; known $0.00 card statement and $0.00 account valuation are preserved as observed zero.",
+      "authority": [
+        "PlanFi capability #928 AC-1/AC-3 (Financial Case 4) and slice #959",
+        "docs/operations.md#sources"
+      ],
+      "assumptions": "Synthetic household with HouseholdEntity person-alex, SavedCard card-zero, InvestmentAccount empty-brokerage, and active DataSource payroll-and-stmt bound to entity:person-alex (payroll), card:card-zero (statements), and account:empty-brokerage (balances).",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM-DD civil dates, and UTC RFC3339 timestamps.",
+      "derivation": "Case 4: grossPay = $5,000.00; itemized deductions = federalTaxWithheld $900.00 + stateTaxWithheld $300.00 + socialSecurityTax $310.00 + medicareTax $72.50 + preTaxRetirement $600.00 + hsaContribution $167.50 + healthInsurance $150.00 = $2,500.00. Exact netPay = $5,000.00 - $2,500.00 = $2,500.00 (accepted, appliedCount=1). Adjacent netPay = $2,500.01 violates conservation by +$0.01 (conflictCount=1, code=arithmetic_contradiction, ready=false, applied=false). Credential URL https://u:p@bridge.example, Authorization Bearer eyJ..., and 12-word BIP-39 phrase all fail closed with invalid_input. Explicit $0.00 card statement and $0.00 account valuation are preserved as known $0.00.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "person-alex",
+              "kind": "person",
+              "displayName": "Alex Example"
+            }
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "card-zero",
+            "name": "Zero Balance Card",
+            "closingDay": 25,
+            "paymentDay": 20
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "empty-brokerage",
+              "name": "Closed Out Brokerage",
+              "owners": ["Alex"],
+              "institution": "Example",
+              "kind": "brokerage",
+              "asOf": "2026-06-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "payroll-and-stmt",
+              "name": "Payroll and Statement Adapter",
+              "kind": "statement_file",
+              "providerLabel": "synthetic-payroll",
+              "supportedDomains": ["balances", "payroll", "statements"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "entity:person-alex",
+                  "externalAccountId": "emp-alex-01",
+                  "supportedDomains": ["payroll"],
+                  "domainAuthority": {"payroll": 10}
+                },
+                {
+                  "targetRef": "card:card-zero",
+                  "externalAccountId": "card-zero-01",
+                  "supportedDomains": ["statements"],
+                  "domainAuthority": {"statements": 10}
+                },
+                {
+                  "targetRef": "account:empty-brokerage",
+                  "externalAccountId": "brok-zero-01",
+                  "supportedDomains": ["balances"],
+                  "domainAuthority": {"balances": 10}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "ingest-normalized-batch"],
+      "input": {
+        "sourceId": "payroll-and-stmt",
+        "importedAt": "2026-06-15T18:05:00Z",
+        "effectiveAt": "2026-06-15",
+        "payrollObservations": [
+          {
+            "externalRecordId": "pay-2026-06-15",
+            "targetRef": "entity:person-alex",
+            "effectiveDate": "2026-06-15",
+            "employer": "Example Corp",
+            "grossPay": {"currency": "USD", "amount": "5000.00"},
+            "netPay": {"currency": "USD", "amount": "2500.00"},
+            "federalTaxWithheld": {"currency": "USD", "amount": "900.00"},
+            "stateTaxWithheld": {"currency": "USD", "amount": "300.00"},
+            "socialSecurityTax": {"currency": "USD", "amount": "310.00"},
+            "medicareTax": {"currency": "USD", "amount": "72.50"},
+            "preTaxRetirement": {"currency": "USD", "amount": "600.00"},
+            "hsaContribution": {"currency": "USD", "amount": "167.50"},
+            "healthInsurance": {"currency": "USD", "amount": "150.00"},
+            "observedAt": "2026-06-15T18:00:00Z"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "case4-payroll-exact-cent-conservation-accepted",
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/applied": true,
+            "/appliedCount": 1,
+            "/conflictCount": 0,
+            "/items/0/status": "applied"
+          }
+        },
+        {
+          "id": "case4-payroll-one-cent-contradiction-rejected",
+          "changes": {
+            "/payrollObservations/0/netPay/amount": "2500.01"
+          },
+          "expected": {
+            "/ready": false,
+            "/applied": false,
+            "/appliedCount": 0,
+            "/conflictCount": 1,
+            "/conflicts/0/code": "arithmetic_contradiction",
+            "/conflicts/0/existingValue": "2500.00",
+            "/conflicts/0/incomingValue": "2500.01"
+          }
+        },
+        {
+          "id": "case4-secret-url-bearer-and-bip39-rejected-sanitized",
+          "setup": [
+            {
+              "operation": "save-data-source",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "bad-url-src",
+                  "name": "Bridge",
+                  "kind": "aggregator",
+                  "notes": "https://u:p@bridge.example/simplefin",
+                  "supportedDomains": ["transactions"],
+                  "valuationPolicy": "observed"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            },
+            {
+              "operation": "save-data-source",
+              "input": {
+                "effectiveAt": "2026-06-01",
+                "payload": {
+                  "id": "bad-bearer-src",
+                  "name": "Bridge",
+                  "kind": "aggregator",
+                  "notes": "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.synthetic.payload",
+                  "supportedDomains": ["transactions"],
+                  "valuationPolicy": "observed"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            }
+          ],
+          "command": ["ops", "save-data-source"],
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "bad-bip39-src",
+              "name": "Bridge",
+              "kind": "aggregator",
+              "notes": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+              "supportedDomains": ["transactions"],
+              "valuationPolicy": "observed"
+            }
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input"
+          }
+        },
+        {
+          "id": "case4-observed-zero-card-statement-and-account-valuation-preserved",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "payroll-and-stmt",
+                "importedAt": "2026-06-26T12:05:00Z",
+                "effectiveAt": "2026-06-26",
+                "cardStatements": [
+                  {
+                    "externalRecordId": "cs-zero-2026-06",
+                    "targetRef": "card:card-zero",
+                    "statementCloseDate": "2026-06-25",
+                    "paymentDate": "2026-07-20",
+                    "statementBalance": {"currency": "USD", "amount": "0.00"},
+                    "observedAt": "2026-06-26T12:00:00Z"
+                  }
+                ],
+                "accountValuations": [
+                  {
+                    "externalRecordId": "val-zero-2026-06",
+                    "targetRef": "account:empty-brokerage",
+                    "effectiveDate": "2026-06-26",
+                    "balance": {"currency": "USD", "amount": "0.00"},
+                    "observedAt": "2026-06-26T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "get-investment-account"],
+          "input": {
+            "account": "empty-brokerage"
+          },
+          "changes": {},
+          "expected": {
+            "/account/asOf": "2026-06-26",
+            "/account/balance/status": "known",
+            "/account/balance/value": {"currency": "USD", "amount": "0.00"}
+          }
+        },
+        {
+          "id": "case4-observed-zero-card-statement-preserved-in-upcoming-statements",
+          "setup": [
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "payroll-and-stmt",
+                "importedAt": "2026-06-26T12:05:00Z",
+                "effectiveAt": "2026-06-26",
+                "cardStatements": [
+                  {
+                    "externalRecordId": "cs-zero-2026-06",
+                    "targetRef": "card:card-zero",
+                    "statementCloseDate": "2026-06-25",
+                    "paymentDate": "2026-07-20",
+                    "statementBalance": {"currency": "USD", "amount": "0.00"},
+                    "observedAt": "2026-06-26T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "command": ["ops", "upcoming-card-statements"],
+          "input": {
+            "paymentMonth": "2026-07"
+          },
+          "changes": {},
+          "expected": {
+            "/0/cardId": "card-zero",
+            "/0/statementEntered": true,
+            "/0/statementCloseDate": "2026-06-25",
+            "/0/paymentDate": "2026-07-20"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a1-close-drift-isolation-and-pre-a1-state-compat",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 C7 MonthlyClose drift isolation and pre-A1 HouseholdChanges backward compatibility (v1)",
+      "scope": "Verify Financial Case 5 across close-month, save-data-source, record-sync-coverage, ingest-normalized-batch, monthly-close-status, and household-changes: post-close A1 DataSource and SyncCoverage (no_activity) writes in 2026-07 keep 2026-06 MonthlyClose changedSinceClose=false, settling a backdated 2026-06-15 bank posting via ingest-normalized-batch flips changedSinceClose=true with changedDomainsSinceClose=[bank], and a pre-A1 HouseholdState token polled while A1 tables are empty returns fullResyncRequired=false and changedDomains=[].",
+      "authority": [
+        "PlanFi capability #928 AC-1/AC-2/AC-3 (Financial Case 5) and slice #959",
+        "docs/household-sync.md",
+        "docs/storage.md#a1-financial-data-sources-sync-coverage-and-source-records-schema-v21"
+      ],
+      "assumptions": "Synthetic household with closed 2026-06 MonthlyClose (opening cash $10,000.00, reconciled 2026-06 at $10,000.00, reconciled checking-1 at $10,000.00); separate empty household for exact deterministic pre-A1 HouseholdState digest token verification.",
+      "units": "YYYY-MM month keys, YYYY-MM-DD civil dates, exact integer USD cents, and lowercase hex SHA-256 digests.",
+      "derivation": "MonthlyClose freezes the 21 canonical financial domain digests and excludes dataSources, syncCoverages, and sourceRecords. Therefore saving chase-agg and recording July no_activity coverage leaves changedSinceClose=false and changedDomainsSinceClose=[]. Settling a backdated 2026-06-15 bank transaction (-$25.00) mutates v1/budget (@bank/*), flipping changedSinceClose=true and changedDomainsSinceClose=[\"bank\"]. For an empty household, each of the 22 pre-A1 domains hashes to sha256(\"\") = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 and preA1OverallDigest = 053d975984e62e792b713b8e6bf90d828ba6cda9798f9c69fc2cb8c01af73682; passing that pre-A1 token to household-changes returns fullResyncRequired=false and changedDomains=[].",
+      "setup": [],
+      "command": ["ops", "monthly-close-status"],
+      "input": {
+        "month": "2026-06",
+        "asOf": "2026-07-06"
+      },
+      "cases": [
+        {
+          "id": "case5a-a1-source-and-coverage-updates-keep-closed-month-drift-free",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "alex",
+                  "kind": "person",
+                  "displayName": "Alex Example"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-01",
+                "amount": {"currency": "USD", "amount": "10000.00"}
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "10000.00"}
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-02",
+                "actorEntityId": "alex"
+              }
+            },
+            {
+              "operation": "save-data-source",
+              "input": {
+                "effectiveAt": "2026-07-05",
+                "payload": {
+                  "id": "chase-agg",
+                  "name": "Chase Aggregator",
+                  "kind": "aggregator",
+                  "supportedDomains": ["transactions"],
+                  "valuationPolicy": "observed",
+                  "bindings": [
+                    {
+                      "targetRef": "bank:checking-1",
+                      "externalAccountId": "ext-chk-1",
+                      "bankAccountKind": "deposit",
+                      "supportedDomains": ["transactions"],
+                      "domainAuthority": {"transactions": 20}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "chase-agg",
+                "domain": "transactions",
+                "targetRef": "bank:checking-1",
+                "status": "no_activity",
+                "coveredFrom": "2026-07-01",
+                "coveredThrough": "2026-07-05",
+                "lastSyncedAt": "2026-07-05T12:00:00Z",
+                "newRecordCount": 0
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "closed",
+            "/changedSinceClose": false,
+            "/changedDomainsSinceClose": []
+          }
+        },
+        {
+          "id": "case5b-backdated-settled-posting-triggers-bank-close-drift",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "alex",
+                  "kind": "person",
+                  "displayName": "Alex Example"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-01",
+                "amount": {"currency": "USD", "amount": "10000.00"}
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-06",
+                "actual": {"currency": "USD", "amount": "10000.00"}
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {
+                "month": "2026-06",
+                "asOf": "2026-07-02",
+                "actorEntityId": "alex"
+              }
+            },
+            {
+              "operation": "save-data-source",
+              "input": {
+                "effectiveAt": "2026-07-05",
+                "payload": {
+                  "id": "chase-agg",
+                  "name": "Chase Aggregator",
+                  "kind": "aggregator",
+                  "supportedDomains": ["transactions"],
+                  "valuationPolicy": "observed",
+                  "bindings": [
+                    {
+                      "targetRef": "bank:checking-1",
+                      "externalAccountId": "ext-chk-1",
+                      "bankAccountKind": "deposit",
+                      "supportedDomains": ["transactions"],
+                      "domainAuthority": {"transactions": 20}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "ingest-normalized-batch",
+              "input": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-07-05T12:05:00Z",
+                "effectiveAt": "2026-07-05",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "tx-backdated-jun-15",
+                    "targetRef": "bank:checking-1",
+                    "status": "posted",
+                    "effectiveDate": "2026-06-15",
+                    "amount": {"currency": "USD", "amount": "-25.00"},
+                    "payee": "Backdated Settlement",
+                    "observedAt": "2026-07-05T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "closed",
+            "/changedSinceClose": true,
+            "/changedDomainsSinceClose": ["bank"]
+          }
+        },
+        {
+          "id": "case5c-pre-a1-household-state-token-backward-compatible",
+          "command": ["ops", "household-changes"],
+          "input": {
+            "since": {
+              "digest": "053d975984e62e792b713b8e6bf90d828ba6cda9798f9c69fc2cb8c01af73682",
+              "budgetCursor": 0,
+              "reportingCurrency": "USD",
+              "budget": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "bank": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "envelopes": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "loans": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "scenarios": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "accounts": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "quotes": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "currency": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "reference": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "reviews": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "householdEntities": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "estateInstruments": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "ownershipEdges": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "documents": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "advisors": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "otherAssets": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "insurancePolicies": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "householdMandate": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "changeProposals": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "decisionRecords": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "exceptionStates": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "monthlyCloses": {"count": 0, "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+              "scenarioRevisions": {},
+              "accountRevisions": {}
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/fullResyncRequired": false,
+            "/changedDomains": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "a1-mcp-sources-write-gating",
+      "kind": "household_policy",
+      "edition": "PlanFi A1 MCP stdio read-only vs --allow-writes enforcement for domain sources (v1)",
+      "scope": "Verify live planfi mcp stdio sessions enforce read-only vs --allow-writes boundaries on the 7 sources operations: default read-only mode exposes the 3 read ops (assess-source-coverage, get-data-source, list-data-sources) via OpenReadOnly and blocks save-data-source, record-sync-coverage, ingest-normalized-batch, and archive-data-source with write_not_permitted; --allow-writes executes the full lifecycle cleanly.",
+      "authority": [
+        "PlanFi capability #928 AC-4 and slice #959",
+        "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp"
+      ],
+      "assumptions": "Synthetic SQLite household with one seeded DataSource (chase-agg) bound to bank:checking-1.",
+      "units": "MCP JSON-RPC 2.0 protocol frames over stdio and canonical PlanFi v1 sources operation contracts.",
+      "derivation": "Default planfi mcp reports 3 permitted read ops in domain sources when includeWriteOps is omitted and 7 ops (4 write ops permitted=false) when includeWriteOps=true. Read ops succeed via planfi_run_op; write ops return isError=true with code=write_not_permitted. Passing --allow-writes enables save-data-source, record-sync-coverage, ingest-normalized-batch, and archive-data-source.",
+      "setup": [
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+              "id": "chase-agg",
+              "name": "Chase Aggregator",
+              "kind": "aggregator",
+              "supportedDomains": ["transactions"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "bank:checking-1",
+                  "externalAccountId": "ext-chk-1",
+                  "bankAccountKind": "deposit",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 20}
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["mcp"],
+      "input": [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_ops_catalog",
+            "arguments": {"domain": "sources"}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_ops_catalog",
+            "arguments": {"domain": "sources", "includeWriteOps": true}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "list-data-sources",
+              "request": {}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "assess-source-coverage",
+              "request": {"asOf": "2026-06-15", "includeUnboundTargets": false}
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "record-sync-coverage",
+              "request": {
+                "sourceId": "chase-agg",
+                "domain": "transactions",
+                "targetRef": "bank:checking-1",
+                "status": "no_activity",
+                "coveredFrom": "2026-06-01",
+                "coveredThrough": "2026-06-15",
+                "lastSyncedAt": "2026-06-15T12:00:00Z",
+                "newRecordCount": 0
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "ingest-normalized-batch",
+              "request": {
+                "sourceId": "chase-agg",
+                "importedAt": "2026-06-15T12:05:00Z",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "mcp-tx-1",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-15",
+                    "amount": {"currency": "USD", "amount": "-12.50"},
+                    "payee": "Blocked In ReadOnly",
+                    "observedAt": "2026-06-15T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "mcp-readonly-permits-sources-reads-blocks-sources-writes",
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/count": 3,
+            "/2/result/decoded/count": 7,
+            "/2/result/decoded/operations/0/name": "archive-data-source",
+            "/2/result/decoded/operations/0/permitted": false,
+            "/2/result/decoded/operations/3/name": "ingest-normalized-batch",
+            "/2/result/decoded/operations/3/permitted": false,
+            "/2/result/decoded/operations/5/name": "record-sync-coverage",
+            "/2/result/decoded/operations/5/permitted": false,
+            "/2/result/decoded/operations/6/name": "save-data-source",
+            "/2/result/decoded/operations/6/permitted": false,
+            "/3/result/decoded/operation": "list-data-sources",
+            "/3/result/decoded/result/0/payload/id": "chase-agg",
+            "/4/result/decoded/operation": "assess-source-coverage",
+            "/4/result/decoded/result/sources/0/effectiveStatus": "never_synced",
+            "/5/result/isError": true,
+            "/5/result/decoded/code": "write_not_permitted",
+            "/5/result/decoded/operation": "record-sync-coverage",
+            "/6/result/isError": true,
+            "/6/result/decoded/code": "write_not_permitted",
+            "/6/result/decoded/operation": "ingest-normalized-batch"
+          }
+        },
+        {
+          "id": "mcp-allow-writes-executes-full-sources-lifecycle",
+          "command": ["mcp", "--allow-writes"],
+          "input": [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "record-sync-coverage",
+                  "request": {
+                    "sourceId": "chase-agg",
+                    "domain": "transactions",
+                    "targetRef": "bank:checking-1",
+                    "status": "no_activity",
+                    "coveredFrom": "2026-06-01",
+                    "coveredThrough": "2026-06-15",
+                    "lastSyncedAt": "2026-06-15T12:00:00Z",
+                    "newRecordCount": 0
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "ingest-normalized-batch",
+                  "request": {
+                    "sourceId": "chase-agg",
+                    "importedAt": "2026-06-15T12:05:00Z",
+                    "bankTransactions": [
+                      {
+                        "externalRecordId": "mcp-tx-1",
+                        "targetRef": "bank:checking-1",
+                        "status": "posted",
+                        "effectiveDate": "2026-06-15",
+                        "amount": {"currency": "USD", "amount": "-12.50"},
+                        "payee": "MCP Allowed Coffee",
+                        "observedAt": "2026-06-15T12:00:00Z"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "assess-source-coverage",
+                  "request": {"asOf": "2026-06-15", "includeUnboundTargets": false}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 5,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "archive-data-source",
+                  "request": {
+                    "id": "chase-agg",
+                    "effectiveAt": "2026-06-16",
+                    "expectedRevision": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/operation": "record-sync-coverage",
+            "/1/result/decoded/result/revision": "1",
+            "/1/result/decoded/result/payload/status": "no_activity",
+            "/2/result/decoded/operation": "ingest-normalized-batch",
+            "/2/result/decoded/result/applied": true,
+            "/2/result/decoded/result/appliedCount": 1,
+            "/3/result/decoded/operation": "assess-source-coverage",
+            "/3/result/decoded/result/ready": true,
+            "/3/result/decoded/result/sources/0/effectiveStatus": "no_activity",
+            "/4/result/decoded/operation": "archive-data-source",
+            "/4/result/decoded/result/status": "tombstoned",
+            "/4/result/decoded/result/revision": "2"
+          }
+        }
+      ]
+    }
+  ]
+}
