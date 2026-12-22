@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -212,6 +213,7 @@ type preparedAuditLogQuery struct {
 	hasUntil   bool
 	untilTime  time.Time
 	limit      int
+	viewScope  ViewScope
 	filterHash string
 	hasAfter   bool
 	afterEntry AuditLogEntry
@@ -222,12 +224,24 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 		return preparedAuditLogQuery{}, err
 	}
 
+	viewScope := req.EffectiveViewScope()
+	sources := auditLogSources
+	if viewScope != ViewScopeFull {
+		sources = make([]auditLogSource, 0, len(auditLogSources))
+		for _, src := range auditLogSources {
+			if ScopeAllowsAuditDomain(viewScope, src.domain) {
+				sources = append(sources, src)
+			}
+		}
+	}
+
 	q := preparedAuditLogQuery{
-		sources:    auditLogSources,
+		sources:    sources,
 		actorID:    req.ActorEntityID,
 		sourceDoc:  req.SourceDocID,
 		proposalID: req.ProposalID,
 		limit:      req.EffectiveLimit(),
+		viewScope:  viewScope,
 	}
 
 	if req.TargetRef != nil {
@@ -254,7 +268,11 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 			KeyParts: slices.Clone(req.TargetRef.KeyParts),
 		}
 		q.targetRef = &targetCopy
-		q.sources = []auditLogSource{src}
+		if ScopeAllowsAuditDomain(viewScope, src.domain) {
+			q.sources = []auditLogSource{src}
+		} else {
+			q.sources = nil
+		}
 	}
 
 	if req.RecordedFrom != "" {
@@ -277,7 +295,7 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 	q.filterHash = computeAuditLogFilterHash(q)
 
 	if req.After != "" {
-		afterEntry, err := decodeAuditLogCursor(req.After, q.filterHash, q.targetRef)
+		afterEntry, err := decodeAuditLogCursor(req.After, q.filterHash, q.targetRef, q.viewScope)
 		if err != nil {
 			return preparedAuditLogQuery{}, err
 		}
@@ -308,6 +326,9 @@ func computeAuditLogFilterHash(q preparedAuditLogQuery) string {
 	writePart("source", q.sourceDoc)
 	if q.proposalID != "" {
 		writePart("proposal", q.proposalID)
+	}
+	if q.viewScope != ViewScopeFull {
+		writePart("viewScope", string(q.viewScope))
 	}
 	if q.hasFrom {
 		writePart("from", q.fromTime.UTC().Format(time.RFC3339Nano))
@@ -358,7 +379,7 @@ func encodeAuditLogCursor(entry AuditLogEntry, filterHash string) (string, error
 	return encoded, nil
 }
 
-func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditLogTargetRef) (AuditLogEntry, error) {
+func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditLogTargetRef, scope ViewScope) (AuditLogEntry, error) {
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
@@ -400,6 +421,9 @@ func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditL
 	src, ok := auditLogSourceByDomain[ref.Domain]
 	if !ok || len(ref.KeyParts) != len(src.keyPartNames) {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor target"))
+	}
+	if !ScopeAllowsAuditDomain(scope, ref.Domain) {
+		return AuditLogEntry{}, contractjson.At("after", errors.New("audit log cursor does not match query filters"))
 	}
 	if *wire.FilterHash != expectedFilterHash {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("audit log cursor does not match query filters"))
@@ -445,10 +469,10 @@ func walkAuditRevisionCollection(
 	}
 }
 
-func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry, time.Time, error) {
+func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry, time.Time, json.RawMessage, error) {
 	wantParts := len(src.keyPartNames) + 1
 	if len(row.Parts) != wantParts {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf(
 			"audit log %s %v has %d key parts, want %d",
 			src.domain,
 			row.Parts,
@@ -460,15 +484,15 @@ func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry,
 	revKeyPart := row.Parts[len(src.keyPartNames)]
 	keyRev, err := storage.ParseRevisionKey(revKeyPart)
 	if err != nil {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
 	}
 
 	var rec storage.RevisionRecord
 	if err := json.Unmarshal(row.Value, &rec); err != nil {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: decode revision record: %w", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: decode revision record: %w", src.domain, row.Parts, err)
 	}
 	if rec.Revision != keyRev {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf(
 			"audit log %s %v: revision mismatch key=%d record=%d",
 			src.domain,
 			row.Parts,
@@ -479,14 +503,14 @@ func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry,
 
 	env, err := DecodeVersioned[json.RawMessage]([]byte(rec.Envelope), src.targetVersion, nil)
 	if err != nil {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
 	}
 	envRev, err := storage.ParseCanonicalRevision(env.Revision.String())
 	if err != nil {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
 	}
 	if envRev != keyRev {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf(
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf(
 			"audit log %s %v: envelope revision mismatch key=%d envelope=%d",
 			src.domain,
 			row.Parts,
@@ -496,7 +520,7 @@ func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry,
 	}
 	recordedUTC, err := storage.ValidateRecordedAt(env.RecordedAt)
 	if err != nil {
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: %w", src.domain, row.Parts, err)
 	}
 
 	// Strictly metadata-only projection: payload bytes, URIs, and advisor contact
@@ -517,9 +541,125 @@ func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry,
 	if err := entry.Validate(); err != nil {
 		// Do not wrap contractjson.ErrInvalidInput: stored metadata corruption
 		// is a storage integrity failure, not a caller invalid_input error.
-		return AuditLogEntry{}, time.Time{}, fmt.Errorf("audit log %s %v: invalid entry metadata: %v", src.domain, row.Parts, err)
+		return AuditLogEntry{}, time.Time{}, nil, fmt.Errorf("audit log %s %v: invalid entry metadata: %v", src.domain, row.Parts, err)
 	}
-	return entry, recordedUTC, nil
+	return entry, recordedUTC, env.Payload, nil
+}
+
+// auditLogScopeAllowsRowPayload evaluates mixed-sensitivity domains
+// (document-ref, estate-instrument, advisor-contact, decision-record,
+// other-asset) under a restricted ViewScope by inspecting only the canonical
+// discriminator field(s) inside the read snapshot.
+func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status EnvelopeStatus, payload json.RawMessage) (bool, error) {
+	if scope == ViewScopeFull {
+		return true, nil
+	}
+	trimmed := bytes.TrimSpace(payload)
+	emptyTombstone := status == EnvelopeStatusTombstoned && (len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")))
+	switch domain {
+	case "document-ref":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			Kind    DocumentKind `json:"kind"`
+			POAType POAType      `json:"poaType,omitempty"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return ScopeAllowsDocumentRef(scope, p.Kind, p.POAType), nil
+	case "estate-instrument":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			Kind EstateInstrumentKind `json:"kind"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return ScopeAllowsEstateInstrument(scope, p.Kind), nil
+	case "advisor-contact":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			Role AdvisorRole `json:"role"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return ScopeAllowsAdvisorContact(scope, p.Role), nil
+	case "decision-record":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			Category DecisionCategory `json:"category"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return ScopeAllowsDecisionRecord(scope, p.Category), nil
+	case "other-asset":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			Kind OtherAssetKind `json:"kind"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return ScopeAllowsOtherAsset(scope, p.Kind), nil
+	default:
+		return ScopeAllowsAuditDomain(scope, domain), nil
+	}
+}
+
+func isAuditSourceDocAllowed(
+	ctx context.Context,
+	tx household.Reader,
+	scope ViewScope,
+	docID string,
+	cache map[string]bool,
+) (bool, error) {
+	if docID == "" || scope == ViewScopeFull {
+		return true, nil
+	}
+	if allowed, ok := cache[docID]; ok {
+		return allowed, nil
+	}
+	docSrc := auditLogSourceByDomain["document-ref"]
+	found := false
+	allowed := true
+	err := walkAuditRevisionCollection(ctx, tx, docSrc.revisionCollection, []string{docID}, func(row household.Record) error {
+		entry, _, payload, err := decodeAuditLogRow(docSrc, row)
+		if err != nil {
+			return err
+		}
+		found = true
+		ok, err := auditLogScopeAllowsRowPayload(scope, docSrc.domain, entry.Status, payload)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			allowed = false
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		// Fail closed for scopes that restrict DocumentKind (cpa, estate_attorney,
+		// insurance_broker); scopes permitting all 10 DocumentKinds retain
+		// unlinked sourceDocId provenance strings.
+		allowed = scopeAllowsAllDocumentKinds(scope)
+	}
+	cache[docID] = allowed
+	return allowed, nil
 }
 
 func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Time) bool {
@@ -568,9 +708,13 @@ func (h *Household) AuditLog(ctx context.Context, req AuditLogRequest) (AuditLog
 	if err != nil {
 		return AuditLogResult{}, err
 	}
-	return transaction(ctx, h.db.View, func(tx household.Reader) (AuditLogResult, error) {
+	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (AuditLogResult, error) {
 		return auditLogTx(ctx, tx, query)
 	})
+	if err != nil {
+		return AuditLogResult{}, SanitizeErrorForScope(query.viewScope, err)
+	}
+	return res, nil
 }
 
 func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLogQuery) (AuditLogResult, error) {
@@ -579,12 +723,39 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 	if query.targetRef != nil {
 		prefix = query.targetRef.KeyParts
 	}
+	var docAllowedCache map[string]bool
+	if query.viewScope != ViewScopeFull {
+		docAllowedCache = make(map[string]bool)
+	}
 
 	for _, src := range query.sources {
 		err := walkAuditRevisionCollection(ctx, tx, src.revisionCollection, prefix, func(row household.Record) error {
-			entry, recordedUTC, err := decodeAuditLogRow(src, row)
+			entry, recordedUTC, payload, err := decodeAuditLogRow(src, row)
 			if err != nil {
 				return err
+			}
+			if query.viewScope != ViewScopeFull {
+				allowed, err := auditLogScopeAllowsRowPayload(query.viewScope, src.domain, entry.Status, payload)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return nil
+				}
+				// Scrub disallowed provenance BEFORE filter matching to prevent
+				// existence oracles via sourceDocId or proposalId filter probes.
+				if !ScopeAllowsAuditProposalID(query.viewScope) {
+					entry.ProposalID = ""
+				}
+				if entry.SourceDocID != "" {
+					docOK, err := isAuditSourceDocAllowed(ctx, tx, query.viewScope, entry.SourceDocID, docAllowedCache)
+					if err != nil {
+						return err
+					}
+					if !docOK {
+						entry.SourceDocID = ""
+					}
+				}
 			}
 			if query.matches(entry, recordedUTC) {
 				matches = append(matches, entry)
@@ -609,9 +780,14 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 		nextCursor = cursor
 	}
 
+	coveredDomains := AuditLogCoveredDomains()
+	if query.viewScope != ViewScopeFull {
+		coveredDomains = AuditLogCoveredDomainsForScope(query.viewScope)
+	}
+
 	return AuditLogResult{
 		Entries:        matches,
-		CoveredDomains: AuditLogCoveredDomains(),
+		CoveredDomains: coveredDomains,
 		NextCursor:     nextCursor,
 	}, nil
 }

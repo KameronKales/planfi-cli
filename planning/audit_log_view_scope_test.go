@@ -1,0 +1,892 @@
+package planning_test
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func seedWorkedCase3AuditHousehold(t *testing.T, st household.Store) {
+	t.Helper()
+	const (
+		t1 = "2026-06-01T10:00:00Z"
+		t2 = "2026-06-02T10:00:00Z"
+		t3 = "2026-06-03T10:00:00Z"
+		t4 = "2026-06-04T10:00:00Z"
+		t5 = "2026-06-05T10:00:00Z"
+	)
+
+	// 1. household-entity
+	seedRawAuditRevision(t, st, "v1/householdentityrev", []string{"alice"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t1,
+		"alice", "", "prop-entity-1",
+		json.RawMessage(`{"id":"alice","kind":"person","displayName":"Alice Example"}`),
+	)
+
+	// 2. estate-instrument (mixed-sensitivity: revocable_trust, will, fin_poa, med_poa)
+	seedRawAuditRevision(t, st, "v1/estateinstrumentrev", []string{"trust-main"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t1,
+		"alice", "doc-trust", "prop-trust-1",
+		json.RawMessage(`{"id":"trust-main","kind":"revocable_trust","subjectRefs":["entity:trust-ent"],"appointments":[]}`),
+	)
+	seedRawAuditRevision(t, st, "v1/estateinstrumentrev", []string{"will-alice"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t1,
+		"alice", "doc-will", "prop-will-1",
+		json.RawMessage(`{"id":"will-alice","kind":"will","subjectRefs":["entity:alice"],"appointments":[]}`),
+	)
+	seedRawAuditRevision(t, st, "v1/estateinstrumentrev", []string{"fin-poa-alice"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t1,
+		"alice", "doc-fin-poa", "prop-fin-poa-1",
+		json.RawMessage(`{"id":"fin-poa-alice","kind":"fin_poa","subjectRefs":["entity:alice"],"appointments":[]}`),
+	)
+	seedRawAuditRevision(t, st, "v1/estateinstrumentrev", []string{"med-poa-canary"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t1,
+		"alice", "doc-med-poa", "prop-med-poa-1",
+		json.RawMessage(`{"id":"med-poa-canary","kind":"med_poa","subjectRefs":["entity:alice"],"appointments":[]}`),
+	)
+
+	// 3. document-ref (mixed-sensitivity across kinds + medical/financial POA + local URI canary)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-med-poa"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "prop-doc-med",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-med-poa","kind":"poa","poaType":"medical","title":"CANARY_MED_POA_DIRECTIVE","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":["entity:alice"]}`, testDocSHA1)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-fin-poa"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-fin-poa","kind":"poa","poaType":"financial","title":"Financial POA","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":["entity:alice"]}`, testDocSHA1)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-will"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-will","kind":"will","title":"Alice Will","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":["entity:alice"]}`, testDocSHA1)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-trust"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-trust","kind":"trust","title":"Family Trust","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":[]}`, testDocSHA1)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-deed"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-deed","kind":"deed","title":"Home Deed","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":["property:home"]}`, testDocSHA2)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-1040"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-1040","kind":"1040","taxYear":2025,"title":"2025 Form 1040","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-04-15","linkedRefs":[]}`, testDocSHA2)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-policy-dec"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", t2,
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-policy-dec","kind":"policy_dec","title":"Umbrella Policy Dec","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":["policy:pol-canary"]}`, testDocSHA3)),
+	)
+
+	// 4. advisor-contact (mixed-sensitivity across roles + notes canary)
+	for _, adv := range []struct {
+		id   string
+		role string
+	}{
+		{"adv-cpa", "cpa"},
+		{"adv-attorney", "estate_attorney"},
+		{"adv-insurance", "insurance"},
+		{"adv-hr", "hr"},
+	} {
+		seedRawAuditRevision(t, st, "v1/advisorcontactrev", []string{adv.id}, 1,
+			storage.EnvelopeStatusActive, "2026-06-01", t3,
+			"alice", "", "prop-adv-"+adv.id,
+			json.RawMessage(fmt.Sprintf(`{"id":%q,"role":%q,"name":"Advisor","notes":"CANARY_ADVISOR_PRIVATE_NOTE","linkedRefs":[]}`, adv.id, adv.role)),
+		)
+	}
+
+	// 5. decision-record (mixed-sensitivity across categories)
+	for _, dec := range []struct {
+		id  string
+		cat string
+	}{
+		{"dec-tax", "tax"},
+		{"dec-retire", "retirement"},
+		{"dec-estate", "estate"},
+		{"dec-ins", "insurance"},
+		{"dec-cash", "cash_reserve"},
+		{"dec-budget", "budget"},
+	} {
+		seedRawAuditRevision(t, st, "v1/decisionrecordrev", []string{dec.id}, 1,
+			storage.EnvelopeStatusActive, "2026-06-02", t3,
+			"alice", "", "prop-"+dec.id,
+			json.RawMessage(fmt.Sprintf(`{"id":%q,"title":"Decision","status":"proposed","category":%q,"snapshotDigest":"sha256:aaa","summary":"Sum","rationale":"Private rationale","alternatives":[],"approvedBy":[]}`, dec.id, dec.cat)),
+		)
+	}
+
+	// 6. other-asset (mixed-sensitivity: vehicle vs private_business vs crypto_custody + custodyNote canary)
+	for _, oa := range []struct {
+		id   string
+		kind string
+	}{
+		{"oa-car", "vehicle"},
+		{"oa-boat", "boat"},
+		{"oa-art", "collectible"},
+		{"oa-biz", "private_business"},
+		{"oa-crypto", "crypto_custody"},
+		{"oa-note", "note"},
+	} {
+		seedRawAuditRevision(t, st, "v1/otherassetrev", []string{oa.id}, 1,
+			storage.EnvelopeStatusActive, "2026-06-02", t4,
+			"alice", "", "prop-"+oa.id,
+			json.RawMessage(fmt.Sprintf(`{"id":%q,"kind":%q,"name":"Asset","custodyNote":"CANARY_CUSTODY_SAFE_LOCATION"}`, oa.id, oa.kind)),
+		)
+	}
+
+	// 7. real-estate-property referencing disallowed sourceDocId ("doc-med-poa") on rev 1,
+	//    allowed deed ("doc-deed") on rev 2, and proposalId on both!
+	seedRawAuditRevision(t, st, "v1/realestate_rev", []string{"home"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "doc-med-poa", "prop-home-1",
+		json.RawMessage(`{"id":"home","name":"Primary Residence","kind":"primary_residence","purchaseDate":"2020-05-01","purchasePrice":"400000.00"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/realestate_rev", []string{"home"}, 2,
+		storage.EnvelopeStatusActive, "2026-06-03", t5,
+		"alice", "doc-deed", "prop-home-2",
+		json.RawMessage(`{"id":"home","name":"Primary Residence","kind":"primary_residence","purchaseDate":"2020-05-01","purchasePrice":"400000.00"}`),
+	)
+
+	// 8. Non-mixed restricted domains (insurance-policy, ownership-edge, hsa-receipt,
+	//    equity-grant, household-currency-record, household-mandate, monthly-close,
+	//    change-proposal, exception-state, source-record).
+	seedRawAuditRevision(t, st, "v1/insurancepolicyrev", []string{"pol-canary"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "doc-policy-dec", "prop-pol-1",
+		json.RawMessage(`{"id":"pol-canary","policyNumber":"CANARY_POL_44210","kind":"umbrella"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/ownershipedgerev", []string{"property:home"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "doc-deed", "prop-edge-1",
+		json.RawMessage(`{"assetRef":"property:home"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/hsareceipt_rev", []string{"hsa-1"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "prop-hsa-1",
+		json.RawMessage(`{"id":"hsa-1","amount":"1200.00"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/equitygrant_rev", []string{"grant-1"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "prop-grant-1",
+		json.RawMessage(`{"id":"grant-1","symbol":"ACME"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/currency_rev", []string{"posting", "swipe-canary"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "prop-swipe-1",
+		json.RawMessage(`{"id":"swipe-canary","payee":"CANARY_CARD_SWIPE_PHARMACY","fitid":"CANARY_FITID_999","account":"CANARY_ACCT_8842"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/householdmandaterev", []string{"default"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "prop-mandate-1",
+		json.RawMessage(`{"id":"default"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/monthlycloserev", []string{"2026-05"}, 1,
+		storage.EnvelopeStatusActive, "2026-05-31", t4,
+		"alice", "", "prop-close-1",
+		json.RawMessage(`{"month":"2026-05"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/changeproposalrev", []string{"prop-home-1"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "prop-home-1",
+		json.RawMessage(`{"id":"prop-home-1"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/exceptionstaterev", []string{"fp-1"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "",
+		json.RawMessage(`{"fingerprint":"fp-1"}`),
+	)
+	seedRawAuditRevision(t, st, "v1/sourcerecordrev", []string{"src-swipe-1"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-02", t4,
+		"alice", "", "",
+		json.RawMessage(`{"id":"src-swipe-1","fitid":"CANARY_FITID_999"}`),
+	)
+}
+
+func TestAuditLogViewScopeBackwardCompatibilityAndValidation(t *testing.T) {
+	h, st, _ := openAuditLogTestHousehold(t, "memory")
+	seedWorkedCase3AuditHousehold(t, st)
+	ctx := t.Context()
+
+	// Omitted viewScope and explicit viewScope:"full" produce identical results.
+	omittedRes, err := h.AuditLog(ctx, planning.AuditLogRequest{})
+	if err != nil {
+		t.Fatalf("AuditLog(omitted): %v", err)
+	}
+	fullRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeFull})
+	if err != nil {
+		t.Fatalf("AuditLog(full): %v", err)
+	}
+	if !reflect.DeepEqual(omittedRes, fullRes) {
+		t.Fatalf("omitted viewScope != explicit full")
+	}
+	if !reflect.DeepEqual(omittedRes.CoveredDomains, planning.AuditLogCoveredDomains()) {
+		t.Fatalf("omitted CoveredDomains != AuditLogCoveredDomains()")
+	}
+
+	// JSON decode: omitted viewScope -> empty ViewScope (defaults to full), explicit valid viewScope -> set.
+	var reqOmitted planning.AuditLogRequest
+	if err := json.Unmarshal([]byte(`{}`), &reqOmitted); err != nil {
+		t.Fatalf("Unmarshal({}): %v", err)
+	}
+	if reqOmitted.ViewScope != "" || reqOmitted.EffectiveViewScope() != planning.ViewScopeFull {
+		t.Fatalf("omitted req = %+v, effective=%q", reqOmitted, reqOmitted.EffectiveViewScope())
+	}
+	var reqCPA planning.AuditLogRequest
+	if err := json.Unmarshal([]byte(`{"viewScope":"cpa"}`), &reqCPA); err != nil {
+		t.Fatalf("Unmarshal(cpa): %v", err)
+	}
+	if reqCPA.ViewScope != planning.ViewScopeCPA || reqCPA.EffectiveViewScope() != planning.ViewScopeCPA {
+		t.Fatalf("cpa req = %+v", reqCPA)
+	}
+
+	// Explicit invalid / blank / null / uppercase / padded viewScope rejected at /viewScope.
+	for _, badJSON := range []string{
+		`{"viewScope":""}`,
+		`{"viewScope":" "}`,
+		`{"viewScope":null}`,
+		`{"viewScope":"CPA"}`,
+		`{"viewScope":" cpa "}`,
+		`{"viewScope":"admin"}`,
+		`{"viewScope":123}`,
+	} {
+		var req planning.AuditLogRequest
+		err := json.Unmarshal([]byte(badJSON), &req)
+		assertAuditInvalidPointer(t, err, "/viewScope")
+	}
+	for _, badScope := range []planning.ViewScope{"CPA", " cpa", "admin", "null"} {
+		_, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: badScope})
+		assertAuditInvalidPointer(t, err, "/viewScope")
+	}
+}
+
+func TestAuditLogViewScopeWorkedCase3AllSixScopes(t *testing.T) {
+	canaries := []string{
+		"CANARY_MED_POA",
+		"CANARY_LOCAL_URI",
+		"CANARY_CARD_SWIPE",
+		"CANARY_FITID",
+		"CANARY_ACCT",
+		"CANARY_POL_44210",
+		"CANARY_ADVISOR_PRIVATE_NOTE",
+		"CANARY_CUSTODY",
+	}
+
+	entryKey := func(e planning.AuditLogEntry) string {
+		return fmt.Sprintf("%s/%s#%s", e.TargetRef.Domain, strings.Join(e.TargetRef.KeyParts, "/"), e.Revision)
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			seedWorkedCase3AuditHousehold(t, st)
+			ctx := t.Context()
+
+			resByScope := make(map[planning.ViewScope]planning.AuditLogResult, 6)
+			keysByScope := make(map[planning.ViewScope]map[string]planning.AuditLogEntry, 6)
+
+			for _, scope := range planning.AllViewScopes() {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					ViewScope: scope,
+					Limit:     200,
+				})
+				if err != nil {
+					t.Fatalf("AuditLog(%q): %v", scope, err)
+				}
+				if err := res.Validate(); err != nil {
+					t.Fatalf("AuditLog(%q).Validate(): %v", scope, err)
+				}
+				if !reflect.DeepEqual(res.CoveredDomains, planning.AuditLogCoveredDomainsForScope(scope)) {
+					t.Fatalf("scope %q CoveredDomains = %v, want %v", scope, res.CoveredDomains, planning.AuditLogCoveredDomainsForScope(scope))
+				}
+				raw, err := json.Marshal(res)
+				if err != nil {
+					t.Fatalf("Marshal(%q): %v", scope, err)
+				}
+				for _, c := range canaries {
+					if strings.Contains(string(raw), c) {
+						t.Fatalf("scope %q AuditLog leaked canary %q", scope, c)
+					}
+				}
+				m := make(map[string]planning.AuditLogEntry, len(res.Entries))
+				for _, e := range res.Entries {
+					if !planning.ScopeAllowsAuditDomain(scope, e.TargetRef.Domain) {
+						t.Fatalf("scope %q emitted disallowed domain %q", scope, e.TargetRef.Domain)
+					}
+					if !planning.ScopeAllowsAuditProposalID(scope) && e.ProposalID != "" {
+						t.Fatalf("external advisor scope %q leaked proposalId %q on %s", scope, e.ProposalID, entryKey(e))
+					}
+					m[entryKey(e)] = e
+				}
+				resByScope[scope] = res
+				keysByScope[scope] = m
+			}
+
+			// Verify CPA scope: sees trusts, tax/deed docs, CPA advisor, tax/retirement decisions,
+			// HSA, equity grants, properties, other assets; drops med_poa/fin_poa/will, POA/will/policy_dec docs,
+			// insurance policies, ownership edges, currency postings, source records, proposals.
+			cpa := keysByScope[planning.ViewScopeCPA]
+			for _, mustHave := range []string{
+				"household-entity/alice#1",
+				"estate-instrument/trust-main#1",
+				"document-ref/doc-trust#1",
+				"document-ref/doc-deed#1",
+				"document-ref/doc-1040#1",
+				"advisor-contact/adv-cpa#1",
+				"decision-record/dec-tax#1",
+				"decision-record/dec-retire#1",
+				"other-asset/oa-car#1",
+				"other-asset/oa-biz#1",
+				"real-estate-property/home#1",
+				"real-estate-property/home#2",
+				"hsa-receipt/hsa-1#1",
+				"equity-grant/grant-1#1",
+			} {
+				if _, ok := cpa[mustHave]; !ok {
+					t.Errorf("cpa missing expected entry %q", mustHave)
+				}
+			}
+			for _, mustOmit := range []string{
+				"estate-instrument/med-poa-canary#1",
+				"estate-instrument/fin-poa-alice#1",
+				"estate-instrument/will-alice#1",
+				"document-ref/doc-med-poa#1",
+				"document-ref/doc-fin-poa#1",
+				"document-ref/doc-will#1",
+				"document-ref/doc-policy-dec#1",
+				"advisor-contact/adv-attorney#1",
+				"advisor-contact/adv-insurance#1",
+				"advisor-contact/adv-hr#1",
+				"decision-record/dec-estate#1",
+				"decision-record/dec-ins#1",
+				"decision-record/dec-budget#1",
+				"insurance-policy/pol-canary#1",
+				"ownership-edge/property:home#1",
+				"household-currency-record/posting/swipe-canary#1",
+				"source-record/src-swipe-1#1",
+				"change-proposal/prop-home-1#1",
+				"household-mandate/default#1",
+				"monthly-close/2026-05#1",
+				"exception-state/fp-1#1",
+			} {
+				if _, ok := cpa[mustOmit]; ok {
+					t.Errorf("cpa leaked excluded entry %q", mustOmit)
+				}
+			}
+			// Check sourceDocId scrubbing and proposalId omission on real-estate-property/home.
+			if homeRev1 := cpa["real-estate-property/home#1"]; homeRev1.SourceDocID != "" || homeRev1.ProposalID != "" {
+				t.Errorf("cpa home#1 did not scrub excluded sourceDocId/proposalId: %+v", homeRev1)
+			}
+			if homeRev2 := cpa["real-estate-property/home#2"]; homeRev2.SourceDocID != "doc-deed" || homeRev2.ProposalID != "" {
+				t.Errorf("cpa home#2 expected sourceDocId=doc-deed and empty proposalId, got %+v", homeRev2)
+			}
+
+			// Verify insurance_broker scope: only insurable other assets, policy_dec doc, insurance advisor/decision/policy, entity, property.
+			broker := keysByScope[planning.ViewScopeInsuranceBroker]
+			for _, mustHave := range []string{
+				"household-entity/alice#1",
+				"document-ref/doc-policy-dec#1",
+				"advisor-contact/adv-insurance#1",
+				"decision-record/dec-ins#1",
+				"other-asset/oa-car#1",
+				"other-asset/oa-boat#1",
+				"other-asset/oa-art#1",
+				"insurance-policy/pol-canary#1",
+				"real-estate-property/home#1",
+				"real-estate-property/home#2",
+			} {
+				if _, ok := broker[mustHave]; !ok {
+					t.Errorf("insurance_broker missing expected entry %q", mustHave)
+				}
+			}
+			for _, mustOmit := range []string{
+				"estate-instrument/trust-main#1",
+				"estate-instrument/med-poa-canary#1",
+				"document-ref/doc-1040#1",
+				"document-ref/doc-deed#1",
+				"document-ref/doc-med-poa#1",
+				"advisor-contact/adv-cpa#1",
+				"decision-record/dec-tax#1",
+				"other-asset/oa-biz#1",
+				"other-asset/oa-crypto#1",
+				"other-asset/oa-note#1",
+				"equity-grant/grant-1#1",
+				"hsa-receipt/hsa-1#1",
+				"ownership-edge/property:home#1",
+				"household-currency-record/posting/swipe-canary#1",
+			} {
+				if _, ok := broker[mustOmit]; ok {
+					t.Errorf("insurance_broker leaked excluded entry %q", mustOmit)
+				}
+			}
+			if pol := broker["insurance-policy/pol-canary#1"]; pol.SourceDocID != "doc-policy-dec" || pol.ProposalID != "" {
+				t.Errorf("insurance_broker pol-canary expected sourceDocId=doc-policy-dec, empty proposalId; got %+v", pol)
+			}
+			if homeRev2 := broker["real-estate-property/home#2"]; homeRev2.SourceDocID != "" {
+				t.Errorf("insurance_broker home#2 leaked non-policy_dec sourceDocId %q", homeRev2.SourceDocID)
+			}
+
+			// Verify estate_attorney retains med_poa, ownership-edge, estate docs, estate advisor/decision, and scrubs 1040/swipes/proposals.
+			attorney := keysByScope[planning.ViewScopeEstateAttorney]
+			for _, mustHave := range []string{
+				"estate-instrument/med-poa-canary#1",
+				"estate-instrument/will-alice#1",
+				"document-ref/doc-med-poa#1",
+				"document-ref/doc-deed#1",
+				"document-ref/doc-policy-dec#1",
+				"advisor-contact/adv-attorney#1",
+				"decision-record/dec-estate#1",
+				"ownership-edge/property:home#1",
+				"insurance-policy/pol-canary#1",
+			} {
+				if _, ok := attorney[mustHave]; !ok {
+					t.Errorf("estate_attorney missing expected entry %q", mustHave)
+				}
+			}
+			for _, mustOmit := range []string{
+				"document-ref/doc-1040#1",
+				"advisor-contact/adv-cpa#1",
+				"decision-record/dec-tax#1",
+				"hsa-receipt/hsa-1#1",
+				"household-currency-record/posting/swipe-canary#1",
+				"source-record/src-swipe-1#1",
+			} {
+				if _, ok := attorney[mustOmit]; ok {
+					t.Errorf("estate_attorney leaked excluded entry %q", mustOmit)
+				}
+			}
+			if homeRev1 := attorney["real-estate-property/home#1"]; homeRev1.SourceDocID != "doc-med-poa" || homeRev1.ProposalID != "" {
+				t.Errorf("estate_attorney home#1 expected sourceDocId=doc-med-poa, empty proposalId; got %+v", homeRev1)
+			}
+
+			// Verify executor retains med_poa, policy, proposalId, and omits card swipes / source-record / budget decisions.
+			exec := keysByScope[planning.ViewScopeExecutor]
+			if _, ok := exec["estate-instrument/med-poa-canary#1"]; !ok {
+				t.Errorf("executor missing med-poa-canary")
+			}
+			if _, ok := exec["decision-record/dec-cash#1"]; !ok {
+				t.Errorf("executor missing cash_reserve decision")
+			}
+			if _, ok := exec["decision-record/dec-budget#1"]; ok {
+				t.Errorf("executor leaked budget decision")
+			}
+			if _, ok := exec["household-currency-record/posting/swipe-canary#1"]; ok {
+				t.Errorf("executor leaked daily card swipe")
+			}
+			if homeRev1 := exec["real-estate-property/home#1"]; homeRev1.ProposalID != "prop-home-1" || homeRev1.SourceDocID != "doc-med-poa" {
+				t.Errorf("executor home#1 unexpected provenance: %+v", homeRev1)
+			}
+
+			// Verify spouse omits daily card swipes and raw connector source records.
+			spouse := keysByScope[planning.ViewScopeSpouse]
+			if _, ok := spouse["household-currency-record/posting/swipe-canary#1"]; ok {
+				t.Errorf("spouse leaked household-currency-record")
+			}
+			if _, ok := spouse["source-record/src-swipe-1#1"]; ok {
+				t.Errorf("spouse leaked source-record")
+			}
+			if _, ok := spouse["monthly-close/2026-05#1"]; !ok {
+				t.Errorf("spouse missing monthly-close")
+			}
+
+			// Zero-existence-oracle filter probes under CPA:
+			// Probing for excluded sourceDocId, proposalId, excluded domain TargetRef,
+			// or excluded mixed-sensitivity TargetRef must return 0 entries (not leak existence).
+			probes := []planning.AuditLogRequest{
+				{ViewScope: planning.ViewScopeCPA, SourceDocID: "doc-med-poa"},
+				{ViewScope: planning.ViewScopeCPA, ProposalID: "prop-home-1"},
+				{ViewScope: planning.ViewScopeCPA, TargetRef: &planning.AuditLogTargetRef{Domain: "insurance-policy", KeyParts: []string{"pol-canary"}}},
+				{ViewScope: planning.ViewScopeCPA, TargetRef: &planning.AuditLogTargetRef{Domain: "document-ref", KeyParts: []string{"doc-med-poa"}}},
+				{ViewScope: planning.ViewScopeCPA, TargetRef: &planning.AuditLogTargetRef{Domain: "estate-instrument", KeyParts: []string{"med-poa-canary"}}},
+			}
+			for i, probe := range probes {
+				got, err := h.AuditLog(ctx, probe)
+				if err != nil {
+					t.Fatalf("probe[%d] unexpected error: %v", i, err)
+				}
+				if len(got.Entries) != 0 {
+					t.Fatalf("probe[%d] leaked %d entries: %+v", i, len(got.Entries), got.Entries)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditLogViewScopeZeroExistenceOracleByteIdentity(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+			seedWorkedCase3AuditHousehold(t, st)
+			ctx := t.Context()
+
+			cpaBefore, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(cpa before): %v", err)
+			}
+			cpaBeforeJSON, err := json.Marshal(cpaBefore)
+			if err != nil {
+				t.Fatalf("Marshal(cpaBefore): %v", err)
+			}
+			cpaPage1Before, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA, Limit: 3})
+			if err != nil {
+				t.Fatalf("AuditLog(cpa page1 before): %v", err)
+			}
+			cpaPage1BeforeJSON, err := json.Marshal(cpaPage1Before)
+			if err != nil {
+				t.Fatalf("Marshal(cpaPage1Before): %v", err)
+			}
+			brokerBefore, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeInsuranceBroker, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(broker before): %v", err)
+			}
+			brokerBeforeJSON, err := json.Marshal(brokerBefore)
+			if err != nil {
+				t.Fatalf("Marshal(brokerBefore): %v", err)
+			}
+
+			// Mutate store by adding 2 med_poa EstateInstruments + 2 medical POA DocumentRefs
+			// + 1 insurance policy + 1 daily card swipe (all excluded under CPA).
+			for i := 1; i <= 2; i++ {
+				seedRawAuditRevision(t, st, "v1/estateinstrumentrev", []string{fmt.Sprintf("med-poa-extra-%d", i)}, 1,
+					storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:00Z",
+					"alice", fmt.Sprintf("doc-med-poa-extra-%d", i), fmt.Sprintf("prop-extra-%d", i),
+					json.RawMessage(fmt.Sprintf(`{"id":"med-poa-extra-%d","kind":"med_poa","subjectRefs":["entity:alice"],"appointments":[]}`, i)),
+				)
+				seedRawAuditRevision(t, st, "v1/documentrefrev", []string{fmt.Sprintf("doc-med-poa-extra-%d", i)}, 1,
+					storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:01Z",
+					"alice", "", "",
+					json.RawMessage(fmt.Sprintf(`{"id":"doc-med-poa-extra-%d","kind":"poa","poaType":"medical","title":"CANARY_MED_POA_EXTRA_%d","uri":"file:///Users/alice/vault/CANARY_LOCAL_URI.pdf","sha256":%q,"effectiveDate":"2026-06-10","linkedRefs":[]}`, i, i, testDocSHA1)),
+				)
+			}
+			seedRawAuditRevision(t, st, "v1/insurancepolicyrev", []string{"pol-extra"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:02Z",
+				"alice", "", "",
+				json.RawMessage(`{"id":"pol-extra","policyNumber":"CANARY_POL_EXTRA"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/currency_rev", []string{"posting", "swipe-extra"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:03Z",
+				"alice", "", "",
+				json.RawMessage(`{"id":"swipe-extra","payee":"CANARY_CARD_SWIPE_EXTRA"}`),
+			)
+
+			// CPA output (unfiltered and paginated) must be 100% byte-identical!
+			cpaAfter, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(cpa after): %v", err)
+			}
+			cpaAfterJSON, err := json.Marshal(cpaAfter)
+			if err != nil {
+				t.Fatalf("Marshal(cpaAfter): %v", err)
+			}
+			if !bytes.Equal(cpaBeforeJSON, cpaAfterJSON) {
+				t.Fatalf("zero-existence-oracle violated for cpa AuditLog:\nbefore: %s\nafter:  %s", cpaBeforeJSON, cpaAfterJSON)
+			}
+			cpaPage1After, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA, Limit: 3})
+			if err != nil {
+				t.Fatalf("AuditLog(cpa page1 after): %v", err)
+			}
+			cpaPage1AfterJSON, err := json.Marshal(cpaPage1After)
+			if err != nil {
+				t.Fatalf("Marshal(cpaPage1After): %v", err)
+			}
+			if !bytes.Equal(cpaPage1BeforeJSON, cpaPage1AfterJSON) {
+				t.Fatalf("zero-existence-oracle violated for paginated cpa AuditLog")
+			}
+
+			// RedactDocumentRef over a slice with extra medical POAs produces byte-identical CPA JSON.
+			baseDocs := []planning.DocumentRef{
+				{ID: "doc-1040", Kind: planning.DocumentKind1040, TaxYear: 2025, Title: "1040", URI: "file:///a.pdf", SHA256: testDocSHA1, EffectiveDate: "2026-04-15"},
+			}
+			extraDocs := append(slices.Clone(baseDocs),
+				planning.DocumentRef{ID: "doc-med-1", Kind: planning.DocumentKindPOA, POAType: planning.POATypeMedical, Title: "CANARY_MED_POA_1", URI: "file:///b.pdf", SHA256: testDocSHA2, EffectiveDate: "2026-06-10"},
+				planning.DocumentRef{ID: "doc-med-2", Kind: planning.DocumentKindPOA, POAType: planning.POATypeMedical, Title: "CANARY_MED_POA_2", URI: "file:///c.pdf", SHA256: testDocSHA3, EffectiveDate: "2026-06-10"},
+			)
+			projectDocs := func(docs []planning.DocumentRef) []byte {
+				out := make([]planning.ProjectedDocumentRef, 0)
+				for _, d := range docs {
+					if proj, ok := planning.RedactDocumentRef(d, planning.ViewScopeCPA, map[planning.AssetRef]struct{}{}); ok {
+						out = append(out, proj)
+					}
+				}
+				raw, err := json.Marshal(out)
+				if err != nil {
+					t.Fatalf("Marshal projected docs: %v", err)
+				}
+				return raw
+			}
+			if !bytes.Equal(projectDocs(baseDocs), projectDocs(extraDocs)) {
+				t.Fatalf("zero-existence-oracle violated for RedactDocumentRef under cpa")
+			}
+
+			// Verify insurance_broker is byte-identical when adding private_business + 1040 + med_poa
+			// (using a clean store without pol-extra, which IS visible to insurance_broker).
+			h2, st2, _ := openAuditLogTestHousehold(t, backend)
+			seedWorkedCase3AuditHousehold(t, st2)
+			bBefore, err := h2.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeInsuranceBroker, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(h2 broker before): %v", err)
+			}
+			bBeforeJSON, _ := json.Marshal(bBefore)
+			if !bytes.Equal(bBeforeJSON, brokerBeforeJSON) {
+				t.Fatalf("baseline broker JSON differed between fresh stores")
+			}
+			seedRawAuditRevision(t, st2, "v1/otherassetrev", []string{"oa-biz-extra"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:00Z",
+				"alice", "", "",
+				json.RawMessage(`{"id":"oa-biz-extra","kind":"private_business","name":"Secret Co"}`),
+			)
+			seedRawAuditRevision(t, st2, "v1/documentrefrev", []string{"doc-1040-extra"}, 1,
+				storage.EnvelopeStatusActive, "2026-06-10", "2026-06-10T12:00:01Z",
+				"alice", "", "",
+				json.RawMessage(fmt.Sprintf(`{"id":"doc-1040-extra","kind":"1040","taxYear":2026,"title":"1040","uri":"file:///x.pdf","sha256":%q,"effectiveDate":"2026-06-10","linkedRefs":[]}`, testDocSHA1)),
+			)
+			bAfter, err := h2.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeInsuranceBroker, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(h2 broker after): %v", err)
+			}
+			bAfterJSON, _ := json.Marshal(bAfter)
+			if !bytes.Equal(bBeforeJSON, bAfterJSON) {
+				t.Fatalf("zero-existence-oracle violated for insurance_broker AuditLog")
+			}
+		})
+	}
+}
+
+func TestAuditLogViewScopeCursorBindingAndCrossScopeReplay(t *testing.T) {
+	h, st, _ := openAuditLogTestHousehold(t, "memory")
+	seedWorkedCase3AuditHousehold(t, st)
+	ctx := t.Context()
+
+	// Full pagination under CPA with limit=2 matches unpaginated CPA result losslessly.
+	fullCPA, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA, Limit: 200})
+	if err != nil || len(fullCPA.Entries) < 4 {
+		t.Fatalf("AuditLog(cpa): len=%d err=%v", len(fullCPA.Entries), err)
+	}
+	var paged []planning.AuditLogEntry
+	var cursor string
+	var firstCPACursor string
+	for step := 0; step < 30; step++ {
+		page, err := h.AuditLog(ctx, planning.AuditLogRequest{
+			ViewScope: planning.ViewScopeCPA,
+			Limit:     2,
+			After:     cursor,
+		})
+		if err != nil {
+			t.Fatalf("cpa page %d: %v", step, err)
+		}
+		paged = append(paged, page.Entries...)
+		if page.NextCursor == "" {
+			break
+		}
+		if firstCPACursor == "" {
+			firstCPACursor = page.NextCursor
+		}
+		cursor = page.NextCursor
+	}
+	if !reflect.DeepEqual(paged, fullCPA.Entries) {
+		t.Fatalf("paginated CPA entries mismatch:\ngot:  %+v\nwant: %+v", paged, fullCPA.Entries)
+	}
+
+	// Cross-scope cursor replay: CPA cursor rejected under every other scope (including omitted/full) at /after.
+	for _, otherScope := range []planning.ViewScope{
+		"",
+		planning.ViewScopeFull,
+		planning.ViewScopeSpouse,
+		planning.ViewScopeExecutor,
+		planning.ViewScopeEstateAttorney,
+		planning.ViewScopeInsuranceBroker,
+	} {
+		_, err := h.AuditLog(ctx, planning.AuditLogRequest{
+			ViewScope: otherScope,
+			Limit:     2,
+			After:     firstCPACursor,
+		})
+		assertAuditInvalidPointer(t, err, "/after")
+	}
+
+	// Cursor minted under full/omitted is rejected under every restricted scope at /after.
+	fullPage1, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 2})
+	if err != nil || fullPage1.NextCursor == "" {
+		t.Fatalf("fullPage1: next=%q err=%v", fullPage1.NextCursor, err)
+	}
+	for _, restricted := range []planning.ViewScope{
+		planning.ViewScopeSpouse,
+		planning.ViewScopeCPA,
+		planning.ViewScopeExecutor,
+		planning.ViewScopeEstateAttorney,
+		planning.ViewScopeInsuranceBroker,
+	} {
+		_, err := h.AuditLog(ctx, planning.AuditLogRequest{
+			ViewScope: restricted,
+			Limit:     2,
+			After:     fullPage1.NextCursor,
+		})
+		assertAuditInvalidPointer(t, err, "/after")
+	}
+
+	// Forged cursor targeting a disallowed domain under CPA is rejected at /after.
+	forgedRaw, _ := json.Marshal(map[string]any{
+		"v": 1,
+		"f": "forged",
+		"t": "2026-06-02T10:00:00Z",
+		"d": "insurance-policy",
+		"k": []string{"pol-canary"},
+		"r": 1,
+	})
+	forgedToken := base64.RawURLEncoding.EncodeToString(forgedRaw)
+	_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+		ViewScope: planning.ViewScopeCPA,
+		After:     forgedToken,
+	})
+	assertAuditInvalidPointer(t, err, "/after")
+}
+
+func TestAuditLogViewScopeErrorSanitizationAndDomainIsolation(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Corrupt row in an EXCLUDED domain (insurance-policy) must NOT break CPA reads,
+	//    while full scope still fails closed.
+	h1, st1, _ := openAuditLogTestHousehold(t, "memory")
+	seedWorkedCase3AuditHousehold(t, st1)
+	if err := st1.Update(ctx, func(tx household.Writer) error {
+		return tx.Put(
+			household.Key{Collection: "v1/insurancepolicyrev", Parts: []string{"CANARY_POL_44210", storage.FormatRevisionKey(1)}},
+			[]byte(`not-valid-json`),
+		)
+	}); err != nil {
+		t.Fatalf("Put corrupt insurance-policy: %v", err)
+	}
+	if _, err := h1.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA}); err != nil {
+		t.Fatalf("cpa AuditLog should ignore excluded corrupt insurance-policy domain, got %v", err)
+	}
+	if _, err := h1.AuditLog(ctx, planning.AuditLogRequest{}); err == nil {
+		t.Fatalf("full AuditLog expected error on corrupt insurance-policy row")
+	}
+
+	// 2. Corrupt row in a PERMITTED domain (document-ref) fails closed under CPA with
+	//    a sanitized error containing zero canary bytes.
+	h2, st2, _ := openAuditLogTestHousehold(t, "memory")
+	if err := st2.Update(ctx, func(tx household.Writer) error {
+		return tx.Put(
+			household.Key{Collection: "v1/documentrefrev", Parts: []string{"CANARY_MED_POA_DIRECTIVE", storage.FormatRevisionKey(1)}},
+			[]byte(`{bad-json`),
+		)
+	}); err != nil {
+		t.Fatalf("Put corrupt document-ref: %v", err)
+	}
+	_, cpaErr := h2.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA})
+	if cpaErr == nil {
+		t.Fatalf("cpa AuditLog expected error on corrupt document-ref")
+	}
+	if strings.Contains(cpaErr.Error(), "CANARY_MED_POA_DIRECTIVE") {
+		t.Fatalf("cpa error leaked canary key part: %v", cpaErr)
+	}
+	if cpaErr.Error() != "scoped read failed: corrupt stored metadata" {
+		t.Fatalf("cpa error = %q, want generic sanitized message", cpaErr.Error())
+	}
+	_, fullErr := h2.AuditLog(ctx, planning.AuditLogRequest{})
+	if fullErr == nil || !strings.Contains(fullErr.Error(), "CANARY_MED_POA_DIRECTIVE") {
+		t.Fatalf("full AuditLog expected detailed diagnostic error, got %v", fullErr)
+	}
+
+	// 3. Unsupported future schemaVersion in a permitted domain preserves
+	//    ErrUnsupportedSchemaVersion while stripping canary key parts on CPA.
+	h3, st3, _ := openAuditLogTestHousehold(t, "memory")
+	envV99, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+		SchemaVersion: 99,
+		Revision:      "1",
+		Status:        storage.EnvelopeStatusActive,
+		EffectiveAt:   "2026-06-01",
+		RecordedAt:    "2026-06-01T10:00:00Z",
+		Payload:       json.RawMessage(`{"id":"CANARY_DOC_V99","kind":"deed"}`),
+	})
+	if err != nil {
+		t.Fatalf("EncodeEnvelope v99: %v", err)
+	}
+	recV99, _ := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: string(envV99)})
+	if err := st3.Update(ctx, func(tx household.Writer) error {
+		return tx.Put(
+			household.Key{Collection: "v1/documentrefrev", Parts: []string{"CANARY_DOC_V99", storage.FormatRevisionKey(1)}},
+			recV99,
+		)
+	}); err != nil {
+		t.Fatalf("Put v99 document-ref: %v", err)
+	}
+	_, v99Err := h3.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA})
+	if !errors.Is(v99Err, planning.ErrUnsupportedSchemaVersion) {
+		t.Fatalf("cpa v99 err = %v, want ErrUnsupportedSchemaVersion", v99Err)
+	}
+	if strings.Contains(v99Err.Error(), "CANARY_DOC_V99") {
+		t.Fatalf("cpa v99 err leaked canary key part: %v", v99Err)
+	}
+}
+
+func TestAuditLogViewScopeTombstonedMixedSensitivityRevisions(t *testing.T) {
+	h, st, _ := openAuditLogTestHousehold(t, "memory")
+	ctx := t.Context()
+
+	// Allowed deed document archived with preserved payload -> visible under CPA.
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-deed"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", "2026-06-01T10:00:00Z",
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-deed","kind":"deed","title":"Home Deed","uri":"file:///a.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":[]}`, testDocSHA1)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-deed"}, 2,
+		storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T10:00:00Z",
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-deed","kind":"deed","title":"Home Deed","uri":"file:///a.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":[]}`, testDocSHA1)),
+	)
+
+	// Excluded medical POA archived with preserved payload -> omitted under CPA.
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-med"}, 1,
+		storage.EnvelopeStatusActive, "2026-06-01", "2026-06-01T11:00:00Z",
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-med","kind":"poa","poaType":"medical","title":"CANARY_MED_POA","uri":"file:///b.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":[]}`, testDocSHA2)),
+	)
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-med"}, 2,
+		storage.EnvelopeStatusTombstoned, "2026-06-02", "2026-06-02T11:00:00Z",
+		"alice", "", "",
+		json.RawMessage(fmt.Sprintf(`{"id":"doc-med","kind":"poa","poaType":"medical","title":"CANARY_MED_POA","uri":"file:///b.pdf","sha256":%q,"effectiveDate":"2026-06-01","linkedRefs":[]}`, testDocSHA2)),
+	)
+
+	// Valid C0 tombstone with omitted/empty payload in mixed-sensitivity domain ->
+	// fails closed (omitted without error) under CPA, retained under full.
+	seedRawAuditRevision(t, st, "v1/documentrefrev", []string{"doc-empty-tomb"}, 1,
+		storage.EnvelopeStatusTombstoned, "2026-06-03", "2026-06-03T10:00:00Z",
+		"alice", "", "",
+		nil,
+	)
+
+	cpaRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeCPA})
+	if err != nil {
+		t.Fatalf("AuditLog(cpa): %v", err)
+	}
+	if len(cpaRes.Entries) != 2 {
+		t.Fatalf("cpa entries = %d (%+v), want 2 (doc-deed rev 1 & 2 only)", len(cpaRes.Entries), cpaRes.Entries)
+	}
+	for _, e := range cpaRes.Entries {
+		if e.TargetRef.Domain != "document-ref" || !slices.Equal(e.TargetRef.KeyParts, []string{"doc-deed"}) {
+			t.Fatalf("unexpected cpa entry: %+v", e)
+		}
+	}
+
+	fullRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeFull})
+	if err != nil {
+		t.Fatalf("AuditLog(full): %v", err)
+	}
+	if len(fullRes.Entries) != 5 {
+		t.Fatalf("full entries = %d, want 5", len(fullRes.Entries))
+	}
+}

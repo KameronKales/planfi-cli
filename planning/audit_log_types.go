@@ -173,7 +173,9 @@ func CompareAuditLogEntry(a, b AuditLogEntry) int {
 }
 
 // AuditLogRequest queries immutable C0 revision envelopes across covered
-// household domains using conjunctive filters and cursor pagination.
+// household domains using conjunctive filters, optional ViewScope redaction,
+// and cursor pagination. When ViewScope is omitted it defaults to ViewScopeFull
+// for backward compatibility.
 type AuditLogRequest struct {
 	TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
 	ActorEntityID string             `json:"actorEntityId,omitempty"`
@@ -183,6 +185,7 @@ type AuditLogRequest struct {
 	RecordedUntil string             `json:"recordedUntil,omitempty"`
 	Limit         int                `json:"limit,omitempty"`
 	After         string             `json:"after,omitempty"`
+	ViewScope     ViewScope          `json:"viewScope,omitempty"`
 }
 
 func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
@@ -195,6 +198,7 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 		RecordedUntil *string            `json:"recordedUntil,omitempty"`
 		Limit         *int               `json:"limit,omitempty"`
 		After         *string            `json:"after,omitempty"`
+		ViewScope     *ViewScope         `json:"viewScope,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -230,6 +234,10 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
+	var viewScope ViewScope
+	if wire.ViewScope != nil {
+		viewScope = *wire.ViewScope
+	}
 	*r = AuditLogRequest{
 		TargetRef:     wire.TargetRef,
 		ActorEntityID: actorID,
@@ -239,6 +247,7 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 		RecordedUntil: recordedUntil,
 		Limit:         limit,
 		After:         after,
+		ViewScope:     viewScope,
 	}
 	return nil
 }
@@ -250,6 +259,15 @@ func (r AuditLogRequest) EffectiveLimit() int {
 		return DefaultAuditLogLimit
 	}
 	return r.Limit
+}
+
+// EffectiveViewScope returns the resolved ViewScope, defaulting an omitted
+// ViewScope ("") to ViewScopeFull.
+func (r AuditLogRequest) EffectiveViewScope() ViewScope {
+	if r.ViewScope == "" {
+		return ViewScopeFull
+	}
+	return r.ViewScope
 }
 
 // Validate checks filter fields, limit bounds (default 50, valid 1..200),
@@ -294,6 +312,11 @@ func (r AuditLogRequest) Validate() error {
 	}
 	if err := validateDocumentText("after", r.After, false, MaxDocumentURIBytes, false); err != nil {
 		return err
+	}
+	if r.ViewScope != "" {
+		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
