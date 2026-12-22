@@ -1,0 +1,808 @@
+package planning
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+)
+
+// ViewScope selects a deterministic, fail-closed, read-only least-privilege
+// output redaction projection over a household snapshot.
+//
+// Security boundary (redaction vs. authorization):
+//   - ViewScope is output redaction ONLY. It is NEVER caller authentication,
+//     actor identity, household database isolation, or write authorization.
+//   - ViewScope must NEVER be accepted on write operations and must NEVER
+//     weaken read-only process defaults (such as `planfi mcp` without
+//     `--allow-writes`), C6 proposal staging fences, or A3 write-policy
+//     authorization.
+//   - Embedding applications are responsible for authenticating callers,
+//     isolating each household store, and binding the caller's role to the
+//     requested ViewScope.
+//   - Restricted scopes (ViewScope != ViewScopeFull) enforce the
+//     zero-existence-oracle invariant: they never emit per-record redacted
+//     counts, redacted ID placeholder stubs, or unscoped raw household digests.
+type ViewScope string
+
+const (
+	// ViewScopeFull emits the complete household projection without role redaction.
+	ViewScopeFull ViewScope = "full"
+	// ViewScopeSpouse emits the household-partner projection, omitting local
+	// document URIs and raw daily bank/card registers/FITIDs from secondary views.
+	ViewScopeSpouse ViewScope = "spouse"
+	// ViewScopeCPA emits the tax-preparer projection, omitting medical/financial
+	// POAs, wills, insurance policies, daily bank/card swipes, utility metadata,
+	// advisor notes, custody notes, and local document URIs.
+	ViewScopeCPA ViewScope = "cpa"
+	// ViewScopeEstateAttorney emits the estate-counsel projection, retaining
+	// estate instruments, titling/beneficiaries, and estate docs while omitting
+	// checking/card registers, utility portals/last-4s, policy numbers, tax
+	// returns, advisor notes, custody notes, and local document URIs.
+	ViewScopeEstateAttorney ViewScope = "estate_attorney"
+	// ViewScopeInsuranceBroker emits the insurance-broker projection, retaining
+	// policy schedules/beneficiaries and insurable assets while omitting policy
+	// numbers, financial account IDs/balances/holdings, loans, estate
+	// instruments, tax returns, advisor notes, custody notes, and local URIs.
+	ViewScopeInsuranceBroker ViewScope = "insurance_broker"
+	// ViewScopeExecutor emits the continuity/executor binder projection,
+	// retaining accounts, property utilities/autopay, insurance policies
+	// (including policyNumber), fiduciaries, and custody notes while omitting
+	// daily bank/card swipes, FITIDs, advisor notes, and local document URIs.
+	ViewScopeExecutor ViewScope = "executor"
+)
+
+// ViewScopeAuthorizationBoundaryNotice is the canonical machine-readable notice
+// embedded in ScopeProjectionMeta to separate output redaction from caller
+// authentication and write authorization.
+const ViewScopeAuthorizationBoundaryNotice = "ViewScope is a deterministic read-only output redaction projection, not caller authentication, household isolation, or write authorization."
+
+var allViewScopes = []ViewScope{
+	ViewScopeFull,
+	ViewScopeSpouse,
+	ViewScopeCPA,
+	ViewScopeEstateAttorney,
+	ViewScopeInsuranceBroker,
+	ViewScopeExecutor,
+}
+
+// AllViewScopes returns a freshly allocated slice of all six canonical
+// ViewScope/v1 values.
+func AllViewScopes() []ViewScope {
+	return slices.Clone(allViewScopes)
+}
+
+// IsValid reports whether s is one of the six canonical ViewScope/v1 values.
+func (s ViewScope) IsValid() bool {
+	switch s {
+	case ViewScopeFull,
+		ViewScopeSpouse,
+		ViewScopeCPA,
+		ViewScopeEstateAttorney,
+		ViewScopeInsuranceBroker,
+		ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsRestricted reports whether s is a non-full scope (including invalid values,
+// which fail closed as restricted).
+func (s ViewScope) IsRestricted() bool {
+	return s != ViewScopeFull
+}
+
+// String returns the canonical wire value of s.
+func (s ViewScope) String() string { return string(s) }
+
+// ParseViewScope strictly validates an explicit ViewScope string, accepting
+// only the exact lowercase tokens full, spouse, cpa, estate_attorney,
+// insurance_broker, and executor. Unknown, uppercase, whitespace-padded,
+// literal "null", or blank values are rejected with ErrInvalidInput at
+// RFC 6901 pointer /viewScope.
+func ParseViewScope(raw string) (ViewScope, error) {
+	v := ViewScope(raw)
+	if err := validateViewScopeValue(v); err != nil {
+		return "", contractjson.At("viewScope", err)
+	}
+	return v, nil
+}
+
+// ResolveViewScope returns defaultScope when scope is omitted (""), or strictly
+// validates an explicit scope via ParseViewScope.
+func ResolveViewScope(scope, defaultScope ViewScope) (ViewScope, error) {
+	if scope == "" {
+		if err := validateViewScopeValue(defaultScope); err != nil {
+			return "", contractjson.At("viewScope", err)
+		}
+		return defaultScope, nil
+	}
+	return ParseViewScope(string(scope))
+}
+
+// MarshalJSON encodes s as a JSON string, rejecting invalid ViewScope values.
+func (s ViewScope) MarshalJSON() ([]byte, error) {
+	if err := validateViewScopeValue(s); err != nil {
+		return nil, contractjson.Invalid(err)
+	}
+	return json.Marshal(string(s))
+}
+
+// UnmarshalJSON strictly decodes a JSON string into a canonical ViewScope,
+// rejecting null, non-strings, blank, uppercase, padded, and unknown values.
+func (s *ViewScope) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.Trim(data, " \t\r\n")
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return contractjson.Invalid(validateViewScopeValue(""))
+	}
+	var raw string
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return contractjson.Invalid(err)
+	}
+	v := ViewScope(raw)
+	if err := validateViewScopeValue(v); err != nil {
+		return contractjson.Invalid(err)
+	}
+	*s = v
+	return nil
+}
+
+// ScopeProjectionMeta/v1 accompanies scoped read outputs, reporting the active
+// ViewScope, the static policy-omitted domain list (independent of database
+// contents to preserve the zero-existence-oracle invariant), and the mandatory
+// redaction-vs-authorization boundary notice.
+type ScopeProjectionMeta struct {
+	ViewScope                   ViewScope `json:"viewScope"`
+	PolicyOmittedDomains        []string  `json:"policyOmittedDomains"`
+	AuthorizationBoundaryNotice string    `json:"authorizationBoundaryNotice"`
+}
+
+func (m *ScopeProjectionMeta) UnmarshalJSON(raw []byte) error {
+	type wire ScopeProjectionMeta
+	return contractjson.Object(raw, (*wire)(m))
+}
+
+// Validate checks that m carries a valid ViewScope, a non-nil sorted
+// PolicyOmittedDomains slice, and the exact ViewScopeAuthorizationBoundaryNotice.
+func (m ScopeProjectionMeta) Validate() error {
+	if _, err := ParseViewScope(string(m.ViewScope)); err != nil {
+		return err
+	}
+	if m.PolicyOmittedDomains == nil {
+		return contractjson.At("policyOmittedDomains", errors.New("policyOmittedDomains must be a non-nil array"))
+	}
+	for i, d := range m.PolicyOmittedDomains {
+		if err := ValidateDocumentID(d); err != nil {
+			return contractjson.At("policyOmittedDomains", contractjson.At(strconv.Itoa(i), err))
+		}
+		if i > 0 && m.PolicyOmittedDomains[i-1] >= d {
+			return contractjson.At("policyOmittedDomains", contractjson.At(strconv.Itoa(i), errors.New("policyOmittedDomains must be strictly sorted ascending without duplicates")))
+		}
+	}
+	if m.AuthorizationBoundaryNotice != ViewScopeAuthorizationBoundaryNotice {
+		return contractjson.At("authorizationBoundaryNotice", errors.New("authorizationBoundaryNotice must match ViewScopeAuthorizationBoundaryNotice"))
+	}
+	return nil
+}
+
+// Static, database-independent policyOmittedDomains lists per ViewScope,
+// sorted strictly ascending in byte order.
+var viewScopePolicyOmittedDomains = map[ViewScope][]string{
+	ViewScopeFull: {},
+	ViewScopeSpouse: {
+		"bank-register",
+		"data-source",
+		"document-uri",
+		"household-currency-record",
+		"source-record",
+		"sync-coverage",
+	},
+	ViewScopeExecutor: {
+		"advisor-notes",
+		"bank-register",
+		"brokerage-trades",
+		"change-proposal",
+		"data-source",
+		"document-uri",
+		"exception-state",
+		"household-currency-record",
+		"household-mandate",
+		"hsa-receipt",
+		"monthly-close",
+		"quote",
+		"scenario",
+		"source-record",
+		"sync-coverage",
+	},
+	ViewScopeEstateAttorney: {
+		"advisor-notes",
+		"bank-register",
+		"brokerage-lots",
+		"change-proposal",
+		"data-source",
+		"document-uri",
+		"exception-state",
+		"household-currency-record",
+		"household-mandate",
+		"hsa-receipt",
+		"monthly-close",
+		"other-asset-custody-note",
+		"policy-number",
+		"property-cost-basis",
+		"property-utilities",
+		"quote",
+		"scenario",
+		"source-record",
+		"sync-coverage",
+		"tax-documents",
+	},
+	ViewScopeCPA: {
+		"advisor-notes",
+		"bank-register",
+		"change-proposal",
+		"data-source",
+		"document-uri",
+		"estate-appointments",
+		"estate-will-and-poa",
+		"exception-state",
+		"household-currency-record",
+		"household-mandate",
+		"insurance-policy",
+		"monthly-close",
+		"other-asset-custody-note",
+		"ownership-beneficiaries",
+		"property-utilities",
+		"quote",
+		"scenario",
+		"source-record",
+		"sync-coverage",
+	},
+	ViewScopeInsuranceBroker: {
+		"advisor-notes",
+		"bank-register",
+		"brokerage-lots",
+		"change-proposal",
+		"data-source",
+		"document-uri",
+		"equity-grant",
+		"estate-instrument",
+		"exception-state",
+		"household-currency-record",
+		"household-mandate",
+		"hsa-receipt",
+		"investment-account",
+		"lender-loan",
+		"monthly-close",
+		"non-insurable-other-assets",
+		"other-asset-custody-note",
+		"ownership-edge",
+		"policy-number",
+		"property-cost-basis",
+		"property-utilities",
+		"quote",
+		"scenario",
+		"source-record",
+		"sync-coverage",
+		"tax-documents",
+	},
+}
+
+// ScopePolicyOmittedDomains returns a freshly allocated, non-nil, sorted slice
+// of domains statically omitted by scope's policy (empty [] for ViewScopeFull).
+// Unknown scopes fail closed by returning []string{"all"}.
+func ScopePolicyOmittedDomains(scope ViewScope) []string {
+	domains, ok := viewScopePolicyOmittedDomains[scope]
+	if !ok {
+		return []string{"all"}
+	}
+	if len(domains) == 0 {
+		return []string{}
+	}
+	return slices.Clone(domains)
+}
+
+// NewScopeProjectionMeta constructs the canonical ScopeProjectionMeta/v1 for
+// scope, failing closed with ErrInvalidInput at /viewScope if scope is invalid.
+func NewScopeProjectionMeta(scope ViewScope) (ScopeProjectionMeta, error) {
+	valid, err := ParseViewScope(string(scope))
+	if err != nil {
+		return ScopeProjectionMeta{}, err
+	}
+	return ScopeProjectionMeta{
+		ViewScope:                   valid,
+		PolicyOmittedDomains:        ScopePolicyOmittedDomains(valid),
+		AuthorizationBoundaryNotice: ViewScopeAuthorizationBoundaryNotice,
+	}, nil
+}
+
+// ScopeAllowsAuditDomain reports whether C0 AuditLog domain is permitted to be
+// scanned and emitted under scope. Unknown scopes and unknown domains fail
+// closed (false).
+func ScopeAllowsAuditDomain(scope ViewScope, domain string) bool {
+	if _, ok := auditLogSourceByDomain[domain]; !ok {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull:
+		return true
+	case ViewScopeSpouse:
+		switch domain {
+		case "advisor-contact",
+			"change-proposal",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"exception-state",
+			"household-entity",
+			"household-mandate",
+			"hsa-receipt",
+			"insurance-policy",
+			"monthly-close",
+			"other-asset",
+			"ownership-edge",
+			"quote",
+			"real-estate-property",
+			"scenario":
+			return true
+		default:
+			return false
+		}
+	case ViewScopeExecutor:
+		switch domain {
+		case "advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"ownership-edge",
+			"real-estate-property":
+			return true
+		default:
+			return false
+		}
+	case ViewScopeEstateAttorney:
+		switch domain {
+		case "advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"ownership-edge",
+			"real-estate-property":
+			return true
+		default:
+			return false
+		}
+	case ViewScopeCPA:
+		switch domain {
+		case "advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"hsa-receipt",
+			"other-asset",
+			"real-estate-property":
+			return true
+		default:
+			return false
+		}
+	case ViewScopeInsuranceBroker:
+		switch domain {
+		case "advisor-contact",
+			"decision-record",
+			"document-ref",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"real-estate-property":
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsAuditProposalID reports whether AuditLogEntry.ProposalID is
+// permitted under scope. External advisor scopes (cpa, estate_attorney,
+// insurance_broker) and unknown scopes omit proposalId.
+func ScopeAllowsAuditProposalID(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsEstateInstrument reports whether an EstateInstrument of kind is
+// permitted under scope according to the canonical 6-Scope Policy Matrix.
+func ScopeAllowsEstateInstrument(scope ViewScope, kind EstateInstrumentKind) bool {
+	if !kind.IsValid() {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
+		return true
+	case ViewScopeCPA:
+		return kind == EstateInstrumentRevocableTrust || kind == EstateInstrumentIrrevocableTrust
+	case ViewScopeInsuranceBroker:
+		return false
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsEstateAppointments reports whether EstateInstrument fiduciary
+// appointments (trustees, executors, guardians, POA agents) are permitted
+// under scope. CPA sees trust entity/title only (no appointments).
+func ScopeAllowsEstateAppointments(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsDocumentRef reports whether a DocumentRef with kind and poaType
+// is permitted under scope according to the canonical 6-Scope Policy Matrix.
+// Invalid kind/poaType combinations fail closed (false).
+func ScopeAllowsDocumentRef(scope ViewScope, kind DocumentKind, poaType POAType) bool {
+	if !kind.IsValid() {
+		return false
+	}
+	if kind == DocumentKindPOA {
+		if !poaType.IsValid() {
+			return false
+		}
+	} else if poaType != "" {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	case ViewScopeEstateAttorney:
+		switch kind {
+		case DocumentKindTrust,
+			DocumentKindWill,
+			DocumentKindPOA,
+			DocumentKindDeed,
+			DocumentKindPolicyDec:
+			return true
+		default:
+			return false
+		}
+	case ViewScopeCPA:
+		switch kind {
+		case DocumentKind1040,
+			DocumentKindW2,
+			DocumentKindPaystub,
+			DocumentKindCapitalImprovement,
+			DocumentKindStatement,
+			DocumentKindTrust,
+			DocumentKindDeed:
+			return true
+		default:
+			return false
+		}
+	case ViewScopeInsuranceBroker:
+		return kind == DocumentKindPolicyDec
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsDocumentURI reports whether local filesystem/vault DocumentRef.URI
+// paths may be emitted under scope. Only ViewScopeFull permits URI emission.
+func ScopeAllowsDocumentURI(scope ViewScope) bool {
+	return scope == ViewScopeFull
+}
+
+// ScopeAllowsAdvisorContact reports whether an AdvisorContact with role is
+// permitted under scope according to the canonical 6-Scope Policy Matrix.
+func ScopeAllowsAdvisorContact(scope ViewScope, role AdvisorRole) bool {
+	if !role.IsValid() {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	case ViewScopeEstateAttorney:
+		return role == AdvisorRoleEstateAttorney
+	case ViewScopeCPA:
+		return role == AdvisorRoleCPA
+	case ViewScopeInsuranceBroker:
+		return role == AdvisorRoleInsurance
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsAdvisorNotes reports whether AdvisorContact.Notes may be emitted
+// under scope (full and spouse only; omitted for executor and external advisors).
+func ScopeAllowsAdvisorNotes(scope ViewScope) bool {
+	return scope == ViewScopeFull || scope == ViewScopeSpouse
+}
+
+// ScopeAllowsDecisionRecord reports whether a DecisionRecord in category is
+// permitted under scope according to the canonical 6-Scope Policy Matrix.
+func ScopeAllowsDecisionRecord(scope ViewScope, category DecisionCategory) bool {
+	if !category.IsValid() {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse:
+		return true
+	case ViewScopeExecutor:
+		switch category {
+		case DecisionCategoryEstate,
+			DecisionCategoryInsurance,
+			DecisionCategoryRealEstate,
+			DecisionCategoryCashReserve:
+			return true
+		default:
+			return false
+		}
+	case ViewScopeEstateAttorney:
+		return category == DecisionCategoryEstate
+	case ViewScopeCPA:
+		return category == DecisionCategoryTax || category == DecisionCategoryRetirement
+	case ViewScopeInsuranceBroker:
+		return category == DecisionCategoryInsurance
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsDecisionRationale reports whether DecisionRecord.Rationale may be
+// emitted under scope (omitted for external advisor scopes).
+func ScopeAllowsDecisionRationale(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsOtherAsset reports whether an OtherAsset of kind is permitted
+// under scope. Insurance brokers see only insurable tangible kinds (vehicle,
+// boat, collectible).
+func ScopeAllowsOtherAsset(scope ViewScope, kind OtherAssetKind) bool {
+	if !kind.IsValid() {
+		return false
+	}
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney, ViewScopeCPA:
+		return true
+	case ViewScopeInsuranceBroker:
+		switch kind {
+		case OtherAssetVehicle, OtherAssetBoat, OtherAssetCollectible:
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsOtherAssetCustodyNote reports whether OtherAsset.CustodyNote may
+// be emitted under scope (full, spouse, executor only).
+func ScopeAllowsOtherAssetCustodyNote(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsOtherAssetCostBasis reports whether OtherAsset.CostBasisUSD may be
+// emitted under scope (full, spouse, executor, cpa).
+func ScopeAllowsOtherAssetCostBasis(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsInsurancePolicyNumber reports whether InsurancePolicy.PolicyNumber
+// may be emitted under scope (full, spouse, executor only).
+func ScopeAllowsInsurancePolicyNumber(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsPropertyUtilities reports whether per-property utility and
+// RecurringObligationMeta records (provider, autopay, accountNumberLast4,
+// paymentMethodRef, portalUrl) are permitted under scope.
+func ScopeAllowsPropertyUtilities(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsPropertyCostBasis reports whether real estate cost basis / IRC
+// §121/§1016 adjustment figures are permitted under scope.
+func ScopeAllowsPropertyCostBasis(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsBankRegister reports whether raw daily bank/card register details
+// (BankPosting, card swipes, FITID, raw Bank/Account, MerchantRule) are
+// permitted under scope. Only ViewScopeFull permits raw daily bank registers.
+func ScopeAllowsBankRegister(scope ViewScope) bool {
+	return scope == ViewScopeFull
+}
+
+// ScopeAllowsHealthFlagCategory reports whether a HouseholdGraph health flag
+// category (ownership, documents, coverage, continuity) is permitted under
+// scope. Unknown scopes and unknown categories fail closed (false).
+func ScopeAllowsHealthFlagCategory(scope ViewScope, category string) bool {
+	switch category {
+	case "ownership":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
+			return true
+		default:
+			return false
+		}
+	case "documents":
+		return scope.IsValid()
+	case "coverage":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeInsuranceBroker:
+			return true
+		default:
+			return false
+		}
+	case "continuity":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsGraphNodeKind reports whether a HouseholdGraph node kind
+// (entity, estate_instrument, account, property, loan, policy, grant,
+// other_asset, document, contact, obligation) is permitted under scope.
+// Mixed-sensitivity node kinds (estate_instrument, other_asset, document,
+// contact) must additionally pass their record-level policy helper.
+func ScopeAllowsGraphNodeKind(scope ViewScope, kind string) bool {
+	if !scope.IsValid() {
+		return false
+	}
+	switch kind {
+	case "entity", "property", "other_asset", "document", "contact":
+		return true
+	case "estate_instrument", "account", "loan", "grant":
+		return scope != ViewScopeInsuranceBroker
+	case "policy":
+		return scope != ViewScopeCPA
+	case "obligation":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+// ScopeAllowsGraphEdgeKind reports whether a HouseholdGraph edge kind
+// (ownership, trust_funding, fiduciary_appointment, beneficiary, insured_by,
+// insures_asset, secured_by, payment_autopay, document_provenance,
+// advisor_link) is permitted under scope.
+func ScopeAllowsGraphEdgeKind(scope ViewScope, kind string) bool {
+	if !scope.IsValid() {
+		return false
+	}
+	switch kind {
+	case "document_provenance", "advisor_link":
+		return true
+	case "ownership":
+		return scope != ViewScopeInsuranceBroker
+	case "trust_funding", "fiduciary_appointment":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
+			return true
+		default:
+			return false
+		}
+	case "beneficiary":
+		return scope != ViewScopeCPA
+	case "insured_by", "insures_asset":
+		return scope != ViewScopeCPA
+	case "secured_by":
+		return scope != ViewScopeInsuranceBroker
+	case "payment_autopay":
+		switch scope {
+		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+// AuditLogCoveredDomainsForScope returns the deterministic sorted list of C0
+// audit-log domains permitted under scope. For ViewScopeFull it matches
+// AuditLogCoveredDomains(). Unknown scopes return a non-nil empty slice.
+func AuditLogCoveredDomainsForScope(scope ViewScope) []string {
+	out := make([]string, 0, len(auditLogSources))
+	for _, src := range auditLogSources {
+		if ScopeAllowsAuditDomain(scope, src.domain) {
+			out = append(out, src.domain)
+		}
+	}
+	return out
+}
+
+func scopeAllowsAllDocumentKinds(scope ViewScope) bool {
+	switch scope {
+	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
+		return true
+	default:
+		return false
+	}
+}
+
+func failClosedScopeMeta(scope ViewScope) ScopeProjectionMeta {
+	if meta, err := NewScopeProjectionMeta(scope); err == nil {
+		return meta
+	}
+	return ScopeProjectionMeta{
+		ViewScope:                   scope,
+		PolicyOmittedDomains:        []string{"all"},
+		AuthorizationBoundaryNotice: ViewScopeAuthorizationBoundaryNotice,
+	}
+}
+
+// validateViewScopeString is used internally where an explicit non-empty scope
+// string must be validated without re-wrapping /viewScope.
+func validateViewScopeValue(v ViewScope) error {
+	if !v.IsValid() {
+		return fmt.Errorf("viewScope must be full, spouse, cpa, estate_attorney, insurance_broker, or executor")
+	}
+	return nil
+}
