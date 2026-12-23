@@ -1,0 +1,80 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "p0-diagnostics",
+  "description": "Complete same-snapshot controller observation with one in-flight P0 child slice beside a held sibling and a downstream blocked sibling -> active_runnable with held/blocked siblings still surfaced.",
+  "contract_versions": {
+    "p0-diagnostics/v1": "1.0",
+    "controller-observation-export/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "observation_source": "synthetic_p0_fixture",
+    "observed_at": "2026-12-23T12:00:00Z",
+    "observation_completeness": {
+      "issues": { "complete": true, "truncated": false, "page_count": 1 }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-23T12:00:00Z",
+      "policy_version": "adaptive-v3",
+      "complete": true,
+      "queue_coverage_complete": true,
+      "pending_jobs": [
+        {
+          "job_id": "pf-ready-issue-1058-1",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1058,
+          "stage": "ready",
+          "started_at": "2026-12-23T11:55:00Z",
+          "status": "running"
+        }
+      ]
+    },
+    "main_runs": [],
+    "issues": [
+      {
+        "number": 1053,
+        "repository": "synthetic/planfi-cli",
+        "title": "Parent P0 escalation capability",
+        "state": "open",
+        "labels": ["priority:p0", "type:capability"]
+      },
+      {
+        "number": 1058,
+        "repository": "synthetic/planfi-cli",
+        "title": "In-flight P0 diagnostics slice",
+        "state": "open",
+        "labels": ["priority:p0", "type:slice", "stage:ready"],
+        "slice": {
+          "parent_capability": 1053,
+          "slice_key": "cap-1053:esc-p0-diagnostics"
+        }
+      },
+      {
+        "number": 1059,
+        "repository": "synthetic/planfi-cli",
+        "title": "Held P0 evaluator slice",
+        "state": "open",
+        "labels": ["priority:p0", "type:slice", "stage:ready", "needs-human"],
+        "slice": {
+          "parent_capability": 1053,
+          "slice_key": "cap-1053:esc-budget-routing-evaluator"
+        }
+      },
+      {
+        "number": 1060,
+        "repository": "synthetic/planfi-cli",
+        "title": "Downstream P0 CLI wiring slice",
+        "state": "open",
+        "labels": ["priority:p0", "type:slice", "stage:ready"],
+        "slice": {
+          "parent_capability": 1053,
+          "slice_key": "cap-1053:esc-cli-contract-corpus",
+          "depends_on": [1058, 1059]
+        }
+      }
+    ],
+    "pull_requests": []
+  }
+}
