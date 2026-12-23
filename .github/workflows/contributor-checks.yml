@@ -252,6 +252,10 @@ jobs:
           node-version: 24
       - name: Validate agent instructions
         run: npm run lint:agents
+      - name: Validate pending changesets
+        run: |
+          npm ci --ignore-scripts
+          npm exec -- changeset status --output="$RUNNER_TEMP/changesets.json"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
