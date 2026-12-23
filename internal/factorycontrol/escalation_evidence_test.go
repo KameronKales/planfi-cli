@@ -1060,4 +1060,8 @@ func TestEscalationEvidence(t *testing.T) {
 			t.Fatalf("docs/adr/README.md missing ADR-0001 registry index entry")
 		}
 	})
+
+	t.Run("pagination", func(t *testing.T) {
+		runEscalationPaginationSuite(t)
+	})
 }
