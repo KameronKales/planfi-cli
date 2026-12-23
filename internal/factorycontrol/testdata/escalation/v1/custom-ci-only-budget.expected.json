@@ -1,0 +1,39 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "custom-ci-only-budget",
+  "report": {
+    "schema": "factory-escalation/v1",
+    "dry_run": true,
+    "repository": "synthetic/planfi-cli",
+    "policy_version": "custom-ci-1x1",
+    "policy": {
+      "policy_version": "custom-ci-1x1",
+      "max_corrective_retries": 1,
+      "max_adjudication_cycles": 1,
+      "max_pr_lifecycles_per_epoch": 3
+    },
+    "issues": [
+      {
+        "issue": 2201,
+        "title": "CI-only failing PR with zero reviews",
+        "stage": "ready",
+        "risk": "standard",
+        "linked_prs": [3201],
+        "linked_open_prs": [3201],
+        "active_pr": 3201,
+        "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+        "epoch": 0,
+        "evidence_status": "complete",
+        "current_head_status": "ci_failed",
+        "bounce_count": 0,
+        "corrective_retries_used": 0,
+        "failure_class": "ci_or_test_defect",
+        "routing_action": "corrective_retry",
+        "reason_code": "bounded_corrective_retry",
+        "action_key": "synthetic/planfi-cli:issue=2201:pr=3201:epoch=0:attempt=1:head=cccccccccccccccccccccccccccccccccccccccc:action=corrective_retry",
+        "review_waived": false,
+        "prs": []
+      }
+    ]
+  }
+}
