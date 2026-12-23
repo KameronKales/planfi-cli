@@ -2,6 +2,8 @@ package planning
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,35 +73,12 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 	if since == nil || since.Digest == "" || since.BudgetCursor < 0 || since.BudgetCursor > now.BudgetCursor {
 		return emptyHouseholdChanges(now, true), nil
 	}
+	if !sinceDigestMatchesOwnDomains(*since) {
+		return emptyHouseholdChanges(now, true), nil
+	}
 
 	changedDomains := diffHouseholdDomains(*since, now)
-	digestMatches := since.Digest == now.Digest
-	a1Empty := since.DataSources == (DomainState{}) && now.DataSources == emptyDomainState &&
-		since.SyncCoverages == (DomainState{}) && now.SyncCoverages == emptyDomainState &&
-		since.SourceRecords == (DomainState{}) && now.SourceRecords == emptyDomainState
-	if !digestMatches && a1Empty {
-		if since.Digest == preA1OverallDigest(now) {
-			digestMatches = true
-		} else {
-			c7Empty := since.MonthlyCloses == (DomainState{}) && now.MonthlyCloses == emptyDomainState
-			if c7Empty {
-				if since.Digest == preC7OverallDigest(now) {
-					digestMatches = true
-				} else {
-					c6Empty := since.ChangeProposals == (DomainState{}) && now.ChangeProposals == emptyDomainState &&
-						since.DecisionRecords == (DomainState{}) && now.DecisionRecords == emptyDomainState &&
-						since.ExceptionStates == (DomainState{}) && now.ExceptionStates == emptyDomainState
-					if c6Empty {
-						if since.Digest == preC6OverallDigest(now) {
-							digestMatches = true
-						} else if since.HouseholdMandate == (DomainState{}) && now.HouseholdMandate == emptyDomainState && since.Digest == preC5OverallDigest(now) {
-							digestMatches = true
-						}
-					}
-				}
-			}
-		}
-	}
+	digestMatches := digestMatchesHouseholdState(*since, now)
 	if !digestMatches && len(changedDomains) == 0 {
 		return emptyHouseholdChanges(now, true), nil
 	}
@@ -154,82 +133,59 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 	return res, nil
 }
 
+// sinceDigestMatchesOwnDomains validates that since.Digest matches the canonical
+// SHA-256 of since's own per-domain digests across householdStateDomains. All
+// non-optional base domains must be present with non-empty digests and
+// non-negative counts; optional post-base domains omitted in legacy or
+// out-of-order capability tokens (DomainState{}) are excluded from since's
+// canonical domain set.
+func sinceDigestMatchesOwnDomains(since HouseholdState) bool {
+	if since.Digest == "" {
+		return false
+	}
+	expected := sha256.New()
+	for _, d := range householdStateDomains {
+		dom := d.get(since)
+		if dom == (DomainState{}) {
+			if d.optional {
+				continue
+			}
+			return false
+		}
+		if dom.Digest == "" || dom.Count < 0 {
+			return false
+		}
+		fmt.Fprintf(expected, "%s=%s\n", d.name, dom.Digest)
+	}
+	return since.Digest == hex.EncodeToString(expected.Sum(nil))
+}
+
+func digestMatchesHouseholdState(since, now HouseholdState) bool {
+	if since.Digest == now.Digest {
+		return true
+	}
+	projected := sha256.New()
+	for _, d := range householdStateDomains {
+		if d.optional && d.get(since) == (DomainState{}) && d.get(now) == emptyDomainState {
+			continue
+		}
+		fmt.Fprintf(projected, "%s=%s\n", d.name, d.get(now).Digest)
+	}
+	return since.Digest == hex.EncodeToString(projected.Sum(nil))
+}
+
 func diffHouseholdDomains(since, now HouseholdState) []string {
 	changed := []string{}
-	if since.Accounts != now.Accounts {
-		changed = append(changed, "accounts")
-	}
-	if since.Advisors != now.Advisors {
-		changed = append(changed, "advisors")
-	}
-	if since.Bank != now.Bank {
-		changed = append(changed, "bank")
-	}
-	if since.Budget != now.Budget {
-		changed = append(changed, "budget")
-	}
-	if optionalDomainChanged(since.ChangeProposals, now.ChangeProposals) {
-		changed = append(changed, "changeProposals")
-	}
-	if since.Currency != now.Currency {
-		changed = append(changed, "currency")
-	}
-	if optionalDomainChanged(since.DataSources, now.DataSources) {
-		changed = append(changed, "dataSources")
-	}
-	if optionalDomainChanged(since.DecisionRecords, now.DecisionRecords) {
-		changed = append(changed, "decisionRecords")
-	}
-	if since.Documents != now.Documents {
-		changed = append(changed, "documents")
-	}
-	if since.Envelopes != now.Envelopes {
-		changed = append(changed, "envelopes")
-	}
-	if since.EstateInstruments != now.EstateInstruments {
-		changed = append(changed, "estateInstruments")
-	}
-	if optionalDomainChanged(since.ExceptionStates, now.ExceptionStates) {
-		changed = append(changed, "exceptionStates")
-	}
-	if since.HouseholdEntities != now.HouseholdEntities {
-		changed = append(changed, "householdEntities")
-	}
-	if optionalDomainChanged(since.HouseholdMandate, now.HouseholdMandate) {
-		changed = append(changed, "householdMandate")
-	}
-	if since.InsurancePolicies != now.InsurancePolicies {
-		changed = append(changed, "insurancePolicies")
-	}
-	if since.Loans != now.Loans {
-		changed = append(changed, "loans")
-	}
-	if optionalDomainChanged(since.MonthlyCloses, now.MonthlyCloses) {
-		changed = append(changed, "monthlyCloses")
-	}
-	if since.OtherAssets != now.OtherAssets {
-		changed = append(changed, "otherAssets")
-	}
-	if since.OwnershipEdges != now.OwnershipEdges {
-		changed = append(changed, "ownershipEdges")
-	}
-	if since.Quotes != now.Quotes {
-		changed = append(changed, "quotes")
-	}
-	if since.Reference != now.Reference {
-		changed = append(changed, "reference")
-	}
-	if since.Reviews != now.Reviews {
-		changed = append(changed, "reviews")
-	}
-	if since.Scenarios != now.Scenarios {
-		changed = append(changed, "scenarios")
-	}
-	if optionalDomainChanged(since.SourceRecords, now.SourceRecords) {
-		changed = append(changed, "sourceRecords")
-	}
-	if optionalDomainChanged(since.SyncCoverages, now.SyncCoverages) {
-		changed = append(changed, "syncCoverages")
+	for _, d := range householdStateDomains {
+		prev := d.get(since)
+		curr := d.get(now)
+		if d.optional {
+			if optionalDomainChanged(prev, curr) {
+				changed = append(changed, d.name)
+			}
+		} else if prev != curr {
+			changed = append(changed, d.name)
+		}
 	}
 	slices.Sort(changed)
 	return changed

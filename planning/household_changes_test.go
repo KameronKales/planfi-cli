@@ -1,6 +1,8 @@
 package planning_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -1043,4 +1045,657 @@ func TestHouseholdChangesA1DomainsAndPreA1TokenCompatibility(t *testing.T) {
 		t.Fatalf("expected incremental delta from pre-A1 token across all 3 A1 domains, got fullResyncRequired")
 	}
 	assertStringSlice(t, "all A1 domains from pre-A1", allFromPreA1.ChangedDomains, []string{"dataSources", "sourceRecords", "syncCoverages"})
+}
+
+func makeSubsetCapabilityStateToken(t *testing.T, state planning.HouseholdState, omit ...string) planning.HouseholdState {
+	t.Helper()
+	omitted := map[string]bool{}
+	for _, name := range omit {
+		omitted[name] = true
+	}
+	ordered := []struct {
+		name   string
+		digest string
+	}{
+		{"budget", state.Budget.Digest},
+		{"bank", state.Bank.Digest},
+		{"envelopes", state.Envelopes.Digest},
+		{"loans", state.Loans.Digest},
+		{"scenarios", state.Scenarios.Digest},
+		{"accounts", state.Accounts.Digest},
+		{"quotes", state.Quotes.Digest},
+		{"currency", state.Currency.Digest},
+		{"reference", state.Reference.Digest},
+		{"reviews", state.Reviews.Digest},
+		{"householdEntities", state.HouseholdEntities.Digest},
+		{"estateInstruments", state.EstateInstruments.Digest},
+		{"ownershipEdges", state.OwnershipEdges.Digest},
+		{"documents", state.Documents.Digest},
+		{"advisors", state.Advisors.Digest},
+		{"otherAssets", state.OtherAssets.Digest},
+		{"insurancePolicies", state.InsurancePolicies.Digest},
+		{"householdMandate", state.HouseholdMandate.Digest},
+		{"changeProposals", state.ChangeProposals.Digest},
+		{"decisionRecords", state.DecisionRecords.Digest},
+		{"exceptionStates", state.ExceptionStates.Digest},
+		{"monthlyCloses", state.MonthlyCloses.Digest},
+		{"dataSources", state.DataSources.Digest},
+		{"syncCoverages", state.SyncCoverages.Digest},
+		{"sourceRecords", state.SourceRecords.Digest},
+	}
+	overall := sha256.New()
+	for _, d := range ordered {
+		if omitted[d.name] {
+			continue
+		}
+		fmt.Fprintf(overall, "%s=%s\n", d.name, d.digest)
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for name := range omitted {
+		delete(m, name)
+	}
+	m["digest"] = hex.EncodeToString(overall.Sum(nil))
+	tokenRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var token planning.HouseholdState
+	if err := json.Unmarshal(tokenRaw, &token); err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func flipFirstHexChar(t *testing.T, digest string) string {
+	t.Helper()
+	if len(digest) == 0 {
+		t.Fatal("cannot flip empty digest")
+	}
+	b := []byte(digest)
+	if b[0] == 'a' {
+		b[0] = 'b'
+	} else {
+		b[0] = 'a'
+	}
+	return string(b)
+}
+
+func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "descriptor-compat.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household: zeroed base Budget without cursor advance fails closed,
+			// and 1-char digest flip fails closed.
+			emptyState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zeroedBaseEmpty := emptyState
+			zeroedBaseEmpty.Budget = planning.DomainState{}
+			res, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &zeroedBaseEmpty})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "empty household zeroed base budget without cursor advance", res, true)
+
+			flippedEmpty := emptyState
+			flippedEmpty.Digest = flipFirstHexChar(t, emptyState.Digest)
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedEmpty})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "empty household 1-char digest flip", res, true)
+
+			// 2. Seed base domains (budget, bank, reconciled month) while all 8 optional domains remain empty.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID:          "chk-1",
+				Destination: "checking-1",
+				Date:        "2026-05-15",
+				Amount:      planning.USDFromCents(-10000),
+				Payee:       "Corner Market",
+				Category:    "groceries",
+			}); err != nil {
+				t.Fatalf("SaveManualPosting: %v", err)
+			}
+			openingCash := planning.USDFromCents(100000)
+			bankClose := planning.USDFromCents(90000)
+			if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-05-31",
+				Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
+				BankClose:   &bankClose,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
+				t.Fatalf("ReconcileMonth: %v", err)
+			}
+
+			baseState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Authentic pre-C5, pre-C6, pre-C7, pre-A1 tokens all return FullResyncRequired: false, ChangedDomains: [].
+			legacyTokens := []struct {
+				name  string
+				token planning.HouseholdState
+			}{
+				{"pre-C5", makePreC5LegacyStateToken(t, baseState)},
+				{"pre-C6", makePreC6LegacyStateToken(t, baseState)},
+				{"pre-C7", makePreC7LegacyStateToken(t, baseState)},
+				{"pre-A1", makePreA1LegacyStateToken(t, baseState)},
+			}
+			for _, tc := range legacyTokens {
+				got, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
+				if err != nil {
+					t.Fatalf("%s: %v", tc.name, err)
+				}
+				assertEmptyChanges(t, "authentic "+tc.name+" token on base household", got, false)
+
+				flipped := tc.token
+				flipped.Digest = flipFirstHexChar(t, tc.token.Digest)
+				bad, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flipped})
+				if err != nil {
+					t.Fatalf("%s flipped: %v", tc.name, err)
+				}
+				assertEmptyChanges(t, "1-char flipped "+tc.name+" token", bad, true)
+			}
+
+			// 3. Populate DataSources while MonthlyCloses (and HouseholdMandate/C6) remain empty.
+			if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+				EffectiveAt: "2026-06-01",
+				Payload: planning.DataSource{
+					ID:               "agg-checking",
+					Name:             "Checking Aggregator",
+					Kind:             planning.DataSourceKindAggregator,
+					ProviderLabel:    "simplefin",
+					SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+					ValuationPolicy:  planning.ValuationPolicyObserved,
+					Bindings: []planning.AccountSourceBinding{{
+						TargetRef:         "bank:checking-1",
+						ExternalAccountID: "ext-chk-1",
+						BankAccountKind:   planning.BankAccountKindDeposit,
+						BankID:            "BANK-1",
+						SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+						DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 20},
+					}},
+				},
+			}); err != nil {
+				t.Fatalf("SaveDataSource: %v", err)
+			}
+			withDataSource, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if withDataSource.DataSources.Count != 1 || withDataSource.MonthlyCloses.Count != 0 {
+				t.Fatalf("unexpected state counts: dataSources=%d monthlyCloses=%d",
+					withDataSource.DataSources.Count, withDataSource.MonthlyCloses.Count)
+			}
+
+			// Synthetic out-of-order capability token: MonthlyCloses (and HouseholdMandate) zeroed
+			// while DataSources is populated -> FullResyncRequired: false, ChangedDomains: [].
+			outOfOrderToken := makeSubsetCapabilityStateToken(t, withDataSource, "monthlyCloses", "householdMandate")
+			gotOutOfOrder, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &outOfOrderToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "out-of-order token (monthlyCloses+householdMandate zeroed, dataSources populated)", gotOutOfOrder, false)
+
+			// 1-char digest flip on the out-of-order token fails closed -> FullResyncRequired: true.
+			flippedOutOfOrder := outOfOrderToken
+			flippedOutOfOrder.Digest = flipFirstHexChar(t, outOfOrderToken.Digest)
+			gotFlippedOOO, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedOutOfOrder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped out-of-order token", gotFlippedOOO, true)
+
+			// Mutate Currency -> out-of-order token emits ONLY ["currency"] without full resync.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatalf("SetReportingCurrency: %v", err)
+			}
+			afterCurrencyOOO, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &outOfOrderToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterCurrencyOOO.FullResyncRequired {
+				t.Fatalf("expected incremental currency delta from out-of-order token")
+			}
+			assertStringSlice(t, "out-of-order currency mutation", afterCurrencyOOO.ChangedDomains, []string{"currency"})
+
+			// 4. Populate HouseholdMandate and verify tampered pre-C5 digest with populated HouseholdMandate fails closed.
+			if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+				EffectiveAt: "2026-06-01",
+				Payload: planning.HouseholdMandate{
+					CashReserveFloor:    planning.USDFromCents(25_000_00),
+					CashReserveTarget:   planning.USDFromCents(40_000_00),
+					MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+					AllocationTargets: []planning.MandateAllocationTarget{
+						{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+						{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+					},
+					MaxSingleStockBps:           1000,
+					MinUmbrellaCoverageRatioBps: 10000,
+					TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+					AlertMaterialityUSD:         planning.USDFromCents(500_00),
+					FamilyPriorities:            []string{},
+				},
+			}); err != nil {
+				t.Fatalf("SaveHouseholdMandate: %v", err)
+			}
+			withMandate, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if withMandate.HouseholdMandate.Count != 1 {
+				t.Fatalf("expected HouseholdMandate.Count == 1, got %d", withMandate.HouseholdMandate.Count)
+			}
+
+			// Tampered token: pre-C5 digest paired with populated HouseholdMandate -> FullResyncRequired: true.
+			preC5ForPopulated := makePreC5LegacyStateToken(t, withMandate)
+			tamperedPreC5WithMandate := withMandate
+			tamperedPreC5WithMandate.Digest = preC5ForPopulated.Digest
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tamperedPreC5WithMandate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "pre-C5 digest with populated HouseholdMandate", res, true)
+
+			// Out-of-order token created before mandate & currency now emits exact incremental domains.
+			afterMandateOOO, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &outOfOrderToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterMandateOOO.FullResyncRequired {
+				t.Fatalf("expected incremental delta from out-of-order token after mandate write")
+			}
+			assertStringSlice(t, "out-of-order after currency+mandate", afterMandateOOO.ChangedDomains, []string{"currency", "householdMandate"})
+
+			// 5. Close 2026-05 so now.MonthlyCloses.Count == 1.
+			if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
+				t.Fatalf("CloseMonth: %v", err)
+			}
+			withClose, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if withClose.MonthlyCloses.Count != 1 {
+				t.Fatalf("expected MonthlyCloses.Count == 1, got %d", withClose.MonthlyCloses.Count)
+			}
+
+			// Zeroed optional MonthlyCloses while now.MonthlyCloses.Count == 1 reports
+			// ChangedDomains: ["monthlyCloses"] without silently skipping non-empty optional domains.
+			zeroedMonthlyCloseToken := makeSubsetCapabilityStateToken(t, withClose, "monthlyCloses")
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &zeroedMonthlyCloseToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.FullResyncRequired {
+				t.Fatalf("zeroed optional MonthlyCloses with count=1: expected incremental delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "zeroed optional MonthlyCloses with count=1", res.ChangedDomains, []string{"monthlyCloses"})
+
+			// Zeroed base Budget without cursor advance fails closed -> FullResyncRequired: true.
+			zeroedBasePopulated := withClose
+			zeroedBasePopulated.Budget = planning.DomainState{}
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &zeroedBasePopulated})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "populated household zeroed base budget without cursor advance", res, true)
+
+			// Tampered non-empty token digest mismatch (1-char flip and arbitrary hex mismatch) -> FullResyncRequired: true.
+			flippedPopulated := withClose
+			flippedPopulated.Digest = flipFirstHexChar(t, withClose.Digest)
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedPopulated})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "populated household 1-char digest flip", res, true)
+
+			mismatchedPopulated := withClose
+			mismatchedPopulated.Digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+			res, err = h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &mismatchedPopulated})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "populated household tampered non-empty digest mismatch", res, true)
+		})
+	}
+}
+
+func TestHouseholdChangesPairedValidAndCorruptedTokensAfterWrites(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "paired-writes.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Seed initial base household with reconciled month so MonthlyCloses can be exercised later.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID:          "chk-pair-1",
+				Destination: "checking-1",
+				Date:        "2026-05-15",
+				Amount:      planning.USDFromCents(-10000),
+				Payee:       "Corner Market",
+				Category:    "groceries",
+			}); err != nil {
+				t.Fatalf("SaveManualPosting: %v", err)
+			}
+			openingCash := planning.USDFromCents(100000)
+			bankClose := planning.USDFromCents(90000)
+			if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-05-31",
+				Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
+				BankClose:   &bankClose,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
+				t.Fatalf("ReconcileMonth: %v", err)
+			}
+
+			beforeCurrency, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Capture authentic legacy tokens prior to a real reporting-currency write.
+			legacyBeforeCurrency := []struct {
+				name  string
+				token planning.HouseholdState
+			}{
+				{"pre-C5", makePreC5LegacyStateToken(t, beforeCurrency)},
+				{"pre-C6", makePreC6LegacyStateToken(t, beforeCurrency)},
+				{"pre-C7", makePreC7LegacyStateToken(t, beforeCurrency)},
+				{"pre-A1", makePreA1LegacyStateToken(t, beforeCurrency)},
+			}
+
+			// 1. Real base-domain write: change reporting currency USD -> EUR.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatalf("SetReportingCurrency(EUR): %v", err)
+			}
+
+			// Paired current-schema check: valid stale snapshot gets incremental ["currency"],
+			// while 1-char checksum error, domain-digest tamper, omitted base domain, or negative count
+			// fails closed to fullResyncRequired=true with empty deltas.
+			validRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &beforeCurrency})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validRes.FullResyncRequired {
+				t.Fatalf("valid stale snapshot after currency write: got fullResyncRequired=true")
+			}
+			assertStringSlice(t, "valid stale snapshot after currency write", validRes.ChangedDomains, []string{"currency"})
+
+			flippedDigest := beforeCurrency
+			flippedDigest.Digest = flipFirstHexChar(t, beforeCurrency.Digest)
+			corruptRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedDigest})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped snapshot after currency write", corruptRes, true)
+
+			flippedDomain := beforeCurrency
+			flippedDomain.Currency.Digest = flipFirstHexChar(t, beforeCurrency.Currency.Digest)
+			corruptDomainRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedDomain})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped domain digest after currency write", corruptDomainRes, true)
+
+			forgedMissingBase := makeSubsetCapabilityStateToken(t, beforeCurrency, "currency")
+			forgedBaseRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &forgedMissingBase})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "forged snapshot omitting base currency domain after currency write", forgedBaseRes, true)
+
+			negCount := beforeCurrency
+			negCount.Currency.Count = -1
+			negCountRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &negCount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "negative domain count after currency write", negCountRes, true)
+
+			// Paired legacy-token checks across the same real currency write.
+			for _, tc := range legacyBeforeCurrency {
+				validLegacy, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
+				if err != nil {
+					t.Fatalf("valid %s after currency write: %v", tc.name, err)
+				}
+				if validLegacy.FullResyncRequired {
+					t.Fatalf("valid %s after currency write: got fullResyncRequired=true", tc.name)
+				}
+				assertStringSlice(t, "valid "+tc.name+" after currency write", validLegacy.ChangedDomains, []string{"currency"})
+
+				badLegacy := tc.token
+				badLegacy.Digest = flipFirstHexChar(t, tc.token.Digest)
+				badRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+				if err != nil {
+					t.Fatalf("corrupted %s after currency write: %v", tc.name, err)
+				}
+				assertEmptyChanges(t, "1-char flipped "+tc.name+" after currency write", badRes, true)
+			}
+
+			// 2. Real budget write (advancing BudgetCursor): valid token gets incremental ["budget"] + ["@cash"],
+			// while 1-char checksum flip and forged omitted base Budget fail closed with empty budget keys.
+			beforeBudget, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "pair-bill", Name: "Utilities", Kind: planning.Expense, Frequency: planning.Monthly,
+				StartDate: "2026-06-01", Amount: planning.USDFromCents(12500),
+			}, ""); err != nil {
+				t.Fatalf("SaveEntry: %v", err)
+			}
+
+			validBudget, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &beforeBudget})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validBudget.FullResyncRequired {
+				t.Fatalf("valid stale snapshot after budget write: got fullResyncRequired=true")
+			}
+			assertStringSlice(t, "valid stale snapshot budget domains", validBudget.ChangedDomains, []string{"budget"})
+			assertStringSlice(t, "valid stale snapshot budget keys", validBudget.ChangedBudgetKeys, []string{"pair-bill"})
+
+			corruptBudget := beforeBudget
+			corruptBudget.Digest = flipFirstHexChar(t, beforeBudget.Digest)
+			corruptBudgetRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &corruptBudget})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped snapshot after budget write", corruptBudgetRes, true)
+
+			forgedMissingBudget := makeSubsetCapabilityStateToken(t, beforeBudget, "budget")
+			forgedBudgetRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &forgedMissingBudget})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "forged snapshot omitting base budget after budget cursor advance", forgedBudgetRes, true)
+
+			// 3. Real optional-domain write (DataSources) + synthetic out-of-order token paired checks.
+			if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+				EffectiveAt: "2026-06-01",
+				Payload: planning.DataSource{
+					ID:               "agg-pair",
+					Name:             "Checking Aggregator",
+					Kind:             planning.DataSourceKindAggregator,
+					ProviderLabel:    "simplefin",
+					SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+					ValuationPolicy:  planning.ValuationPolicyObserved,
+					Bindings: []planning.AccountSourceBinding{{
+						TargetRef:         "bank:checking-1",
+						ExternalAccountID: "ext-pair-1",
+						BankAccountKind:   planning.BankAccountKindDeposit,
+						BankID:            "BANK-1",
+						SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+						DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 20},
+					}},
+				},
+			}); err != nil {
+				t.Fatalf("SaveDataSource: %v", err)
+			}
+
+			// Authentic legacy tokens from before currency + budget + dataSources emit all 3 changed domains;
+			// corrupted copies fail closed with empty deltas.
+			for _, tc := range legacyBeforeCurrency {
+				validLegacy, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
+				if err != nil {
+					t.Fatalf("valid %s after multi-domain writes: %v", tc.name, err)
+				}
+				if validLegacy.FullResyncRequired {
+					t.Fatalf("valid %s after multi-domain writes: got fullResyncRequired=true", tc.name)
+				}
+				assertStringSlice(t, "valid "+tc.name+" after multi-domain writes", validLegacy.ChangedDomains, []string{"budget", "currency", "dataSources"})
+				assertStringSlice(t, "valid "+tc.name+" budget keys", validLegacy.ChangedBudgetKeys, []string{"pair-bill"})
+
+				badLegacy := tc.token
+				badLegacy.Digest = flipFirstHexChar(t, tc.token.Digest)
+				badRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+				if err != nil {
+					t.Fatalf("corrupted %s after multi-domain writes: %v", tc.name, err)
+				}
+				assertEmptyChanges(t, "1-char flipped "+tc.name+" after multi-domain writes", badRes, true)
+			}
+
+			withDataSource, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outOfOrder := makeSubsetCapabilityStateToken(t, withDataSource, "monthlyCloses", "householdMandate")
+			corruptedOOO := outOfOrder
+			corruptedOOO.Digest = flipFirstHexChar(t, outOfOrder.Digest)
+
+			// Real writes after out-of-order token capture: currency + mandate + monthly close.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "GBP"}); err != nil {
+				t.Fatalf("SetReportingCurrency(GBP): %v", err)
+			}
+			if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+				EffectiveAt: "2026-06-01",
+				Payload: planning.HouseholdMandate{
+					CashReserveFloor:    planning.USDFromCents(25_000_00),
+					CashReserveTarget:   planning.USDFromCents(40_000_00),
+					MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+					AllocationTargets: []planning.MandateAllocationTarget{
+						{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+						{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+					},
+					MaxSingleStockBps:           1000,
+					MinUmbrellaCoverageRatioBps: 10000,
+					TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+					AlertMaterialityUSD:         planning.USDFromCents(500_00),
+					FamilyPriorities:            []string{},
+				},
+			}); err != nil {
+				t.Fatalf("SaveHouseholdMandate: %v", err)
+			}
+			if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
+				t.Fatalf("CloseMonth: %v", err)
+			}
+
+			validOOO, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &outOfOrder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validOOO.FullResyncRequired {
+				t.Fatalf("valid stale out-of-order token after writes: got fullResyncRequired=true")
+			}
+			assertStringSlice(t, "valid stale out-of-order token after writes", validOOO.ChangedDomains, []string{"currency", "householdMandate", "monthlyCloses"})
+
+			badOOORes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &corruptedOOO})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped out-of-order token after writes", badOOORes, true)
+
+			// Paired check on zeroed optional MonthlyCloses while now.MonthlyCloses.Count == 1:
+			// valid omitted-monthlyCloses token reports ["monthlyCloses"]; 1-char flip and
+			// malformed non-zero-count/empty-digest optional domain fail closed.
+			afterClose, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			validZeroedClose := makeSubsetCapabilityStateToken(t, afterClose, "monthlyCloses")
+			validZeroedCloseRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &validZeroedClose})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validZeroedCloseRes.FullResyncRequired {
+				t.Fatalf("valid zeroed monthlyCloses token: got fullResyncRequired=true")
+			}
+			assertStringSlice(t, "valid zeroed monthlyCloses token", validZeroedCloseRes.ChangedDomains, []string{"monthlyCloses"})
+
+			badZeroedClose := validZeroedClose
+			badZeroedClose.Digest = flipFirstHexChar(t, validZeroedClose.Digest)
+			badZeroedCloseRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badZeroedClose})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped zeroed monthlyCloses token", badZeroedCloseRes, true)
+
+			malformedOptional := validZeroedClose
+			malformedOptional.MonthlyCloses = planning.DomainState{Count: 1, Digest: ""}
+			malformedOptionalRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &malformedOptional})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "malformed optional domain (count=1, digest empty)", malformedOptionalRes, true)
+
+			// Tampered pre-C5 digest paired with populated HouseholdMandate still fails closed
+			// even after a subsequent real currency write.
+			tamperedPreC5 := afterClose
+			tamperedPreC5.Digest = makePreC5LegacyStateToken(t, afterClose).Digest
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "CAD"}); err != nil {
+				t.Fatalf("SetReportingCurrency(CAD): %v", err)
+			}
+			tamperedPreC5Res, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tamperedPreC5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "tampered pre-C5 digest with populated mandate after currency write", tamperedPreC5Res, true)
+		})
+	}
 }
