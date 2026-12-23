@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/factorycontrol"
@@ -26,7 +27,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -63,10 +64,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 	adrDir := fs.String("adr-dir", "", "Explicit directory containing ADR Markdown files for validate-completeness (overrides <--root>/docs/adr)")
 	expectedADRDigest := fs.String("expected-adr-digest", "", "Optional expected canonical planfi-adr-digest/v1 SHA-256 for validate-completeness")
 	requireArchChecks := fs.Bool("require-arch-checks", false, "Require architectural verification checks even when zero ADRs are attached in validate-completeness")
+	policyPath := fs.String("policy", "", "Path to a JSON RolloutPolicy file for rollout-audit")
+	selfIssue := fs.Int("self-issue", 0, "Issue number excluded from rollout prerequisite checks (rollout-audit)")
+	phase0PrereqsCSV := fs.String("phase0-prereqs", "", "Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)")
+	phase2PrereqsCSV := fs.String("phase2-prereqs", "", "Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)")
+	checklistDoc := fs.String("checklist-doc", "", "Optional Markdown checklist document path for rollout-audit")
+	controllerFlagsDeployed := fs.Bool("controller-flags-deployed", false, "Attest that external controller rollout flags are deployed (rollout-audit)")
+	shadowSoakVerified := fs.Bool("shadow-soak-verified", false, "Attest that shadow-mode soak completed with zero false positives (rollout-audit)")
+	failOnConflicts := fs.Bool("fail-on-conflicts", false, "Exit with status 2 when blocking rollout conflicts exist (rollout-audit)")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
+
+	visited := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		visited[f.Name] = true
+	})
 
 	if subcmd == "repo-map" {
 		m, err := factorycontrol.BuildRepoMap(*rootDir, factorycontrol.RepoMapOptions{
@@ -94,6 +108,108 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "factory-control: unsupported --format %q (use json or markdown)\n", *format)
 			return 2
 		}
+	}
+
+	if subcmd == "rollout-audit" {
+		fmtNorm := strings.ToLower(strings.TrimSpace(*format))
+		switch fmtNorm {
+		case "", "json", "markdown", "md":
+		default:
+			fmt.Fprintf(stderr, "factory-control: unsupported --format %q (use json or markdown)\n", *format)
+			return 2
+		}
+
+		var phase0Override []int
+		if visited["phase0-prereqs"] {
+			parsed, err := parseIssueCSV(*phase0PrereqsCSV)
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: invalid --phase0-prereqs: %v\n", err)
+				return 2
+			}
+			phase0Override = parsed
+		}
+		var phase2Override []int
+		if visited["phase2-prereqs"] {
+			parsed, err := parseIssueCSV(*phase2PrereqsCSV)
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: invalid --phase2-prereqs: %v\n", err)
+				return 2
+			}
+			phase2Override = parsed
+		}
+		if visited["self-issue"] && *selfIssue < 0 {
+			fmt.Fprintf(stderr, "factory-control: invalid --self-issue %d (must be >= 0)\n", *selfIssue)
+			return 2
+		}
+
+		var policy factorycontrol.RolloutPolicy
+		if strings.TrimSpace(*policyPath) != "" {
+			raw, err := os.ReadFile(*policyPath)
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: read policy: %v\n", err)
+				return 1
+			}
+			if err := json.Unmarshal(raw, &policy); err != nil {
+				fmt.Fprintf(stderr, "factory-control: parse policy JSON: %v\n", err)
+				return 1
+			}
+		}
+		if visited["self-issue"] {
+			policy.SelfIssue = *selfIssue
+		}
+		if visited["phase0-prereqs"] {
+			policy.Phase0PrereqIssues = phase0Override
+		}
+		if visited["phase2-prereqs"] {
+			policy.Phase2PrereqIssues = phase2Override
+		}
+		if visited["checklist-doc"] {
+			policy.ChecklistDocPath = *checklistDoc
+		}
+		if visited["controller-flags-deployed"] {
+			policy.Attestations.ControllerFlagsDeployed = *controllerFlagsDeployed
+		}
+		if visited["shadow-soak-verified"] {
+			policy.Attestations.ShadowSoakVerified = *shadowSoakVerified
+		}
+
+		snap, err := loadRolloutSnapshot(context.Background(), *fixturePath, *repo, *apiURL, policy)
+		if err != nil {
+			fmt.Fprintf(stderr, "factory-control: %v\n", err)
+			return 1
+		}
+
+		report, err := factorycontrol.AuditArchitectureGateRollout(snap, factorycontrol.RolloutAuditOptions{
+			RootDir: *rootDir,
+			Policy:  policy,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "factory-control: rollout-audit: %v\n", err)
+			if errors.Is(err, factorycontrol.ErrInvalidRolloutPolicy) {
+				return 2
+			}
+			return 1
+		}
+
+		code := 0
+		if *failOnConflicts && report.Summary.BlockingConflictsCount > 0 {
+			code = 2
+		}
+		if fmtNorm == "markdown" || fmtNorm == "md" {
+			rendered := factorycontrol.FormatRolloutAuditMarkdown(report)
+			if *outputPath != "" {
+				if err := os.WriteFile(*outputPath, []byte(rendered), 0o600); err != nil {
+					fmt.Fprintf(stderr, "factory-control: write output: %v\n", err)
+					return 1
+				}
+			}
+			if _, err := io.WriteString(stdout, rendered); err != nil {
+				fmt.Fprintf(stderr, "factory-control: write stdout: %v\n", err)
+				return 1
+			}
+			return code
+		}
+		return writeJSONOutput(report, *outputPath, stdout, stderr, code)
 	}
 
 	var snap factorycontrol.Snapshot
@@ -382,6 +498,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func loadSnapshot(ctx context.Context, fixturePath, repo, apiURL string) (factorycontrol.Snapshot, error) {
+	return loadSnapshotWithFetch(ctx, fixturePath, repo, apiURL, func(client *factorycontrol.GitHubClient) (factorycontrol.Snapshot, error) {
+		return client.FetchSnapshot(ctx, repo)
+	})
+}
+
+func loadRolloutSnapshot(ctx context.Context, fixturePath, repo, apiURL string, policy factorycontrol.RolloutPolicy) (factorycontrol.Snapshot, error) {
+	return loadSnapshotWithFetch(ctx, fixturePath, repo, apiURL, func(client *factorycontrol.GitHubClient) (factorycontrol.Snapshot, error) {
+		return client.FetchRolloutSnapshot(ctx, repo, policy)
+	})
+}
+
+func loadSnapshotWithFetch(ctx context.Context, fixturePath, repo, apiURL string, fetch func(*factorycontrol.GitHubClient) (factorycontrol.Snapshot, error)) (factorycontrol.Snapshot, error) {
 	if fixturePath != "" && repo != "" {
 		return factorycontrol.Snapshot{}, errors.New("specify either --fixture or --repo, not both")
 	}
@@ -412,7 +540,7 @@ func loadSnapshot(ctx context.Context, fixturePath, repo, apiURL string) (factor
 		BaseURL: apiURL,
 		Token:   token,
 	}
-	return client.FetchSnapshot(ctx, repo)
+	return fetch(client)
 }
 
 func builtInCircuitBreakerDrill() factorycontrol.Snapshot {
@@ -467,11 +595,32 @@ func writeJSONOutput(v any, outputPath string, stdout, stderr io.Writer, exitCod
 	return exitCode
 }
 
+func parseIssueCSV(raw string) ([]int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		tok := strings.TrimSpace(p)
+		if tok == "" {
+			continue
+		}
+		n, err := strconv.Atoi(tok)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("invalid issue number %q (expected positive integer)", tok)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit> [flags]
 
 Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
-Live K3s scheduling, dispatch, concurrency, and pool management are owned by KameronKales/home-assistant-k3s/factory.
+Live scheduling, dispatch, concurrency, and pool management are owned by the external orchestrator.
 
 Commands:
   status                  Evaluate current circuit-breaker, work-mix, WIP, capability and telemetry state
@@ -484,6 +633,7 @@ Commands:
   validate-completeness   Deterministically validate a capability completeness report against parent criteria, approved ADR invariants, ADR digest, and head SHA
   migrate                 Run dry-run migration analysis for existing backlog issues
   repo-map                Generate a deterministic operation, handler, migration, and learnings map
+  rollout-audit           Run a read-only, policy-driven architecture-gate rollout readiness and conflict audit
 
 Flags:
   --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
@@ -503,6 +653,14 @@ Flags:
   --adr-dir DIR                   Explicit ADR directory override for validate-completeness (overrides <--root>/docs/adr)
   --expected-adr-digest SHA256    Optional expected planfi-adr-digest/v1 SHA-256 for validate-completeness
   --require-arch-checks           Require architectural verification checks even when zero ADRs are attached
+  --policy FILE                   Path to a JSON RolloutPolicy file for rollout-audit
+  --self-issue N                  Issue number excluded from rollout prerequisite checks (rollout-audit)
+  --phase0-prereqs CSV            Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)
+  --phase2-prereqs CSV            Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)
+  --checklist-doc FILE            Optional Markdown checklist document path for rollout-audit
+  --controller-flags-deployed     Attest that external controller rollout flags are deployed (rollout-audit)
+  --shadow-soak-verified          Attest that shadow-mode soak completed with zero false positives (rollout-audit)
+  --fail-on-conflicts             Exit 2 when blocking rollout conflicts exist (rollout-audit)
   --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
@@ -510,6 +668,6 @@ Flags:
   --plan FILE                     Decomposition plan JSON file for validate-decomposition
   --report FILE                   Completeness report JSON file for validate-completeness
   --head-sha SHA                  Expected repository head commit SHA for validate-completeness
-  --format FMT                    Output format for brief/repo-map: json or markdown (default json)
+  --format FMT                    Output format for brief/repo-map/rollout-audit: json or markdown (default json)
   --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }

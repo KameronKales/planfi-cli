@@ -82,6 +82,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Product direction, ranked pillars and prioritization | [Product North Star](mission.md) |
 | Agent-first architecture, composability and trust boundaries | [Agent-First Architectural Principles](architecture-principles.md) |
 | Canonical package ownership, domain map and trust boundaries | [Domain Map & Trust Boundaries](architecture-map.md) |
+| Phased architecture-gate rollout, migration conflict audit and enrollment policy | [Architecture-Gate Rollout & Conflict Audit](factory-rollout.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 

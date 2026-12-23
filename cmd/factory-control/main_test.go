@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -634,5 +637,274 @@ func TestCLIValidateCompletenessArchitecturalInvariants(t *testing.T) {
 	errOut.Reset()
 	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "779", "--report", badJSONPath, "--head-sha", headSHA}, &out, &errOut); code != 1 {
 		t.Fatalf("expected exit 1 for malformed report JSON, got %d", code)
+	}
+}
+
+func TestCLIRolloutAudit(t *testing.T) {
+	dir := t.TempDir()
+	storageDir := filepath.Join(dir, "internal", "storage")
+	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(storageDir, "023.sql"), []byte("-- v23\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checklistPath := filepath.Join(dir, "checklist.md")
+	if err := os.WriteFile(checklistPath, []byte("# Checklist\n- #930\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeJSON := func(name string, v any) string {
+		p := filepath.Join(dir, name)
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Snapshot 1: has ONLY a heuristic prose hint + unenrolled maintainer draft (zero blocking conflicts).
+	snapHeuristicOnly := writeJSON("snap-heuristic.json", factorycontrol.Snapshot{
+		Repository: "synthetic/planfi-cli",
+		Issues: []factorycontrol.Issue{
+			{Number: 1032, Title: "Prereq 1032", State: "closed"},
+			{Number: 1033, Title: "Prereq 1033", State: "closed"},
+			{Number: 1038, Title: "Rollout audit", State: "open", Labels: []string{"stage:ready", "priority:p0"}},
+			{Number: 1011, Title: "Prose-only slice", Body: "Mentions 022.sql in prose.", State: "open", Labels: []string{factorycontrol.LabelTypeSlice, "stage:ready"}},
+			{Number: 930, Title: "Queued spec", State: "open", Labels: []string{factorycontrol.LabelTypeCapability, "stage:spec", "risk:high"}},
+			{Number: 1100, Title: "Maintainer draft", State: "open", Author: "owner", AuthorAssociation: "OWNER"},
+		},
+	})
+
+	// Snapshot 2: has a declared blocking migration conflict on #984.
+	snapBlocking := writeJSON("snap-blocking.json", factorycontrol.Snapshot{
+		Repository: "synthetic/planfi-cli",
+		Issues: []factorycontrol.Issue{
+			{Number: 1032, Title: "Prereq 1032", State: "closed"},
+			{Number: 1033, Title: "Prereq 1033", State: "closed"},
+			{
+				Number: 984,
+				Title:  "Declared occupied migration",
+				Body:   `<!-- planfi-migration-target: {"file":"022.sql"} -->`,
+				State:  "open",
+				Labels: []string{factorycontrol.LabelTypeSlice, "stage:ready"},
+			},
+		},
+	})
+
+	policyFile := writeJSON("policy.json", factorycontrol.RolloutPolicy{
+		SelfIssue:          1038,
+		Phase0PrereqIssues: []int{1032, 1033, 1038},
+		Phase2PrereqIssues: []int{1032, 1033, 1038},
+	})
+
+	// 1. Heuristic-only + unenrolled draft with --fail-on-conflicts exits 0, JSON has schema & dry_run=true.
+	outJSONFile := filepath.Join(dir, "audit.json")
+	var out, errOut bytes.Buffer
+	code := run([]string{
+		"rollout-audit",
+		"--fixture", snapHeuristicOnly,
+		"--root", dir,
+		"--policy", policyFile,
+		"--checklist-doc", checklistPath,
+		"--controller-flags-deployed",
+		"--shadow-soak-verified",
+		"--format", "json",
+		"--fail-on-conflicts",
+		"--output", outJSONFile,
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("heuristic-only --fail-on-conflicts exited %d, want 0 (%s)", code, errOut.String())
+	}
+	var report factorycontrol.RolloutAuditReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("invalid JSON output: %v\n%s", err, out.String())
+	}
+	if report.Schema != factorycontrol.RolloutAuditSchemaVersion || !report.DryRun {
+		t.Fatalf("unexpected report header: schema=%q dry_run=%v", report.Schema, report.DryRun)
+	}
+	if report.Summary.BlockingConflictsCount != 0 || report.Summary.HeuristicConflictsCount != 1 || report.Summary.UnenrolledIssuesCount != 1 {
+		t.Fatalf("unexpected heuristic-only summary: %+v", report.Summary)
+	}
+	for _, p := range report.PhaseReadiness {
+		if !p.Ready {
+			t.Fatalf("expected phase %s ready with CLI attestation overrides, got %+v", p.Phase, p)
+		}
+	}
+	savedJSON, err := os.ReadFile(outJSONFile)
+	if err != nil || string(savedJSON) != out.String() {
+		t.Fatalf("--output JSON file mismatch (err=%v)", err)
+	}
+
+	// 2. Declared blocking conflict with --fail-on-conflicts exits 2 (and without --fail-on-conflicts exits 0).
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"rollout-audit",
+		"--fixture", snapBlocking,
+		"--root", dir,
+		"--self-issue", "1038",
+		"--phase0-prereqs", "1032,1033",
+		"--phase2-prereqs", "1032,1033",
+		"--format", "markdown",
+		"--fail-on-conflicts",
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("declared blocking conflict --fail-on-conflicts exited %d, want 2 (%s)", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "# Architecture-Gate Rollout Audit") || !strings.Contains(out.String(), "occupied_storage_migration") {
+		t.Fatalf("unexpected markdown output:\n%s", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{"rollout-audit", "--fixture", snapBlocking, "--root", dir}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("without --fail-on-conflicts exited %d, want 0 (%s)", code, errOut.String())
+	}
+
+	// 3. Invalid --format exits 2.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"rollout-audit", "--fixture", snapHeuristicOnly, "--format", "xml"}, &out, &errOut); code != 2 {
+		t.Fatalf("invalid --format exited %d, want 2", code)
+	}
+
+	// 4. Invalid policy rule exits 2.
+	badPolicyFile := writeJSON("bad-policy.json", factorycontrol.RolloutPolicy{
+		ConflictRules: []factorycontrol.ConflictRule{{Code: "", Pattern: "x", RecommendedAction: "act"}},
+	})
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"rollout-audit", "--fixture", snapHeuristicOnly, "--root", dir, "--policy", badPolicyFile}, &out, &errOut); code != 2 {
+		t.Fatalf("invalid policy rule exited %d, want 2 (%s)", code, errOut.String())
+	}
+
+	// 5. Invalid --phase0-prereqs CSV exits 2.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"rollout-audit", "--fixture", snapHeuristicOnly, "--phase0-prereqs", "abc"}, &out, &errOut); code != 2 {
+		t.Fatalf("invalid --phase0-prereqs exited %d, want 2", code)
+	}
+
+	// 6. Missing fixture exits 1.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"rollout-audit", "--fixture", filepath.Join(dir, "missing.json")}, &out, &errOut); code != 1 {
+		t.Fatalf("missing fixture exited %d, want 1", code)
+	}
+}
+
+func TestCLIRolloutAuditLiveModeCommentsAndOlderPrereqs(t *testing.T) {
+	dir := t.TempDir()
+	storageDir := filepath.Join(dir, "internal", "storage")
+	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(storageDir, "023.sql"), []byte("-- v23\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	retargeted := false
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/actions/workflows":
+			_, _ = w.Write([]byte(`{"workflows":[]}`))
+		case "/repos/owner/repo/issues":
+			state := r.URL.Query().Get("state")
+			if state == "open" {
+				_, _ = w.Write([]byte(`[
+					{"number":410,"title":"Open review slice","state":"open","comments":101,"labels":[{"name":"stage:review"}]}
+				]`))
+				return
+			}
+			// Older closed prerequisite #813 is intentionally omitted from the recent closed page.
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/410/comments":
+			page := r.URL.Query().Get("page")
+			if page == "" || page == "1" {
+				if retargeted {
+					w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/issues/410/comments?per_page=100&page=2>; rel="next"`, server.URL))
+				}
+				_, _ = w.Write([]byte(`[
+					{"id":1,"body":"<!-- planfi-migration-target: {\"file\":\"022.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T01:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			if page == "2" && retargeted {
+				_, _ = w.Write([]byte(`[
+					{"id":2,"body":"<!-- planfi-migration-target: {\"file\":\"024.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T02:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/813":
+			_, _ = w.Write([]byte(`{"number":813,"title":"Older closed prereq","state":"closed"}`))
+		case "/repos/owner/repo/pulls":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	// 1. Open stage:review issue with OWNER comment declaring 022.sql -> exits 2 under --fail-on-conflicts.
+	var out, errOut bytes.Buffer
+	code := run([]string{
+		"rollout-audit",
+		"--repo", "owner/repo",
+		"--api-url", server.URL,
+		"--root", dir,
+		"--phase0-prereqs", "813",
+		"--phase2-prereqs", "813",
+		"--controller-flags-deployed",
+		"--shadow-soak-verified",
+		"--fail-on-conflicts",
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("live stage:review blocking conflict exited %d, want 2 (out=%s err=%s)", code, out.String(), errOut.String())
+	}
+	var rep1 factorycontrol.RolloutAuditReport
+	if err := json.Unmarshal(out.Bytes(), &rep1); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out.String())
+	}
+	if rep1.Summary.BlockingConflictsCount != 1 || !rep1.PhaseReadiness[0].Ready {
+		t.Fatalf("expected 1 blocking conflict and phase0 ready via hydrated #813, got summary=%+v phase0=%+v", rep1.Summary, rep1.PhaseReadiness[0])
+	}
+
+	// 2. Page-2 OWNER comment retargets to 024.sql -> exits 0 and all 3 phases ready.
+	retargeted = true
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"rollout-audit",
+		"--repo", "owner/repo",
+		"--api-url", server.URL,
+		"--root", dir,
+		"--phase0-prereqs", "813",
+		"--phase2-prereqs", "813",
+		"--controller-flags-deployed",
+		"--shadow-soak-verified",
+		"--fail-on-conflicts",
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("live page-2 retarget exited %d, want 0 (out=%s err=%s)", code, out.String(), errOut.String())
+	}
+	var rep2 factorycontrol.RolloutAuditReport
+	if err := json.Unmarshal(out.Bytes(), &rep2); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out.String())
+	}
+	if rep2.Summary.BlockingConflictsCount != 0 {
+		t.Fatalf("expected 0 blocking conflicts after page-2 retarget, got %+v", rep2.ConcreteConflicts)
+	}
+	for _, p := range rep2.PhaseReadiness {
+		if !p.Ready {
+			t.Fatalf("expected phase %s ready after page-2 retarget and hydrated #813, got %+v", p.Phase, p)
+		}
 	}
 }
