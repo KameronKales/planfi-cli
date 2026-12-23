@@ -989,4 +989,109 @@ func TestCLIEvaluateEscalation(t *testing.T) {
 	if code := run([]string{"evaluate-escalation", "--fixture", deadlockFile, "--include-p0", "--fail-on-deadlock"}, &tmpOut, &tmpErr); code != 2 {
 		t.Fatalf("confirmed deadlock with --fail-on-deadlock exited %d, want 2 (out=%s err=%s)", code, tmpOut.String(), tmpErr.String())
 	}
+
+	// 5. Valid custom --policy and --epochs overrides, plus bad-schema exit-2 cases.
+	customPolicyFile := filepath.Join(t.TempDir(), "custom-policy.json")
+	_ = os.WriteFile(customPolicyFile, []byte(`{"policy_version":"custom-cli-v1","max_corrective_retries":1,"max_adjudication_cycles":2,"max_pr_lifecycles_per_epoch":4}`), 0o600)
+	customEpochsFile := filepath.Join(t.TempDir(), "epochs.json")
+	_ = os.WriteFile(customEpochsFile, []byte(`{"schema":"controller-observation-export/v1","repository":"synthetic/planfi-cli","observed_at":"2026-12-23T07:21:00Z","complete":true,"queue_coverage_complete":true}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", customPolicyFile, "--epochs", customEpochsFile, "--include-p0"}, &tmpOut, &tmpErr); code != 0 {
+		t.Fatalf("valid --policy/--epochs exited %d, want 0 (err=%s)", code, tmpErr.String())
+	}
+	var customRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(tmpOut.Bytes(), &customRep); err != nil {
+		t.Fatalf("unmarshal custom policy report: %v", err)
+	}
+	if customRep.PolicyVersion != "custom-cli-v1" || customRep.Policy.MaxCorrectiveRetries != 1 {
+		t.Fatalf("custom policy not applied: %+v", customRep.Policy)
+	}
+
+	badEpochsFile := filepath.Join(t.TempDir(), "bad-epochs.json")
+	_ = os.WriteFile(badEpochsFile, []byte(`{"schema":"wrong-schema/v9","repository":"synthetic/planfi-cli"}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--epochs", badEpochsFile}, &tmpOut, &tmpErr); code != 2 {
+		t.Fatalf("bad --epochs schema exited %d, want 2", code)
+	}
+
+	badFixtureSchema := filepath.Join(t.TempDir(), "bad-fixture.json")
+	_ = os.WriteFile(badFixtureSchema, []byte(`{"schema":"wrong-corpus/v9","snapshot":{"repository":"synthetic/planfi-cli"}}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", badFixtureSchema}, &tmpOut, &tmpErr); code != 2 {
+		t.Fatalf("bad --fixture schema exited %d, want 2", code)
+	}
+
+	// 6. Markdown escaping & secret redaction on untrusted injection/token content.
+	injFixture := filepath.Join(t.TempDir(), "inj.json")
+	_ = os.WriteFile(injFixture, []byte(`{
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-23T12:00:00Z",
+		"issues": [{
+			"number": 501,
+			"title": "Inject <script>alert(1)</script> | pipe ghp_1234567890abcdef1234567890abcdef1234",
+			"state": "open",
+			"labels": ["priority:p0", "stage:ready", "needs-human"]
+		}]
+	}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", injFixture, "--include-p0", "--format", "markdown"}, &tmpOut, &tmpErr); code != 0 {
+		t.Fatalf("markdown injection fixture exited %d: %s", code, tmpErr.String())
+	}
+	if strings.Contains(tmpOut.String(), "<script>") || strings.Contains(tmpOut.String(), "ghp_1234567890abcdef1234567890abcdef1234") {
+		t.Fatalf("markdown output failed to escape HTML or redact token:\n%s", tmpOut.String())
+	}
+
+	// 7. Read-only fake GitHub --repo mode with live/offline semantic parity.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("evaluate-escalation must be strictly read-only, got %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/issues":
+			_, _ = w.Write([]byte(`[{"number":700,"title":"Live P0 held","state":"open","labels":[{"name":"priority:p0"},{"name":"stage:ready"},{"name":"needs-human"}]}]`))
+		case "/repos/owner/repo/issues/700":
+			_, _ = w.Write([]byte(`{"number":700,"title":"Live P0 held","state":"open","labels":[{"name":"priority:p0"},{"name":"stage:ready"},{"name":"needs-human"}]}`))
+		case "/repos/owner/repo/issues/700/comments", "/repos/owner/repo/issues/700/timeline", "/repos/owner/repo/pulls":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+
+	var liveOut, liveErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--repo", "owner/repo", "--api-url", server.URL, "--issue", "700", "--include-p0"}, &liveOut, &liveErr); code != 0 {
+		t.Fatalf("live --repo mode exited %d, want 0 (err=%s)", code, liveErr.String())
+	}
+	var liveRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(liveOut.Bytes(), &liveRep); err != nil {
+		t.Fatalf("unmarshal live report: %v", err)
+	}
+
+	offlineMirror := filepath.Join(t.TempDir(), "offline-700.json")
+	_ = os.WriteFile(offlineMirror, []byte(`{
+		"repository": "owner/repo",
+		"issues": [{"number":700,"title":"Live P0 held","state":"open","labels":["priority:p0","stage:ready","needs-human"]}]
+	}`), 0o600)
+	var offOut, offErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", offlineMirror, "--issue", "700", "--include-p0"}, &offOut, &offErr); code != 0 {
+		t.Fatalf("offline mirror exited %d: %s", code, offErr.String())
+	}
+	var offRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(offOut.Bytes(), &offRep); err != nil {
+		t.Fatalf("unmarshal offline mirror: %v", err)
+	}
+	if !liveRep.DryRun || liveRep.PriorityP0 == nil || offRep.PriorityP0 == nil ||
+		liveRep.PriorityP0.GateState != offRep.PriorityP0.GateState ||
+		len(liveRep.Issues) != len(offRep.Issues) ||
+		liveRep.Issues[0].RoutingAction != offRep.Issues[0].RoutingAction {
+		t.Fatalf("live vs offline parity mismatch:\nlive:    %+v\noffline: %+v", liveRep, offRep)
+	}
 }

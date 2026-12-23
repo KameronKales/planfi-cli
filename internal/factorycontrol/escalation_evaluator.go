@@ -79,6 +79,17 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 			continue
 		}
 
+		// Preserve incomplete evidence holds from upstream attribution (do not fabricate 0 retries when indeterminate).
+		if row.EvidenceStatus == EvidenceStatusIndeterminate && row.RoutingAction == EscalationActionHoldIncomplete {
+			retriesForKey := maxInt(countConsumedRetries(attempts), 1)
+			row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, retriesForKey, row.HeadSHA, row.RoutingAction)
+			ciFailed, _, ciFindings := extractPRCheckRunEvidence(activePR, ep)
+			unackedReviewIDs, reviewFindings := extractUnackedReviewEvidence(row, ep)
+			allFindings := SanitizeActionableFindings(append(append([]string(nil), reviewFindings...), ciFindings...), DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes)
+			row.Provenance = buildEvaluatedProvenance(report.Repository, policy, row, epochNum, unackedReviewIDs, ciFailed, allFindings)
+			continue
+		}
+
 		// Count coalesced consumed retry attempts in this epoch.
 		consumedRetries := countConsumedRetries(attempts)
 		retriesUsed := consumedRetries
@@ -95,13 +106,6 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 		allFindings := SanitizeActionableFindings(append(append([]string(nil), reviewFindings...), ciFindings...), DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes)
 		if containsReviewWaiverRequest(allFindings) || (activePR != nil && containsReviewWaiverRequest([]string{activePR.Body})) {
 			row.FailureClass = FailureClassSecurityOrIrreversibleGate
-		}
-
-		// Preserve incomplete evidence holds from upstream attribution.
-		if row.EvidenceStatus == EvidenceStatusIndeterminate && row.RoutingAction == EscalationActionHoldIncomplete {
-			row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, maxInt(retriesUsed, 1), row.HeadSHA, row.RoutingAction)
-			row.Provenance = buildEvaluatedProvenance(report.Repository, policy, row, epochNum, unackedReviewIDs, ciFailed, allFindings)
-			continue
 		}
 
 		// Check if ALL current failing evidence is covered by the union of reserved/consumed attempts

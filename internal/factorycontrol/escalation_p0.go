@@ -245,7 +245,7 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 			continue
 		}
 
-		if hasDecision && isBlockingDecisionAction(row.RoutingAction) {
+		if hasDecision && isBlockingDecisionAction(row.RoutingAction) && (row.RoutingAction != EscalationActionHoldIncomplete || linkedPR != nil) {
 			code := row.ReasonCode
 			if strings.TrimSpace(code) == "" {
 				code = row.RoutingAction

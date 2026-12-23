@@ -156,6 +156,7 @@ func runEvaluateEscalation(
 		fmt.Fprintf(stderr, "factory-control: evaluate-escalation: %v\n", err)
 		return 2
 	}
+	report.DryRun = true
 
 	if issueNum > 0 {
 		filtered := make([]factorycontrol.EscalationIssueRow, 0, 1)
