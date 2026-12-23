@@ -52,6 +52,7 @@ type RecurringChargeCandidate struct {
 	LatestAmount         USD      `json:"latestAmount"`
 	AverageAmount        USD      `json:"averageAmount"`
 	PriceStatus          string   `json:"priceStatus"`
+	ActivityStatus       string   `json:"activityStatus"`
 	PriceDelta           USD      `json:"priceDelta"`
 	PriceDeltaBps        int      `json:"priceDeltaBps"`
 	EstimatedAnnualCost  USD      `json:"estimatedAnnualCost"`
@@ -123,27 +124,49 @@ func (h *Household) DetectRecurringCharges(ctx context.Context, q DetectRecurrin
 }
 
 type recurringCadenceSpec struct {
-	name         string
-	bandLo       int
-	bandHi       int
-	minOcc       int
-	minInterval  int
-	annualFactor int64
+	name               string
+	bandLo             int
+	bandHi             int
+	minOcc             int
+	minInterval        int
+	annualFactor       int64
+	staleThresholdDays int
 }
 
 func classifyRecurringCadence(median int) (recurringCadenceSpec, bool) {
 	switch {
 	case median >= 12 && median <= 16:
-		return recurringCadenceSpec{name: "biweekly", bandLo: 12, bandHi: 16, minOcc: 3, minInterval: 10, annualFactor: 26}, true
+		return recurringCadenceSpec{name: "biweekly", bandLo: 12, bandHi: 16, minOcc: 3, minInterval: 10, annualFactor: 26, staleThresholdDays: 35}, true
 	case median >= 26 && median <= 35:
-		return recurringCadenceSpec{name: "monthly", bandLo: 26, bandHi: 35, minOcc: 2, minInterval: 7, annualFactor: 12}, true
+		return recurringCadenceSpec{name: "monthly", bandLo: 26, bandHi: 35, minOcc: 2, minInterval: 7, annualFactor: 12, staleThresholdDays: 65}, true
 	case median >= 80 && median <= 102:
-		return recurringCadenceSpec{name: "quarterly", bandLo: 80, bandHi: 102, minOcc: 2, minInterval: 7, annualFactor: 4}, true
+		return recurringCadenceSpec{name: "quarterly", bandLo: 80, bandHi: 102, minOcc: 2, minInterval: 7, annualFactor: 4, staleThresholdDays: 130}, true
 	case median >= 350 && median <= 380:
-		return recurringCadenceSpec{name: "annual", bandLo: 350, bandHi: 380, minOcc: 2, minInterval: 7, annualFactor: 1}, true
+		return recurringCadenceSpec{name: "annual", bandLo: 350, bandHi: 380, minOcc: 2, minInterval: 7, annualFactor: 1, staleThresholdDays: 400}, true
 	default:
 		return recurringCadenceSpec{}, false
 	}
+}
+
+// normalizeRecurringMerchantKey collapses separator punctuation (*, #, -, /)
+// into spaces so statement variants such as "CLASSPASS* MONTHLY MISSOULA MT"
+// and "CLASSPASS MONTHLY MISSOULA MT" group into a single recurring stream.
+func normalizeRecurringMerchantKey(raw string) (key, display string) {
+	baseKey, display := normalizeBillMerchant(raw)
+	if baseKey == "" {
+		return "", ""
+	}
+	var b strings.Builder
+	b.Grow(len(baseKey))
+	for i := 0; i < len(baseKey); i++ {
+		c := baseKey[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " "), display
 }
 
 func nextExpectedRecurringDate(latest time.Time, cadence string) string {
@@ -458,7 +481,7 @@ func detectRecurringChargesWithPlan(
 			report.SuppressedScheduled++
 			continue
 		}
-		mKey, display := normalizeBillMerchant(ep.posting.Name)
+		mKey, display := normalizeRecurringMerchantKey(ep.posting.Name)
 		if mKey == "" {
 			continue
 		}
@@ -626,6 +649,13 @@ func detectRecurringChargesWithPlan(
 			}
 		}
 
+		activityStatus := "active"
+		// Defensive fallback: asOf and posting dates are validated YYYY-MM-DD earlier;
+		// if billDateDiffDays ever returns !ok, default to "active".
+		if ageDays, ok := billDateDiffDays(asOf, latest.posting.Date); ok && ageDays > spec.staleThresholdDays {
+			activityStatus = "stale_or_canceled"
+		}
+
 		return RecurringChargeCandidate{
 			Merchant:             merchant,
 			Destination:          destination,
@@ -638,6 +668,7 @@ func detectRecurringChargesWithPlan(
 			LatestAmount:         latestUSD,
 			AverageAmount:        avgUSD,
 			PriceStatus:          priceStatus,
+			ActivityStatus:       activityStatus,
 			PriceDelta:           priceDeltaUSD,
 			PriceDeltaBps:        priceDeltaBps,
 			EstimatedAnnualCost:  estAnnualUSD,
@@ -749,8 +780,10 @@ func detectRecurringChargesWithPlan(
 			return DetectRecurringChargesReport{}, err
 		}
 		if ok {
-			totalAnnualBig.Add(totalAnnualBig, estAnnualBig)
-			totalCreepBig.Add(totalCreepBig, annualCreepBig)
+			if cand.ActivityStatus == "active" {
+				totalAnnualBig.Add(totalAnnualBig, estAnnualBig)
+				totalCreepBig.Add(totalCreepBig, annualCreepBig)
+			}
 			report.Candidates = append(report.Candidates, cand)
 			continue
 		}
@@ -775,8 +808,10 @@ func detectRecurringChargesWithPlan(
 			if !subOK {
 				continue
 			}
-			totalAnnualBig.Add(totalAnnualBig, subAnnualBig)
-			totalCreepBig.Add(totalCreepBig, subCreepBig)
+			if subCand.ActivityStatus == "active" {
+				totalAnnualBig.Add(totalAnnualBig, subAnnualBig)
+				totalCreepBig.Add(totalCreepBig, subCreepBig)
+			}
 			report.Candidates = append(report.Candidates, subCand)
 		}
 	}
@@ -791,8 +826,14 @@ func detectRecurringChargesWithPlan(
 	}
 
 	// Deterministic candidate sort order:
-	// estimatedAnnualCost desc -> abs(annualizedPriceDelta) desc -> lower(merchant) asc -> destination asc -> firstDate asc -> first FITID asc.
+	// active before stale_or_canceled -> estimatedAnnualCost desc -> abs(annualizedPriceDelta) desc -> lower(merchant) asc -> destination asc -> firstDate asc -> first FITID asc.
 	slices.SortFunc(report.Candidates, func(a, b RecurringChargeCandidate) int {
+		if a.ActivityStatus != b.ActivityStatus {
+			if a.ActivityStatus == "active" {
+				return -1
+			}
+			return 1
+		}
 		if c := cmp.Compare(b.EstimatedAnnualCost.Cents(), a.EstimatedAnnualCost.Cents()); c != 0 {
 			return c
 		}

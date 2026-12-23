@@ -84,6 +84,7 @@ func detectRecurringChargesSchema(root schema, request bool) {
 	candFields["latestAmount"] = nonNegativeUSD()
 	candFields["averageAmount"] = nonNegativeUSD()
 	candFields["priceStatus"] = schema{"type": "string", "enum": []string{"unchanged", "increased", "decreased"}}
+	candFields["activityStatus"] = schema{"type": "string", "enum": []string{"active", "stale_or_canceled"}}
 	candFields["priceDelta"] = planwire.USDSchema()
 	candFields["priceDeltaBps"] = schema{"type": "integer"}
 	candFields["estimatedAnnualCost"] = nonNegativeUSD()

@@ -859,3 +859,45 @@ func TestDetectRecurringChargesMultiPolicySameDay(t *testing.T) {
 		}
 	})
 }
+
+func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	importRecurringCSV(t, h, "card-1005", "amex", "1005", "credit-card", strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		// Canceled monthly subscription: last charged 2026-02-28 (>65d before 2026-12-23) -> stale_or_canceled, excluded from totals.
+		"2026-01-29,GOOGLE YOUTUBE TV,yt-1,-89.00",
+		"2026-02-28,GOOGLE YOUTUBE TV,yt-2,-89.00",
+		// Active seasonal/monthly subscription: $70.35 x 12 = $844.20/yr.
+		"2026-10-05,GOOGLE YOUTUBETV SP,ytsp-1,-70.35",
+		"2026-11-05,GOOGLE YOUTUBETV SP,ytsp-2,-70.35",
+		"2026-12-05,GOOGLE YOUTUBETV SP,ytsp-3,-70.35",
+		// Punctuation variant merchant: "CLASSPASS MONTHLY" and "CLASSPASS* MONTHLY" MUST merge into 1 active candidate ($35.00 x 12 = $420.00/yr).
+		"2026-11-10,CLASSPASS MONTHLY MISSOULA MT,cp-1,-35.00",
+		"2026-12-10,CLASSPASS* MONTHLY MISSOULA MT,cp-2,-35.00",
+	}, "\n")+"\n", nil, nil)
+
+	report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+		AsOf: "2026-12-23",
+	})
+	if err != nil {
+		t.Fatalf("DetectRecurringCharges: %v", err)
+	}
+	if len(report.Candidates) != 3 {
+		t.Fatalf("expected 3 candidates (2 active + 1 stale_or_canceled), got %d: %+v", len(report.Candidates), report.Candidates)
+	}
+	// Active candidates sort before stale_or_canceled.
+	if report.Candidates[0].ActivityStatus != "active" || report.Candidates[1].ActivityStatus != "active" || report.Candidates[2].ActivityStatus != "stale_or_canceled" {
+		t.Fatalf("expected [active, active, stale_or_canceled] ordering, got: %+v", report.Candidates)
+	}
+	// TotalAnnualizedCost must include ONLY active charges: $844.20 + $420.00 = $1,264.20 (126420 cents).
+	// Canceled $89.00/mo ($1,068.00/yr) MUST NOT inflate TotalAnnualizedCost.
+	if report.TotalAnnualizedCost.Cents() != 126420 {
+		t.Fatalf("expected active-only TotalAnnualizedCost=$1264.20 (126420 cents), got %s", report.TotalAnnualizedCost.String())
+	}
+}
