@@ -245,7 +245,7 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 			continue
 		}
 
-		if hasDecision && isBlockingDecisionAction(row.RoutingAction) {
+		if hasDecision && isBlockingP0Decision(iss, row, len(childrenByParent[num]) > 0) {
 			code := row.ReasonCode
 			if strings.TrimSpace(code) == "" {
 				code = row.RoutingAction
@@ -495,6 +495,27 @@ func isBlockingDecisionAction(action string) bool {
 	default:
 		return false
 	}
+}
+
+// isBlockingP0Decision reports whether an issue's escalation row represents an
+// actionable blocker for the P0 queue. PR-less upstream completeness warnings
+// ("missing_or_indeterminate_evidence" with no linked PRs) reflect queue/PR
+// snapshot gaps already reported at the P0 gate level and must not shadow
+// parent capability child tracking, dependency_not_satisfied, or runnable checks.
+func isBlockingP0Decision(iss Issue, row EscalationIssueRow, hasOpenChildren bool) bool {
+	if !isBlockingDecisionAction(row.RoutingAction) {
+		return false
+	}
+	prLess := row.ActivePR == nil && len(row.LinkedPRs) == 0
+	if prLess && row.RoutingAction == EscalationActionHoldIncomplete {
+		if row.ReasonCode == "missing_or_indeterminate_evidence" {
+			return false
+		}
+		if IsCapabilityIssue(iss) && hasOpenChildren {
+			return false
+		}
+	}
+	return true
 }
 
 func operatorActionForDecision(issue int, row EscalationIssueRow) string {

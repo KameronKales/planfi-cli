@@ -27,7 +27,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit", "evaluate-escalation":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -43,8 +43,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxAttempts := fs.Int("max-attempts", 3, "Maximum autonomous attempts per ticket before escalating")
 	outputPath := fs.String("output", "", "Optional file path to write the rendered output")
 	failOnOpen := fs.Bool("fail-on-open", false, "Exit with status 2 when the circuit breaker is open")
-	issueNum := fs.Int("issue", 0, "Target issue number for brief or validation subcommands")
-	format := fs.String("format", "json", "Output format for brief: json or markdown")
+	issueNum := fs.Int("issue", 0, "Target issue number for brief, validation, or evaluate-escalation subcommands")
+	format := fs.String("format", "json", "Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown")
 	maxBytes := fs.Int("max-bytes", factorycontrol.DefaultMaxBriefBytes, "Maximum byte budget for failure-attempt brief")
 	enableCapabilities := fs.Bool("enable-capabilities", false, "Enable autonomous capability decomposition, dependency scheduling, and completeness verification")
 	maxVerificationAttempts := fs.Int("max-verification-attempts", 3, "Maximum capability completeness verification attempts before escalating")
@@ -64,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	adrDir := fs.String("adr-dir", "", "Explicit directory containing ADR Markdown files for validate-completeness (overrides <--root>/docs/adr)")
 	expectedADRDigest := fs.String("expected-adr-digest", "", "Optional expected canonical planfi-adr-digest/v1 SHA-256 for validate-completeness")
 	requireArchChecks := fs.Bool("require-arch-checks", false, "Require architectural verification checks even when zero ADRs are attached in validate-completeness")
-	policyPath := fs.String("policy", "", "Path to a JSON RolloutPolicy file for rollout-audit")
+	policyPath := fs.String("policy", "", "Path to a JSON policy file for rollout-audit or evaluate-escalation")
 	selfIssue := fs.Int("self-issue", 0, "Issue number excluded from rollout prerequisite checks (rollout-audit)")
 	phase0PrereqsCSV := fs.String("phase0-prereqs", "", "Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)")
 	phase2PrereqsCSV := fs.String("phase2-prereqs", "", "Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)")
@@ -72,6 +72,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	controllerFlagsDeployed := fs.Bool("controller-flags-deployed", false, "Attest that external controller rollout flags are deployed (rollout-audit)")
 	shadowSoakVerified := fs.Bool("shadow-soak-verified", false, "Attest that shadow-mode soak completed with zero false positives (rollout-audit)")
 	failOnConflicts := fs.Bool("fail-on-conflicts", false, "Exit with status 2 when blocking rollout conflicts exist (rollout-audit)")
+	epochsPath := fs.String("epochs", "", "Path to a JSON ControllerObservationExport file for evaluate-escalation")
+	includeP0 := fs.Bool("include-p0", false, "Include priority:p0 gate diagnostics in evaluate-escalation output")
+	failOnDeadlock := fs.Bool("fail-on-deadlock", false, "Exit with status 2 when evaluate-escalation confirms a priority:p0 deadlock")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -81,6 +84,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Visit(func(f *flag.Flag) {
 		visited[f.Name] = true
 	})
+
+	if subcmd == "evaluate-escalation" {
+		return runEvaluateEscalation(*fixturePath, *repo, *apiURL, *issueNum, *epochsPath, *policyPath, *includeP0, *format, *outputPath, *failOnDeadlock, stdout, stderr)
+	}
 
 	if subcmd == "repo-map" {
 		m, err := factorycontrol.BuildRepoMap(*rootDir, factorycontrol.RepoMapOptions{
@@ -617,7 +624,7 @@ func parseIssueCSV(raw string) ([]int, error) {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit|evaluate-escalation> [flags]
 
 Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
 Live scheduling, dispatch, concurrency, and pool management are owned by the external orchestrator.
@@ -634,6 +641,7 @@ Commands:
   migrate                 Run dry-run migration analysis for existing backlog issues
   repo-map                Generate a deterministic operation, handler, migration, and learnings map
   rollout-audit           Run a read-only, policy-driven architecture-gate rollout readiness and conflict audit
+  evaluate-escalation     Run a read-only, evidence-bound review/CI escalation and P0 deadlock evaluation
 
 Flags:
   --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
@@ -653,7 +661,7 @@ Flags:
   --adr-dir DIR                   Explicit ADR directory override for validate-completeness (overrides <--root>/docs/adr)
   --expected-adr-digest SHA256    Optional expected planfi-adr-digest/v1 SHA-256 for validate-completeness
   --require-arch-checks           Require architectural verification checks even when zero ADRs are attached
-  --policy FILE                   Path to a JSON RolloutPolicy file for rollout-audit
+  --policy FILE                   Path to a JSON policy file for rollout-audit or evaluate-escalation
   --self-issue N                  Issue number excluded from rollout prerequisite checks (rollout-audit)
   --phase0-prereqs CSV            Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)
   --phase2-prereqs CSV            Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)
@@ -661,13 +669,16 @@ Flags:
   --controller-flags-deployed     Attest that external controller rollout flags are deployed (rollout-audit)
   --shadow-soak-verified          Attest that shadow-mode soak completed with zero false positives (rollout-audit)
   --fail-on-conflicts             Exit 2 when blocking rollout conflicts exist (rollout-audit)
+  --epochs FILE                   Path to a JSON ControllerObservationExport file for evaluate-escalation
+  --include-p0                    Include priority:p0 gate diagnostics in evaluate-escalation output
+  --fail-on-deadlock              Exit 2 when evaluate-escalation confirms a priority:p0 deadlock
   --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
-  --issue N                       Target issue number for brief or validation subcommands
+  --issue N                       Target issue number for brief, validation, or evaluate-escalation subcommands
   --plan FILE                     Decomposition plan JSON file for validate-decomposition
   --report FILE                   Completeness report JSON file for validate-completeness
   --head-sha SHA                  Expected repository head commit SHA for validate-completeness
-  --format FMT                    Output format for brief/repo-map/rollout-audit: json or markdown (default json)
+  --format FMT                    Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown (default json)
   --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }
