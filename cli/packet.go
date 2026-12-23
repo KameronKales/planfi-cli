@@ -10,11 +10,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -120,6 +122,12 @@ func runPacket(ctx context.Context, o options, args []string, out io.Writer) err
 		return err
 	}
 
+	if parsed.outPath != "" {
+		if err := validatePacketOutputPath(parsed.dbPath, parsed.outPath); err != nil {
+			return err
+		}
+	}
+
 	h, err := planning.OpenReadOnly(ctx, parsed.dbPath)
 	if err != nil {
 		return err
@@ -142,7 +150,7 @@ func runPacket(ctx context.Context, o options, args []string, out io.Writer) err
 	}
 
 	if parsed.outPath != "" {
-		if err := writePacketFileAtomic(parsed.outPath, payload, parsed.force); err != nil {
+		if err := writePacketFileAtomic(parsed.dbPath, parsed.outPath, payload, parsed.force); err != nil {
 			return err
 		}
 		if o.mode == inputcli.JSON {
@@ -168,7 +176,7 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 	flags.SetOutput(io.Discard)
 	subDB := flags.String("db", "", "household SQLite file or store URL")
 	asOf := flags.String("as-of", "", "snapshot civil date YYYY-MM-DD")
-	taxYear := flags.Int("tax-year", 0, "tax year (cpa packet only)")
+	taxYearRaw := flags.String("tax-year", "", "tax year YYYY (cpa packet only)")
 	scope := flags.String("scope", "", "ViewScope override")
 	format := flags.String("format", "", "output format: html, json, or svg")
 	outPath := flags.String("out", "", "atomic output file path (0600)")
@@ -177,6 +185,7 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 	fromDate := flags.String("from-date", "", "net worth bridge start date (spouse packet only)")
 
 	seen := map[string]bool{}
+	sawEmptySubDB := false
 	var kindArg string
 	remaining := args
 	sawTerminator := false
@@ -206,6 +215,9 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 		}
 		flags.Visit(func(f *flag.Flag) {
 			seen[f.Name] = true
+			if f.Name == "db" && strings.TrimSpace(*subDB) == "" {
+				sawEmptySubDB = true
+			}
 		})
 		pos := flags.Args()
 		if len(pos) == 0 {
@@ -260,10 +272,11 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 		if kind != planning.PacketKindCPA {
 			return parsedPacketCLI{}, false, contractjson.At("taxYear", fmt.Errorf("taxYear is only supported for cpa packets, not %q", kind))
 		}
-		if *taxYear == 0 {
-			return parsedPacketCLI{}, false, contractjson.At("taxYear", errors.New("taxYear must be a four-digit year from 1900 through 2199"))
+		parsedYear, err := parseStrictDecimalTaxYear(*taxYearRaw)
+		if err != nil {
+			return parsedPacketCLI{}, false, contractjson.At("taxYear", err)
 		}
-		taxYearVal = *taxYear
+		taxYearVal = parsedYear
 	}
 
 	scenarioVal := ""
@@ -306,6 +319,9 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 		return parsedPacketCLI{}, false, err
 	}
 
+	if sawEmptySubDB || (seen["db"] && strings.TrimSpace(*subDB) == "") || (o.path != "" && strings.TrimSpace(o.path) == "") {
+		return parsedPacketCLI{}, false, contractjson.Invalid(errors.New("--db requires a household path or URL"))
+	}
 	dbPath := *subDB
 	if o.path != "" && dbPath != "" && o.path != dbPath {
 		return parsedPacketCLI{}, false, contractjson.Invalid(errors.New("conflicting --db values provided before and after packet"))
@@ -354,7 +370,115 @@ func encodePacketJSONResult(out io.Writer, res planning.ExportPacketResult) erro
 	return enc.Encode(res)
 }
 
-func writePacketFileAtomic(dest string, data []byte, force bool) error {
+func parseStrictDecimalTaxYear(raw string) (int, error) {
+	if len(raw) != 4 {
+		return 0, fmt.Errorf("taxYear must be a four-digit decimal year YYYY from 1900 through 2199; got %q", raw)
+	}
+	year := 0
+	for i := 0; i < 4; i++ {
+		ch := raw[i]
+		if ch < '0' || ch > '9' {
+			return 0, fmt.Errorf("taxYear must be a four-digit decimal year YYYY from 1900 through 2199; got %q", raw)
+		}
+		year = year*10 + int(ch-'0')
+	}
+	if year < 1900 || year > 2199 {
+		return 0, fmt.Errorf("taxYear must be a four-digit decimal year YYYY from 1900 through 2199; got %q", raw)
+	}
+	return year, nil
+}
+
+func validatePacketOutputPath(sourceDB, dest string) error {
+	if strings.TrimSpace(dest) == "" || storage.Scheme(sourceDB) != "" {
+		return nil
+	}
+	srcAbs, err := storage.Path(sourceDB)
+	if err != nil {
+		return err
+	}
+	destAbs, err := filepath.Abs(dest)
+	if err != nil {
+		return err
+	}
+
+	destCanon := canonicalizePacketPath(destAbs)
+	destDirCanon := filepath.Join(canonicalizePacketPath(filepath.Dir(destAbs)), filepath.Base(destAbs))
+	destCandidates := []string{filepath.Clean(destAbs), destDirCanon, destCanon}
+
+	destStat, destStatErr := os.Stat(destAbs)
+	destLstat, destLstatErr := os.Lstat(destAbs)
+
+	srcBases := []string{
+		filepath.Clean(srcAbs),
+		filepath.Join(canonicalizePacketPath(filepath.Dir(srcAbs)), filepath.Base(srcAbs)),
+		canonicalizePacketPath(srcAbs),
+	}
+	seenProtected := map[string]struct{}{}
+	sidecarSuffixes := []string{"", "-journal", "-wal", "-shm"}
+	for _, base := range srcBases {
+		for _, suffix := range sidecarSuffixes {
+			protected := filepath.Clean(base + suffix)
+			if _, ok := seenProtected[protected]; ok {
+				continue
+			}
+			seenProtected[protected] = struct{}{}
+			for _, candidate := range destCandidates {
+				if samePacketPath(candidate, protected) {
+					return contractjson.At("out", fmt.Errorf("output file %q cannot target the source SQLite household database or its journal/WAL/shared-memory files", dest))
+				}
+			}
+			if protStat, err := os.Stat(protected); err == nil {
+				if (destStatErr == nil && os.SameFile(protStat, destStat)) ||
+					(destLstatErr == nil && os.SameFile(protStat, destLstat)) {
+					return contractjson.At("out", fmt.Errorf("output file %q cannot target the source SQLite household database or its journal/WAL/shared-memory files", dest))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func canonicalizePacketPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved)
+	}
+	var suffix []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(abs)
+		}
+		suffix = append(suffix, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := make([]string, 0, len(suffix)+1)
+			parts = append(parts, resolved)
+			for i := len(suffix) - 1; i >= 0; i-- {
+				parts = append(parts, suffix[i])
+			}
+			return filepath.Clean(filepath.Join(parts...))
+		}
+	}
+}
+
+func samePacketPath(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func writePacketFileAtomic(sourceDB, dest string, data []byte, force bool) error {
+	if err := validatePacketOutputPath(sourceDB, dest); err != nil {
+		return err
+	}
 	info, err := os.Lstat(dest)
 	if err == nil {
 		if info.IsDir() {

@@ -211,6 +211,17 @@ func TestPacketCLIFlagAndContractValidation(t *testing.T) {
 		{name: "tax-year on ownership", args: []string{"--json", "--db", dbTarget, "packet", "ownership", "--as-of", "2026-06-15", "--tax-year", "2026"}, wantPtr: "/taxYear"},
 		{name: "tax-year on estate", args: []string{"--json", "--db", dbTarget, "packet", "estate", "--as-of", "2026-06-15", "--tax-year", "2026"}, wantPtr: "/taxYear"},
 		{name: "tax-year zero on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "0"}, wantPtr: "/taxYear"},
+		{name: "tax-year blank on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year="}, wantPtr: "/taxYear"},
+		{name: "tax-year octal 03751 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "03751"}, wantPtr: "/taxYear"},
+		{name: "tax-year octal 0o3751 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "0o3751"}, wantPtr: "/taxYear"},
+		{name: "tax-year hex 0x7e9 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "0x7e9"}, wantPtr: "/taxYear"},
+		{name: "tax-year 4-char hex 0x7e on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "0x7e"}, wantPtr: "/taxYear"},
+		{name: "tax-year underscore 2_025 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "2_025"}, wantPtr: "/taxYear"},
+		{name: "tax-year plus +2025 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "+2025"}, wantPtr: "/taxYear"},
+		{name: "tax-year 5-digit 02025 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "02025"}, wantPtr: "/taxYear"},
+		{name: "tax-year four zeros on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "0000"}, wantPtr: "/taxYear"},
+		{name: "tax-year below range 1899 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "1899"}, wantPtr: "/taxYear"},
+		{name: "tax-year above range 2200 on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "2200"}, wantPtr: "/taxYear"},
 		{name: "tax-year after as-of on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "2027"}, wantPtr: "/taxYear"},
 		{name: "scenario on cpa", args: []string{"--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--scenario", "default"}, wantPtr: "/scenario"},
 		{name: "from-date on estate", args: []string{"--json", "--db", dbTarget, "packet", "estate", "--as-of", "2026-06-15", "--from-date", "2026-01-01"}, wantPtr: "/fromDate"},
@@ -1166,4 +1177,270 @@ func TestPacketCLISQLiteReadOnlyNoMutationAndMissingDB(t *testing.T) {
 	if _, err := os.Stat(missingDB); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("planfi packet auto-created missing SQLite file %s", missingDB)
 	}
+}
+
+func TestPacketCLIStrictDecimalTaxYear(t *testing.T) {
+	_, dbTarget := newPacketTestHousehold(t)
+
+	// Valid 4-digit decimal tax year succeeds and preserves exact TaxYear.
+	envOut, err := runPacketArgs("--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", "2025")
+	if err != nil {
+		t.Fatalf("valid decimal --tax-year 2025 failed: %v", err)
+	}
+	var env packetJSONEnvelope
+	if err := json.Unmarshal([]byte(envOut), &env); err != nil {
+		t.Fatalf("decode valid tax-year envelope: %v", err)
+	}
+	if !env.OK || env.Result.CPA == nil || env.Result.CPA.TaxYear != 2025 {
+		t.Fatalf("unexpected CPA TaxYear: ok=%v cpa=%+v", env.OK, env.Result.CPA)
+	}
+
+	// Octal and hex encodings that numerically equal 2025 must fail closed at /taxYear.
+	for _, rawYear := range []string{"03751", "0o3751", "0x7e9", "0X7E9", "0b11111101001"} {
+		t.Run("reject_"+rawYear, func(t *testing.T) {
+			raw, err := runPacketArgs("--json", "--db", dbTarget, "packet", "cpa", "--as-of", "2026-06-15", "--tax-year", rawYear)
+			if err == nil {
+				t.Fatalf("expected nondecimal --tax-year %q to fail, got:\n%s", rawYear, raw)
+			}
+			var errEnv packetJSONEnvelope
+			if uerr := json.Unmarshal([]byte(raw), &errEnv); uerr != nil {
+				t.Fatalf("decode error envelope: %v\nraw=%s", uerr, raw)
+			}
+			if errEnv.OK || errEnv.Error == nil || errEnv.Error.Code != "invalid_input" || errEnv.Error.Pointer != "/taxYear" {
+				t.Fatalf("unexpected error envelope for %q: %+v", rawYear, errEnv)
+			}
+		})
+	}
+}
+
+func TestPacketCLIEmptyExplicitDBDoesNotFallbackToEnv(t *testing.T) {
+	h, envDBTarget := newPacketTestHousehold(t)
+	if _, err := h.SaveHouseholdEntity(context.Background(), planning.SaveHouseholdEntityRequest{
+		Payload:     planning.HouseholdEntity{ID: "env-canary", Kind: planning.HouseholdEntityPerson, DisplayName: "ENV_CANARY_PERSON"},
+		EffectiveAt: "2025-01-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	t.Setenv("PLANFI_DB", envDBTarget)
+
+	// Sanity check: omitting --db uses PLANFI_DB.
+	okOut, err := runPacketArgs("packet", "ownership", "--as-of", "2026-06-15")
+	if err != nil {
+		t.Fatalf("expected PLANFI_DB fallback when --db is omitted, got: %v", err)
+	}
+	if !strings.Contains(okOut, "ENV_CANARY_PERSON") {
+		t.Fatal("expected omitted --db run to read populated PLANFI_DB household")
+	}
+
+	outFile := filepath.Join(t.TempDir(), "should-not-exist.html")
+	emptyDBCases := []struct {
+		name string
+		args []string
+	}{
+		{name: "subcommand_equals_empty", args: []string{"packet", "ownership", "--as-of", "2026-06-15", "--db=", "--out", outFile}},
+		{name: "subcommand_space_empty", args: []string{"packet", "ownership", "--as-of", "2026-06-15", "--db", "", "--out", outFile}},
+		{name: "subcommand_before_kind_empty", args: []string{"packet", "--db=", "ownership", "--as-of", "2026-06-15", "--out", outFile}},
+		{name: "subcommand_whitespace", args: []string{"packet", "ownership", "--as-of", "2026-06-15", "--db=   ", "--out", outFile}},
+		{name: "top_level_equals_empty", args: []string{"--db=", "packet", "ownership", "--as-of", "2026-06-15", "--out", outFile}},
+		{name: "top_level_space_empty", args: []string{"--db", "", "packet", "ownership", "--as-of", "2026-06-15", "--out", outFile}},
+		{name: "top_level_valid_subcommand_empty", args: []string{"--db", envDBTarget, "packet", "ownership", "--as-of", "2026-06-15", "--db=", "--out", outFile}},
+	}
+
+	for _, tc := range emptyDBCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runPacketArgs(tc.args...)
+			if err == nil {
+				t.Fatalf("expected error for %v, got output:\n%s", tc.args, out)
+			}
+			if out != "" {
+				t.Fatalf("expected no packet output for %v, got:\n%s", tc.args, out)
+			}
+			if strings.Contains(out, "ENV_CANARY_PERSON") {
+				t.Fatalf("explicit empty --db leaked PLANFI_DB household")
+			}
+			if _, statErr := os.Stat(outFile); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("expected no --out file to be written on empty --db error, statErr=%v", statErr)
+			}
+		})
+	}
+
+	t.Run("json_mode_subcommand_empty", func(t *testing.T) {
+		raw, err := runPacketArgs("--json", "packet", "ownership", "--as-of", "2026-06-15", "--db=")
+		if err == nil {
+			t.Fatalf("expected error in --json mode for --db=, got:\n%s", raw)
+		}
+		if strings.Contains(raw, "ENV_CANARY_PERSON") {
+			t.Fatal("JSON error output leaked PLANFI_DB household")
+		}
+		var errEnv packetJSONEnvelope
+		if uerr := json.Unmarshal([]byte(raw), &errEnv); uerr != nil {
+			t.Fatalf("decode error envelope: %v\nraw=%s", uerr, raw)
+		}
+		if errEnv.OK || errEnv.Error == nil || errEnv.Error.Code != "invalid_input" {
+			t.Fatalf("unexpected error envelope: %+v", errEnv)
+		}
+	})
+}
+
+func TestPacketCLIRefusesOverwritingSourceSQLiteAndSidecars(t *testing.T) {
+	requireSQLite(t)
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "store")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	dbPath := filepath.Join(dir, "household.sqlite")
+	ctx := context.Background()
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("planning.Open: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", cliCPAUSD(t, "5432.10"), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		Payload:     planning.HouseholdEntity{ID: "alice", Kind: planning.HouseholdEntityPerson, DisplayName: "Alice Synthetic"},
+		EffectiveAt: "2025-01-01",
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("ReadFile before: %v", err)
+	}
+	if !bytes.HasPrefix(beforeBytes, []byte("SQLite format 3\x00")) {
+		t.Fatalf("expected SQLite header before test")
+	}
+
+	type collisionCase struct {
+		name   string
+		dbArg  string
+		out    string
+		force  bool
+		useEnv bool
+	}
+	cases := []collisionCase{
+		{name: "exact_db_with_force", dbArg: dbPath, out: dbPath, force: true},
+		{name: "uncleaned_equivalent_path_with_force", dbArg: dbPath, out: filepath.Join(dir, "nested", "..", "household.sqlite"), force: true},
+		{name: "env_db_with_force", out: dbPath, force: true, useEnv: true},
+		{name: "journal_without_force", dbArg: dbPath, out: dbPath + "-journal", force: false},
+		{name: "journal_with_force", dbArg: dbPath, out: dbPath + "-journal", force: true},
+		{name: "wal_without_force", dbArg: dbPath, out: dbPath + "-wal", force: false},
+		{name: "wal_with_force", dbArg: dbPath, out: dbPath + "-wal", force: true},
+		{name: "shm_without_force", dbArg: dbPath, out: dbPath + "-shm", force: false},
+		{name: "shm_with_force", dbArg: dbPath, out: dbPath + "-shm", force: true},
+	}
+
+	if runtime.GOOS != "windows" {
+		dbSymlink := filepath.Join(root, "db-link.sqlite")
+		if err := os.Symlink(dbPath, dbSymlink); err != nil {
+			t.Fatalf("Symlink db: %v", err)
+		}
+		dirSymlink := filepath.Join(root, "store-link")
+		if err := os.Symlink(dir, dirSymlink); err != nil {
+			t.Fatalf("Symlink dir: %v", err)
+		}
+		hardLink := filepath.Join(dir, "hardlink.sqlite")
+		if err := os.Link(dbPath, hardLink); err != nil {
+			t.Fatalf("Link hardlink: %v", err)
+		}
+		cases = append(cases,
+			collisionCase{name: "symlink_out_to_db_with_force", dbArg: dbPath, out: dbSymlink, force: true},
+			collisionCase{name: "symlink_db_to_real_out_with_force", dbArg: dbSymlink, out: dbPath, force: true},
+			collisionCase{name: "symlink_db_to_symlink_wal_with_force", dbArg: dbSymlink, out: dbSymlink + "-wal", force: true},
+			collisionCase{name: "symlink_dir_to_db_with_force", dbArg: dbPath, out: filepath.Join(dirSymlink, "household.sqlite"), force: true},
+			collisionCase{name: "symlink_dir_to_wal_without_force", dbArg: dbPath, out: filepath.Join(dirSymlink, "household.sqlite-wal"), force: false},
+			collisionCase{name: "symlink_dir_to_journal_with_force", dbArg: dbPath, out: filepath.Join(dirSymlink, "household.sqlite-journal"), force: true},
+			collisionCase{name: "hardlink_to_db_with_force", dbArg: dbPath, out: hardLink, force: true},
+		)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"--json"}
+			if tc.useEnv {
+				t.Setenv("PLANFI_DB", dbPath)
+			} else {
+				args = append(args, "--db", tc.dbArg)
+			}
+			args = append(args, "packet", "ownership", "--as-of", "2026-06-15", "--out", tc.out)
+			if tc.force {
+				args = append(args, "--force")
+			}
+			raw, err := runPacketArgs(args...)
+			if err == nil {
+				t.Fatalf("expected error targeting source SQLite/sidecar %q, got:\n%s", tc.out, raw)
+			}
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			var errEnv packetJSONEnvelope
+			if uerr := json.Unmarshal([]byte(raw), &errEnv); uerr != nil {
+				t.Fatalf("decode error envelope: %v\nraw=%s", uerr, raw)
+			}
+			if errEnv.OK || errEnv.Error == nil || errEnv.Error.Code != "invalid_input" || errEnv.Error.Pointer != "/out" {
+				t.Fatalf("unexpected error envelope: %+v", errEnv)
+			}
+		})
+	}
+
+	// Relative path equivalence from inside the database directory must also be rejected.
+	t.Run("relative_path_with_force", func(t *testing.T) {
+		t.Chdir(dir)
+		for _, relOut := range []string{"household.sqlite", "./household.sqlite", "./household.sqlite-wal", "household.sqlite-journal", "household.sqlite-shm"} {
+			if _, err := runPacketArgs("--db", dbPath, "packet", "ownership", "--as-of", "2026-06-15", "--out", relOut, "--force"); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for relative --out %q, got %v", relOut, err)
+			}
+		}
+	})
+
+	// Verify DB bytes remain unchanged, no sidecars were created, and original synthetic records still open cleanly.
+	afterBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("ReadFile after: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterBytes) {
+		t.Fatal("source SQLite household bytes were modified after rejected --out attempts")
+	}
+	for _, sidecar := range []string{dbPath + "-journal", dbPath + "-wal", dbPath + "-shm"} {
+		if _, err := os.Stat(sidecar); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected sidecar file created at %s", sidecar)
+		}
+	}
+	reopened, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("re-open synthetic household after rejected writes: %v", err)
+	}
+	defer reopened.Close()
+	entity, err := reopened.GetHouseholdEntity(ctx, "alice")
+	if err != nil {
+		t.Fatalf("GetHouseholdEntity(alice): %v", err)
+	}
+	if entity.Payload.DisplayName != "Alice Synthetic" {
+		t.Fatalf("entity DisplayName = %q, want Alice Synthetic", entity.Payload.DisplayName)
+	}
+	month, err := reopened.MonthlyBudget(ctx, "2026-06")
+	if err != nil {
+		t.Fatalf("MonthlyBudget(2026-06): %v", err)
+	}
+	if opening, known := month.Opening.Value(); !known || opening.String() != "5432.10" {
+		t.Fatalf("Opening = (%s, known=%v), want known 5432.10", opening.String(), known)
+	}
+
+	// Exporting to a genuinely distinct sibling file still succeeds cleanly.
+	safeOut := dbPath + ".html"
+	if _, err := runPacketArgs("--db", dbPath, "packet", "ownership", "--as-of", "2026-06-15", "--out", safeOut, "--force"); err != nil {
+		t.Fatalf("expected distinct sibling output %s to succeed, got: %v", safeOut, err)
+	}
+	safeBytes, err := os.ReadFile(safeOut)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", safeOut, err)
+	}
+	assertStrictPacketHTML(t, "safe-sibling-out", string(safeBytes))
 }
