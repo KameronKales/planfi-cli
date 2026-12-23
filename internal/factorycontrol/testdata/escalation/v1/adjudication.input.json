@@ -1,0 +1,571 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "adjudication",
+  "contract_versions": {
+    "factory-adjudication/v1": "1.0",
+    "controller-observation-export/v1": "1.0"
+  },
+  "cases": [
+    {
+      "name": "valid_remediate_shared_github_login_distinct_registry_principal",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-001",
+          "submitted_at": "2026-12-23T11:00:00Z",
+          "raw_comment": "<!-- planfi-adjudication: {\"schema\":\"factory-adjudication/v1\",\"repository\":\"sample/factory\",\"issue\":1040,\"pr\":1050,\"head_sha\":\"c96390745e24f6b73017496007855cdfa0f287b2\",\"epoch\":1,\"policy_version\":\"adaptive-v3\",\"assignment_id\":\"adj-1040-1050-e1\",\"evidence_digest\":\"dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040\",\"verdict\":\"REMEDIATE\",\"rationale\":\"Scope fix to token delta checksum ordering and rerun unit tests\"} -->",
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic/claude-opus-4",
+          "authenticated_sender_github_login": "factory-shared-bot",
+          "builder_github_login": "factory-shared-bot"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "observed_at": "2026-12-23T11:00:05Z",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open",
+              "created_at": "2026-12-23T10:55:00Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "valid_replan_spec_accepted",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-002",
+          "submitted_at": "2026-12-23T11:01:00Z",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-replan",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REPLAN_SPEC",
+            "rationale": "Spec contract omits error semantics for partial batch inputs"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:gemini-adjudicator-2",
+          "authenticated_sender_model_family": "google/gemini-pro"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-replan",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:gemini-adjudicator-2",
+              "assigned_model_family": "google-gemini",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "valid_needs_human_accepted",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-003",
+          "submitted_at": "2026-12-23T11:02:00Z",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-human",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "NEEDS_HUMAN",
+            "rationale": "Requires maintainer decision on compatibility trade-off"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-human",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_self_reported_identity_without_controller_attestation",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-self",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-e1",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Claiming independence via self-reported identity"
+          },
+          "self_reported_identity": "anthropic/claude-opus-4",
+          "authenticated_by_controller": false
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_same_model_family_reviewer",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-samefam",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-same-family",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Same model family attempting adjudication"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:codex-reviewer-9",
+          "authenticated_sender_model_family": "openai/gpt-5.2-codex"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-same-family",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:codex-reviewer-9",
+              "assigned_model_family": "openai-codex",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_mismatched_evidence_digest",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-digest",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-e1",
+            "evidence_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "verdict": "REMEDIATE",
+            "rationale": "Wrong evidence digest"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_duplicate_delivery_consumed_assignment",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-001-dup",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-e1",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Duplicate delivery"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "consumed",
+              "consumed_by_submission_id": "sub-adj-001"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_late_response_after_new_head",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "d111111111111111111111111111111111111111",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-late",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-e1",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Arrived after a newer commit was pushed"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "reject_missing_assignment",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+        },
+        "submission": {
+          "submission_id": "sub-adj-missing",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-unknown-999",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Unknown assignment"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": []
+        }
+      }
+    },
+    {
+      "name": "preserve_persistent_financial_human_hold",
+      "input": {
+        "target": {
+          "repository": "sample/factory",
+          "issue": 1040,
+          "pr": 1050,
+          "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+          "current_epoch": 1,
+          "current_policy_version": "adaptive-v3",
+          "current_evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+          "persistent_hold_kind": "product_or_financial_ambiguity",
+          "persistent_hold_reason": "Missing household election for spendable asset priority"
+        },
+        "submission": {
+          "submission_id": "sub-adj-finhold",
+          "envelope": {
+            "schema": "factory-adjudication/v1",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "assignment_id": "adj-1040-1050-e1",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "verdict": "REMEDIATE",
+            "rationale": "Attempted remediation while financial hold is active"
+          },
+          "authenticated_by_controller": true,
+          "authenticated_sender_principal": "worker:claude-adjudicator-7",
+          "authenticated_sender_model_family": "anthropic-claude"
+        },
+        "export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "sample/factory",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "assignments_complete": true,
+          "adjudication_assignments": [
+            {
+              "assignment_id": "adj-1040-1050-e1",
+              "repository": "sample/factory",
+              "issue": 1040,
+              "pr": 1050,
+              "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+              "epoch": 1,
+              "policy_version": "adaptive-v3",
+              "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+              "assigned_principal": "worker:claude-adjudicator-7",
+              "assigned_model_family": "anthropic-claude",
+              "builder_principal": "worker:codex-builder-3",
+              "builder_model_family": "openai-codex",
+              "status": "open"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

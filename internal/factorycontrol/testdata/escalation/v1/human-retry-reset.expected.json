@@ -1,0 +1,421 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "human-retry-reset",
+  "cases": [
+    {
+      "name": "authorized_resume_and_unlabel_comment_first",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "epoch_reset_applied",
+        "reset_count": 1,
+        "applied_resets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "from_epoch": 0,
+            "to_epoch": 1,
+            "comment_id": 800001,
+            "actor_id": "actor:owner-alice",
+            "author": "maintainer-alice",
+            "author_association": "OWNER",
+            "source_time": "2026-12-23T10:10:21Z",
+            "expected_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [6474359845],
+            "acknowledged_ci_attempts": [
+              { "workflow_run_id": 900101, "run_attempt": 1 }
+            ]
+          }
+        ],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 1,
+            "epoch_started_at": "2026-12-23T10:10:21Z",
+            "active_hold": false,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [6474359845],
+            "acknowledged_ci_attempts": [
+              { "workflow_run_id": 900101, "run_attempt": 1 }
+            ],
+            "applied_comment_ids": [800001],
+            "history": [
+              {
+                "from_epoch": 0,
+                "to_epoch": 1,
+                "comment_id": 800001,
+                "actor_id": "actor:owner-alice",
+                "author": "maintainer-alice",
+                "author_association": "OWNER",
+                "source_time": "2026-12-23T10:10:21Z",
+                "expected_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+                "hold_kind_resolved": "review_bounce",
+                "acknowledged_review_ids": [6474359845],
+                "acknowledged_ci_attempts": [
+                  { "workflow_run_id": 900101, "run_attempt": 1 }
+                ]
+              }
+            ]
+          },
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1051,
+            "epoch_known": true,
+            "epoch": 0,
+            "active_hold": true,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "e4966d9d8a4194585379dde1da73e98f26d87bd5",
+            "pending_review_ids": [6474409496],
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [],
+            "history": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "authorized_resume_and_unlabel_unlabel_first_identical",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "epoch_reset_applied",
+        "reset_count": 1,
+        "applied_resets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "from_epoch": 0,
+            "to_epoch": 1,
+            "comment_id": 800001,
+            "actor_id": "actor:owner-alice",
+            "author": "maintainer-alice",
+            "author_association": "OWNER",
+            "source_time": "2026-12-23T10:10:21Z",
+            "expected_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [6474359845],
+            "acknowledged_ci_attempts": [
+              { "workflow_run_id": 900101, "run_attempt": 1 }
+            ]
+          }
+        ],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 1,
+            "epoch_started_at": "2026-12-23T10:10:21Z",
+            "active_hold": false,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [6474359845],
+            "acknowledged_ci_attempts": [
+              { "workflow_run_id": 900101, "run_attempt": 1 }
+            ],
+            "applied_comment_ids": [800001],
+            "history": [
+              {
+                "from_epoch": 0,
+                "to_epoch": 1,
+                "comment_id": 800001,
+                "actor_id": "actor:owner-alice",
+                "author": "maintainer-alice",
+                "author_association": "OWNER",
+                "source_time": "2026-12-23T10:10:21Z",
+                "expected_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+                "hold_kind_resolved": "review_bounce",
+                "acknowledged_review_ids": [6474359845],
+                "acknowledged_ci_attempts": [
+                  { "workflow_run_id": 900101, "run_attempt": 1 }
+                ]
+              }
+            ]
+          },
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1051,
+            "epoch_known": true,
+            "epoch": 0,
+            "active_hold": true,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "e4966d9d8a4194585379dde1da73e98f26d87bd5",
+            "pending_review_ids": [6474409496],
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [],
+            "history": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate_replayed_comment_after_restart_zero_reset",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "duplicate_comment_id_replayed",
+        "reset_count": 0,
+        "applied_resets": [],
+        "rejected_commands": [
+          {
+            "comment_id": 800001,
+            "author": "maintainer-alice",
+            "reason_code": "duplicate_comment_id_replayed",
+            "detail": "comment 800001 was already applied; replay produces zero additional reset"
+          }
+        ],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 1,
+            "epoch_started_at": "2026-12-23T10:10:21Z",
+            "active_hold": false,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [6474359845],
+            "acknowledged_ci_attempts": [
+              { "workflow_run_id": 900101, "run_attempt": 1 }
+            ],
+            "applied_comment_ids": [800001],
+            "history": [
+              {
+                "from_epoch": 0,
+                "to_epoch": 1,
+                "comment_id": 800001,
+                "actor_id": "actor:owner-alice",
+                "author": "maintainer-alice",
+                "author_association": "OWNER",
+                "source_time": "2026-12-23T10:10:21Z",
+                "expected_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+                "hold_kind_resolved": "review_bounce",
+                "acknowledged_review_ids": [6474359845],
+                "acknowledged_ci_attempts": [
+                  { "workflow_run_id": 900101, "run_attempt": 1 }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "unlabel_alone_produces_zero_reset",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "unlabel_alone_no_reset",
+        "reset_count": 0,
+        "applied_resets": [],
+        "unlabel_only_ignored": true,
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 0,
+            "active_hold": true,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "pending_review_ids": [6474359845],
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [],
+            "history": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_hold_freeform_edited_untrusted_wrong_head_and_epoch",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "cas_epoch_mismatch",
+        "reset_count": 0,
+        "applied_resets": [],
+        "rejected_commands": [
+          {
+            "comment_id": 800010,
+            "author": "maintainer-alice",
+            "reason_code": "hold_text_rejected",
+            "detail": "hold_text_rejected: hold instructions cannot reset an escalation epoch"
+          },
+          {
+            "comment_id": 800011,
+            "author": "maintainer-alice",
+            "reason_code": "free_form_human_decision_rejected",
+            "detail": "free_form_human_decision_rejected: free-form Human decision headings cannot reset an escalation epoch; use a standalone /resume command"
+          },
+          {
+            "comment_id": 800012,
+            "author": "maintainer-alice",
+            "reason_code": "edited_command_rejected",
+            "detail": "comment 800012 was edited after creation and cannot authorize an epoch reset"
+          },
+          {
+            "comment_id": 800013,
+            "author": "external-bob",
+            "reason_code": "untrusted_or_unauthorized_actor",
+            "detail": "actor \"actor:external-bob\" is not authorized to reset escalation epochs"
+          },
+          {
+            "comment_id": 800014,
+            "author": "maintainer-alice",
+            "reason_code": "head_sha_mismatch",
+            "detail": "command head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa does not match active target head c96390745e24f6b73017496007855cdfa0f287b2"
+          },
+          {
+            "comment_id": 800015,
+            "author": "maintainer-alice",
+            "reason_code": "cas_epoch_mismatch",
+            "detail": "compare-and-set failed: expected epoch 1, current epoch is 2"
+          }
+        ],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 2,
+            "active_hold": true,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "pending_review_ids": [6474359845],
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [],
+            "history": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "pr_less_implementation_hold_resume",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1043,
+        "evidence_status": "complete",
+        "routing_action": "none",
+        "reason_code": "epoch_reset_applied",
+        "reset_count": 1,
+        "applied_resets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1043,
+            "pr": null,
+            "pr_less": true,
+            "from_epoch": 0,
+            "to_epoch": 1,
+            "comment_id": 800020,
+            "actor_id": "actor:owner-alice",
+            "author": "maintainer-alice",
+            "author_association": "OWNER",
+            "source_time": "2026-12-23T10:12:00Z",
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": []
+          }
+        ],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1043,
+            "pr": null,
+            "pr_less": true,
+            "provably_pr_less": true,
+            "epoch_known": true,
+            "epoch": 1,
+            "epoch_started_at": "2026-12-23T10:12:00Z",
+            "active_hold": false,
+            "hold_kind": "pr_less_implementation",
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [800020],
+            "history": [
+              {
+                "from_epoch": 0,
+                "to_epoch": 1,
+                "comment_id": 800020,
+                "actor_id": "actor:owner-alice",
+                "author": "maintainer-alice",
+                "author_association": "OWNER",
+                "source_time": "2026-12-23T10:12:00Z",
+                "pr_less": true,
+                "hold_kind_resolved": "pr_less_implementation",
+                "acknowledged_review_ids": [],
+                "acknowledged_ci_attempts": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "incomplete_receipt_history_returns_hold_incomplete",
+      "expected": {
+        "schema": "factory-escalation-authority-reset/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "evidence_status": "indeterminate",
+        "routing_action": "hold_incomplete",
+        "reason_code": "incomplete_reset_evidence",
+        "missing_evidence": ["receipt_history"],
+        "reset_count": 0,
+        "applied_resets": [],
+        "review_waived": false,
+        "targets": [
+          {
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "epoch_known": true,
+            "epoch": 0,
+            "active_hold": true,
+            "hold_kind": "review_bounce",
+            "current_head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "acknowledged_review_ids": [],
+            "acknowledged_ci_attempts": [],
+            "applied_comment_ids": [],
+            "history": []
+          }
+        ]
+      }
+    }
+  ]
+}
