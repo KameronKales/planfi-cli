@@ -9,6 +9,47 @@ import (
 // EscalationReport is an alias for the canonical EscalationEvaluationReport.
 type EscalationReport = EscalationEvaluationReport
 
+// EscalationEvaluationOptions configures EvaluateEscalation.
+type EscalationEvaluationOptions struct {
+	Policy       EscalationPolicy
+	Export       *ControllerObservationExport
+	TargetIssues []int
+	IncludeP0    bool
+}
+
+// EvaluateEscalation runs the canonical read-only escalation pipeline shared by
+// the factory-control CLI and cross-repo contract harness:
+// EvaluateReviewEscalation -> optional target issue filtering -> optional
+// EvaluatePriorityP0Gate. DryRun is always true and ReviewWaived is always false.
+func EvaluateEscalation(snap Snapshot, opts EscalationEvaluationOptions) (EscalationReport, error) {
+	report, err := EvaluateReviewEscalation(snap, opts.Export, opts.Policy)
+	if err != nil {
+		return EscalationReport{}, err
+	}
+	report.DryRun = true
+
+	allRows := report.Issues
+	if len(opts.TargetIssues) > 0 {
+		want := make(map[int]bool, len(opts.TargetIssues))
+		for _, n := range opts.TargetIssues {
+			want[n] = true
+		}
+		filtered := make([]EscalationIssueRow, 0, len(opts.TargetIssues))
+		for _, row := range allRows {
+			if want[row.Issue] {
+				filtered = append(filtered, row)
+			}
+		}
+		report.Issues = filtered
+	}
+
+	if opts.IncludeP0 {
+		p0 := EvaluatePriorityP0Gate(snap, opts.Export, allRows)
+		report.PriorityP0 = &p0
+	}
+	return report, nil
+}
+
 // EvaluateReviewEscalation combines canonical PR/review/CI evidence attribution
 // with controller epoch state, coalesced attempt accounting, action-key
 // reservation, validated retry/adjudication/PR-lifecycle budgets, and immediate
@@ -24,7 +65,9 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 		export = snap.ControllerExport
 	}
 
-	report, err := EvaluateEscalationEvidence(snap, policy, nil)
+	snapForEvidence := snap
+	snapForEvidence.ControllerExport = export
+	report, err := EvaluateEscalationEvidence(snapForEvidence, policy, nil)
 	if err != nil {
 		return EscalationReport{}, err
 	}
@@ -43,8 +86,10 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 		row := &report.Issues[i]
 		row.ReviewWaived = false
 
-		// Resolve active epoch for this issue/PR target.
+		// Resolve active epoch for this issue/PR target without fabricating
+		// zeros when upstream evidence is indeterminate with an unknown epoch.
 		ep, hasEpoch := lookupControllerEpoch(epochByTarget, row.Issue, row.ActivePR)
+		upstreamIndeterminate := row.EvidenceStatus == EvidenceStatusIndeterminate && row.RoutingAction == EscalationActionHoldIncomplete
 		epochNum := 0
 		if row.Epoch != nil {
 			epochNum = *row.Epoch
@@ -52,7 +97,7 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 		if hasEpoch {
 			epochNum = ep.Epoch
 			row.Epoch = intPtr(epochNum)
-		} else if row.Epoch == nil {
+		} else if row.Epoch == nil && !upstreamIndeterminate {
 			row.Epoch = intPtr(0)
 		}
 
@@ -74,19 +119,16 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 			row.MissingEvidence = dedupeSortStrings(append(row.MissingEvidence, conflictReason))
 			row.RoutingAction = EscalationActionHoldIncomplete
 			row.ReasonCode = "contradictory_attempt_correlation"
-			row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, 1, row.HeadSHA, row.RoutingAction)
-			row.Provenance = buildEvaluatedProvenance(report.Repository, policy, row, epochNum, nil, nil, nil)
+			if row.Epoch != nil {
+				row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, 1, row.HeadSHA, row.RoutingAction)
+				row.Provenance = buildEvaluatedProvenance(report.Repository, policy, row, epochNum, nil, nil, nil)
+			}
 			continue
 		}
 
-		// Preserve incomplete evidence holds from upstream attribution (do not fabricate 0 retries when indeterminate).
-		if row.EvidenceStatus == EvidenceStatusIndeterminate && row.RoutingAction == EscalationActionHoldIncomplete {
-			retriesForKey := maxInt(countConsumedRetries(attempts), 1)
-			row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, retriesForKey, row.HeadSHA, row.RoutingAction)
-			ciFailed, _, ciFindings := extractPRCheckRunEvidence(activePR, ep)
-			unackedReviewIDs, reviewFindings := extractUnackedReviewEvidence(row, ep)
-			allFindings := SanitizeActionableFindings(append(append([]string(nil), reviewFindings...), ciFindings...), DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes)
-			row.Provenance = buildEvaluatedProvenance(report.Repository, policy, row, epochNum, unackedReviewIDs, ciFailed, allFindings)
+		// Preserve incomplete evidence holds from upstream attribution without
+		// fabricating unknown epoch/retry counts or synthetic provenance.
+		if upstreamIndeterminate {
 			continue
 		}
 

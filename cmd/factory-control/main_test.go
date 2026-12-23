@@ -912,8 +912,9 @@ func TestCLIRolloutAuditLiveModeCommentsAndOlderPrereqs(t *testing.T) {
 func TestCLIEvaluateEscalation(t *testing.T) {
 	incidentFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "escalation", "v1", "incident.input.json")
 	indeterminateP0Fixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "escalation", "v1", "p0-github-only-indeterminate.input.json")
+	ciOnlyFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "escalation", "v1", "custom-ci-only-budget.input.json")
 
-	// 1. Repeated offline JSON invocations are byte-identical.
+	// 1. Repeated offline JSON invocations are byte-identical + --issue single-issue filter.
 	var out1, err1, out2, err2 bytes.Buffer
 	code1 := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "json"}, &out1, &err1)
 	code2 := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "json"}, &out2, &err2)
@@ -931,45 +932,259 @@ func TestCLIEvaluateEscalation(t *testing.T) {
 		t.Fatalf("unexpected report header/issues: dry_run=%t schema=%q issues=%d", rep.DryRun, rep.Schema, len(rep.Issues))
 	}
 
-	// 2. Markdown rendering + --output file write.
-	mdOutFile := filepath.Join(t.TempDir(), "escalation.md")
-	var mdOut, mdErr bytes.Buffer
-	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "markdown", "--output", mdOutFile}, &mdOut, &mdErr); code != 0 {
-		t.Fatalf("markdown mode exited %d: %s", code, mdErr.String())
+	var singleOut, singleErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "1040", "--format", "json"}, &singleOut, &singleErr); code != 0 {
+		t.Fatalf("--issue 1040 exited %d: %s", code, singleErr.String())
 	}
-	if !strings.Contains(mdOut.String(), "# Factory Escalation Evaluation") {
-		t.Fatalf("missing Markdown heading: %s", mdOut.String())
+	var singleRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(singleOut.Bytes(), &singleRep); err != nil {
+		t.Fatalf("invalid single-issue JSON: %v", err)
+	}
+	if len(singleRep.Issues) != 1 || singleRep.Issues[0].Issue != 1040 {
+		t.Fatalf("expected only issue #1040, got %+v", singleRep.Issues)
+	}
+
+	// 2. Escaped & secret-redacted Markdown rendering + --output file write + repeatability.
+	dir := t.TempDir()
+	injectFixture := filepath.Join(dir, "inject-markdown.json")
+	headSHA := "1111111111111111111111111111111111111111"
+	if err := os.WriteFile(injectFixture, []byte(`{
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-23T12:00:00Z",
+		"observation_completeness": {
+			"issues": {"complete": true, "truncated": false, "page_count": 1},
+			"pull_requests": {"complete": true, "truncated": false, "page_count": 1},
+			"open_pull_requests": {"complete": true, "truncated": false, "page_count": 1},
+			"closed_pull_requests": {"complete": true, "truncated": false, "page_count": 1}
+		},
+		"controller_export": {
+			"schema": "controller-observation-export/v1",
+			"repository": "synthetic/planfi-cli",
+			"observed_at": "2026-12-23T12:00:00Z",
+			"complete": true,
+			"receipt_history_complete": true,
+			"timeline_complete": true,
+			"queue_coverage_complete": true
+		},
+		"issues": [
+			{"number": 701, "title": "Escaping check", "state": "open", "labels": ["stage:review", "priority:p0", "needs-human"]}
+		],
+		"pull_requests": [
+			{
+				"number": 801,
+				"repository": "synthetic/planfi-cli",
+				"title": "PR with injection findings",
+				"body": "Closes #701",
+				"state": "open",
+				"draft": false,
+				"author": "builder-bot",
+				"author_association": "COLLABORATOR",
+				"head_ref": "feat/issue-701",
+				"head_sha": "`+headSHA+`",
+				"head_repo_full_name": "synthetic/planfi-cli",
+				"base_repo_full_name": "synthetic/planfi-cli",
+				"closing_refs": [{"repository": "synthetic/planfi-cli", "issue": 701}],
+				"observation": {
+					"complete": true,
+					"reviews": {"complete": true, "truncated": false, "page_count": 1},
+					"closing_refs": {"complete": true, "truncated": false, "page_count": 1},
+					"check_runs": {"complete": true, "truncated": false, "page_count": 1}
+				},
+				"reviews": [
+					{
+						"id": 9901,
+						"author": "reviewer",
+						"author_association": "OWNER",
+						"state": "CHANGES_REQUESTED",
+						"commit_id": "`+headSHA+`",
+						"body": "Independent-Reviewer: codex/gpt-5\nVerdict: REQUEST_CHANGES\n- Pipe | and <script>alert(1)</script> with ghp_secretToken1234567890abcdef\n- Authorization: Bearer superSecretBearerToken999999\n- finding-3\n- finding-4\n- finding-5\n- finding-6-overflow"
+					}
+				]
+			}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mdOutFile := filepath.Join(dir, "escalation.md")
+	var mdOut1, mdErr1, mdOut2, mdErr2 bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", injectFixture, "--include-p0", "--format", "markdown", "--output", mdOutFile}, &mdOut1, &mdErr1); code != 0 {
+		t.Fatalf("markdown mode exited %d: %s", code, mdErr1.String())
+	}
+	if code := run([]string{"evaluate-escalation", "--fixture", injectFixture, "--include-p0", "--format", "markdown"}, &mdOut2, &mdErr2); code != 0 {
+		t.Fatalf("markdown repeat exited %d: %s", code, mdErr2.String())
+	}
+	md := mdOut1.String()
+	if md != mdOut2.String() {
+		t.Fatalf("repeated Markdown CLI invocations are not byte-identical")
+	}
+	if !strings.Contains(md, "# Factory Escalation Evaluation") {
+		t.Fatalf("missing Markdown heading: %s", md)
+	}
+	if strings.Contains(md, "ghp_secretToken1234567890abcdef") || strings.Contains(md, "superSecretBearerToken999999") {
+		t.Fatalf("Markdown output leaked secret token:\n%s", md)
+	}
+	if !strings.Contains(md, `\[REDACTED\]`) {
+		t.Fatalf("expected escaped \\[REDACTED\\] in Markdown output:\n%s", md)
+	}
+	if strings.Contains(md, "<script>") || !strings.Contains(md, "&lt;script&gt;") || !strings.Contains(md, `\|`) {
+		t.Fatalf("Markdown output failed to escape <script> or pipe:\n%s", md)
+	}
+	if strings.Contains(md, "finding-6-overflow") {
+		t.Fatalf("Markdown output failed to bound findings to %d:\n%s", factorycontrol.DefaultMaxProvenanceFindings, md)
 	}
 	written, err := os.ReadFile(mdOutFile)
-	if err != nil || string(written) != mdOut.String() {
+	if err != nil || string(written) != md {
 		t.Fatalf("--output file mismatch: err=%v", err)
 	}
 
-	// 3. Unknown --issue exits 2; missing --fixture exits 1; invalid --policy exits 2.
-	var tmpOut, tmpErr bytes.Buffer
-	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "999999"}, &tmpOut, &tmpErr); code != 2 {
-		t.Fatalf("unknown --issue exited %d, want 2", code)
+	// 3. Valid custom --policy and valid --epochs overrides.
+	customPolicyFile := filepath.Join(dir, "custom-policy.json")
+	if err := os.WriteFile(customPolicyFile, []byte(`{
+		"policy_version": "operator-custom-v9",
+		"max_corrective_retries": 4,
+		"max_adjudication_cycles": 2,
+		"max_pr_lifecycles_per_epoch": 5
+	}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	tmpOut.Reset()
-	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", filepath.Join(t.TempDir(), "missing.json")}, &tmpOut, &tmpErr); code != 1 {
-		t.Fatalf("missing --fixture exited %d, want 1", code)
+	var polOut, polErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", ciOnlyFixture, "--policy", customPolicyFile, "--format", "json"}, &polOut, &polErr); code != 0 {
+		t.Fatalf("custom --policy exited %d: %s", code, polErr.String())
 	}
-	badPolicyFile := filepath.Join(t.TempDir(), "bad-policy.json")
-	_ = os.WriteFile(badPolicyFile, []byte(`{"policy_version":"","max_corrective_retries":0}`), 0o600)
-	tmpOut.Reset()
-	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", badPolicyFile}, &tmpOut, &tmpErr); code != 2 {
-		t.Fatalf("invalid --policy exited %d, want 2", code)
+	var polRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(polOut.Bytes(), &polRep); err != nil {
+		t.Fatalf("parse custom --policy output: %v", err)
+	}
+	if polRep.PolicyVersion != "operator-custom-v9" || polRep.Policy.MaxCorrectiveRetries != 4 || polRep.Policy.MaxAdjudicationCycles != 2 || polRep.Policy.MaxPRLifecyclesPerEpoch != 5 {
+		t.Fatalf("custom --policy not applied: %+v", polRep.Policy)
 	}
 
-	// 4. --fail-on-deadlock: indeterminate P0 exits 0; confirmed deadlocked P0 exits 2.
+	// Valid --epochs turns GitHub-only indeterminate P0 snapshot into complete active_runnable
+	// and also overrides epoch/consumed_attempts on a snapshot via EvaluateReviewEscalation.
+	epochsP0File := filepath.Join(dir, "epochs-p0.json")
+	if err := os.WriteFile(epochsP0File, []byte(`{
+		"schema": "controller-observation-export/v1",
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-23T12:00:00Z",
+		"policy_version": "adaptive-v3",
+		"complete": true,
+		"queue_coverage_complete": true,
+		"pending_jobs": [
+			{"job_id": "pf-1058", "repository": "synthetic/planfi-cli", "issue": 1058, "stage": "ready", "status": "running"}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var epOut, epErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", indeterminateP0Fixture, "--epochs", epochsP0File, "--include-p0", "--format", "json"}, &epOut, &epErr); code != 0 {
+		t.Fatalf("valid --epochs on P0 fixture exited %d: %s", code, epErr.String())
+	}
+	var epRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(epOut.Bytes(), &epRep); err != nil {
+		t.Fatalf("parse --epochs P0 output: %v", err)
+	}
+	if epRep.PriorityP0 == nil || epRep.PriorityP0.GateState != factorycontrol.P0GateStateActiveRunnable ||
+		epRep.PriorityP0.EvidenceStatus != factorycontrol.EvidenceStatusComplete ||
+		epRep.PriorityP0.InFlightCount == nil || *epRep.PriorityP0.InFlightCount != 1 {
+		t.Fatalf("expected --epochs override to yield active_runnable with 1 in-flight, got %+v", epRep.PriorityP0)
+	}
+
+	epochsReservedFile := filepath.Join(dir, "epochs-reserved.json")
+	if err := os.WriteFile(epochsReservedFile, []byte(`{
+		"schema": "controller-observation-export/v1",
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-23T07:21:00Z",
+		"policy_version": "adaptive-v3",
+		"complete": true,
+		"receipt_history_complete": true,
+		"timeline_complete": true,
+		"epochs": [
+			{"repository": "synthetic/planfi-cli", "issue": 1040, "pr": 1050, "epoch": 2, "corrective_retries_used": 1}
+		],
+		"consumed_attempts": [
+			{
+				"attempt_id": "att-ep2",
+				"action_key": "synthetic/planfi-cli:issue=1040:pr=1050:epoch=2:attempt=1:head=c96390745e24f6b73017496007855cdfa0f287b2:action=corrective_retry",
+				"repository": "synthetic/planfi-cli",
+				"issue": 1040,
+				"pr": 1050,
+				"epoch": 2,
+				"head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+				"action": "corrective_retry",
+				"review_ids": [6474359845],
+				"consumes_retry": true
+			}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	epOut.Reset()
+	epErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "1040", "--epochs", epochsReservedFile, "--format", "json"}, &epOut, &epErr); code != 0 {
+		t.Fatalf("valid --epochs reserved exited %d: %s", code, epErr.String())
+	}
+	var resRep factorycontrol.EscalationReport
+	if err := json.Unmarshal(epOut.Bytes(), &resRep); err != nil {
+		t.Fatalf("parse --epochs reserved output: %v", err)
+	}
+	if len(resRep.Issues) != 1 || resRep.Issues[0].Epoch == nil || *resRep.Issues[0].Epoch != 2 ||
+		resRep.Issues[0].RoutingAction != factorycontrol.EscalationActionNone || resRep.Issues[0].ReasonCode != "already_reserved" {
+		t.Fatalf("expected --epochs override to yield epoch=2 already_reserved, got %+v", resRep.Issues)
+	}
+
+	// 4. Invalid schema/policy/flags (exit 2) and unreadable/missing inputs (exit 1).
+	var tmpOut, tmpErr bytes.Buffer
+	badPolicyFile := filepath.Join(dir, "bad-policy.json")
+	_ = os.WriteFile(badPolicyFile, []byte(`{"policy_version":"","max_corrective_retries":0}`), 0o600)
+	badPolicyJSON := filepath.Join(dir, "bad-policy-syntax.json")
+	_ = os.WriteFile(badPolicyJSON, []byte(`{not-json`), 0o600)
+	badEpochsSchema := filepath.Join(dir, "bad-epochs-schema.json")
+	_ = os.WriteFile(badEpochsSchema, []byte(`{"schema":"controller-observation-export/v99","repository":"synthetic/planfi-cli"}`), 0o600)
+	badEpochsJSON := filepath.Join(dir, "bad-epochs-syntax.json")
+	_ = os.WriteFile(badEpochsJSON, []byte(`{not-json`), 0o600)
+	badFixtureSchema := filepath.Join(dir, "bad-fixture-schema.json")
+	_ = os.WriteFile(badFixtureSchema, []byte(`{"schema":"escalation-golden-corpus/v99","snapshot":{"repository":"synthetic/planfi-cli"}}`), 0o600)
+	badEmbeddedExportSchema := filepath.Join(dir, "bad-embedded-export.json")
+	_ = os.WriteFile(badEmbeddedExportSchema, []byte(`{"repository":"synthetic/planfi-cli","controller_export":{"schema":"controller-observation-export/v99"}}`), 0o600)
+	badFixtureJSON := filepath.Join(dir, "bad-fixture-syntax.json")
+	_ = os.WriteFile(badFixtureJSON, []byte(`{not-json`), 0o600)
+
+	exitCases := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"unknown_issue", []string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "999999"}, 2},
+		{"negative_issue", []string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "-1"}, 2},
+		{"unsupported_format", []string{"evaluate-escalation", "--fixture", incidentFixture, "--format", "xml"}, 2},
+		{"missing_source", []string{"evaluate-escalation"}, 2},
+		{"both_fixture_and_repo", []string{"evaluate-escalation", "--fixture", incidentFixture, "--repo", "synthetic/planfi-cli"}, 2},
+		{"invalid_policy_values", []string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", badPolicyFile}, 2},
+		{"invalid_policy_json", []string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", badPolicyJSON}, 2},
+		{"invalid_epochs_schema", []string{"evaluate-escalation", "--fixture", incidentFixture, "--epochs", badEpochsSchema}, 2},
+		{"invalid_epochs_json", []string{"evaluate-escalation", "--fixture", incidentFixture, "--epochs", badEpochsJSON}, 2},
+		{"invalid_fixture_wrapper_schema", []string{"evaluate-escalation", "--fixture", badFixtureSchema}, 2},
+		{"invalid_embedded_controller_export_schema", []string{"evaluate-escalation", "--fixture", badEmbeddedExportSchema}, 2},
+		{"invalid_fixture_json", []string{"evaluate-escalation", "--fixture", badFixtureJSON}, 2},
+		{"missing_fixture_file", []string{"evaluate-escalation", "--fixture", filepath.Join(dir, "missing.json")}, 1},
+		{"missing_policy_file", []string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", filepath.Join(dir, "missing-policy.json")}, 1},
+		{"missing_epochs_file", []string{"evaluate-escalation", "--fixture", incidentFixture, "--epochs", filepath.Join(dir, "missing-epochs.json")}, 1},
+	}
+	for _, tc := range exitCases {
+		tmpOut.Reset()
+		tmpErr.Reset()
+		if got := run(tc.args, &tmpOut, &tmpErr); got != tc.want {
+			t.Errorf("%s: exited %d, want %d (stderr=%s)", tc.name, got, tc.want, tmpErr.String())
+		}
+	}
+
+	// 5. --fail-on-deadlock: indeterminate P0 exits 0; confirmed deadlocked P0 exits 2 (0 without flag).
 	tmpOut.Reset()
 	tmpErr.Reset()
 	if code := run([]string{"evaluate-escalation", "--fixture", indeterminateP0Fixture, "--include-p0", "--fail-on-deadlock"}, &tmpOut, &tmpErr); code != 0 {
 		t.Fatalf("indeterminate P0 with --fail-on-deadlock exited %d, want 0 (err=%s)", code, tmpErr.String())
 	}
-	deadlockFile := filepath.Join(t.TempDir(), "deadlock.json")
+	deadlockFile := filepath.Join(dir, "deadlock.json")
 	_ = os.WriteFile(deadlockFile, []byte(`{
 		"repository": "synthetic/planfi-cli",
 		"observed_at": "2026-12-23T12:00:00Z",
@@ -989,109 +1204,193 @@ func TestCLIEvaluateEscalation(t *testing.T) {
 	if code := run([]string{"evaluate-escalation", "--fixture", deadlockFile, "--include-p0", "--fail-on-deadlock"}, &tmpOut, &tmpErr); code != 2 {
 		t.Fatalf("confirmed deadlock with --fail-on-deadlock exited %d, want 2 (out=%s err=%s)", code, tmpOut.String(), tmpErr.String())
 	}
-
-	// 5. Valid custom --policy and --epochs overrides, plus bad-schema exit-2 cases.
-	customPolicyFile := filepath.Join(t.TempDir(), "custom-policy.json")
-	_ = os.WriteFile(customPolicyFile, []byte(`{"policy_version":"custom-cli-v1","max_corrective_retries":1,"max_adjudication_cycles":2,"max_pr_lifecycles_per_epoch":4}`), 0o600)
-	customEpochsFile := filepath.Join(t.TempDir(), "epochs.json")
-	_ = os.WriteFile(customEpochsFile, []byte(`{"schema":"controller-observation-export/v1","repository":"synthetic/planfi-cli","observed_at":"2026-12-23T07:21:00Z","complete":true,"queue_coverage_complete":true}`), 0o600)
 	tmpOut.Reset()
 	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", customPolicyFile, "--epochs", customEpochsFile, "--include-p0"}, &tmpOut, &tmpErr); code != 0 {
-		t.Fatalf("valid --policy/--epochs exited %d, want 0 (err=%s)", code, tmpErr.String())
-	}
-	var customRep factorycontrol.EscalationReport
-	if err := json.Unmarshal(tmpOut.Bytes(), &customRep); err != nil {
-		t.Fatalf("unmarshal custom policy report: %v", err)
-	}
-	if customRep.PolicyVersion != "custom-cli-v1" || customRep.Policy.MaxCorrectiveRetries != 1 {
-		t.Fatalf("custom policy not applied: %+v", customRep.Policy)
+	if code := run([]string{"evaluate-escalation", "--fixture", deadlockFile, "--include-p0"}, &tmpOut, &tmpErr); code != 0 {
+		t.Fatalf("confirmed deadlock without --fail-on-deadlock exited %d, want 0 (err=%s)", code, tmpErr.String())
 	}
 
-	badEpochsFile := filepath.Join(t.TempDir(), "bad-epochs.json")
-	_ = os.WriteFile(badEpochsFile, []byte(`{"schema":"wrong-schema/v9","repository":"synthetic/planfi-cli"}`), 0o600)
-	tmpOut.Reset()
-	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--epochs", badEpochsFile}, &tmpOut, &tmpErr); code != 2 {
-		t.Fatalf("bad --epochs schema exited %d, want 2", code)
+	// 6. Read-only fake-GitHub --repo mode with live/offline semantic parity and total fetch failure (exit 1).
+	nowStr := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	parityRepo := "synthetic/planfi-cli"
+	parityHead := "c96390745e24f6b73017496007855cdfa0f287b2"
+
+	parityEpochsFile := filepath.Join(dir, "parity-epochs.json")
+	if err := os.WriteFile(parityEpochsFile, []byte(fmt.Sprintf(`{
+		"schema": "controller-observation-export/v1",
+		"repository": %q,
+		"observed_at": %q,
+		"policy_version": "adaptive-v3",
+		"complete": true,
+		"receipt_history_complete": true,
+		"timeline_complete": true,
+		"queue_coverage_complete": true
+	}`, parityRepo, nowStr)), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	badFixtureSchema := filepath.Join(t.TempDir(), "bad-fixture.json")
-	_ = os.WriteFile(badFixtureSchema, []byte(`{"schema":"wrong-corpus/v9","snapshot":{"repository":"synthetic/planfi-cli"}}`), 0o600)
-	tmpOut.Reset()
-	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", badFixtureSchema}, &tmpOut, &tmpErr); code != 2 {
-		t.Fatalf("bad --fixture schema exited %d, want 2", code)
+	parityFixtureFile := filepath.Join(dir, "parity-offline.json")
+	if err := os.WriteFile(parityFixtureFile, []byte(fmt.Sprintf(`{
+		"repository": %q,
+		"observed_at": %q,
+		"observation_completeness": {
+			"issues": {"complete": true, "truncated": false, "page_count": 1},
+			"pull_requests": {"complete": true, "truncated": false, "page_count": 1},
+			"open_pull_requests": {"complete": true, "truncated": false, "page_count": 1},
+			"closed_pull_requests": {"complete": true, "truncated": false, "page_count": 1}
+		},
+		"issues": [
+			{
+				"number": 1040,
+				"repository": %q,
+				"title": "Child slice 1: digest descriptors",
+				"state": "open",
+				"author": "maintainer",
+				"author_association": "OWNER",
+				"labels": ["type:slice", "priority:p0", "risk:high", "stage:ready"]
+			}
+		],
+		"pull_requests": [
+			{
+				"number": 1050,
+				"repository": %q,
+				"title": "refactor: digest descriptors for #1040",
+				"body": "Closes #1040\n",
+				"state": "open",
+				"draft": false,
+				"author": "factory-bot",
+				"author_association": "COLLABORATOR",
+				"head_ref": "refactor/issue-1040-digest-descriptors",
+				"head_sha": %q,
+				"head_repo_full_name": %q,
+				"base_ref": "main",
+				"base_repo_full_name": %q,
+				"closing_refs": [{"repository": %q, "issue": 1040}],
+				"observation": {
+					"complete": true,
+					"reviews": {"complete": true, "truncated": false, "page_count": 1},
+					"closing_refs": {"complete": true, "truncated": false, "page_count": 1},
+					"check_runs": {"complete": true, "truncated": false, "page_count": 1}
+				},
+				"reviews": [
+					{
+						"id": 6474359845,
+						"author": "factory-reviewer-codex",
+						"author_association": "COLLABORATOR",
+						"state": "COMMENTED",
+						"commit_id": %q,
+						"body": "Independent-Reviewer: codex/gpt-5.4\nReviewed commit: %s\nVerdict: REQUEST_CHANGES\n\n- `+"`internal/factorycontrol/digest.go:42`"+` token delta checksum mismatch",
+						"submitted_at": "2026-12-23T06:25:45Z",
+						"created_at": "2026-12-23T06:25:45Z"
+					}
+				]
+			}
+		]
+	}`, parityRepo, nowStr, parityRepo, parityRepo, parityHead, parityRepo, parityRepo, parityRepo, parityHead, parityHead)), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	// 6. Markdown escaping & secret redaction on untrusted injection/token content.
-	injFixture := filepath.Join(t.TempDir(), "inj.json")
-	_ = os.WriteFile(injFixture, []byte(`{
-		"repository": "synthetic/planfi-cli",
-		"observed_at": "2026-12-23T12:00:00Z",
-		"issues": [{
-			"number": 501,
-			"title": "Inject <script>alert(1)</script> | pipe ghp_1234567890abcdef1234567890abcdef1234",
-			"state": "open",
-			"labels": ["priority:p0", "stage:ready", "needs-human"]
-		}]
-	}`), 0o600)
-	tmpOut.Reset()
-	tmpErr.Reset()
-	if code := run([]string{"evaluate-escalation", "--fixture", injFixture, "--include-p0", "--format", "markdown"}, &tmpOut, &tmpErr); code != 0 {
-		t.Fatalf("markdown injection fixture exited %d: %s", code, tmpErr.String())
-	}
-	if strings.Contains(tmpOut.String(), "<script>") || strings.Contains(tmpOut.String(), "ghp_1234567890abcdef1234567890abcdef1234") {
-		t.Fatalf("markdown output failed to escape HTML or redact token:\n%s", tmpOut.String())
-	}
-
-	// 7. Read-only fake GitHub --repo mode with live/offline semantic parity.
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	readOnlyCalls := 0
+	fakeGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			t.Errorf("evaluate-escalation must be strictly read-only, got %s %s", r.Method, r.URL.Path)
+			t.Errorf("evaluate-escalation --repo issued non-GET request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		readOnlyCalls++
 		w.Header().Set("Content-Type", "application/json")
+		prefix := "/repos/" + parityRepo
 		switch r.URL.Path {
-		case "/repos/owner/repo/issues":
-			_, _ = w.Write([]byte(`[{"number":700,"title":"Live P0 held","state":"open","labels":[{"name":"priority:p0"},{"name":"stage:ready"},{"name":"needs-human"}]}]`))
-		case "/repos/owner/repo/issues/700":
-			_, _ = w.Write([]byte(`{"number":700,"title":"Live P0 held","state":"open","labels":[{"name":"priority:p0"},{"name":"stage:ready"},{"name":"needs-human"}]}`))
-		case "/repos/owner/repo/issues/700/comments", "/repos/owner/repo/issues/700/timeline", "/repos/owner/repo/pulls":
+		case prefix + "/issues":
+			if r.URL.Query().Get("state") == "closed" {
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{
+				"number": 1040,
+				"title": "Child slice 1: digest descriptors",
+				"state": "open",
+				"comments": 0,
+				"author_association": "OWNER",
+				"user": {"login": "maintainer"},
+				"labels": [{"name": "type:slice"}, {"name": "priority:p0"}, {"name": "risk:high"}, {"name": "stage:ready"}]
+			}]`))
+		case prefix + "/pulls":
+			if r.URL.Query().Get("state") == "closed" {
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			_, _ = w.Write([]byte(fmt.Sprintf(`[{
+				"number": 1050,
+				"title": "refactor: digest descriptors for #1040",
+				"body": "Closes #1040\n",
+				"state": "open",
+				"draft": false,
+				"author_association": "COLLABORATOR",
+				"user": {"login": "factory-bot"},
+				"head": {"ref": "refactor/issue-1040-digest-descriptors", "sha": %q, "repo": {"full_name": %q}},
+				"base": {"ref": "main", "repo": {"full_name": %q}}
+			}]`, parityHead, parityRepo, parityRepo)))
+		case prefix + "/pulls/1050/reviews":
+			_, _ = w.Write([]byte(fmt.Sprintf(`[{
+				"id": 6474359845,
+				"state": "COMMENTED",
+				"commit_id": %q,
+				"author_association": "COLLABORATOR",
+				"user": {"login": "factory-reviewer-codex"},
+				"submitted_at": "2026-12-23T06:25:45Z",
+				"body": "Independent-Reviewer: codex/gpt-5.4\nReviewed commit: %s\nVerdict: REQUEST_CHANGES\n\n- `+"`internal/factorycontrol/digest.go:42`"+` token delta checksum mismatch"
+			}]`, parityHead, parityHead)))
+		case prefix + "/issues/1040/timeline", prefix + "/issues/1050/timeline", prefix + "/issues/1040/comments":
 			_, _ = w.Write([]byte(`[]`))
+		case prefix + "/commits/" + parityHead + "/check-runs":
+			_, _ = w.Write([]byte(`{"total_count": 0, "check_runs": []}`))
+		case prefix + "/actions/runs":
+			_, _ = w.Write([]byte(`{"total_count": 0, "workflow_runs": []}`))
 		default:
-			_, _ = w.Write([]byte(`[]`))
+			http.NotFound(w, r)
 		}
 	}))
-	defer server.Close()
+	defer fakeGH.Close()
 
-	var liveOut, liveErr bytes.Buffer
-	if code := run([]string{"evaluate-escalation", "--repo", "owner/repo", "--api-url", server.URL, "--issue", "700", "--include-p0"}, &liveOut, &liveErr); code != 0 {
-		t.Fatalf("live --repo mode exited %d, want 0 (err=%s)", code, liveErr.String())
+	var liveOut, liveErr, offOut, offErr bytes.Buffer
+	liveCode := run([]string{
+		"evaluate-escalation",
+		"--repo", parityRepo,
+		"--api-url", fakeGH.URL,
+		"--epochs", parityEpochsFile,
+		"--include-p0",
+		"--format", "json",
+	}, &liveOut, &liveErr)
+	if liveCode != 0 {
+		t.Fatalf("--repo live mode exited %d, want 0 (err=%s)", liveCode, liveErr.String())
 	}
-	var liveRep factorycontrol.EscalationReport
-	if err := json.Unmarshal(liveOut.Bytes(), &liveRep); err != nil {
-		t.Fatalf("unmarshal live report: %v", err)
+	if readOnlyCalls == 0 {
+		t.Fatalf("expected --repo mode to call fake GitHub API")
+	}
+	offCode := run([]string{
+		"evaluate-escalation",
+		"--fixture", parityFixtureFile,
+		"--epochs", parityEpochsFile,
+		"--include-p0",
+		"--format", "json",
+	}, &offOut, &offErr)
+	if offCode != 0 {
+		t.Fatalf("--fixture offline parity mode exited %d, want 0 (err=%s)", offCode, offErr.String())
+	}
+	if liveOut.String() != offOut.String() {
+		t.Fatalf("live --repo output diverged from offline --fixture output:\nlive:\n%s\noffline:\n%s", liveOut.String(), offOut.String())
 	}
 
-	offlineMirror := filepath.Join(t.TempDir(), "offline-700.json")
-	_ = os.WriteFile(offlineMirror, []byte(`{
-		"repository": "owner/repo",
-		"issues": [{"number":700,"title":"Live P0 held","state":"open","labels":["priority:p0","stage:ready","needs-human"]}]
-	}`), 0o600)
-	var offOut, offErr bytes.Buffer
-	if code := run([]string{"evaluate-escalation", "--fixture", offlineMirror, "--issue", "700", "--include-p0"}, &offOut, &offErr); code != 0 {
-		t.Fatalf("offline mirror exited %d: %s", code, offErr.String())
-	}
-	var offRep factorycontrol.EscalationReport
-	if err := json.Unmarshal(offOut.Bytes(), &offRep); err != nil {
-		t.Fatalf("unmarshal offline mirror: %v", err)
-	}
-	if !liveRep.DryRun || liveRep.PriorityP0 == nil || offRep.PriorityP0 == nil ||
-		liveRep.PriorityP0.GateState != offRep.PriorityP0.GateState ||
-		len(liveRep.Issues) != len(offRep.Issues) ||
-		liveRep.Issues[0].RoutingAction != offRep.Issues[0].RoutingAction {
-		t.Fatalf("live vs offline parity mismatch:\nlive:    %+v\noffline: %+v", liveRep, offRep)
+	// Total GitHub fetch failure exits 1.
+	failingGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"upstream outage"}`))
+	}))
+	defer failingGH.Close()
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--repo", parityRepo, "--api-url", failingGH.URL}, &tmpOut, &tmpErr); code != 1 {
+		t.Fatalf("total fetch failure in --repo mode exited %d, want 1 (err=%s)", code, tmpErr.String())
 	}
 }

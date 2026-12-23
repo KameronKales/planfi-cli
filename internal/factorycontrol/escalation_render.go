@@ -13,7 +13,7 @@ func FormatEscalationMarkdown(report EscalationReport) string {
 	b.WriteString("# Factory Escalation Evaluation (`" + escapeRolloutMarkdown(report.Schema) + "`)\n\n")
 	fmt.Fprintf(&b, "- **Repository:** `%s`\n", escapeRolloutMarkdown(RedactSecrets(report.Repository)))
 	fmt.Fprintf(&b, "- **Policy:** `%s` (max_retries=%d, max_adjudication=%d, max_pr_lifecycles=%d)\n",
-		escapeRolloutMarkdown(report.PolicyVersion),
+		escapeRolloutMarkdown(RedactSecrets(report.PolicyVersion)),
 		report.Policy.MaxCorrectiveRetries,
 		report.Policy.MaxAdjudicationCycles,
 		report.Policy.MaxPRLifecyclesPerEpoch)
@@ -44,13 +44,13 @@ func FormatEscalationMarkdown(report EscalationReport) string {
 			fmt.Fprintf(&b, "| #%d | %s | `%s` | `%s` | `%s` | `%s` | `%s` | `%s` | `%s` |\n",
 				row.Issue,
 				prStr,
-				escapeRolloutMarkdown(row.Stage),
-				escapeRolloutMarkdown(row.EvidenceStatus),
+				escapeRolloutMarkdown(RedactSecrets(row.Stage)),
+				escapeRolloutMarkdown(RedactSecrets(row.EvidenceStatus)),
 				bounceStr,
 				retryStr,
-				escapeRolloutMarkdown(fc),
-				escapeRolloutMarkdown(row.RoutingAction),
-				escapeRolloutMarkdown(row.ReasonCode),
+				escapeRolloutMarkdown(RedactSecrets(fc)),
+				escapeRolloutMarkdown(RedactSecrets(row.RoutingAction)),
+				escapeRolloutMarkdown(RedactSecrets(row.ReasonCode)),
 			)
 		}
 		b.WriteByte('\n')
@@ -98,8 +98,8 @@ func FormatEscalationMarkdown(report EscalationReport) string {
 			for _, blk := range p0.ActionableBlockers {
 				fmt.Fprintf(&b, "| #%d | `%s` | `%s` | %s | %s |\n",
 					blk.Issue,
-					escapeRolloutMarkdown(blk.Stage),
-					escapeRolloutMarkdown(blk.BlockerCode),
+					escapeRolloutMarkdown(RedactSecrets(blk.Stage)),
+					escapeRolloutMarkdown(RedactSecrets(blk.BlockerCode)),
 					escapeRolloutMarkdown(RedactSecrets(blk.Reason)),
 					escapeRolloutMarkdown(RedactSecrets(blk.NextOperatorAction)),
 				)

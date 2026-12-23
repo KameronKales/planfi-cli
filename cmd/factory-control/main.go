@@ -43,8 +43,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxAttempts := fs.Int("max-attempts", 3, "Maximum autonomous attempts per ticket before escalating")
 	outputPath := fs.String("output", "", "Optional file path to write the rendered output")
 	failOnOpen := fs.Bool("fail-on-open", false, "Exit with status 2 when the circuit breaker is open")
-	issueNum := fs.Int("issue", 0, "Target issue number for brief or validation subcommands")
-	format := fs.String("format", "json", "Output format for brief: json or markdown")
+	issueNum := fs.Int("issue", 0, "Target issue number for brief, validation, or evaluate-escalation subcommands")
+	format := fs.String("format", "json", "Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown")
 	maxBytes := fs.Int("max-bytes", factorycontrol.DefaultMaxBriefBytes, "Maximum byte budget for failure-attempt brief")
 	enableCapabilities := fs.Bool("enable-capabilities", false, "Enable autonomous capability decomposition, dependency scheduling, and completeness verification")
 	maxVerificationAttempts := fs.Int("max-verification-attempts", 3, "Maximum capability completeness verification attempts before escalating")
@@ -64,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	adrDir := fs.String("adr-dir", "", "Explicit directory containing ADR Markdown files for validate-completeness (overrides <--root>/docs/adr)")
 	expectedADRDigest := fs.String("expected-adr-digest", "", "Optional expected canonical planfi-adr-digest/v1 SHA-256 for validate-completeness")
 	requireArchChecks := fs.Bool("require-arch-checks", false, "Require architectural verification checks even when zero ADRs are attached in validate-completeness")
-	policyPath := fs.String("policy", "", "Path to a JSON RolloutPolicy file for rollout-audit")
+	policyPath := fs.String("policy", "", "Path to a JSON policy file for rollout-audit or evaluate-escalation")
 	selfIssue := fs.Int("self-issue", 0, "Issue number excluded from rollout prerequisite checks (rollout-audit)")
 	phase0PrereqsCSV := fs.String("phase0-prereqs", "", "Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)")
 	phase2PrereqsCSV := fs.String("phase2-prereqs", "", "Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)")
@@ -661,7 +661,7 @@ Flags:
   --adr-dir DIR                   Explicit ADR directory override for validate-completeness (overrides <--root>/docs/adr)
   --expected-adr-digest SHA256    Optional expected planfi-adr-digest/v1 SHA-256 for validate-completeness
   --require-arch-checks           Require architectural verification checks even when zero ADRs are attached
-  --policy FILE                   Path to a JSON RolloutPolicy file for rollout-audit
+  --policy FILE                   Path to a JSON policy file for rollout-audit or evaluate-escalation
   --self-issue N                  Issue number excluded from rollout prerequisite checks (rollout-audit)
   --phase0-prereqs CSV            Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)
   --phase2-prereqs CSV            Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)
@@ -675,10 +675,10 @@ Flags:
   --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
-  --issue N                       Target issue number for brief or validation subcommands
+  --issue N                       Target issue number for brief, validation, or evaluate-escalation subcommands
   --plan FILE                     Decomposition plan JSON file for validate-decomposition
   --report FILE                   Completeness report JSON file for validate-completeness
   --head-sha SHA                  Expected repository head commit SHA for validate-completeness
-  --format FMT                    Output format for brief/repo-map/rollout-audit: json or markdown (default json)
+  --format FMT                    Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown (default json)
   --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }

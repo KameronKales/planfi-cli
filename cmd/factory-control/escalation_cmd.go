@@ -151,38 +151,26 @@ func runEvaluateEscalation(
 		}
 	}
 
-	report, err := factorycontrol.EvaluateReviewEscalation(snap, export, policy)
+	var filterIssues []int
+	if issueNum > 0 {
+		filterIssues = []int{issueNum}
+	} else if len(targetIssues) > 0 {
+		filterIssues = targetIssues
+	}
+
+	report, err := factorycontrol.EvaluateEscalation(snap, factorycontrol.EscalationEvaluationOptions{
+		Policy:       policy,
+		Export:       export,
+		TargetIssues: filterIssues,
+		IncludeP0:    includeP0 || failOnDeadlock,
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "factory-control: evaluate-escalation: %v\n", err)
 		return 2
 	}
-	report.DryRun = true
-
-	if issueNum > 0 {
-		filtered := make([]factorycontrol.EscalationIssueRow, 0, 1)
-		for _, row := range report.Issues {
-			if row.Issue == issueNum {
-				filtered = append(filtered, row)
-			}
-		}
-		report.Issues = filtered
-	} else if len(targetIssues) > 0 {
-		want := make(map[int]bool, len(targetIssues))
-		for _, n := range targetIssues {
-			want[n] = true
-		}
-		filtered := make([]factorycontrol.EscalationIssueRow, 0, len(targetIssues))
-		for _, row := range report.Issues {
-			if want[row.Issue] {
-				filtered = append(filtered, row)
-			}
-		}
-		report.Issues = filtered
-	}
-
-	if includeP0 || failOnDeadlock {
-		p0 := factorycontrol.EvaluatePriorityP0Gate(snap, export, report.Issues)
-		report.PriorityP0 = &p0
+	if !report.DryRun {
+		fmt.Fprintln(stderr, "factory-control: evaluate-escalation invariant violated: report.dry_run must be true")
+		return 2
 	}
 
 	exitCode := 0
