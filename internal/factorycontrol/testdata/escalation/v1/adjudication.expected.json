@@ -347,6 +347,76 @@
           }
         ]
       }
+    },
+    {
+      "name": "reject_same_builder_principal_even_with_distinct_model_family",
+      "expected": {
+        "schema": "factory-escalation-authority-adjudication/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "pr": 1050,
+        "assignment_id": "adj-same-principal",
+        "evidence_status": "complete",
+        "accepted": false,
+        "verdict": "REMEDIATE",
+        "grant": "none",
+        "corrective_retry_granted": false,
+        "routing_action": "none",
+        "reason_code": "same_builder_principal_rejected",
+        "detail": "adjudicator principal \"worker:dual-mode-agent-1\" is not independent from builder principal \"worker:dual-mode-agent-1\"",
+        "review_waived": false,
+        "updated_assignments": [
+          {
+            "assignment_id": "adj-same-principal",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 1,
+            "policy_version": "adaptive-v3",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "assigned_principal": "worker:dual-mode-agent-1",
+            "assigned_model_family": "anthropic-claude",
+            "builder_principal": "worker:dual-mode-agent-1",
+            "builder_model_family": "openai-codex",
+            "status": "open"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hold_incomplete_missing_current_epoch_for_epoch_zero_assignment",
+      "expected": {
+        "schema": "factory-escalation-authority-adjudication/v1",
+        "repository": "sample/factory",
+        "issue": 1040,
+        "pr": 1050,
+        "evidence_status": "indeterminate",
+        "accepted": false,
+        "grant": "none",
+        "corrective_retry_granted": false,
+        "routing_action": "hold_incomplete",
+        "reason_code": "incomplete_adjudication_evidence",
+        "missing_evidence": ["target_current_epoch"],
+        "review_waived": false,
+        "updated_assignments": [
+          {
+            "assignment_id": "adj-1040-1050-e0",
+            "repository": "sample/factory",
+            "issue": 1040,
+            "pr": 1050,
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "epoch": 0,
+            "policy_version": "adaptive-v3",
+            "evidence_digest": "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040",
+            "assigned_principal": "worker:claude-adjudicator-7",
+            "assigned_model_family": "anthropic-claude",
+            "builder_principal": "worker:codex-builder-3",
+            "builder_model_family": "openai-codex",
+            "status": "open"
+          }
+        ]
+      }
     }
   ]
 }

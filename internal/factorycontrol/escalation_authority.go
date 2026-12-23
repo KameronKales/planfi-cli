@@ -13,8 +13,8 @@ import (
 // Schema and contract version constants for slice cap-1053:esc-authority-epochs-adjudication.
 const (
 	SchemaOperatorResumeCommandV1         = "operator-resume-command/v1"
-	SchemaControllerObservationExportV1   = "controller-observation-export/v1"
-	SchemaFactoryAdjudicationV1           = "factory-adjudication/v1"
+	SchemaControllerObservationExportV1   = ControllerObservationExportSchemaV1
+	SchemaFactoryAdjudicationV1           = FactoryAdjudicationSchemaV1
 	SchemaAuthorityResetResultV1          = "factory-escalation-authority-reset/v1"
 	SchemaAuthorityAdjudicationResultV1   = "factory-escalation-authority-adjudication/v1"
 	AuthorityEvidenceDigestDomainPrefixV1 = "planfi-escalation-evidence/v1"
@@ -22,12 +22,12 @@ const (
 
 // Hold classifications for authority enforcement.
 const (
-	AuthorityHoldKindImplementationDefect = "implementation_defect"
-	AuthorityHoldKindCIOrTestDefect       = "ci_or_test_defect"
+	AuthorityHoldKindImplementationDefect = FailureClassImplementationDefect
+	AuthorityHoldKindCIOrTestDefect       = FailureClassCIOrTestDefect
 	AuthorityHoldKindReviewBounce         = "review_bounce"
 	AuthorityHoldKindPRLessImplementation = "pr_less_implementation"
-	AuthorityHoldKindFinancialAmbiguity   = "product_or_financial_ambiguity"
-	AuthorityHoldKindSecurityGate         = "security_or_irreversible_gate"
+	AuthorityHoldKindFinancialAmbiguity   = FailureClassProductOrFinancialAmbiguity
+	AuthorityHoldKindSecurityGate         = FailureClassSecurityOrIrreversibleGate
 )
 
 // Adjudication verdicts accepted under factory-adjudication/v1.
@@ -47,11 +47,11 @@ const (
 
 // Authority routing actions aligned with factory-escalation/v1 action vocabulary.
 const (
-	AuthorityActionNone               = "none"
-	AuthorityActionHoldIncomplete     = "hold_incomplete"
-	AuthorityActionCorrectiveRetry    = "corrective_retry"
-	AuthorityActionReplanSpec         = "replan_spec"
-	AuthorityActionEscalateNeedsHuman = "escalate_needs_human"
+	AuthorityActionNone               = EscalationActionNone
+	AuthorityActionHoldIncomplete     = EscalationActionHoldIncomplete
+	AuthorityActionCorrectiveRetry    = EscalationActionCorrectiveRetry
+	AuthorityActionReplanSpec         = EscalationActionReplanSpec
+	AuthorityActionEscalateNeedsHuman = EscalationActionEscalateNeedsHuman
 )
 
 var (
@@ -369,6 +369,8 @@ type AuthorityEpochHistoryEntry struct {
 	ExpectedHeadSHA        string               `json:"expected_head_sha,omitempty"`
 	PRLess                 bool                 `json:"pr_less,omitempty"`
 	HoldKindResolved       string               `json:"hold_kind_resolved,omitempty"`
+	HoldIDResolved         string               `json:"hold_id_resolved,omitempty"`
+	HoldStartedAt          *time.Time           `json:"hold_started_at,omitempty"`
 	AcknowledgedReviewIDs  []int64              `json:"acknowledged_review_ids"`
 	AcknowledgedCIAttempts []AuthorityCIAttempt `json:"acknowledged_ci_attempts"`
 }
@@ -376,24 +378,28 @@ type AuthorityEpochHistoryEntry struct {
 // AuthorityEpochTargetState captures the durable epoch and hold state for one
 // scoped target `(repository, issue, pr)` or PR-less hold `(repository, issue, nil)`.
 type AuthorityEpochTargetState struct {
-	Repository             string                       `json:"repository"`
-	Issue                  int                          `json:"issue"`
-	PR                     *int                         `json:"pr"`
-	PRLess                 bool                         `json:"pr_less,omitempty"`
-	ProvablyPRLess         *bool                        `json:"provably_pr_less,omitempty"`
-	OpenPRNumbers          []int                        `json:"open_pr_numbers,omitempty"`
-	EpochKnown             bool                         `json:"epoch_known"`
-	Epoch                  int                          `json:"epoch"`
-	EpochStartedAt         *time.Time                   `json:"epoch_started_at,omitempty"`
-	ActiveHold             bool                         `json:"active_hold"`
-	HoldKind               string                       `json:"hold_kind,omitempty"`
-	CurrentHeadSHA         string                       `json:"current_head_sha,omitempty"`
-	PendingReviewIDs       []int64                      `json:"pending_review_ids,omitempty"`
-	PendingCIAttempts      []AuthorityCIAttempt         `json:"pending_ci_attempts,omitempty"`
-	AcknowledgedReviewIDs  []int64                      `json:"acknowledged_review_ids"`
-	AcknowledgedCIAttempts []AuthorityCIAttempt         `json:"acknowledged_ci_attempts"`
-	AppliedCommentIDs      []int64                      `json:"applied_comment_ids"`
-	History                []AuthorityEpochHistoryEntry `json:"history"`
+	Repository               string                       `json:"repository"`
+	Issue                    int                          `json:"issue"`
+	PR                       *int                         `json:"pr"`
+	PRLess                   bool                         `json:"pr_less,omitempty"`
+	ProvablyPRLess           *bool                        `json:"provably_pr_less,omitempty"`
+	OpenPRNumbers            []int                        `json:"open_pr_numbers,omitempty"`
+	EpochKnown               bool                         `json:"epoch_known"`
+	Epoch                    int                          `json:"epoch"`
+	EpochStartedAt           *time.Time                   `json:"epoch_started_at,omitempty"`
+	ActiveHold               bool                         `json:"active_hold"`
+	HoldKind                 string                       `json:"hold_kind,omitempty"`
+	ActiveHoldID             string                       `json:"active_hold_id,omitempty"`
+	ActiveHoldStartedAt      *time.Time                   `json:"active_hold_started_at,omitempty"`
+	CurrentHeadSHA           string                       `json:"current_head_sha,omitempty"`
+	PendingReviews           []AuthorityReviewEvidence    `json:"pending_reviews,omitempty"`
+	PendingCIAttemptEvidence []AuthorityCIAttemptEvidence `json:"pending_ci_attempt_evidence,omitempty"`
+	PendingReviewIDs         []int64                      `json:"pending_review_ids,omitempty"`
+	PendingCIAttempts        []AuthorityCIAttempt         `json:"pending_ci_attempts,omitempty"`
+	AcknowledgedReviewIDs    []int64                      `json:"acknowledged_review_ids"`
+	AcknowledgedCIAttempts   []AuthorityCIAttempt         `json:"acknowledged_ci_attempts"`
+	AppliedCommentIDs        []int64                      `json:"applied_comment_ids"`
+	History                  []AuthorityEpochHistoryEntry `json:"history"`
 }
 
 // AuthorityResetReceipt records one durably applied compare-and-set epoch reset.
@@ -410,6 +416,8 @@ type AuthorityResetReceipt struct {
 	AuthorAssociation      string               `json:"author_association"`
 	SourceTime             time.Time            `json:"source_time"`
 	ExpectedHeadSHA        string               `json:"expected_head_sha,omitempty"`
+	HoldIDResolved         string               `json:"hold_id_resolved,omitempty"`
+	HoldStartedAt          *time.Time           `json:"hold_started_at,omitempty"`
 	AcknowledgedReviewIDs  []int64              `json:"acknowledged_review_ids"`
 	AcknowledgedCIAttempts []AuthorityCIAttempt `json:"acknowledged_ci_attempts"`
 }
@@ -461,7 +469,7 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 		Schema:         SchemaAuthorityResetResultV1,
 		Repository:     strings.TrimSpace(in.Repository),
 		Issue:          in.Issue,
-		EvidenceStatus: "complete",
+		EvidenceStatus: EvidenceStatusComplete,
 		RoutingAction:  AuthorityActionNone,
 		ReasonCode:     "no_reset_applied",
 		AppliedResets:  []AuthorityResetReceipt{},
@@ -469,55 +477,114 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 		Targets:        cloneAuthorityTargets(in.Targets),
 	}
 
-	// 1. Validate export completeness and schema fail-closed.
-	missing := collectResetMissingEvidence(in)
-	if len(missing) > 0 {
-		res.EvidenceStatus = "indeterminate"
+	failIncomplete := func(missingCodes ...string) AuthorityResetResult {
+		res.EvidenceStatus = EvidenceStatusIndeterminate
 		res.RoutingAction = AuthorityActionHoldIncomplete
 		res.ReasonCode = "incomplete_reset_evidence"
-		res.MissingEvidence = missing
+		res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, missingCodes...))
+		res.ResetCount = 0
+		res.AppliedResets = []AuthorityResetReceipt{}
+		res.Targets = cloneAuthorityTargets(in.Targets)
 		sortAuthorityTargets(res.Targets)
 		return res
 	}
 
-	// 2. Validate durable receipts and build deduplication index.
-	appliedCommentIDs := make(map[int64]bool)
+	// 1. Validate export completeness and schema fail-closed.
+	missing := collectResetMissingEvidence(in)
+	if len(missing) > 0 {
+		return failIncomplete(missing...)
+	}
+
+	// 2. Scope and validate durable receipts before incorporating any IDs.
+	appliedCommentIDsByTarget := make(map[string]map[int64]bool)
+	recordAppliedComment := func(key string, cid int64) {
+		if cid <= 0 {
+			return
+		}
+		if appliedCommentIDsByTarget[key] == nil {
+			appliedCommentIDsByTarget[key] = make(map[int64]bool)
+		}
+		appliedCommentIDsByTarget[key][cid] = true
+	}
+	isAppliedComment := func(key string, cid int64) bool {
+		return appliedCommentIDsByTarget[key][cid]
+	}
+
 	for i := range res.Targets {
 		t := &res.Targets[i]
+		if !strings.EqualFold(strings.TrimSpace(t.Repository), strings.TrimSpace(in.Repository)) || t.Issue != in.Issue {
+			continue
+		}
+		key := authorityTargetKey(t.Repository, t.Issue, t.PR, t.PRLess)
 		for _, cid := range t.AppliedCommentIDs {
-			if cid > 0 {
-				appliedCommentIDs[cid] = true
-			}
+			recordAppliedComment(key, cid)
 		}
 		for _, h := range t.History {
-			if h.CommentID > 0 {
-				appliedCommentIDs[h.CommentID] = true
-			}
+			recordAppliedComment(key, h.CommentID)
 		}
 	}
+
+	seenReceiptsByTargetEpoch := make(map[string]map[int]AuthorityResetReceipt)
+	seenReceiptsByTargetComment := make(map[string]map[int64]AuthorityResetReceipt)
 	for _, rcpt := range in.AppliedReceipts {
+		if strings.TrimSpace(rcpt.Repository) == "" || rcpt.Issue <= 0 {
+			return failIncomplete("incomplete_reset_receipt")
+		}
+		if (rcpt.PRLess && rcpt.PR != nil) || (!rcpt.PRLess && (rcpt.PR == nil || *rcpt.PR <= 0)) {
+			return failIncomplete("incomplete_reset_receipt")
+		}
+		// Ignore receipts scoped to a different repository or issue so foreign
+		// receipts can never pollute deduplication, evidence, or epoch checks.
+		if !strings.EqualFold(strings.TrimSpace(rcpt.Repository), strings.TrimSpace(in.Repository)) || rcpt.Issue != in.Issue {
+			continue
+		}
 		if rcpt.CommentID <= 0 || rcpt.SourceTime.IsZero() {
-			res.EvidenceStatus = "indeterminate"
-			res.RoutingAction = AuthorityActionHoldIncomplete
-			res.ReasonCode = "incomplete_reset_evidence"
-			res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, "incomplete_reset_receipt"))
-			sortAuthorityTargets(res.Targets)
-			return res
+			return failIncomplete("incomplete_reset_receipt")
 		}
-		appliedCommentIDs[rcpt.CommentID] = true
-		if target := findAuthorityTarget(res.Targets, in.Repository, in.Issue, rcpt.PR, rcpt.PRLess); target != nil {
-			if rcpt.ToEpoch > target.Epoch {
-				res.EvidenceStatus = "indeterminate"
-				res.RoutingAction = AuthorityActionHoldIncomplete
-				res.ReasonCode = "incomplete_reset_evidence"
-				res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, "durable_epoch_state_inconsistent"))
-				sortAuthorityTargets(res.Targets)
-				return res
+		if rcpt.FromEpoch < 0 || rcpt.ToEpoch != rcpt.FromEpoch+1 {
+			return failIncomplete("durable_epoch_state_inconsistent")
+		}
+		target := findAuthorityTarget(res.Targets, rcpt.Repository, rcpt.Issue, rcpt.PR, rcpt.PRLess)
+		if target == nil {
+			continue
+		}
+		if rcpt.ToEpoch > target.Epoch {
+			return failIncomplete("durable_epoch_state_inconsistent")
+		}
+		if rcpt.ToEpoch == target.Epoch && target.EpochStartedAt != nil && !target.EpochStartedAt.IsZero() &&
+			!rcpt.SourceTime.Equal(*target.EpochStartedAt) {
+			return failIncomplete("durable_epoch_state_inconsistent")
+		}
+		for _, h := range target.History {
+			if h.ToEpoch == rcpt.ToEpoch && (h.FromEpoch != rcpt.FromEpoch || h.CommentID != rcpt.CommentID) {
+				return failIncomplete("durable_epoch_state_inconsistent")
 			}
-			target.AppliedCommentIDs = dedupeSortInt64(append(target.AppliedCommentIDs, rcpt.CommentID))
-			target.AcknowledgedReviewIDs = dedupeSortInt64(append(target.AcknowledgedReviewIDs, rcpt.AcknowledgedReviewIDs...))
-			target.AcknowledgedCIAttempts = dedupeSortCIAttempts(append(target.AcknowledgedCIAttempts, rcpt.AcknowledgedCIAttempts...))
+			if h.CommentID == rcpt.CommentID && (h.FromEpoch != rcpt.FromEpoch || h.ToEpoch != rcpt.ToEpoch) {
+				return failIncomplete("durable_epoch_state_inconsistent")
+			}
 		}
+		key := authorityTargetKey(target.Repository, target.Issue, target.PR, target.PRLess)
+		if seenReceiptsByTargetEpoch[key] == nil {
+			seenReceiptsByTargetEpoch[key] = make(map[int]AuthorityResetReceipt)
+		}
+		if prev, ok := seenReceiptsByTargetEpoch[key][rcpt.ToEpoch]; ok &&
+			(prev.FromEpoch != rcpt.FromEpoch || prev.CommentID != rcpt.CommentID || !prev.SourceTime.Equal(rcpt.SourceTime)) {
+			return failIncomplete("durable_epoch_state_inconsistent")
+		}
+		seenReceiptsByTargetEpoch[key][rcpt.ToEpoch] = rcpt
+		if seenReceiptsByTargetComment[key] == nil {
+			seenReceiptsByTargetComment[key] = make(map[int64]AuthorityResetReceipt)
+		}
+		if prev, ok := seenReceiptsByTargetComment[key][rcpt.CommentID]; ok &&
+			(prev.FromEpoch != rcpt.FromEpoch || prev.ToEpoch != rcpt.ToEpoch) {
+			return failIncomplete("durable_epoch_state_inconsistent")
+		}
+		seenReceiptsByTargetComment[key][rcpt.CommentID] = rcpt
+
+		recordAppliedComment(key, rcpt.CommentID)
+		target.AppliedCommentIDs = appendMissingInt64(target.AppliedCommentIDs, rcpt.CommentID)
+		target.AcknowledgedReviewIDs = appendMissingInt64(target.AcknowledgedReviewIDs, rcpt.AcknowledgedReviewIDs...)
+		target.AcknowledgedCIAttempts = appendMissingCIAttempts(target.AcknowledgedCIAttempts, rcpt.AcknowledgedCIAttempts...)
 	}
 
 	// 3. Process comments in deterministic canonical order (CreatedAt, CommentID).
@@ -550,19 +617,16 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 		// A parsed /resume command missing immutable comment ID or source time
 		// cannot be safely deduplicated or watermarked -> hold_incomplete.
 		if c.CommentID <= 0 || c.CreatedAt.IsZero() {
-			res.EvidenceStatus = "indeterminate"
-			res.RoutingAction = AuthorityActionHoldIncomplete
-			res.ReasonCode = "incomplete_reset_evidence"
-			res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, "comment_id_or_timestamp"))
-			res.ResetCount = 0
-			res.AppliedResets = []AuthorityResetReceipt{}
-			res.Targets = cloneAuthorityTargets(in.Targets)
-			sortAuthorityTargets(res.Targets)
-			return res
+			return failIncomplete("comment_id_or_timestamp")
 		}
 
-		// Comment-ID deduplication (replay / restart / duplicate webhook).
-		if appliedCommentIDs[c.CommentID] {
+		// Target-scoped comment-ID deduplication (replay / restart / duplicate webhook).
+		cmdRepo := strings.TrimSpace(c.Repository)
+		if cmdRepo == "" {
+			cmdRepo = strings.TrimSpace(in.Repository)
+		}
+		cmdKey := authorityTargetKey(cmdRepo, cmd.Issue, cmd.PR, cmd.PRLess)
+		if isAppliedComment(cmdKey, c.CommentID) {
 			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
 				CommentID:  c.CommentID,
 				Author:     c.Author,
@@ -638,15 +702,7 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 				continue
 			}
 			if target.ProvablyPRLess == nil {
-				res.EvidenceStatus = "indeterminate"
-				res.RoutingAction = AuthorityActionHoldIncomplete
-				res.ReasonCode = "incomplete_reset_evidence"
-				res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, "pr_less_proof"))
-				res.ResetCount = 0
-				res.AppliedResets = []AuthorityResetReceipt{}
-				res.Targets = cloneAuthorityTargets(in.Targets)
-				sortAuthorityTargets(res.Targets)
-				return res
+				return failIncomplete("pr_less_proof")
 			}
 			if !*target.ProvablyPRLess || len(target.OpenPRNumbers) > 0 || hasAnyOpenPRTarget(res.Targets, in.Repository, in.Issue) {
 				res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
@@ -677,8 +733,26 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 			continue
 		}
 
+		// Require authenticated hold kind before evaluating hold authority.
+		holdKind := strings.TrimSpace(target.HoldKind)
+		if holdKind == "" {
+			return failIncomplete("active_hold_kind")
+		}
+
+		// PR-less /resume pr=none head=none applies exclusively to PR-less
+		// implementation holds.
+		if cmd.PRLess && !isPRLessImplementationHoldKind(holdKind) {
+			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
+				CommentID:  c.CommentID,
+				Author:     actor.Login,
+				ReasonCode: "pr_less_non_implementation_hold",
+				Detail:     fmt.Sprintf("pr=none head=none cannot resolve non-implementation hold kind %q", holdKind),
+			})
+			continue
+		}
+
 		// Enforce governing human authority for persistent financial/security holds.
-		if target.HoldKind == AuthorityHoldKindFinancialAmbiguity && !actor.CanResolveFinancialHold {
+		if holdKind == AuthorityHoldKindFinancialAmbiguity && !actor.CanResolveFinancialHold {
 			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
 				CommentID:  c.CommentID,
 				Author:     actor.Login,
@@ -687,7 +761,7 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 			})
 			continue
 		}
-		if target.HoldKind == AuthorityHoldKindSecurityGate && !actor.CanResolveSecurityHold {
+		if holdKind == AuthorityHoldKindSecurityGate && !actor.CanResolveSecurityHold {
 			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
 				CommentID:  c.CommentID,
 				Author:     actor.Login,
@@ -701,15 +775,7 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 		if !cmd.PRLess {
 			targetHead := strings.ToLower(strings.TrimSpace(target.CurrentHeadSHA))
 			if !authorityFullSHARe.MatchString(targetHead) {
-				res.EvidenceStatus = "indeterminate"
-				res.RoutingAction = AuthorityActionHoldIncomplete
-				res.ReasonCode = "incomplete_reset_evidence"
-				res.MissingEvidence = dedupeSortStrings(append(res.MissingEvidence, "target_head_sha"))
-				res.ResetCount = 0
-				res.AppliedResets = []AuthorityResetReceipt{}
-				res.Targets = cloneAuthorityTargets(in.Targets)
-				sortAuthorityTargets(res.Targets)
-				return res
+				return failIncomplete("target_head_sha")
 			}
 			if cmd.HeadSHA != targetHead {
 				res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
@@ -743,16 +809,64 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 			continue
 		}
 
+		// Require authenticated evidence establishing the active hold interval
+		// and tie the comment's source time strictly to this hold instance so
+		// delayed comments from an earlier hold cannot clear a later hold or
+		// move the epoch watermark backwards.
+		if target.ActiveHoldStartedAt == nil || target.ActiveHoldStartedAt.IsZero() {
+			return failIncomplete("active_hold_interval")
+		}
+		holdStartedAt := target.ActiveHoldStartedAt.UTC()
+		if target.Epoch > 0 {
+			if target.EpochStartedAt == nil || target.EpochStartedAt.IsZero() {
+				return failIncomplete("epoch_started_at_watermark")
+			}
+			if holdStartedAt.Before(target.EpochStartedAt.UTC()) {
+				return failIncomplete("active_hold_interval")
+			}
+		}
+		if in.Export.ObservedAt != nil && !in.Export.ObservedAt.IsZero() && holdStartedAt.After(in.Export.ObservedAt.UTC()) {
+			return failIncomplete("active_hold_interval")
+		}
+
+		srcTime := c.CreatedAt.UTC()
+		if srcTime.Before(holdStartedAt) {
+			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
+				CommentID:  c.CommentID,
+				Author:     actor.Login,
+				ReasonCode: "command_predates_active_hold",
+				Detail:     fmt.Sprintf("comment timestamp %s predates active hold start %s", srcTime.Format(time.RFC3339), holdStartedAt.Format(time.RFC3339)),
+			})
+			continue
+		}
+		if target.EpochStartedAt != nil && !target.EpochStartedAt.IsZero() && !srcTime.After(target.EpochStartedAt.UTC()) {
+			res.RejectedCommands = append(res.RejectedCommands, AuthorityRejectedCommand{
+				CommentID:  c.CommentID,
+				Author:     actor.Login,
+				ReasonCode: "command_predates_current_epoch",
+				Detail:     fmt.Sprintf("comment timestamp %s does not advance past current epoch start %s", srcTime.Format(time.RFC3339), target.EpochStartedAt.UTC().Format(time.RFC3339)),
+			})
+			continue
+		}
+
+		// Bind the acknowledged review and CI attempt sets strictly to the
+		// decision's source time and retain any evidence that arrived later.
+		part, missingPending := partitionPendingEvidenceAtDecisionTime(target, srcTime)
+		if len(missingPending) > 0 {
+			return failIncomplete(missingPending...)
+		}
+
 		// Apply compare-and-set on (repository, issue, pr, old_epoch) once.
 		oldEpoch := target.Epoch
 		newEpoch := oldEpoch + 1
-		ackReviews := dedupeSortInt64(target.PendingReviewIDs)
-		ackCI := dedupeSortCIAttempts(target.PendingCIAttempts)
-		srcTime := c.CreatedAt.UTC()
+		ackReviews := part.ackReviews
+		ackCI := part.ackCI
 		expectedHead := ""
 		if !cmd.PRLess {
 			expectedHead = cmd.HeadSHA
 		}
+		holdID := strings.TrimSpace(target.ActiveHoldID)
+		holdStartCopy := holdStartedAt
 
 		entry := AuthorityEpochHistoryEntry{
 			FromEpoch:              oldEpoch,
@@ -764,7 +878,9 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 			SourceTime:             srcTime,
 			ExpectedHeadSHA:        expectedHead,
 			PRLess:                 cmd.PRLess,
-			HoldKindResolved:       target.HoldKind,
+			HoldKindResolved:       holdKind,
+			HoldIDResolved:         holdID,
+			HoldStartedAt:          &holdStartCopy,
 			AcknowledgedReviewIDs:  ackReviews,
 			AcknowledgedCIAttempts: ackCI,
 		}
@@ -772,18 +888,23 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 		target.Epoch = newEpoch
 		target.EpochStartedAt = &srcTime
 		target.ActiveHold = false
-		target.PendingReviewIDs = nil
-		target.PendingCIAttempts = nil
-		target.AcknowledgedReviewIDs = dedupeSortInt64(append(target.AcknowledgedReviewIDs, ackReviews...))
-		target.AcknowledgedCIAttempts = dedupeSortCIAttempts(append(target.AcknowledgedCIAttempts, ackCI...))
-		target.AppliedCommentIDs = dedupeSortInt64(append(target.AppliedCommentIDs, c.CommentID))
-		appliedCommentIDs[c.CommentID] = true
+		target.ActiveHoldID = ""
+		target.ActiveHoldStartedAt = nil
+		target.PendingReviews = part.remainingReviews
+		target.PendingCIAttemptEvidence = part.remainingCI
+		target.PendingReviewIDs = part.remainingReviewIDs
+		target.PendingCIAttempts = part.remainingCIAttempts
+		target.AcknowledgedReviewIDs = appendMissingInt64(target.AcknowledgedReviewIDs, ackReviews...)
+		target.AcknowledgedCIAttempts = appendMissingCIAttempts(target.AcknowledgedCIAttempts, ackCI...)
+		target.AppliedCommentIDs = appendMissingInt64(target.AppliedCommentIDs, c.CommentID)
+		recordAppliedComment(cmdKey, c.CommentID)
 
 		var prCopy *int
 		if target.PR != nil {
 			v := *target.PR
 			prCopy = &v
 		}
+		receiptHoldStart := holdStartedAt
 		receipt := AuthorityResetReceipt{
 			Repository:             target.Repository,
 			Issue:                  target.Issue,
@@ -797,6 +918,8 @@ func ResolveHumanRetryReset(in AuthorityResetInput) AuthorityResetResult {
 			AuthorAssociation:      strings.ToUpper(strings.TrimSpace(actor.Association)),
 			SourceTime:             srcTime,
 			ExpectedHeadSHA:        expectedHead,
+			HoldIDResolved:         holdID,
+			HoldStartedAt:          &receiptHoldStart,
 			AcknowledgedReviewIDs:  ackReviews,
 			AcknowledgedCIAttempts: ackCI,
 		}
@@ -869,7 +992,7 @@ func FilterPostResetEvidence(
 	ciAttempts []AuthorityCIAttemptEvidence,
 ) AuthorityEvidenceFilterResult {
 	out := AuthorityEvidenceFilterResult{
-		EvidenceStatus:     "complete",
+		EvidenceStatus:     EvidenceStatusComplete,
 		RoutingAction:      AuthorityActionNone,
 		ActiveReviews:      []AuthorityReviewEvidence{},
 		ExcludedReviewIDs:  []int64{},
@@ -878,7 +1001,7 @@ func FilterPostResetEvidence(
 	}
 
 	if !target.EpochKnown {
-		out.EvidenceStatus = "indeterminate"
+		out.EvidenceStatus = EvidenceStatusIndeterminate
 		out.RoutingAction = AuthorityActionHoldIncomplete
 		out.MissingEvidence = []string{"epoch_state"}
 		return out
@@ -887,7 +1010,7 @@ func FilterPostResetEvidence(
 	// If an epoch reset has occurred, we must have a valid epoch_started_at
 	// watermark to evaluate late deliveries deterministically.
 	if target.Epoch > 0 && (target.EpochStartedAt == nil || target.EpochStartedAt.IsZero()) {
-		out.EvidenceStatus = "indeterminate"
+		out.EvidenceStatus = EvidenceStatusIndeterminate
 		out.RoutingAction = AuthorityActionHoldIncomplete
 		out.MissingEvidence = []string{"epoch_started_at_watermark"}
 		return out
@@ -916,38 +1039,50 @@ func FilterPostResetEvidence(
 
 	var missing []string
 	for _, r := range reviews {
-		if ackReviews[r.ReviewID] {
-			out.ExcludedReviewIDs = append(out.ExcludedReviewIDs, r.ReviewID)
-			continue
-		}
 		if target.Epoch > 0 {
-			if r.CreatedAt.IsZero() {
-				missing = append(missing, "review_source_timestamp")
-				continue
-			}
-			if !r.CreatedAt.After(*target.EpochStartedAt) {
+			if !r.CreatedAt.IsZero() {
+				if r.CreatedAt.After(*target.EpochStartedAt) {
+					out.ActiveReviews = append(out.ActiveReviews, r)
+					continue
+				}
 				out.ExcludedReviewIDs = append(out.ExcludedReviewIDs, r.ReviewID)
 				continue
 			}
+			if ackReviews[r.ReviewID] {
+				out.ExcludedReviewIDs = append(out.ExcludedReviewIDs, r.ReviewID)
+				continue
+			}
+			missing = append(missing, "review_source_timestamp")
+			continue
+		}
+		if ackReviews[r.ReviewID] {
+			out.ExcludedReviewIDs = append(out.ExcludedReviewIDs, r.ReviewID)
+			continue
 		}
 		out.ActiveReviews = append(out.ActiveReviews, r)
 	}
 
 	for _, a := range ciAttempts {
 		key := AuthorityCIAttempt{WorkflowRunID: a.WorkflowRunID, RunAttempt: a.RunAttempt}
-		if ackCI[key] {
-			out.ExcludedCIAttempts = append(out.ExcludedCIAttempts, key)
-			continue
-		}
 		if target.Epoch > 0 {
-			if a.SourceTime.IsZero() {
-				missing = append(missing, "ci_attempt_source_timestamp")
-				continue
-			}
-			if !a.SourceTime.After(*target.EpochStartedAt) {
+			if !a.SourceTime.IsZero() {
+				if a.SourceTime.After(*target.EpochStartedAt) {
+					out.ActiveCIAttempts = append(out.ActiveCIAttempts, a)
+					continue
+				}
 				out.ExcludedCIAttempts = append(out.ExcludedCIAttempts, key)
 				continue
 			}
+			if ackCI[key] {
+				out.ExcludedCIAttempts = append(out.ExcludedCIAttempts, key)
+				continue
+			}
+			missing = append(missing, "ci_attempt_source_timestamp")
+			continue
+		}
+		if ackCI[key] {
+			out.ExcludedCIAttempts = append(out.ExcludedCIAttempts, key)
+			continue
 		}
 		out.ActiveCIAttempts = append(out.ActiveCIAttempts, a)
 	}
@@ -968,7 +1103,7 @@ func FilterPostResetEvidence(
 	})
 
 	if len(missing) > 0 {
-		out.EvidenceStatus = "indeterminate"
+		out.EvidenceStatus = EvidenceStatusIndeterminate
 		out.RoutingAction = AuthorityActionHoldIncomplete
 		out.MissingEvidence = dedupeSortStrings(missing)
 		out.ActiveReviews = []AuthorityReviewEvidence{}
@@ -1049,9 +1184,22 @@ func ParseAdjudicationEnvelope(raw string) (AuthorityAdjudicationEnvelope, error
 	if len(m) != 2 {
 		return AuthorityAdjudicationEnvelope{}, fmt.Errorf("adjudication comment must be a standalone <!-- planfi-adjudication: {...} --> envelope")
 	}
-	var env AuthorityAdjudicationEnvelope
-	if err := json.Unmarshal([]byte(m[1]), &env); err != nil {
+	var rec EscalationAdjudicationRecord
+	if err := json.Unmarshal([]byte(m[1]), &rec); err != nil {
 		return AuthorityAdjudicationEnvelope{}, fmt.Errorf("invalid adjudication JSON payload: %w", err)
+	}
+	env := AuthorityAdjudicationEnvelope{
+		Schema:         rec.Schema,
+		Repository:     rec.Repository,
+		Issue:          rec.Issue,
+		PR:             rec.PR,
+		HeadSHA:        rec.HeadSHA,
+		Epoch:          rec.Epoch,
+		PolicyVersion:  rec.PolicyVersion,
+		AssignmentID:   rec.AssignmentID,
+		EvidenceDigest: rec.EvidenceDigest,
+		Verdict:        rec.Verdict,
+		Rationale:      rec.Rationale,
 	}
 	if err := ValidateAdjudicationEnvelope(env); err != nil {
 		return AuthorityAdjudicationEnvelope{}, err
@@ -1060,42 +1208,27 @@ func ParseAdjudicationEnvelope(raw string) (AuthorityAdjudicationEnvelope, error
 }
 
 // ValidateAdjudicationEnvelope verifies that all required `factory-adjudication/v1`
-// fields are present and well-formed.
+// fields are present and well-formed, reusing the canonical
+// EscalationAdjudicationRecord contract validator.
 func ValidateAdjudicationEnvelope(env AuthorityAdjudicationEnvelope) error {
-	if strings.TrimSpace(env.Schema) != SchemaFactoryAdjudicationV1 {
-		return fmt.Errorf("schema must be %q, got %q", SchemaFactoryAdjudicationV1, env.Schema)
+	rec := EscalationAdjudicationRecord{
+		Schema:         strings.TrimSpace(env.Schema),
+		Repository:     strings.TrimSpace(env.Repository),
+		Issue:          env.Issue,
+		PR:             env.PR,
+		HeadSHA:        strings.TrimSpace(env.HeadSHA),
+		Epoch:          env.Epoch,
+		PolicyVersion:  strings.TrimSpace(env.PolicyVersion),
+		AssignmentID:   strings.TrimSpace(env.AssignmentID),
+		EvidenceDigest: strings.TrimSpace(env.EvidenceDigest),
+		Verdict:        strings.TrimSpace(env.Verdict),
+		Rationale:      strings.TrimSpace(env.Rationale),
 	}
-	if strings.TrimSpace(env.Repository) == "" {
-		return fmt.Errorf("repository is required")
+	if err := ValidateEscalationAdjudicationRecord(rec); err != nil {
+		return err
 	}
-	if env.Issue <= 0 {
-		return fmt.Errorf("issue must be positive")
-	}
-	if env.PR <= 0 {
-		return fmt.Errorf("pr must be positive")
-	}
-	if !authorityFullSHARe.MatchString(strings.TrimSpace(env.HeadSHA)) {
-		return fmt.Errorf("head_sha must be an exact 40-character hexadecimal SHA")
-	}
-	if env.Epoch == nil || *env.Epoch < 0 {
-		return fmt.Errorf("epoch must be present and non-negative")
-	}
-	if strings.TrimSpace(env.PolicyVersion) == "" {
-		return fmt.Errorf("policy_version is required")
-	}
-	if strings.TrimSpace(env.AssignmentID) == "" {
-		return fmt.Errorf("assignment_id is required")
-	}
-	if !authoritySHA256HexRe.MatchString(strings.TrimSpace(env.EvidenceDigest)) {
+	if !authoritySHA256HexRe.MatchString(rec.EvidenceDigest) {
 		return fmt.Errorf("evidence_digest must be a 64-character hexadecimal SHA-256 digest")
-	}
-	switch strings.TrimSpace(env.Verdict) {
-	case AdjudicationVerdictRemediate, AdjudicationVerdictReplanSpec, AdjudicationVerdictNeedsHuman:
-	default:
-		return fmt.Errorf("verdict must be REMEDIATE, REPLAN_SPEC, or NEEDS_HUMAN, got %q", env.Verdict)
-	}
-	if strings.TrimSpace(env.Rationale) == "" {
-		return fmt.Errorf("rationale is required")
 	}
 	return nil
 }
@@ -1122,13 +1255,15 @@ type AuthorityAdjudicationAssignment struct {
 }
 
 // AuthorityAdjudicationTargetState captures the live target head, epoch,
-// evidence digest, and any pre-existing persistent financial/security hold.
+// policy version, evidence digest, and any pre-existing persistent
+// financial/security hold. CurrentEpoch uses a pointer so an omitted or null
+// JSON field cannot silently decode as a legitimate epoch zero.
 type AuthorityAdjudicationTargetState struct {
 	Repository            string `json:"repository"`
 	Issue                 int    `json:"issue"`
 	PR                    int    `json:"pr"`
 	CurrentHeadSHA        string `json:"current_head_sha"`
-	CurrentEpoch          int    `json:"current_epoch"`
+	CurrentEpoch          *int   `json:"current_epoch"`
 	CurrentPolicyVersion  string `json:"current_policy_version"`
 	CurrentEvidenceDigest string `json:"current_evidence_digest"`
 	PersistentHoldKind    string `json:"persistent_hold_kind,omitempty"`
@@ -1191,7 +1326,7 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 		Repository:     strings.TrimSpace(in.Target.Repository),
 		Issue:          in.Target.Issue,
 		PR:             in.Target.PR,
-		EvidenceStatus: "complete",
+		EvidenceStatus: EvidenceStatusComplete,
 		Accepted:       false,
 		Grant:          "none",
 		RoutingAction:  AuthorityActionNone,
@@ -1206,7 +1341,7 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 	// 1. Validate controller export completeness fail-closed.
 	missing := collectAdjudicationMissingEvidence(in)
 	if len(missing) > 0 {
-		res.EvidenceStatus = "indeterminate"
+		res.EvidenceStatus = EvidenceStatusIndeterminate
 		res.RoutingAction = AuthorityActionHoldIncomplete
 		res.ReasonCode = "incomplete_adjudication_evidence"
 		res.MissingEvidence = missing
@@ -1288,13 +1423,26 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 		return preservePersistentHoldOnRejection(res, in.Target)
 	}
 
-	// 7. Verify controller-authenticated sender matches assigned_principal
-	// (supports shared GitHub-login workflows where controller registry tracks
-	// distinct principals & model families behind one GitHub account).
+	// 7. Verify controller-authenticated sender matches assigned_principal and
+	// is distinct from a known builder_principal (supports shared GitHub-login
+	// workflows where controller registry tracks distinct principals & model
+	// families behind one GitHub account).
 	senderPrincipal := strings.TrimSpace(in.Submission.AuthenticatedSenderPrincipal)
-	if senderPrincipal != strings.TrimSpace(assign.AssignedPrincipal) {
+	assignedPrincipal := strings.TrimSpace(assign.AssignedPrincipal)
+	builderPrincipal := strings.TrimSpace(assign.BuilderPrincipal)
+	if senderPrincipal != assignedPrincipal {
 		res.ReasonCode = "assigned_principal_mismatch"
 		res.Detail = fmt.Sprintf("authenticated sender principal %q does not match assigned principal %q", senderPrincipal, assign.AssignedPrincipal)
+		return preservePersistentHoldOnRejection(res, in.Target)
+	}
+	if builderPrincipal == "" {
+		res.ReasonCode = "unverified_builder_principal"
+		res.Detail = "builder principal must be resolved by controller registry to establish independence"
+		return preservePersistentHoldOnRejection(res, in.Target)
+	}
+	if strings.EqualFold(senderPrincipal, builderPrincipal) || strings.EqualFold(assignedPrincipal, builderPrincipal) {
+		res.ReasonCode = "same_builder_principal_rejected"
+		res.Detail = fmt.Sprintf("adjudicator principal %q is not independent from builder principal %q", senderPrincipal, builderPrincipal)
 		return preservePersistentHoldOnRejection(res, in.Target)
 	}
 
@@ -1347,9 +1495,9 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 		res.Detail = fmt.Sprintf("adjudication epoch %d does not match assignment epoch %d", *env.Epoch, assign.Epoch)
 		return preservePersistentHoldOnRejection(res, in.Target)
 	}
-	if in.Target.CurrentEpoch != assign.Epoch {
+	if *in.Target.CurrentEpoch != assign.Epoch {
 		res.ReasonCode = "stale_adjudication_epoch"
-		res.Detail = fmt.Sprintf("assignment epoch %d is superseded by current epoch %d", assign.Epoch, in.Target.CurrentEpoch)
+		res.Detail = fmt.Sprintf("assignment epoch %d is superseded by current epoch %d", assign.Epoch, *in.Target.CurrentEpoch)
 		return preservePersistentHoldOnRejection(res, in.Target)
 	}
 
@@ -1358,8 +1506,7 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 		res.Detail = fmt.Sprintf("adjudication policy_version %q does not match assignment %q", env.PolicyVersion, assign.PolicyVersion)
 		return preservePersistentHoldOnRejection(res, in.Target)
 	}
-	if strings.TrimSpace(in.Target.CurrentPolicyVersion) != "" &&
-		strings.TrimSpace(in.Target.CurrentPolicyVersion) != strings.TrimSpace(assign.PolicyVersion) {
+	if strings.TrimSpace(in.Target.CurrentPolicyVersion) != strings.TrimSpace(assign.PolicyVersion) {
 		res.ReasonCode = "policy_version_mismatch"
 		res.Detail = fmt.Sprintf("assignment policy_version %q does not match current target policy %q", assign.PolicyVersion, in.Target.CurrentPolicyVersion)
 		return preservePersistentHoldOnRejection(res, in.Target)
@@ -1368,7 +1515,7 @@ func VerifyAdjudication(in AuthorityAdjudicationInput) AuthorityAdjudicationResu
 	envDigest := strings.ToLower(strings.TrimSpace(env.EvidenceDigest))
 	assignDigest := strings.ToLower(strings.TrimSpace(assign.EvidenceDigest))
 	targetDigest := strings.ToLower(strings.TrimSpace(in.Target.CurrentEvidenceDigest))
-	if envDigest != assignDigest || (targetDigest != "" && targetDigest != assignDigest) {
+	if envDigest != assignDigest || targetDigest != assignDigest {
 		res.ReasonCode = "evidence_digest_mismatch"
 		res.Detail = "adjudication evidence_digest does not match canonical assignment/target evidence digest"
 		return preservePersistentHoldOnRejection(res, in.Target)
@@ -1483,6 +1630,15 @@ func collectAdjudicationMissingEvidence(in AuthorityAdjudicationInput) []string 
 	if !authorityFullSHARe.MatchString(strings.TrimSpace(in.Target.CurrentHeadSHA)) {
 		missing = append(missing, "target_head_sha")
 	}
+	if in.Target.CurrentEpoch == nil || *in.Target.CurrentEpoch < 0 {
+		missing = append(missing, "target_current_epoch")
+	}
+	if strings.TrimSpace(in.Target.CurrentPolicyVersion) == "" {
+		missing = append(missing, "target_policy_version")
+	}
+	if !authoritySHA256HexRe.MatchString(strings.TrimSpace(in.Target.CurrentEvidenceDigest)) {
+		missing = append(missing, "target_evidence_digest")
+	}
 	missing = append(missing, in.Export.MissingEvidence...)
 	return dedupeSortStrings(missing)
 }
@@ -1565,8 +1721,18 @@ func cloneAuthorityTargets(in []AuthorityEpochTargetState) []AuthorityEpochTarge
 			v := *t.EpochStartedAt
 			cp.EpochStartedAt = &v
 		}
+		if t.ActiveHoldStartedAt != nil {
+			v := *t.ActiveHoldStartedAt
+			cp.ActiveHoldStartedAt = &v
+		}
 		if len(t.OpenPRNumbers) > 0 {
 			cp.OpenPRNumbers = append([]int(nil), t.OpenPRNumbers...)
+		}
+		if len(t.PendingReviews) > 0 {
+			cp.PendingReviews = append([]AuthorityReviewEvidence(nil), t.PendingReviews...)
+		}
+		if len(t.PendingCIAttemptEvidence) > 0 {
+			cp.PendingCIAttemptEvidence = append([]AuthorityCIAttemptEvidence(nil), t.PendingCIAttemptEvidence...)
 		}
 		if len(t.PendingReviewIDs) > 0 {
 			cp.PendingReviewIDs = append([]int64(nil), t.PendingReviewIDs...)
@@ -1574,19 +1740,179 @@ func cloneAuthorityTargets(in []AuthorityEpochTargetState) []AuthorityEpochTarge
 		if len(t.PendingCIAttempts) > 0 {
 			cp.PendingCIAttempts = append([]AuthorityCIAttempt(nil), t.PendingCIAttempts...)
 		}
-		cp.AcknowledgedReviewIDs = dedupeSortInt64(t.AcknowledgedReviewIDs)
-		cp.AcknowledgedCIAttempts = dedupeSortCIAttempts(t.AcknowledgedCIAttempts)
-		cp.AppliedCommentIDs = dedupeSortInt64(t.AppliedCommentIDs)
+		cp.AcknowledgedReviewIDs = cloneInt64SliceVerbatim(t.AcknowledgedReviewIDs)
+		cp.AcknowledgedCIAttempts = cloneCIAttemptSliceVerbatim(t.AcknowledgedCIAttempts)
+		cp.AppliedCommentIDs = cloneInt64SliceVerbatim(t.AppliedCommentIDs)
 		cp.History = make([]AuthorityEpochHistoryEntry, len(t.History))
 		for j, h := range t.History {
 			hc := h
-			hc.AcknowledgedReviewIDs = dedupeSortInt64(h.AcknowledgedReviewIDs)
-			hc.AcknowledgedCIAttempts = dedupeSortCIAttempts(h.AcknowledgedCIAttempts)
+			if h.HoldStartedAt != nil {
+				v := *h.HoldStartedAt
+				hc.HoldStartedAt = &v
+			}
+			hc.AcknowledgedReviewIDs = cloneInt64SliceVerbatim(h.AcknowledgedReviewIDs)
+			hc.AcknowledgedCIAttempts = cloneCIAttemptSliceVerbatim(h.AcknowledgedCIAttempts)
 			cp.History[j] = hc
 		}
 		out[i] = cp
 	}
 	return out
+}
+
+type pendingEvidencePartition struct {
+	ackReviews          []int64
+	ackCI               []AuthorityCIAttempt
+	remainingReviews    []AuthorityReviewEvidence
+	remainingCI         []AuthorityCIAttemptEvidence
+	remainingReviewIDs  []int64
+	remainingCIAttempts []AuthorityCIAttempt
+}
+
+func partitionPendingEvidenceAtDecisionTime(target *AuthorityEpochTargetState, decisionTime time.Time) (pendingEvidencePartition, []string) {
+	var out pendingEvidencePartition
+	var missing []string
+
+	reviewTimeByID := make(map[int64]time.Time, len(target.PendingReviews))
+	var ackReviewIDs []int64
+	for _, r := range target.PendingReviews {
+		if r.ReviewID <= 0 || r.CreatedAt.IsZero() {
+			missing = append(missing, "pending_review_source_timestamp")
+			continue
+		}
+		reviewTimeByID[r.ReviewID] = r.CreatedAt.UTC()
+		if !r.CreatedAt.After(decisionTime) {
+			ackReviewIDs = append(ackReviewIDs, r.ReviewID)
+		} else {
+			out.remainingReviews = append(out.remainingReviews, r)
+		}
+	}
+	for _, rid := range target.PendingReviewIDs {
+		if rid <= 0 {
+			missing = append(missing, "pending_review_source_timestamp")
+			continue
+		}
+		ts, ok := reviewTimeByID[rid]
+		if !ok {
+			missing = append(missing, "pending_review_source_timestamp")
+			continue
+		}
+		if !ts.After(decisionTime) {
+			ackReviewIDs = append(ackReviewIDs, rid)
+		} else {
+			out.remainingReviewIDs = append(out.remainingReviewIDs, rid)
+		}
+	}
+
+	ciTimeByKey := make(map[AuthorityCIAttempt]time.Time, len(target.PendingCIAttemptEvidence))
+	var ackCI []AuthorityCIAttempt
+	for _, a := range target.PendingCIAttemptEvidence {
+		if a.WorkflowRunID <= 0 || a.RunAttempt <= 0 || a.SourceTime.IsZero() {
+			missing = append(missing, "pending_ci_attempt_source_timestamp")
+			continue
+		}
+		key := AuthorityCIAttempt{WorkflowRunID: a.WorkflowRunID, RunAttempt: a.RunAttempt}
+		ciTimeByKey[key] = a.SourceTime.UTC()
+		if !a.SourceTime.After(decisionTime) {
+			ackCI = append(ackCI, key)
+		} else {
+			out.remainingCI = append(out.remainingCI, a)
+		}
+	}
+	for _, a := range target.PendingCIAttempts {
+		if a.WorkflowRunID <= 0 || a.RunAttempt <= 0 {
+			missing = append(missing, "pending_ci_attempt_source_timestamp")
+			continue
+		}
+		ts, ok := ciTimeByKey[a]
+		if !ok {
+			missing = append(missing, "pending_ci_attempt_source_timestamp")
+			continue
+		}
+		if !ts.After(decisionTime) {
+			ackCI = append(ackCI, a)
+		} else {
+			out.remainingCIAttempts = append(out.remainingCIAttempts, a)
+		}
+	}
+
+	if len(missing) > 0 {
+		return pendingEvidencePartition{}, dedupeSortStrings(missing)
+	}
+
+	out.ackReviews = dedupeSortInt64(ackReviewIDs)
+	out.ackCI = dedupeSortCIAttempts(ackCI)
+	return out, nil
+}
+
+func isPRLessImplementationHoldKind(kind string) bool {
+	switch strings.TrimSpace(kind) {
+	case AuthorityHoldKindPRLessImplementation, AuthorityHoldKindImplementationDefect:
+		return true
+	default:
+		return false
+	}
+}
+
+func authorityTargetKey(repo string, issue int, pr *int, prLess bool) string {
+	repoPart := strings.ToLower(strings.TrimSpace(repo))
+	if prLess || pr == nil {
+		return fmt.Sprintf("%s#%d:pr=none", repoPart, issue)
+	}
+	return fmt.Sprintf("%s#%d:pr=%d", repoPart, issue, *pr)
+}
+
+func cloneInt64SliceVerbatim(in []int64) []int64 {
+	if in == nil {
+		return nil
+	}
+	out := make([]int64, len(in))
+	copy(out, in)
+	return out
+}
+
+func cloneCIAttemptSliceVerbatim(in []AuthorityCIAttempt) []AuthorityCIAttempt {
+	if in == nil {
+		return nil
+	}
+	out := make([]AuthorityCIAttempt, len(in))
+	copy(out, in)
+	return out
+}
+
+func appendMissingInt64(dst []int64, vals ...int64) []int64 {
+	if dst == nil {
+		dst = []int64{}
+	}
+	seen := make(map[int64]bool, len(dst))
+	for _, v := range dst {
+		seen[v] = true
+	}
+	for _, v := range vals {
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		dst = append(dst, v)
+	}
+	return dst
+}
+
+func appendMissingCIAttempts(dst []AuthorityCIAttempt, vals ...AuthorityCIAttempt) []AuthorityCIAttempt {
+	if dst == nil {
+		dst = []AuthorityCIAttempt{}
+	}
+	seen := make(map[AuthorityCIAttempt]bool, len(dst))
+	for _, v := range dst {
+		seen[v] = true
+	}
+	for _, v := range vals {
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		dst = append(dst, v)
+	}
+	return dst
 }
 
 func cloneAdjudicationAssignments(in []AuthorityAdjudicationAssignment) []AuthorityAdjudicationAssignment {

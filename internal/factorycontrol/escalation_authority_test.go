@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-func authorityIntPtr(v int) *int    { return &v }
-func authorityBoolPtr(v bool) *bool { return &v }
+func authorityIntPtr(v int) *int              { return &v }
+func authorityBoolPtr(v bool) *bool           { return &v }
+func authorityTimePtr(v time.Time) *time.Time { return &v }
 
 func mustCanonicalJSON(t *testing.T, v any) any {
 	t.Helper()
@@ -30,7 +31,10 @@ func TestEscalationAuthority(t *testing.T) {
 		testAuthorityResetCommandParser(t)
 		testAuthorityResetCASAndDeduplication(t)
 		testAuthorityResetSimultaneousPRsAndPRLess(t)
+		testAuthorityResetHoldInstanceBindingAndSuccessiveHolds(t)
 		testAuthorityResetHistoryAndLatePreDecisionEvidence(t)
+		testAuthorityResetDelayedReconciliationPreservesPostDecisionEvidence(t)
+		testAuthorityResetScopedReceiptsAndVerbatimHistory(t)
 		testAuthorityResetIncompleteEvidenceHold(t)
 		testAuthorityResetPersistentHoldAuthority(t)
 		testAuthorityResetGoldenFixture(t)
@@ -40,7 +44,10 @@ func TestEscalationAuthority(t *testing.T) {
 		testAuthorityAdjudicationEvidenceDigest(t)
 		testAuthorityAdjudicationVerdictsAndSharedLogin(t)
 		testAuthorityAdjudicationRejections(t)
+		testAuthorityAdjudicationCompleteCurrentCoordinates(t)
+		testAuthorityAdjudicationBuilderPrincipalIndependence(t)
 		testAuthorityAdjudicationPersistentHoldsAndIncomplete(t)
+		testAuthorityAdjudicationMergedContractCompatibility(t)
 		testAuthorityAdjudicationGoldenFixture(t)
 	})
 }
@@ -124,14 +131,21 @@ func testAuthorityResetCASAndDeduplication(t *testing.T) {
 			Issue:      1040,
 			Targets: []AuthorityEpochTargetState{
 				{
-					Repository:        "sample/factory",
-					Issue:             1040,
-					PR:                authorityIntPtr(1050),
-					EpochKnown:        true,
-					Epoch:             0,
-					ActiveHold:        true,
-					HoldKind:          AuthorityHoldKindReviewBounce,
-					CurrentHeadSHA:    head,
+					Repository:          "sample/factory",
+					Issue:               1040,
+					PR:                  authorityIntPtr(1050),
+					EpochKnown:          true,
+					Epoch:               0,
+					ActiveHold:          true,
+					HoldKind:            AuthorityHoldKindReviewBounce,
+					ActiveHoldStartedAt: authorityTimePtr(t0.Add(-10 * time.Minute)),
+					CurrentHeadSHA:      head,
+					PendingReviews: []AuthorityReviewEvidence{
+						{ReviewID: 6474359845, HeadSHA: head, CreatedAt: t0.Add(-11 * time.Minute)},
+					},
+					PendingCIAttemptEvidence: []AuthorityCIAttemptEvidence{
+						{WorkflowRunID: 900101, RunAttempt: 1, HeadSHA: head, SourceTime: t0.Add(-10*time.Minute - 30*time.Second)},
+					},
 					PendingReviewIDs:  []int64{6474359845},
 					PendingCIAttempts: []AuthorityCIAttempt{{WorkflowRunID: 900101, RunAttempt: 1}},
 				},
@@ -250,25 +264,33 @@ func testAuthorityResetSimultaneousPRsAndPRLess(t *testing.T) {
 		Issue:      1040,
 		Targets: []AuthorityEpochTargetState{
 			{
-				Repository:       "sample/factory",
-				Issue:            1040,
-				PR:               authorityIntPtr(1050),
-				EpochKnown:       true,
-				Epoch:            0,
-				ActiveHold:       true,
-				HoldKind:         AuthorityHoldKindReviewBounce,
-				CurrentHeadSHA:   headA,
+				Repository:          "sample/factory",
+				Issue:               1040,
+				PR:                  authorityIntPtr(1050),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt: authorityTimePtr(t0.Add(-10 * time.Minute)),
+				CurrentHeadSHA:      headA,
+				PendingReviews: []AuthorityReviewEvidence{
+					{ReviewID: 101, HeadSHA: headA, CreatedAt: t0.Add(-11 * time.Minute)},
+				},
 				PendingReviewIDs: []int64{101},
 			},
 			{
-				Repository:       "sample/factory",
-				Issue:            1040,
-				PR:               authorityIntPtr(1051),
-				EpochKnown:       true,
-				Epoch:            0,
-				ActiveHold:       true,
-				HoldKind:         AuthorityHoldKindReviewBounce,
-				CurrentHeadSHA:   headB,
+				Repository:          "sample/factory",
+				Issue:               1040,
+				PR:                  authorityIntPtr(1051),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt: authorityTimePtr(t0.Add(-10 * time.Minute)),
+				CurrentHeadSHA:      headB,
+				PendingReviews: []AuthorityReviewEvidence{
+					{ReviewID: 202, HeadSHA: headB, CreatedAt: t0.Add(-11 * time.Minute)},
+				},
 				PendingReviewIDs: []int64{202},
 			},
 		},
@@ -404,15 +426,22 @@ func testAuthorityResetHistoryAndLatePreDecisionEvidence(t *testing.T) {
 		Issue:      1040,
 		Targets: []AuthorityEpochTargetState{
 			{
-				Repository:             "sample/factory",
-				Issue:                  1040,
-				PR:                     authorityIntPtr(1050),
-				EpochKnown:             true,
-				Epoch:                  1,
-				EpochStartedAt:         &priorHistory.SourceTime,
-				ActiveHold:             true,
-				HoldKind:               AuthorityHoldKindReviewBounce,
-				CurrentHeadSHA:         head,
+				Repository:          "sample/factory",
+				Issue:               1040,
+				PR:                  authorityIntPtr(1050),
+				EpochKnown:          true,
+				Epoch:               1,
+				EpochStartedAt:      &priorHistory.SourceTime,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt: authorityTimePtr(resetAt.Add(-15 * time.Minute)),
+				CurrentHeadSHA:      head,
+				PendingReviews: []AuthorityReviewEvidence{
+					{ReviewID: 6001, HeadSHA: head, CreatedAt: resetAt.Add(-10 * time.Minute)},
+				},
+				PendingCIAttemptEvidence: []AuthorityCIAttemptEvidence{
+					{WorkflowRunID: 9001, RunAttempt: 1, HeadSHA: head, SourceTime: resetAt.Add(-5 * time.Minute)},
+				},
 				PendingReviewIDs:       []int64{6001},
 				PendingCIAttempts:      []AuthorityCIAttempt{{WorkflowRunID: 9001, RunAttempt: 1}},
 				AcknowledgedReviewIDs:  []int64{5001},
@@ -587,14 +616,15 @@ func testAuthorityResetPersistentHoldAuthority(t *testing.T) {
 			Issue:      1040,
 			Targets: []AuthorityEpochTargetState{
 				{
-					Repository:     "sample/factory",
-					Issue:          1040,
-					PR:             authorityIntPtr(1050),
-					EpochKnown:     true,
-					Epoch:          0,
-					ActiveHold:     true,
-					HoldKind:       holdKind,
-					CurrentHeadSHA: head,
+					Repository:          "sample/factory",
+					Issue:               1040,
+					PR:                  authorityIntPtr(1050),
+					EpochKnown:          true,
+					Epoch:               0,
+					ActiveHold:          true,
+					HoldKind:            holdKind,
+					ActiveHoldStartedAt: authorityTimePtr(t0.Add(-5 * time.Minute)),
+					CurrentHeadSHA:      head,
 				},
 			},
 			Comments: []AuthorityCommentObservation{
@@ -752,7 +782,7 @@ func testAuthorityAdjudicationVerdictsAndSharedLogin(t *testing.T) {
 			Issue:                 1040,
 			PR:                    1050,
 			CurrentHeadSHA:        head,
-			CurrentEpoch:          1,
+			CurrentEpoch:          authorityIntPtr(1),
 			CurrentPolicyVersion:  "adaptive-v3",
 			CurrentEvidenceDigest: digest,
 		},
@@ -833,7 +863,7 @@ func testAuthorityAdjudicationRejections(t *testing.T) {
 				Issue:                 1040,
 				PR:                    1050,
 				CurrentHeadSHA:        head,
-				CurrentEpoch:          1,
+				CurrentEpoch:          authorityIntPtr(1),
 				CurrentPolicyVersion:  "adaptive-v3",
 				CurrentEvidenceDigest: digest,
 			},
@@ -912,7 +942,7 @@ func testAuthorityAdjudicationRejections(t *testing.T) {
 
 	// Stale epoch on target.
 	in4 := base()
-	in4.Target.CurrentEpoch = 2
+	in4.Target.CurrentEpoch = authorityIntPtr(2)
 	r4 := VerifyAdjudication(in4)
 	if r4.Accepted || r4.ReasonCode != "stale_adjudication_epoch" || r4.Grant != "none" {
 		t.Fatalf("expected stale_adjudication_epoch, got %+v", r4)
@@ -940,7 +970,7 @@ func testAuthorityAdjudicationPersistentHoldsAndIncomplete(t *testing.T) {
 			Issue:                 1040,
 			PR:                    1050,
 			CurrentHeadSHA:        head,
-			CurrentEpoch:          1,
+			CurrentEpoch:          authorityIntPtr(1),
 			CurrentPolicyVersion:  "adaptive-v3",
 			CurrentEvidenceDigest: digest,
 			PersistentHoldKind:    AuthorityHoldKindSecurityGate,
@@ -1061,5 +1091,892 @@ func testAuthorityAdjudicationGoldenFixture(t *testing.T) {
 			expJSON, _ := json.MarshalIndent(expFile.Cases[i].Expected, "", "  ")
 			t.Fatalf("golden mismatch for adjudication case %q:\ngot:\n%s\nwant:\n%s", tc.Name, gotJSON, expJSON)
 		}
+	}
+}
+
+// Finding 1 regression: bind decision to the hold active at the comment's
+// source time, enforce implementation hold kind on PR-less resumes, reject
+// commands predating the active hold across two successive holds, and return
+// hold_incomplete when the hold interval or kind cannot be established.
+func testAuthorityResetHoldInstanceBindingAndSuccessiveHolds(t *testing.T) {
+	t.Helper()
+	tHold1Start := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	tDelayedCmd := time.Date(2026, 12, 23, 10, 5, 0, 0, time.UTC)
+	tHold1Resolved := time.Date(2026, 12, 23, 10, 10, 0, 0, time.UTC)
+	tHold2Start := time.Date(2026, 12, 23, 10, 20, 0, 0, time.UTC)
+	tHold2Resolved := time.Date(2026, 12, 23, 10, 25, 0, 0, time.UTC)
+
+	export := &AuthorityObservationExport{
+		Schema:                 SchemaControllerObservationExportV1,
+		Repository:             "sample/factory",
+		ObservedAt:             authorityTimePtr(tHold2Resolved.Add(5 * time.Minute)),
+		Complete:               true,
+		ReceiptHistoryComplete: true,
+		TimelineComplete:       true,
+		AuthorizedActors: []AuthorityActorPermission{
+			{
+				ActorID:                 "actor:owner-alice",
+				Login:                   "maintainer-alice",
+				Association:             "OWNER",
+				CanResumeRetry:          true,
+				CanResolveFinancialHold: true,
+				CanResolveSecurityHold:  true,
+			},
+		},
+	}
+
+	// Step 1: Hold #1 on PR-less issue 1043 is resolved by comment 810002 at 10:10:00Z.
+	hold1Res := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1043,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:          "sample/factory",
+				Issue:               1043,
+				PR:                  nil,
+				PRLess:              true,
+				ProvablyPRLess:      authorityBoolPtr(true),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindPRLessImplementation,
+				ActiveHoldID:        "hold-1043-1",
+				ActiveHoldStartedAt: authorityTimePtr(tHold1Start),
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         810002,
+				Repository:        "sample/factory",
+				Issue:             1043,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1043 pr=none head=none",
+				CreatedAt:         tHold1Resolved,
+				Authenticated:     true,
+			},
+		},
+		Export: export,
+	})
+	if hold1Res.ResetCount != 1 || hold1Res.Targets[0].Epoch != 1 || hold1Res.Targets[0].ActiveHold {
+		t.Fatalf("expected Hold #1 resolved to epoch 1, got %+v", hold1Res)
+	}
+
+	// Step 2: Hold #2 opens at 10:20:00Z on epoch 1. A delayed, previously unseen
+	// PR-less command with no epoch created at 10:05:00Z (during Hold #1) arrives
+	// during Hold #2. It MUST be rejected and must NOT clear Hold #2 or move
+	// EpochStartedAt backwards from 10:10:00Z to 10:05:00Z.
+	hold2Target := hold1Res.Targets[0]
+	hold2Target.ActiveHold = true
+	hold2Target.HoldKind = AuthorityHoldKindPRLessImplementation
+	hold2Target.ActiveHoldID = "hold-1043-2"
+	hold2Target.ActiveHoldStartedAt = authorityTimePtr(tHold2Start)
+
+	delayedRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1043,
+		Targets:    []AuthorityEpochTargetState{hold2Target},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         810001, // unseen earlier comment from Hold #1!
+				Repository:        "sample/factory",
+				Issue:             1043,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1043 pr=none head=none",
+				CreatedAt:         tDelayedCmd,
+				Authenticated:     true,
+			},
+		},
+		Export: export,
+	})
+	if delayedRes.ResetCount != 0 || delayedRes.ReasonCode != "command_predates_active_hold" {
+		t.Fatalf("expected delayed command predating Hold #2 rejected, got %+v", delayedRes)
+	}
+	if !delayedRes.Targets[0].ActiveHold || delayedRes.Targets[0].Epoch != 1 || !delayedRes.Targets[0].EpochStartedAt.Equal(tHold1Resolved) {
+		t.Fatalf("Hold #2 or epoch watermark mutated by delayed command: %+v", delayedRes.Targets[0])
+	}
+
+	// Step 3: A fresh command created at 10:25:00Z (during Hold #2) clears Hold #2 cleanly.
+	hold2Cleared := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1043,
+		Targets:    []AuthorityEpochTargetState{hold2Target},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         810003,
+				Repository:        "sample/factory",
+				Issue:             1043,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1043 pr=none head=none",
+				CreatedAt:         tHold2Resolved,
+				Authenticated:     true,
+			},
+		},
+		Export: export,
+	})
+	if hold2Cleared.ResetCount != 1 || hold2Cleared.Targets[0].Epoch != 2 || hold2Cleared.Targets[0].ActiveHold || !hold2Cleared.Targets[0].EpochStartedAt.Equal(tHold2Resolved) {
+		t.Fatalf("expected fresh command during Hold #2 to advance epoch to 2, got %+v", hold2Cleared)
+	}
+	if len(hold2Cleared.Targets[0].History) != 2 || hold2Cleared.Targets[0].History[1].HoldIDResolved != "hold-1043-2" {
+		t.Fatalf("expected 2 history entries with hold-1043-2 recorded, got %+v", hold2Cleared.Targets[0].History)
+	}
+
+	// PR-less path must reject non-implementation hold kinds (e.g. review_bounce, financial, security).
+	for _, nonImplKind := range []string{
+		AuthorityHoldKindReviewBounce,
+		AuthorityHoldKindFinancialAmbiguity,
+		AuthorityHoldKindSecurityGate,
+	} {
+		nonImplRes := ResolveHumanRetryReset(AuthorityResetInput{
+			Repository: "sample/factory",
+			Issue:      1043,
+			Targets: []AuthorityEpochTargetState{
+				{
+					Repository:          "sample/factory",
+					Issue:               1043,
+					PR:                  nil,
+					PRLess:              true,
+					ProvablyPRLess:      authorityBoolPtr(true),
+					EpochKnown:          true,
+					Epoch:               0,
+					ActiveHold:          true,
+					HoldKind:            nonImplKind,
+					ActiveHoldStartedAt: authorityTimePtr(tHold1Start),
+				},
+			},
+			Comments: []AuthorityCommentObservation{
+				{
+					CommentID:         810010,
+					Repository:        "sample/factory",
+					Issue:             1043,
+					ActorID:           "actor:owner-alice",
+					Author:            "maintainer-alice",
+					AuthorAssociation: "OWNER",
+					Body:              "/resume issue=1043 pr=none head=none",
+					CreatedAt:         tHold1Resolved,
+					Authenticated:     true,
+				},
+			},
+			Export: export,
+		})
+		if nonImplRes.ResetCount != 0 || nonImplRes.ReasonCode != "pr_less_non_implementation_hold" || !nonImplRes.Targets[0].ActiveHold {
+			t.Fatalf("kind %q: expected pr_less_non_implementation_hold with zero reset, got %+v", nonImplKind, nonImplRes)
+		}
+	}
+
+	// Missing ActiveHoldStartedAt returns hold_incomplete (interval cannot be established).
+	missingIntervalRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1043,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:          "sample/factory",
+				Issue:               1043,
+				PR:                  nil,
+				PRLess:              true,
+				ProvablyPRLess:      authorityBoolPtr(true),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindPRLessImplementation,
+				ActiveHoldStartedAt: nil,
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         810011,
+				Repository:        "sample/factory",
+				Issue:             1043,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1043 pr=none head=none",
+				CreatedAt:         tHold1Resolved,
+				Authenticated:     true,
+			},
+		},
+		Export: export,
+	})
+	if missingIntervalRes.RoutingAction != AuthorityActionHoldIncomplete || missingIntervalRes.EvidenceStatus != EvidenceStatusIndeterminate || missingIntervalRes.ResetCount != 0 {
+		t.Fatalf("expected hold_incomplete when active_hold_started_at is missing, got %+v", missingIntervalRes)
+	}
+
+	// Missing HoldKind on an active hold returns hold_incomplete.
+	missingKindRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1043,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:          "sample/factory",
+				Issue:               1043,
+				PR:                  nil,
+				PRLess:              true,
+				ProvablyPRLess:      authorityBoolPtr(true),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            "",
+				ActiveHoldStartedAt: authorityTimePtr(tHold1Start),
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         810012,
+				Repository:        "sample/factory",
+				Issue:             1043,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1043 pr=none head=none",
+				CreatedAt:         tHold1Resolved,
+				Authenticated:     true,
+			},
+		},
+		Export: export,
+	})
+	if missingKindRes.RoutingAction != AuthorityActionHoldIncomplete || missingKindRes.EvidenceStatus != EvidenceStatusIndeterminate || missingKindRes.ResetCount != 0 {
+		t.Fatalf("expected hold_incomplete when hold_kind is missing, got %+v", missingKindRes)
+	}
+}
+
+// Finding 2 regression: delayed reconciliation must bind acknowledged review
+// and CI attempt sets to the decision's source time and retain evidence that
+// arrived after the human decision in both the target state and post-reset filter.
+func testAuthorityResetDelayedReconciliationPreservesPostDecisionEvidence(t *testing.T) {
+	t.Helper()
+	head := "c96390745e24f6b73017496007855cdfa0f287b2"
+	holdStart := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	decisionTime := time.Date(2026, 12, 23, 10, 10, 0, 0, time.UTC)
+	postDecisionReviewTime := decisionTime.Add(1 * time.Minute)
+	postDecisionCITime := decisionTime.Add(90 * time.Second)
+
+	preReview := AuthorityReviewEvidence{ReviewID: 7101, HeadSHA: head, CreatedAt: decisionTime.Add(-5 * time.Minute)}
+	postReview := AuthorityReviewEvidence{ReviewID: 7102, HeadSHA: head, CreatedAt: postDecisionReviewTime}
+	preCI := AuthorityCIAttemptEvidence{WorkflowRunID: 9101, RunAttempt: 1, HeadSHA: head, SourceTime: decisionTime.Add(-4 * time.Minute)}
+	postCI := AuthorityCIAttemptEvidence{WorkflowRunID: 9102, RunAttempt: 1, HeadSHA: head, SourceTime: postDecisionCITime}
+
+	res := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1040,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:               "sample/factory",
+				Issue:                    1040,
+				PR:                       authorityIntPtr(1050),
+				EpochKnown:               true,
+				Epoch:                    0,
+				ActiveHold:               true,
+				HoldKind:                 AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt:      authorityTimePtr(holdStart),
+				CurrentHeadSHA:           head,
+				PendingReviews:           []AuthorityReviewEvidence{preReview, postReview},
+				PendingCIAttemptEvidence: []AuthorityCIAttemptEvidence{preCI, postCI},
+				PendingReviewIDs:         []int64{preReview.ReviewID, postReview.ReviewID},
+				PendingCIAttempts:        []AuthorityCIAttempt{{WorkflowRunID: 9101, RunAttempt: 1}, {WorkflowRunID: 9102, RunAttempt: 1}},
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         820001,
+				Repository:        "sample/factory",
+				Issue:             1040,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1040 pr=1050 epoch=0 head=" + head,
+				CreatedAt:         decisionTime,
+				Authenticated:     true,
+			},
+		},
+		Export: &AuthorityObservationExport{
+			Schema:                 SchemaControllerObservationExportV1,
+			Repository:             "sample/factory",
+			ObservedAt:             authorityTimePtr(decisionTime.Add(5 * time.Minute)),
+			Complete:               true,
+			ReceiptHistoryComplete: true,
+			TimelineComplete:       true,
+			AuthorizedActors: []AuthorityActorPermission{
+				{ActorID: "actor:owner-alice", Login: "maintainer-alice", Association: "OWNER", CanResumeRetry: true},
+			},
+		},
+	})
+	if res.ResetCount != 1 {
+		t.Fatalf("expected 1 reset, got %+v", res)
+	}
+	target := res.Targets[0]
+	if !reflect.DeepEqual(target.AcknowledgedReviewIDs, []int64{7101}) {
+		t.Fatalf("expected only pre-decision review 7101 acknowledged, got %+v", target.AcknowledgedReviewIDs)
+	}
+	if !reflect.DeepEqual(target.AcknowledgedCIAttempts, []AuthorityCIAttempt{{WorkflowRunID: 9101, RunAttempt: 1}}) {
+		t.Fatalf("expected only pre-decision CI 9101:1 acknowledged, got %+v", target.AcknowledgedCIAttempts)
+	}
+	if len(target.PendingReviews) != 1 || target.PendingReviews[0].ReviewID != 7102 {
+		t.Fatalf("expected post-decision review 7102 retained in pending_reviews, got %+v", target.PendingReviews)
+	}
+	if len(target.PendingCIAttemptEvidence) != 1 || target.PendingCIAttemptEvidence[0].WorkflowRunID != 9102 {
+		t.Fatalf("expected post-decision CI 9102:1 retained in pending_ci_attempt_evidence, got %+v", target.PendingCIAttemptEvidence)
+	}
+
+	filtered := FilterPostResetEvidence(
+		target,
+		[]AuthorityReviewEvidence{preReview, postReview},
+		[]AuthorityCIAttemptEvidence{preCI, postCI},
+	)
+	if filtered.EvidenceStatus != EvidenceStatusComplete {
+		t.Fatalf("expected complete filter status, got %+v", filtered)
+	}
+	if len(filtered.ActiveReviews) != 1 || filtered.ActiveReviews[0].ReviewID != 7102 {
+		t.Fatalf("expected post-decision review 7102 active in new epoch, got %+v", filtered.ActiveReviews)
+	}
+	if !reflect.DeepEqual(filtered.ExcludedReviewIDs, []int64{7101}) {
+		t.Fatalf("expected only pre-decision review 7101 excluded, got %+v", filtered.ExcludedReviewIDs)
+	}
+	if len(filtered.ActiveCIAttempts) != 1 || filtered.ActiveCIAttempts[0].WorkflowRunID != 9102 {
+		t.Fatalf("expected post-decision CI attempt 9102:1 active in new epoch, got %+v", filtered.ActiveCIAttempts)
+	}
+	if !reflect.DeepEqual(filtered.ExcludedCIAttempts, []AuthorityCIAttempt{{WorkflowRunID: 9101, RunAttempt: 1}}) {
+		t.Fatalf("expected only pre-decision CI attempt 9101:1 excluded, got %+v", filtered.ExcludedCIAttempts)
+	}
+
+	// Defense-in-depth: even if a post-decision ID was mistakenly present in
+	// AcknowledgedReviewIDs or AcknowledgedCIAttempts, FilterPostResetEvidence
+	// consults source time first and retains evidence strictly after EpochStartedAt.
+	overAckTarget := target
+	overAckTarget.AcknowledgedReviewIDs = []int64{7101, 7102}
+	overAckTarget.AcknowledgedCIAttempts = []AuthorityCIAttempt{{WorkflowRunID: 9101, RunAttempt: 1}, {WorkflowRunID: 9102, RunAttempt: 1}}
+	filteredOverAck := FilterPostResetEvidence(
+		overAckTarget,
+		[]AuthorityReviewEvidence{preReview, postReview},
+		[]AuthorityCIAttemptEvidence{preCI, postCI},
+	)
+	if len(filteredOverAck.ActiveReviews) != 1 || filteredOverAck.ActiveReviews[0].ReviewID != 7102 {
+		t.Fatalf("expected post-decision review 7102 retained even when over-acknowledged, got %+v", filteredOverAck)
+	}
+	if len(filteredOverAck.ActiveCIAttempts) != 1 || filteredOverAck.ActiveCIAttempts[0].WorkflowRunID != 9102 {
+		t.Fatalf("expected post-decision CI 9102:1 retained even when over-acknowledged, got %+v", filteredOverAck)
+	}
+
+	// Untimestamped PendingReviewIDs without PendingReviews fail closed as hold_incomplete.
+	untimestampedRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1040,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:          "sample/factory",
+				Issue:               1040,
+				PR:                  authorityIntPtr(1050),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt: authorityTimePtr(holdStart),
+				CurrentHeadSHA:      head,
+				PendingReviewIDs:    []int64{7101},
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         820002,
+				Repository:        "sample/factory",
+				Issue:             1040,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1040 pr=1050 epoch=0 head=" + head,
+				CreatedAt:         decisionTime,
+				Authenticated:     true,
+			},
+		},
+		Export: &AuthorityObservationExport{
+			Schema:                 SchemaControllerObservationExportV1,
+			Repository:             "sample/factory",
+			Complete:               true,
+			ReceiptHistoryComplete: true,
+			TimelineComplete:       true,
+			AuthorizedActors: []AuthorityActorPermission{
+				{ActorID: "actor:owner-alice", Login: "maintainer-alice", Association: "OWNER", CanResumeRetry: true},
+			},
+		},
+	})
+	if untimestampedRes.RoutingAction != AuthorityActionHoldIncomplete || untimestampedRes.ResetCount != 0 {
+		t.Fatalf("expected hold_incomplete when pending review timestamps are missing, got %+v", untimestampedRes)
+	}
+}
+
+// Findings 3 & 4 regression: scope durable receipts to their own full
+// coordinates and validate epoch transitions before applying; copy existing
+// history entries verbatim without sorting or deduplicating prior arrays.
+func testAuthorityResetScopedReceiptsAndVerbatimHistory(t *testing.T) {
+	t.Helper()
+	head := "c96390745e24f6b73017496007855cdfa0f287b2"
+	t0 := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 12, 23, 10, 10, 0, 0, time.UTC)
+
+	unsortedReviewIDs := []int64{32, 11}
+	unsortedCI := []AuthorityCIAttempt{{WorkflowRunID: 9002, RunAttempt: 1}, {WorkflowRunID: 9001, RunAttempt: 2}}
+	priorEntry := AuthorityEpochHistoryEntry{
+		FromEpoch:              0,
+		ToEpoch:                1,
+		CommentID:              700001,
+		ActorID:                "actor:owner-alice",
+		Author:                 "maintainer-alice",
+		AuthorAssociation:      "OWNER",
+		SourceTime:             t0,
+		ExpectedHeadSHA:        head,
+		HoldKindResolved:       AuthorityHoldKindReviewBounce,
+		AcknowledgedReviewIDs:  unsortedReviewIDs,
+		AcknowledgedCIAttempts: unsortedCI,
+	}
+
+	export := &AuthorityObservationExport{
+		Schema:                 SchemaControllerObservationExportV1,
+		Repository:             "sample/factory",
+		Complete:               true,
+		ReceiptHistoryComplete: true,
+		TimelineComplete:       true,
+		AuthorizedActors: []AuthorityActorPermission{
+			{ActorID: "actor:owner-alice", Login: "maintainer-alice", Association: "OWNER", CanResumeRetry: true},
+		},
+	}
+
+	// Finding 4: No-event reconciliation preserves non-sorted history arrays verbatim
+	// and deep-copies them without aliasing input memory.
+	noEventIn := AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1040,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:             "sample/factory",
+				Issue:                  1040,
+				PR:                     authorityIntPtr(1050),
+				EpochKnown:             true,
+				Epoch:                  1,
+				EpochStartedAt:         authorityTimePtr(t0),
+				ActiveHold:             false,
+				HoldKind:               AuthorityHoldKindReviewBounce,
+				CurrentHeadSHA:         head,
+				AcknowledgedReviewIDs:  []int64{32, 11},
+				AcknowledgedCIAttempts: []AuthorityCIAttempt{{WorkflowRunID: 9002, RunAttempt: 1}, {WorkflowRunID: 9001, RunAttempt: 2}},
+				AppliedCommentIDs:      []int64{700001},
+				History:                []AuthorityEpochHistoryEntry{priorEntry},
+			},
+		},
+		Export: export,
+	}
+	noEventRes := ResolveHumanRetryReset(noEventIn)
+	if noEventRes.EvidenceStatus != EvidenceStatusComplete || noEventRes.ResetCount != 0 {
+		t.Fatalf("unexpected no-event result: %+v", noEventRes)
+	}
+	gotHist := noEventRes.Targets[0].History[0]
+	if !reflect.DeepEqual(gotHist.AcknowledgedReviewIDs, []int64{32, 11}) {
+		t.Fatalf("prior history acknowledged_review_ids mutated/reordered: got %+v, want [32 11]", gotHist.AcknowledgedReviewIDs)
+	}
+	if !reflect.DeepEqual(gotHist.AcknowledgedCIAttempts, unsortedCI) {
+		t.Fatalf("prior history acknowledged_ci_attempts mutated/reordered: got %+v, want %+v", gotHist.AcknowledgedCIAttempts, unsortedCI)
+	}
+	// Verify true deep copy (mutating output does not mutate input).
+	gotHist.AcknowledgedReviewIDs[0] = 999
+	if noEventIn.Targets[0].History[0].AcknowledgedReviewIDs[0] != 32 {
+		t.Fatalf("history slice was aliased to input")
+	}
+
+	// Finding 3: A foreign receipt for issue 1041 (even sharing PR number 1050,
+	// higher ToEpoch=5, extra review ID 99999, and CommentID 830001 matching issue
+	// 1040's pending comment) must NEVER contaminate issue 1040.
+	foreignReceiptRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1040,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:          "sample/factory",
+				Issue:               1040,
+				PR:                  authorityIntPtr(1050),
+				EpochKnown:          true,
+				Epoch:               0,
+				ActiveHold:          true,
+				HoldKind:            AuthorityHoldKindReviewBounce,
+				ActiveHoldStartedAt: authorityTimePtr(t0),
+				CurrentHeadSHA:      head,
+			},
+		},
+		Comments: []AuthorityCommentObservation{
+			{
+				CommentID:         830001,
+				Repository:        "sample/factory",
+				Issue:             1040,
+				ActorID:           "actor:owner-alice",
+				Author:            "maintainer-alice",
+				AuthorAssociation: "OWNER",
+				Body:              "/resume issue=1040 pr=1050 epoch=0 head=" + head,
+				CreatedAt:         t1,
+				Authenticated:     true,
+			},
+		},
+		AppliedReceipts: []AuthorityResetReceipt{
+			{
+				Repository:            "sample/factory",
+				Issue:                 1041, // foreign issue!
+				PR:                    authorityIntPtr(1050),
+				FromEpoch:             4,
+				ToEpoch:               5,
+				CommentID:             830001, // collides with issue 1040's comment ID!
+				SourceTime:            t0,
+				AcknowledgedReviewIDs: []int64{99999},
+			},
+			{
+				Repository:            "other/repo", // foreign repo!
+				Issue:                 1040,
+				PR:                    authorityIntPtr(1050),
+				FromEpoch:             2,
+				ToEpoch:               3,
+				CommentID:             830001,
+				SourceTime:            t0,
+				AcknowledgedReviewIDs: []int64{88888},
+			},
+		},
+		Export: export,
+	})
+	if foreignReceiptRes.EvidenceStatus != EvidenceStatusComplete || foreignReceiptRes.ResetCount != 1 {
+		t.Fatalf("foreign receipts must be ignored and must not block issue 1040 reset, got %+v", foreignReceiptRes)
+	}
+	if len(foreignReceiptRes.Targets[0].AcknowledgedReviewIDs) != 0 {
+		t.Fatalf("foreign receipt leaked acknowledged review IDs into issue 1040: %+v", foreignReceiptRes.Targets[0].AcknowledgedReviewIDs)
+	}
+
+	// Invalid epoch transition on a same-target receipt (0 -> 2 instead of +1) fails closed.
+	badTransitionRes := ResolveHumanRetryReset(AuthorityResetInput{
+		Repository: "sample/factory",
+		Issue:      1040,
+		Targets: []AuthorityEpochTargetState{
+			{
+				Repository:     "sample/factory",
+				Issue:          1040,
+				PR:             authorityIntPtr(1050),
+				EpochKnown:     true,
+				Epoch:          2,
+				ActiveHold:     false,
+				CurrentHeadSHA: head,
+			},
+		},
+		AppliedReceipts: []AuthorityResetReceipt{
+			{
+				Repository:            "sample/factory",
+				Issue:                 1040,
+				PR:                    authorityIntPtr(1050),
+				FromEpoch:             0,
+				ToEpoch:               2, // invalid jump!
+				CommentID:             830009,
+				SourceTime:            t0,
+				AcknowledgedReviewIDs: []int64{77777},
+			},
+		},
+		Export: export,
+	})
+	if badTransitionRes.RoutingAction != AuthorityActionHoldIncomplete || badTransitionRes.EvidenceStatus != EvidenceStatusIndeterminate {
+		t.Fatalf("expected hold_incomplete on invalid receipt epoch transition, got %+v", badTransitionRes)
+	}
+	if len(badTransitionRes.Targets[0].AcknowledgedReviewIDs) != 0 {
+		t.Fatalf("invalid receipt must not incorporate review IDs before failing, got %+v", badTransitionRes.Targets[0].AcknowledgedReviewIDs)
+	}
+}
+
+// Finding 5 regression: require all current adjudication coordinates
+// (current_head_sha, current_epoch, current_policy_version, current_evidence_digest)
+// and return hold_incomplete with zero grant and no assignment consumption when
+// any is omitted, including an epoch-zero assignment decoded from JSON.
+func testAuthorityAdjudicationCompleteCurrentCoordinates(t *testing.T) {
+	t.Helper()
+	head := "c96390745e24f6b73017496007855cdfa0f287b2"
+	digest := ComputeAdjudicationEvidenceDigest(AuthorityEvidenceDigestInput{
+		Repository:    "sample/factory",
+		Issue:         1040,
+		PR:            1050,
+		HeadSHA:       head,
+		Epoch:         0,
+		PolicyVersion: "adaptive-v3",
+		ReviewIDs:     []int64{6474359845},
+	})
+
+	makeEpochZeroInput := func() AuthorityAdjudicationInput {
+		return AuthorityAdjudicationInput{
+			Target: AuthorityAdjudicationTargetState{
+				Repository:            "sample/factory",
+				Issue:                 1040,
+				PR:                    1050,
+				CurrentHeadSHA:        head,
+				CurrentEpoch:          authorityIntPtr(0),
+				CurrentPolicyVersion:  "adaptive-v3",
+				CurrentEvidenceDigest: digest,
+			},
+			Submission: AuthorityAdjudicationSubmission{
+				SubmissionID:                   "sub-e0",
+				AuthenticatedByController:      true,
+				AuthenticatedSenderPrincipal:   "worker:claude-adjudicator-7",
+				AuthenticatedSenderModelFamily: "anthropic-claude",
+				Envelope: &AuthorityAdjudicationEnvelope{
+					Schema:         SchemaFactoryAdjudicationV1,
+					Repository:     "sample/factory",
+					Issue:          1040,
+					PR:             1050,
+					HeadSHA:        head,
+					Epoch:          authorityIntPtr(0),
+					PolicyVersion:  "adaptive-v3",
+					AssignmentID:   "adj-e0",
+					EvidenceDigest: digest,
+					Verdict:        AdjudicationVerdictRemediate,
+					Rationale:      "Valid epoch-zero remediation",
+				},
+			},
+			Export: &AuthorityObservationExport{
+				Schema:                 SchemaControllerObservationExportV1,
+				Repository:             "sample/factory",
+				Complete:               true,
+				ReceiptHistoryComplete: true,
+				TimelineComplete:       true,
+				AssignmentsComplete:    true,
+				AdjudicationAssignments: []AuthorityAdjudicationAssignment{
+					{
+						AssignmentID:        "adj-e0",
+						Repository:          "sample/factory",
+						Issue:               1040,
+						PR:                  1050,
+						HeadSHA:             head,
+						Epoch:               0,
+						PolicyVersion:       "adaptive-v3",
+						EvidenceDigest:      digest,
+						AssignedPrincipal:   "worker:claude-adjudicator-7",
+						AssignedModelFamily: "anthropic-claude",
+						BuilderPrincipal:    "worker:codex-builder-3",
+						BuilderModelFamily:  "openai-codex",
+						Status:              AdjudicationAssignmentOpen,
+					},
+				},
+			},
+		}
+	}
+
+	// Positive control: explicit current_epoch=0 with all coordinates present succeeds.
+	okRes := VerifyAdjudication(makeEpochZeroInput())
+	if !okRes.Accepted || !okRes.CorrectiveRetryGranted || okRes.UpdatedAssignments[0].Status != AdjudicationAssignmentConsumed {
+		t.Fatalf("expected explicit epoch-0 assignment accepted, got %+v", okRes)
+	}
+
+	// Omission 1: missing current_epoch on epoch-0 assignment via JSON unmarshal
+	// (ensures omitted JSON key cannot silently decode as legitimate 0).
+	missingEpochJSON := `{
+		"target": {
+			"repository": "sample/factory",
+			"issue": 1040,
+			"pr": 1050,
+			"current_head_sha": "` + head + `",
+			"current_policy_version": "adaptive-v3",
+			"current_evidence_digest": "` + digest + `"
+		},
+		"submission": {
+			"submission_id": "sub-e0-missing-epoch",
+			"authenticated_by_controller": true,
+			"authenticated_sender_principal": "worker:claude-adjudicator-7",
+			"authenticated_sender_model_family": "anthropic-claude",
+			"envelope": {
+				"schema": "factory-adjudication/v1",
+				"repository": "sample/factory",
+				"issue": 1040,
+				"pr": 1050,
+				"head_sha": "` + head + `",
+				"epoch": 0,
+				"policy_version": "adaptive-v3",
+				"assignment_id": "adj-e0",
+				"evidence_digest": "` + digest + `",
+				"verdict": "REMEDIATE",
+				"rationale": "Missing current_epoch must fail closed"
+			}
+		},
+		"export": {
+			"schema": "controller-observation-export/v1",
+			"repository": "sample/factory",
+			"complete": true,
+			"receipt_history_complete": true,
+			"timeline_complete": true,
+			"assignments_complete": true,
+			"adjudication_assignments": [
+				{
+					"assignment_id": "adj-e0",
+					"repository": "sample/factory",
+					"issue": 1040,
+					"pr": 1050,
+					"head_sha": "` + head + `",
+					"epoch": 0,
+					"policy_version": "adaptive-v3",
+					"evidence_digest": "` + digest + `",
+					"assigned_principal": "worker:claude-adjudicator-7",
+					"assigned_model_family": "anthropic-claude",
+					"builder_principal": "worker:codex-builder-3",
+					"builder_model_family": "openai-codex",
+					"status": "open"
+				}
+			]
+		}
+	}`
+	var missingEpochIn AuthorityAdjudicationInput
+	if err := json.Unmarshal([]byte(missingEpochJSON), &missingEpochIn); err != nil {
+		t.Fatalf("unmarshal missingEpochJSON: %v", err)
+	}
+	resMissingEpoch := VerifyAdjudication(missingEpochIn)
+	if resMissingEpoch.RoutingAction != AuthorityActionHoldIncomplete || resMissingEpoch.EvidenceStatus != EvidenceStatusIndeterminate ||
+		resMissingEpoch.Accepted || resMissingEpoch.CorrectiveRetryGranted || resMissingEpoch.Grant != "none" ||
+		resMissingEpoch.UpdatedAssignments[0].Status != AdjudicationAssignmentOpen {
+		t.Fatalf("expected hold_incomplete with no consumption when current_epoch is omitted on epoch-0 assignment, got %+v", resMissingEpoch)
+	}
+
+	// Omission 2: blank current_policy_version -> hold_incomplete, no grant, no consumption.
+	missingPolicyIn := makeEpochZeroInput()
+	missingPolicyIn.Target.CurrentPolicyVersion = ""
+	resMissingPolicy := VerifyAdjudication(missingPolicyIn)
+	if resMissingPolicy.RoutingAction != AuthorityActionHoldIncomplete || resMissingPolicy.EvidenceStatus != EvidenceStatusIndeterminate ||
+		resMissingPolicy.Accepted || resMissingPolicy.CorrectiveRetryGranted || resMissingPolicy.Grant != "none" ||
+		resMissingPolicy.UpdatedAssignments[0].Status != AdjudicationAssignmentOpen {
+		t.Fatalf("expected hold_incomplete with no consumption when current_policy_version is blank, got %+v", resMissingPolicy)
+	}
+
+	// Omission 3: blank current_evidence_digest -> hold_incomplete, no grant, no consumption.
+	missingDigestIn := makeEpochZeroInput()
+	missingDigestIn.Target.CurrentEvidenceDigest = ""
+	resMissingDigest := VerifyAdjudication(missingDigestIn)
+	if resMissingDigest.RoutingAction != AuthorityActionHoldIncomplete || resMissingDigest.EvidenceStatus != EvidenceStatusIndeterminate ||
+		resMissingDigest.Accepted || resMissingDigest.CorrectiveRetryGranted || resMissingDigest.Grant != "none" ||
+		resMissingDigest.UpdatedAssignments[0].Status != AdjudicationAssignmentOpen {
+		t.Fatalf("expected hold_incomplete with no consumption when current_evidence_digest is blank, got %+v", resMissingDigest)
+	}
+}
+
+// Finding 6 regression: require a known, distinct builder principal in addition
+// to independent model families, while preserving the positive shared-GitHub-login
+// case for two distinct registry principals.
+func testAuthorityAdjudicationBuilderPrincipalIndependence(t *testing.T) {
+	t.Helper()
+	head := "c96390745e24f6b73017496007855cdfa0f287b2"
+	digest := "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+
+	makeInput := func(builderPrincipal, assignedPrincipal string) AuthorityAdjudicationInput {
+		return AuthorityAdjudicationInput{
+			Target: AuthorityAdjudicationTargetState{
+				Repository:            "sample/factory",
+				Issue:                 1040,
+				PR:                    1050,
+				CurrentHeadSHA:        head,
+				CurrentEpoch:          authorityIntPtr(1),
+				CurrentPolicyVersion:  "adaptive-v3",
+				CurrentEvidenceDigest: digest,
+			},
+			Submission: AuthorityAdjudicationSubmission{
+				SubmissionID:                   "sub-principal-check",
+				AuthenticatedByController:      true,
+				AuthenticatedSenderPrincipal:   assignedPrincipal,
+				AuthenticatedSenderModelFamily: "anthropic-claude",
+				AuthenticatedSenderGitHubLogin: "factory-shared-bot",
+				BuilderGitHubLogin:             "factory-shared-bot",
+				Envelope: &AuthorityAdjudicationEnvelope{
+					Schema:         SchemaFactoryAdjudicationV1,
+					Repository:     "sample/factory",
+					Issue:          1040,
+					PR:             1050,
+					HeadSHA:        head,
+					Epoch:          authorityIntPtr(1),
+					PolicyVersion:  "adaptive-v3",
+					AssignmentID:   "adj-principal-check",
+					EvidenceDigest: digest,
+					Verdict:        AdjudicationVerdictRemediate,
+					Rationale:      "Check builder principal independence",
+				},
+			},
+			Export: &AuthorityObservationExport{
+				Schema:                 SchemaControllerObservationExportV1,
+				Repository:             "sample/factory",
+				Complete:               true,
+				ReceiptHistoryComplete: true,
+				TimelineComplete:       true,
+				AssignmentsComplete:    true,
+				AdjudicationAssignments: []AuthorityAdjudicationAssignment{
+					{
+						AssignmentID:        "adj-principal-check",
+						Repository:          "sample/factory",
+						Issue:               1040,
+						PR:                  1050,
+						HeadSHA:             head,
+						Epoch:               1,
+						PolicyVersion:       "adaptive-v3",
+						EvidenceDigest:      digest,
+						AssignedPrincipal:   assignedPrincipal,
+						AssignedModelFamily: "anthropic-claude",
+						BuilderPrincipal:    builderPrincipal,
+						BuilderModelFamily:  "openai-codex",
+						Status:              AdjudicationAssignmentOpen,
+					},
+				},
+			},
+		}
+	}
+
+	// Same worker principal as builder and adjudicator, even with different model families -> rejected.
+	sameRes := VerifyAdjudication(makeInput("worker:shared-worker-1", "worker:shared-worker-1"))
+	if sameRes.Accepted || sameRes.CorrectiveRetryGranted || sameRes.Grant != "none" ||
+		sameRes.ReasonCode != "same_builder_principal_rejected" ||
+		sameRes.UpdatedAssignments[0].Status != AdjudicationAssignmentOpen {
+		t.Fatalf("expected same_builder_principal_rejected with zero grant, got %+v", sameRes)
+	}
+
+	// Unknown/blank builder principal -> rejected.
+	blankRes := VerifyAdjudication(makeInput("", "worker:claude-adjudicator-7"))
+	if blankRes.Accepted || blankRes.CorrectiveRetryGranted || blankRes.Grant != "none" ||
+		blankRes.ReasonCode != "unverified_builder_principal" ||
+		blankRes.UpdatedAssignments[0].Status != AdjudicationAssignmentOpen {
+		t.Fatalf("expected unverified_builder_principal with zero grant, got %+v", blankRes)
+	}
+
+	// Positive shared-GitHub-login case with two distinct registry principals and independent families -> accepted.
+	distinctRes := VerifyAdjudication(makeInput("worker:codex-builder-3", "worker:claude-adjudicator-7"))
+	if !distinctRes.Accepted || !distinctRes.CorrectiveRetryGranted || distinctRes.UpdatedAssignments[0].Status != AdjudicationAssignmentConsumed {
+		t.Fatalf("expected distinct registry principals sharing GitHub login accepted, got %+v", distinctRes)
+	}
+}
+
+// Verify compatibility with merged #1054 contracts in escalation_types.go.
+func testAuthorityAdjudicationMergedContractCompatibility(t *testing.T) {
+	t.Helper()
+	if SchemaFactoryAdjudicationV1 != FactoryAdjudicationSchemaV1 {
+		t.Fatalf("adjudication schema mismatch: %q vs %q", SchemaFactoryAdjudicationV1, FactoryAdjudicationSchemaV1)
+	}
+	if SchemaControllerObservationExportV1 != ControllerObservationExportSchemaV1 {
+		t.Fatalf("export schema mismatch: %q vs %q", SchemaControllerObservationExportV1, ControllerObservationExportSchemaV1)
+	}
+	if AuthorityActionHoldIncomplete != EscalationActionHoldIncomplete ||
+		AuthorityActionCorrectiveRetry != EscalationActionCorrectiveRetry ||
+		AuthorityActionReplanSpec != EscalationActionReplanSpec ||
+		AuthorityActionEscalateNeedsHuman != EscalationActionEscalateNeedsHuman {
+		t.Fatalf("authority action constants diverged from factory-escalation/v1")
+	}
+
+	head := "c96390745e24f6b73017496007855cdfa0f287b2"
+	digest := "dc7692d420108a699190084abde3e2a03f4086c9e3eb1034aca720b48d81e040"
+	raw := `<!-- planfi-adjudication: {"schema":"factory-adjudication/v1","repository":"sample/factory","issue":1040,"pr":1050,"head_sha":"` + head + `","epoch":0,"policy_version":"adaptive-v3","assignment_id":"adj-compat","evidence_digest":"` + digest + `","verdict":"REMEDIATE","rationale":"Compatible with EscalationAdjudicationRecord"} -->`
+	env, err := ParseAdjudicationEnvelope(raw)
+	if err != nil {
+		t.Fatalf("ParseAdjudicationEnvelope failed: %v", err)
+	}
+	b, err := json.Marshal(env)
+	if err != nil {
+		t.Fatalf("marshal env: %v", err)
+	}
+	var rec EscalationAdjudicationRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("EscalationAdjudicationRecord.UnmarshalJSON rejected env: %v", err)
+	}
+	if err := ValidateEscalationAdjudicationRecord(rec); err != nil {
+		t.Fatalf("ValidateEscalationAdjudicationRecord rejected env: %v", err)
 	}
 }
