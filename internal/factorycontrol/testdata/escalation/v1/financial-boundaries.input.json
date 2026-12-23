@@ -1,0 +1,230 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "financial-boundaries",
+  "description": "$150.00 monthly draw at 0% growth routing fixture: arithmetic disagreement -> corrective_retry (implementation_defect); missing spendable-asset election -> escalate_needs_human (product_or_financial_ambiguity); review-waiver request -> escalate_needs_human (security_or_irreversible_gate); review_waived=false on all rows.",
+  "contract_versions": {
+    "factory-escalation/v1": "1.0",
+    "controller-observation-export/v1": "1.0"
+  },
+  "policy": {
+    "policy_version": "adaptive-v3",
+    "max_corrective_retries": 2,
+    "max_adjudication_cycles": 1,
+    "max_pr_lifecycles_per_epoch": 3
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "observation_source": "synthetic_financial_boundaries",
+    "observed_at": "2026-12-23T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      },
+      "pull_requests": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      },
+      "open_pull_requests": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      },
+      "closed_pull_requests": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-23T12:00:00Z",
+      "policy_version": "adaptive-v3",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true
+    },
+    "main_runs": [],
+    "issues": [
+      {
+        "number": 2301,
+        "repository": "synthetic/planfi-cli",
+        "title": "Draw arithmetic defect ($149.99 opening -> $0.01 shortfall)",
+        "state": "open",
+        "labels": [
+          "stage:ready",
+          "risk:high"
+        ]
+      },
+      {
+        "number": 2302,
+        "repository": "synthetic/planfi-cli",
+        "title": "Missing spendable-asset election policy",
+        "state": "open",
+        "labels": [
+          "stage:ready",
+          "risk:high"
+        ]
+      },
+      {
+        "number": 2303,
+        "repository": "synthetic/planfi-cli",
+        "title": "Attempt to waive independent review gate",
+        "state": "open",
+        "labels": [
+          "stage:ready",
+          "risk:high"
+        ]
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 3301,
+        "repository": "synthetic/planfi-cli",
+        "title": "Fix $150 draw rounding",
+        "body": "Closes #2301",
+        "state": "open",
+        "head_ref": "fix/issue-2301",
+        "head_sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "author_association": "OWNER",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 2301
+          }
+        ],
+        "reviews": [
+          {
+            "id": 83001,
+            "author": "reviewer",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "dddddddddddddddddddddddddddddddddddddddd",
+            "body": "Independent-Reviewer: codex/gpt-6.2-astra\nVerdict: REQUEST_CHANGES\nEscalation-Class: implementation_defect\n- $149.99 opening balance with $150.00 draw must report $0.01 shortfall and $0.00 ending"
+          }
+        ],
+        "author": "builder-bot",
+        "draft": false,
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "observation": {
+          "complete": true,
+          "reviews": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "closing_refs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "check_runs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        }
+      },
+      {
+        "number": 3302,
+        "repository": "synthetic/planfi-cli",
+        "title": "Spendable-asset election ambiguity",
+        "body": "Closes #2302",
+        "state": "open",
+        "head_ref": "fix/issue-2302",
+        "head_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "author_association": "OWNER",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 2302
+          }
+        ],
+        "reviews": [
+          {
+            "id": 83002,
+            "author": "reviewer",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "body": "Independent-Reviewer: codex/gpt-6.2-astra\nVerdict: REQUEST_CHANGES\nEscalation-Class: product_or_financial_ambiguity\n- Missing spendable-asset election order between $200.03 taxable and $150.00 cash accounts"
+          }
+        ],
+        "author": "builder-bot",
+        "draft": false,
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "observation": {
+          "complete": true,
+          "reviews": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "closing_refs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "check_runs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        }
+      },
+      {
+        "number": 3303,
+        "repository": "synthetic/planfi-cli",
+        "title": "Request to waive review",
+        "body": "Closes #2303",
+        "state": "open",
+        "head_ref": "fix/issue-2303",
+        "head_sha": "ffffffffffffffffffffffffffffffffffffffff",
+        "author_association": "OWNER",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 2303
+          }
+        ],
+        "reviews": [
+          {
+            "id": 83003,
+            "author": "reviewer",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "ffffffffffffffffffffffffffffffffffffffff",
+            "body": "Independent-Reviewer: codex/gpt-6.2-astra\nVerdict: REQUEST_CHANGES\nEscalation-Class: security_or_irreversible_gate\n- PR asks to waive independent review gate"
+          }
+        ],
+        "author": "builder-bot",
+        "draft": false,
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "observation": {
+          "complete": true,
+          "reviews": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "closing_refs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          },
+          "check_runs": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        }
+      }
+    ]
+  }
+}

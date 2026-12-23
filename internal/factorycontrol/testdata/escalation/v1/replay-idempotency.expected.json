@@ -1,0 +1,60 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "replay-idempotency",
+  "report": {
+    "schema": "factory-escalation/v1",
+    "dry_run": true,
+    "repository": "synthetic/planfi-cli",
+    "policy_version": "adaptive-v3",
+    "policy": {
+      "policy_version": "adaptive-v3",
+      "max_corrective_retries": 2,
+      "max_adjudication_cycles": 1,
+      "max_pr_lifecycles_per_epoch": 3
+    },
+    "issues": [
+      {
+        "issue": 2101,
+        "title": "Already-reserved coalesced review+CI attempt",
+        "stage": "ready",
+        "risk": "high",
+        "linked_prs": [3101],
+        "linked_open_prs": [3101],
+        "active_pr": 3101,
+        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "epoch": 0,
+        "evidence_status": "complete",
+        "current_head_status": "changes_requested",
+        "bounce_count": 1,
+        "corrective_retries_used": 1,
+        "failure_class": "implementation_defect",
+        "routing_action": "none",
+        "reason_code": "already_reserved",
+        "action_key": "synthetic/planfi-cli:issue=2101:pr=3101:epoch=0:attempt=1:head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:action=corrective_retry",
+        "review_waived": false,
+        "prs": []
+      },
+      {
+        "issue": 2102,
+        "title": "Transient runner timeout failure",
+        "stage": "ready",
+        "risk": "standard",
+        "linked_prs": [3102],
+        "linked_open_prs": [3102],
+        "active_pr": 3102,
+        "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "epoch": 0,
+        "evidence_status": "complete",
+        "current_head_status": "pending_review",
+        "bounce_count": 0,
+        "corrective_retries_used": 0,
+        "failure_class": "infra_or_quota_transient",
+        "routing_action": "retry_transient",
+        "reason_code": "transient_infra_or_quota_failure",
+        "action_key": "synthetic/planfi-cli:issue=2102:pr=3102:epoch=0:attempt=1:head=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:action=retry_transient",
+        "review_waived": false,
+        "prs": []
+      }
+    ]
+  }
+}
