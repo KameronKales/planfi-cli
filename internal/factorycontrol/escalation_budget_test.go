@@ -153,10 +153,10 @@ func TestEscalationBudget(t *testing.T) {
 		//   $150.00 -> $0.00 shortfall / $0.00 ending
 		//   $200.03 -> $0.00 shortfall / $50.03 ending
 		type drawCase struct {
-			openingCents   int64
-			drawCents      int64
-			wantShortfall  int64
-			wantEnding     int64
+			openingCents  int64
+			drawCents     int64
+			wantShortfall int64
+			wantEnding    int64
 		}
 		for _, tc := range []drawCase{
 			{14999, 15000, 1, 0},
