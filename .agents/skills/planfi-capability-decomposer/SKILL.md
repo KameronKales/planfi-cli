@@ -30,12 +30,16 @@ Prefer complete vertical slices over horizontal infrastructure layers. Shared pr
 
 ## Deterministic validation & conditional review
 
-Validate the plan deterministically before materializing child GitHub issues:
+Verify independent, digest-bound architecture approval (`stage:arch-review`) and validate the decomposition plan deterministically before materializing child GitHub issues:
 
 ```sh
-go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json>
+go run ./cmd/factory-control spec-digest --fixture <snapshot.json> --issue <N> --root . --adr-ids <ADR-IDs>
+go run ./cmd/factory-control validate-arch-approval --fixture <snapshot.json> --issue <N> --root . --spec-author <model-id> --expected-reviewer-group <group>
+go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json> --root .
 ```
 
-Fix any rejection (`missing_ac_coverage`, `circular_dependency`, `duplicate_responsibility`, `undefined_dependency`, `missing_test_requirements`, `missing_outcome`, `unowned_integration`, `contract_conflict`).
+`validate-decomposition` and `PlanChildMaterialization` fail closed without a trusted, independent, digest-bound `<!-- planfi-arch-review: {...} -->` `APPROVE` verdict (`arch_approval_missing`, `arch_approval_stale`, `arch_approval_self_approved`, `arch_approval_rejected`, `arch_approval_needs_human`, `arch_approval_invalid`), while grandfathering already-materialized in-flight capabilities so partial restarts remain idempotent. Prompt-only rules are not live dispatch enforcement: live K3s `stage:arch-review` scheduling and dispatch blocking are enforced via the companion `KameronKales/home-assistant-k3s/factory` controller ticket (coordinated with `#1038`).
+
+Fix any decomposition rejection (`missing_ac_coverage`, `circular_dependency`, `duplicate_responsibility`, `undefined_dependency`, `missing_test_requirements`, `missing_outcome`, `unowned_integration`, `contract_conflict`).
 
 When `requires_independent_review` is true (high financial risk, multi-domain/jurisdiction complexity, or >= 8 slices), route the plan for a targeted independent decomposition review before materializing child issues. Materialize child issues idempotently using `PlanChildMaterialization` so retries or restarts never create duplicate children.

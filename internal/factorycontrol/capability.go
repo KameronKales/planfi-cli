@@ -11,15 +11,18 @@ import (
 )
 
 const (
-	ScopeSingleSlice           = "single-slice"
-	ScopeMultiSliceCapability  = "multi-slice-capability"
-	LabelTypeCapability        = "type:capability"
-	LabelTypeSlice             = "type:slice"
-	LabelScopeSingleSlice      = "scope:single-slice"
-	LabelScopeMultiSlice       = "scope:multi-slice-capability"
-	LabelStageDecompose        = "stage:decompose"
-	LabelStageVerify           = "stage:verify"
-	DefaultVerticalSliceMaxLOC = 400
+	ScopeSingleSlice             = "single-slice"
+	ScopeMultiSliceCapability    = "multi-slice-capability"
+	LabelTypeCapability          = "type:capability"
+	LabelTypeSlice               = "type:slice"
+	LabelScopeSingleSlice        = "scope:single-slice"
+	LabelScopeMultiSlice         = "scope:multi-slice-capability"
+	LabelStageArchReview         = "stage:arch-review"
+	LabelStageDecompose          = "stage:decompose"
+	LabelStageVerify             = "stage:verify"
+	LabelArchReviewRequired      = "arch-review:required"
+	DefaultVerticalSliceMaxLOC   = 400
+	DefaultMaxArchReviewAttempts = 3
 )
 
 var (
@@ -78,6 +81,9 @@ type ScopeAssessment struct {
 	MultipleUserOutcomes   bool     `json:"multiple_user_outcomes,omitempty"`
 	MultipleEngines        bool     `json:"multiple_engines,omitempty"`
 	JurisdictionRules      bool     `json:"jurisdiction_rules,omitempty"`
+	StorageMigration       bool     `json:"storage_migration,omitempty"`
+	SecurityBoundary       bool     `json:"security_boundary,omitempty"`
+	BreakingContract       bool     `json:"breaking_contract,omitempty"`
 	PriorScopeTimeouts     int      `json:"prior_scope_timeouts,omitempty"`
 	Reasons                []string `json:"reasons,omitempty"`
 }

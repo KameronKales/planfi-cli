@@ -12,7 +12,7 @@ import (
 
 var (
 	mixBuckets      = []string{"feature", "dx", "hygiene"}
-	openStages      = []string{"research", "spec", "decompose", "ready", "review", "verify", "incident", "needs_human"}
+	openStages      = []string{"research", "spec", "arch-review", "decompose", "ready", "review", "verify", "incident", "needs_human"}
 	opsDomainRe     = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
 	issueRefRe      = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
 	branchNumRe     = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
@@ -130,16 +130,77 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		brief   string
 	}
 
+	type archCandidate struct {
+		issue      Issue
+		bucket     string
+		domains    []string
+		archResult ArchApprovalResult
+	}
+
 	var resumeCandidates []candidate
 	var mergeCandidates []drainCandidate
 	var reviewCandidates []drainCandidate
 	var fixCandidates []drainCandidate
 	var verifyCandidates []candidate
+	var archReviewCandidates []archCandidate
+	var reviseSpecCandidates []archCandidate
 	var reviewDecompCandidates []candidate
 	var materializeCandidates []candidate
 	var decomposeCandidates []candidate
 	var readyCandidates []candidate
 	var specCandidates []candidate
+
+	evaluateArchGate := func(iss Issue, hasOpenPR, hasChildren bool) (ArchApprovalResult, bool) {
+		if cfg.DisableArchitectureApproval {
+			return ArchApprovalResult{Issue: iss.Number, GateRequired: false, Status: "exempt"}, false
+		}
+		res := ValidateArchApproval(iss, ArchApprovalOptions{
+			ADRRootDir:              cfg.ADRRootDir,
+			MaxArchReviewAttempts:   cfg.MaxArchReviewAttempts,
+			OpenPR:                  hasOpenPR,
+			HasMaterializedChildren: hasChildren,
+		})
+		return res, res.GateRequired && !res.Approved
+	}
+
+	routeArchGateFailure := func(iss Issue, archRes ArchApprovalResult) {
+		bucket := mixBucket(iss.Labels)
+		domains := issueDomains(iss, cfg.ContentionFiles)
+		switch archRes.Status {
+		case "needs_human":
+			reason := fmt.Sprintf("architecture review requires human decision for #%d", iss.Number)
+			if archRes.ArchReviewAttempts >= archRes.MaxArchReviewAttempts {
+				reason = fmt.Sprintf("architecture review reached max attempts (%d/%d); escalate to needs-human", archRes.ArchReviewAttempts, archRes.MaxArchReviewAttempts)
+			} else if len(archRes.BlockingFindings) > 0 {
+				reason = fmt.Sprintf("architecture review returned NEEDS_HUMAN (%s); escalate to needs-human", strings.Join(archRes.BlockingFindings, "; "))
+			}
+			dec.Blocked = append(dec.Blocked, BlockedIssue{
+				Number: iss.Number,
+				Title:  iss.Title,
+				Reason: reason,
+			})
+			dec.Escalations = append(dec.Escalations, Escalation{
+				Number:   iss.Number,
+				Title:    iss.Title,
+				Reason:   reason,
+				Attempts: archRes.ArchReviewAttempts,
+			})
+		case "revise":
+			reviseSpecCandidates = append(reviseSpecCandidates, archCandidate{
+				issue:      iss,
+				bucket:     bucket,
+				domains:    domains,
+				archResult: archRes,
+			})
+		default:
+			archReviewCandidates = append(archReviewCandidates, archCandidate{
+				issue:      iss,
+				bucket:     bucket,
+				domains:    domains,
+				archResult: archRes,
+			})
+		}
+	}
 
 	capStatusByIssue := make(map[int]CapabilityStatus, len(capStatuses))
 	for _, st := range capStatuses {
@@ -171,7 +232,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		// engineering worker, regardless of whether capability orchestration is enabled.
 		isCap := IsCapabilityIssue(iss)
 		if !cfg.EnableCapabilities && isCap {
-			if stage == "ready" || stage == "spec" || stage == "decompose" || stage == "verify" {
+			if stage == "ready" || stage == "spec" || stage == "arch-review" || stage == "decompose" || stage == "verify" {
 				dec.Blocked = append(dec.Blocked, BlockedIssue{
 					Number: iss.Number,
 					Title:  iss.Title,
@@ -184,7 +245,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		if cfg.EnableCapabilities {
 			sa := ResolveScopeAssessment(iss)
 			isMultiSliceSpec := false
-			if sa != nil && (stage == "spec" || stage == "decompose") {
+			if sa != nil && (stage == "spec" || stage == "arch-review" || stage == "decompose") {
 				cls, _ := AssessScope(*sa)
 				isMultiSliceSpec = cls == ScopeMultiSliceCapability
 			}
@@ -248,8 +309,19 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 						dec.Escalations = append(dec.Escalations, Escalation{Number: iss.Number, Title: iss.Title, Reason: reason, Attempts: iss.Attempts})
 						continue
 					}
+					hasOpenPR := openPRByIssue[iss.Number] != nil
+					hasChildren := hasStatus && st.ChildrenTotal > 0
+					if archRes, blocked := evaluateArchGate(iss, hasOpenPR, hasChildren); blocked {
+						routeArchGateFailure(iss, archRes)
+						continue
+					}
 					if plan := ResolveDecompositionPlan(iss); plan != nil {
-						val := ValidateDecomposition(iss, *plan)
+						val := ValidateDecompositionWithOptions(iss, *plan, ArchApprovalOptions{
+							ADRRootDir:              cfg.ADRRootDir,
+							MaxArchReviewAttempts:   cfg.MaxArchReviewAttempts,
+							OpenPR:                  hasOpenPR,
+							HasMaterializedChildren: hasChildren,
+						})
 						if val.Valid {
 							if val.RequiresIndependentReview && !strings.EqualFold(strings.TrimSpace(plan.ReviewVerdict), "APPROVE") {
 								reviewDecompCandidates = append(reviewDecompCandidates, candidate{
@@ -335,7 +407,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 			}
 			continue
 		}
-		if stage != "ready" && stage != "spec" {
+		if stage != "ready" && stage != "spec" && stage != "arch-review" {
 			continue
 		}
 
@@ -378,6 +450,18 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 
 		domains := issueDomains(iss, cfg.ContentionFiles)
 		linkedPR := openPRByIssue[iss.Number]
+
+		// Enforce independent pre-build architecture approval on stage:arch-review
+		// and triggered stage:ready issues without an active in-flight PR.
+		if stage == "arch-review" || (stage == "ready" && linkedPR == nil) {
+			if archRes, blocked := evaluateArchGate(iss, linkedPR != nil, false); blocked {
+				routeArchGateFailure(iss, archRes)
+				continue
+			}
+			if stage == "arch-review" {
+				stage = "ready"
+			}
+		}
 
 		// Check domain WIP & contention locks against OTHER open PRs.
 		if conflict := domainConflict(domains, activeDomainPRs, linkedPR); conflict != "" {
@@ -465,23 +549,60 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		return dec, nil
 	}
 
-	// Priority 3 (when capabilities enabled): Finish aggregate verification,
-	// conditional decomposition review, child materialization, or decomposition.
-	if cfg.EnableCapabilities {
-		if len(verifyCandidates) > 0 {
-			sort.Slice(verifyCandidates, func(i, j int) bool { return verifyCandidates[i].issue.Number < verifyCandidates[j].issue.Number })
-			chosen := verifyCandidates[0]
-			dec.Action = "verify_capability"
-			dec.SelectedIssue = &SelectedIssue{
-				Number:        chosen.issue.Number,
-				Title:         chosen.issue.Title,
-				Stage:         "verify",
-				MixBucket:     chosen.bucket,
-				Domains:       chosen.domains,
-				DispatchBrief: fmt.Sprintf("Run independent capability completeness verification for #%d (%s); inspect implementation and test evidence against all parent acceptance criteria.", chosen.issue.Number, chosen.issue.Title),
-			}
-			return dec, nil
+	// Priority 3 (when capabilities enabled): Finish aggregate verification first.
+	if cfg.EnableCapabilities && len(verifyCandidates) > 0 {
+		sort.Slice(verifyCandidates, func(i, j int) bool { return verifyCandidates[i].issue.Number < verifyCandidates[j].issue.Number })
+		chosen := verifyCandidates[0]
+		dec.Action = "verify_capability"
+		dec.SelectedIssue = &SelectedIssue{
+			Number:        chosen.issue.Number,
+			Title:         chosen.issue.Title,
+			Stage:         "verify",
+			MixBucket:     chosen.bucket,
+			Domains:       chosen.domains,
+			DispatchBrief: fmt.Sprintf("Run independent capability completeness verification for #%d (%s); inspect implementation and test evidence against all parent acceptance criteria.", chosen.issue.Number, chosen.issue.Title),
 		}
+		return dec, nil
+	}
+
+	// Priority 3b: Drain independent pre-decomposition / pre-build architecture
+	// reviews and rejected spec revisions before starting decomposition or builds.
+	if len(archReviewCandidates) > 0 {
+		sort.Slice(archReviewCandidates, func(i, j int) bool {
+			return archReviewCandidates[i].issue.Number < archReviewCandidates[j].issue.Number
+		})
+		chosen := archReviewCandidates[0]
+		dec.Action = "arch_review"
+		dec.SelectedIssue = &SelectedIssue{
+			Number:        chosen.issue.Number,
+			Title:         chosen.issue.Title,
+			Stage:         "arch-review",
+			MixBucket:     chosen.bucket,
+			Domains:       chosen.domains,
+			DispatchBrief: fmt.Sprintf("Run independent planfi-principal-architect review for #%d (%s) [status=%s, triggers=%s, spec_digest=%s].", chosen.issue.Number, chosen.issue.Title, chosen.archResult.Status, strings.Join(chosen.archResult.TriggerReasons, ","), chosen.archResult.CurrentSpecDigestSHA256),
+		}
+		return dec, nil
+	}
+	if len(reviseSpecCandidates) > 0 {
+		sort.Slice(reviseSpecCandidates, func(i, j int) bool {
+			return reviseSpecCandidates[i].issue.Number < reviseSpecCandidates[j].issue.Number
+		})
+		chosen := reviseSpecCandidates[0]
+		dec.Action = "revise_spec"
+		dec.SelectedIssue = &SelectedIssue{
+			Number:        chosen.issue.Number,
+			Title:         chosen.issue.Title,
+			Stage:         "spec",
+			MixBucket:     chosen.bucket,
+			Domains:       chosen.domains,
+			DispatchBrief: fmt.Sprintf("Revise specification for #%d (%s) to address blocking architecture review findings (attempt %d/%d): %s", chosen.issue.Number, chosen.issue.Title, chosen.archResult.ArchReviewAttempts, chosen.archResult.MaxArchReviewAttempts, strings.Join(chosen.archResult.BlockingFindings, "; ")),
+		}
+		return dec, nil
+	}
+
+	// Priority 3c (when capabilities enabled): Conditional decomposition review,
+	// child materialization, or decomposition for approved capabilities.
+	if cfg.EnableCapabilities {
 		if len(reviewDecompCandidates) > 0 {
 			sort.Slice(reviewDecompCandidates, func(i, j int) bool {
 				return reviewDecompCandidates[i].issue.Number < reviewDecompCandidates[j].issue.Number
@@ -666,6 +787,9 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if cfg.MaxCapabilityExecutions <= 0 {
 		cfg.MaxCapabilityExecutions = def.MaxCapabilityExecutions
+	}
+	if cfg.MaxArchReviewAttempts <= 0 {
+		cfg.MaxArchReviewAttempts = def.MaxArchReviewAttempts
 	}
 	return cfg
 }
@@ -1127,7 +1251,7 @@ func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, work
 		if hasLabel(iss.Labels, "needs-human") {
 			openCounts["needs_human"]++
 		}
-		for _, st := range []string{"research", "spec", "decompose", "ready", "review", "verify"} {
+		for _, st := range []string{"research", "spec", "arch-review", "decompose", "ready", "review", "verify"} {
 			if hasLabel(iss.Labels, "stage:"+st) {
 				openCounts[st]++
 			}
@@ -1194,7 +1318,7 @@ func mixBucket(labels []string) string {
 }
 
 func issueStage(labels []string) string {
-	for _, st := range []string{"verify", "decompose", "ready", "spec", "review", "research"} {
+	for _, st := range []string{"verify", "decompose", "arch-review", "ready", "spec", "review", "research"} {
 		if hasLabel(labels, "stage:"+st) {
 			return st
 		}

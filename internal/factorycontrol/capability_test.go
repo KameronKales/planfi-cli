@@ -60,7 +60,7 @@ func TestOrdinarySmallFeatureUnaffectedByCapabilityFlag(t *testing.T) {
 }
 
 func TestParentCapabilityNeverDispatchedDirectly(t *testing.T) {
-	parent := Issue{
+	parent := makeApprovedIssue(Issue{
 		Number: 452,
 		Title:  "Unified multi-year tax-aware retirement drawdown engine",
 		State:  "open",
@@ -70,7 +70,7 @@ func TestParentCapabilityNeverDispatchedDirectly(t *testing.T) {
 				{ID: "AC-1", Description: "Deterministic withdrawal ordering", Required: true},
 			},
 		},
-	}
+	}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{})
 	snap := Snapshot{
 		Repository: "synthetic/planfi",
 		MainRuns:   []WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success"}},
@@ -102,7 +102,7 @@ func TestParentCapabilityNeverDispatchedDirectly(t *testing.T) {
 }
 
 func TestValidateDecompositionRejectsAllInvalidConditions(t *testing.T) {
-	parent := Issue{
+	parent := makeApprovedIssue(Issue{
 		Number: 452,
 		Title:  "Unified drawdown engine",
 		State:  "open",
@@ -118,7 +118,7 @@ func TestValidateDecompositionRejectsAllInvalidConditions(t *testing.T) {
 			FinancialRisk:   "high",
 			AffectedDomains: []string{"retirement", "tax", "invest", "cli"},
 		},
-	}
+	}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{})
 
 	// Valid plan passes and flags conditional independent review for high financial risk.
 	validPlan := DecompositionPlan{
@@ -214,7 +214,7 @@ func TestValidateDecompositionRejectsAllInvalidConditions(t *testing.T) {
 }
 
 func TestIdempotentChildMaterializationPreventsDuplicates(t *testing.T) {
-	parent := Issue{
+	parent := makeApprovedIssue(Issue{
 		Number: 452,
 		Title:  "Unified drawdown engine",
 		State:  "open",
@@ -225,7 +225,7 @@ func TestIdempotentChildMaterializationPreventsDuplicates(t *testing.T) {
 				{ID: "AC-2", Description: "Taxable", Required: true},
 			},
 		},
-	}
+	}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{})
 	plan := DecompositionPlan{
 		CapabilityIssue: 452,
 		Slices: []PlannedSlice{
@@ -659,26 +659,26 @@ func TestParentCapabilityDependsOnBlocksAndUnblocks(t *testing.T) {
 		Repository: "synthetic/planfi",
 		MainRuns:   []WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success"}},
 		Issues: []Issue{
-			{
+			makeApprovedIssue(Issue{
 				Number: 639,
 				Title:  "Pre-v1.0.0 API consistency",
 				State:  "open",
 				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:dx"},
-			},
-			{
+			}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{}),
+			makeApprovedIssue(Issue{
 				Number: 800,
 				Title:  "C0: Universal versioned envelope",
 				State:  "open",
 				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
 				Body:   "Depends on: #639\n",
-			},
-			{
+			}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{}),
+			makeApprovedIssue(Issue{
 				Number: 801,
 				Title:  "C1: Household entities",
 				State:  "open",
 				Labels: []string{LabelTypeCapability, "stage:decompose", "mix:feature"},
 				Body:   "Depends on: #800, #999\n", // #999 missing from snapshot -> fail closed
-			},
+			}, "claude/claude-opus-4-6", nil, ArchApprovalOptions{}),
 		},
 	}
 

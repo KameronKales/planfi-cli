@@ -26,7 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "migrate", "repo-map":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -52,9 +52,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	planPath := fs.String("plan", "", "Path to a JSON decomposition plan for validate-decomposition")
 	reportPath := fs.String("report", "", "Path to a JSON completeness report for validate-completeness")
 	headSHA := fs.String("head-sha", "", "Expected repository head commit SHA for validate-completeness")
-	rootDir := fs.String("root", ".", "Repository root path for repo-map")
+	rootDir := fs.String("root", ".", "Repository root path for repo-map, spec-digest, and ADR validation")
 	domainFilter := fs.String("domain", "", "Optional operation domain filter for repo-map")
 	areaFilter := fs.String("area", "", "Optional learnings area filter for repo-map")
+	specAuthor := fs.String("spec-author", "", "Spec author model/agent identity for independent reviewer verification")
+	expectedReviewerGroup := fs.String("expected-reviewer-group", "", "Controller-asserted expected reviewer independence group")
+	allowHumanOwnerOverride := fs.Bool("allow-human-owner-override", false, "Allow OWNER human:<login> review to satisfy expected-reviewer-group")
+	maxArchReviewAttempts := fs.Int("max-arch-review-attempts", factorycontrol.DefaultMaxArchReviewAttempts, "Maximum REVISE architecture review cycles before escalating to needs-human")
+	adrIDsCSV := fs.String("adr-ids", "", "Comma-separated ADR IDs (e.g. ADR-0000,ADR-0003) for spec-digest")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -145,6 +150,80 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return writeJSONOutput(report, *outputPath, stdout, stderr, 0)
 	}
 
+	if subcmd == "spec-digest" {
+		if *issueNum <= 0 {
+			fmt.Fprintln(stderr, "factory-control: --issue N is required for spec-digest")
+			return 2
+		}
+		iss, ok := findIssue(snap, *issueNum)
+		if !ok {
+			fmt.Fprintf(stderr, "factory-control: issue #%d not found in snapshot\n", *issueNum)
+			return 1
+		}
+		var rawIDs []string
+		if strings.TrimSpace(*adrIDsCSV) != "" {
+			rawIDs = strings.Split(*adrIDsCSV, ",")
+		}
+		canonicalIDs := factorycontrol.CanonicalizeADRIDs(rawIDs)
+		if canonicalIDs == nil {
+			canonicalIDs = []string{}
+		}
+		opts := factorycontrol.ArchApprovalOptions{
+			ADRRootDir: *rootDir,
+		}
+		adrDocs, missing, conflicts := factorycontrol.ResolveADRDocuments(iss, canonicalIDs, opts)
+		adrDigest := ""
+		code := 0
+		if len(missing) > 0 || len(conflicts) > 0 {
+			code = 2
+		} else {
+			adrDigest, _ = factorycontrol.ComputeADRDigest(canonicalIDs, adrDocs)
+		}
+		out := struct {
+			Issue             int      `json:"issue"`
+			SpecDigestSHA256  string   `json:"spec_digest_sha256"`
+			ADRIDs            []string `json:"adr_ids"`
+			ADRDigestSHA256   string   `json:"adr_digest_sha256"`
+			MissingADRIDs     []string `json:"missing_adr_ids,omitempty"`
+			ConflictingADRIDs []string `json:"conflicting_adr_ids,omitempty"`
+		}{
+			Issue:             iss.Number,
+			SpecDigestSHA256:  factorycontrol.ComputeSpecDigest(iss),
+			ADRIDs:            canonicalIDs,
+			ADRDigestSHA256:   adrDigest,
+			MissingADRIDs:     missing,
+			ConflictingADRIDs: conflicts,
+		}
+		return writeJSONOutput(out, *outputPath, stdout, stderr, code)
+	}
+
+	if subcmd == "validate-arch-approval" {
+		if *issueNum <= 0 {
+			fmt.Fprintln(stderr, "factory-control: --issue N is required for validate-arch-approval")
+			return 2
+		}
+		iss, ok := findIssue(snap, *issueNum)
+		if !ok {
+			fmt.Fprintf(stderr, "factory-control: issue #%d not found in snapshot\n", *issueNum)
+			return 1
+		}
+		opts := factorycontrol.ArchApprovalOptions{
+			ADRRootDir:              *rootDir,
+			SpecAuthorIdentity:      *specAuthor,
+			ExpectedReviewerGroup:   *expectedReviewerGroup,
+			AllowHumanOwnerOverride: *allowHumanOwnerOverride,
+			MaxArchReviewAttempts:   *maxArchReviewAttempts,
+			OpenPR:                  factorycontrol.HasOpenTrustedPRForIssue(snap, iss.Number),
+			HasMaterializedChildren: factorycontrol.HasMaterializedChildrenForIssue(snap, iss.Number),
+		}
+		res := factorycontrol.ValidateArchApproval(iss, opts)
+		code := 0
+		if res.GateRequired && !res.Approved {
+			code = 2
+		}
+		return writeJSONOutput(res, *outputPath, stdout, stderr, code)
+	}
+
 	if subcmd == "validate-decomposition" {
 		if *issueNum <= 0 {
 			fmt.Fprintln(stderr, "factory-control: --issue N is required for validate-decomposition")
@@ -172,7 +251,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "factory-control: --plan FILE is required when issue has no embedded decomposition plan")
 			return 2
 		}
-		res := factorycontrol.ValidateDecomposition(parent, plan)
+		opts := factorycontrol.ArchApprovalOptions{
+			ADRRootDir:              *rootDir,
+			SpecAuthorIdentity:      *specAuthor,
+			ExpectedReviewerGroup:   *expectedReviewerGroup,
+			AllowHumanOwnerOverride: *allowHumanOwnerOverride,
+			MaxArchReviewAttempts:   *maxArchReviewAttempts,
+			OpenPR:                  factorycontrol.HasOpenTrustedPRForIssue(snap, parent.Number),
+			HasMaterializedChildren: factorycontrol.HasMaterializedChildrenForIssue(snap, parent.Number),
+		}
+		res := factorycontrol.ValidateDecompositionWithOptions(parent, plan, opts)
 		code := 0
 		if !res.Valid {
 			code = 2
@@ -228,6 +316,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *maxCapabilityExecutions > 0 {
 		cfg.MaxCapabilityExecutions = *maxCapabilityExecutions
+	}
+	if *maxArchReviewAttempts > 0 {
+		cfg.MaxArchReviewAttempts = *maxArchReviewAttempts
+	}
+	if strings.TrimSpace(*rootDir) != "" {
+		cfg.ADRRootDir = *rootDir
 	}
 
 	decision, err := factorycontrol.Evaluate(snap, cfg)
@@ -361,19 +455,22 @@ func writeJSONOutput(v any, outputPath string, stdout, stderr io.Writer, exitCod
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-decomposition|validate-completeness|migrate> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map> [flags]
 
 Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
 Live K3s scheduling, dispatch, concurrency, and pool management are owned by KameronKales/home-assistant-k3s/factory.
 
 Commands:
   status                  Evaluate current circuit-breaker, work-mix, WIP, capability and telemetry state
-  plan                    Select the next eligible factory action (incident_triage, resume_pr, merge_pr, review_pr, fix_pr, verify_capability, review_decomposition, materialize_children, decompose_capability, dispatch_issue)
+  plan                    Select the next eligible factory action (incident_triage, resume_pr, merge_pr, review_pr, fix_pr, verify_capability, arch_review, revise_spec, review_decomposition, materialize_children, decompose_capability, dispatch_issue)
   drill                   Run the offline circuit-breaker drill proving red main blocks feature dispatch
   brief                   Generate a bounded failure-attempt handoff summary for a retry dispatch
-  validate-decomposition  Deterministically validate a capability decomposition plan against parent criteria
+  validate-arch-approval  Deterministically validate independent, digest-bound architecture approval for an issue
+  spec-digest             Compute canonical SHA-256 spec and ADR digests for an issue
+  validate-decomposition  Deterministically validate a capability decomposition plan against parent criteria and architecture approval
   validate-completeness   Deterministically validate a capability completeness report against parent criteria and head SHA
   migrate                 Run dry-run migration analysis for existing backlog issues
+  repo-map                Generate a deterministic operation, handler, migration, and learnings map
 
 Flags:
   --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
@@ -385,12 +482,18 @@ Flags:
   --max-verification-attempts N   Maximum capability verification attempts before escalating (default 3)
   --max-follow-up-slices N        Maximum corrective follow-up slices per capability (default 5)
   --max-capability-executions N   Maximum cumulative worker executions per capability (default 25)
+  --max-arch-review-attempts N    Maximum REVISE architecture review cycles before escalating (default 3)
+  --spec-author ID                Spec author identity for independent reviewer validation
+  --expected-reviewer-group GRP   Controller-asserted expected reviewer independence group
+  --allow-human-owner-override    Allow OWNER human:<login> review to satisfy --expected-reviewer-group
+  --adr-ids CSV                   Comma-separated ADR IDs for spec-digest (e.g. ADR-0000,ADR-0003)
+  --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
   --issue N                       Target issue number for brief or validation subcommands
   --plan FILE                     Decomposition plan JSON file for validate-decomposition
   --report FILE                   Completeness report JSON file for validate-completeness
   --head-sha SHA                  Expected repository head commit SHA for validate-completeness
-  --format FMT                    Output format for brief: json or markdown (default json)
+  --format FMT                    Output format for brief/repo-map: json or markdown (default json)
   --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }
