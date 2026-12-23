@@ -272,7 +272,14 @@ func TestA1ContractFilesHaveZeroNetHTTPImports(t *testing.T) {
 	t.Parallel()
 
 	fset := token.NewFileSet()
-	for _, filename := range []string{"credential_hygiene.go", "data_source_types.go"} {
+	for _, filename := range []string{
+		"credential_hygiene.go",
+		"source_target_ref.go",
+		"data_source_types.go",
+		"sync_coverage_types.go",
+		"source_record_types.go",
+		"ingest_batch_types.go",
+	} {
 		file, err := parser.ParseFile(fset, filename, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatalf("parse %s imports: %v", filename, err)
