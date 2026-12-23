@@ -249,6 +249,7 @@ docs/household-currency.md
 docs/household-sync.md
 docs/developer-trial.md
 docs/factory-learnings.md
+docs/factory-escalation.md
 docs/factory-rollout.md
 docs/financial-cases.md
 docs/guides.go
