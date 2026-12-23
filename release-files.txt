@@ -563,6 +563,7 @@ internal/storage/021.sql
 internal/storage/022.sql
 internal/storage/023.sql
 internal/storage/a1_verify.go
+internal/storage/architecture_test.go
 internal/storage/as_of.go
 internal/storage/as_of_test.go
 internal/storage/backfill.go
@@ -655,6 +656,7 @@ planning/household_staging_test.go
 planning/household_benefits_test.go
 planning/household_state.go
 planning/household_state_test.go
+planning/architecture_test.go
 planning/opportunity_brief.go
 planning/opportunity_brief_hydrate.go
 planning/opportunity_brief_quiet_test.go

@@ -85,6 +85,10 @@ Allowed `verdict` values:
 - `"REVISE"` — Concrete architectural or trust-boundary defects listed in `blocking_findings`; routes back to design/spec before proceeding.
 - `"NEEDS_HUMAN"` — Unresolved product direction, compatibility/breaking-change authority, or trust-boundary tradeoff requiring maintainer decision.
 
+### Audit-closure governance rule
+
+An architecture audit ticket must **never** be closed while any flagged downstream ticket with conflicting migration targets, superseded patterns, or invalidated contracts remains in `stage:ready`. Before closing an audit ticket, every flagged downstream ticket must be mechanically updated or quarantined out of `stage:ready` (for example, returned to `stage:spec` or `needs-human` with explicit remediation guidance).
+
 ### Enforcement boundary (honesty disclosure)
 
 This skill, `docs/adr/TEMPLATE.md`, and the `<!-- planfi-arch-review: {...} -->` marker define the **review rubric and machine-parseable output schema only**. **Prompt-only guidance is not automated enforcement.** Automated digest-bound approval checking, independent reviewer verification, and pre-decomposition blocking are owned by `#1033` (and `#1038` controller rollout), post-capability invariant verification by `#1035`, and deterministic CI architecture regression checks by `#1036`.
