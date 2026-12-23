@@ -320,6 +320,219 @@ func NewScopeProjectionMeta(scope ViewScope) (ScopeProjectionMeta, error) {
 	}, nil
 }
 
+// auditDomainScopeDisposition records whether a registered C0 AuditLog domain
+// is allowed under a restricted ViewScope, and when denied, the exact
+// disclosure token expected in viewScopePolicyOmittedDomains[scope].
+// When allow is false and omittedToken is empty, the disclosure token defaults
+// to the domain ID itself.
+type auditDomainScopeDisposition struct {
+	defined      bool
+	allow        bool
+	omittedToken string
+}
+
+var (
+	auditDomainAllow = auditDomainScopeDisposition{defined: true, allow: true}
+	auditDomainDeny  = auditDomainScopeDisposition{defined: true, allow: false}
+)
+
+func auditDomainDenyAs(omittedToken string) auditDomainScopeDisposition {
+	return auditDomainScopeDisposition{defined: true, allow: false, omittedToken: omittedToken}
+}
+
+func (d auditDomainScopeDisposition) effectiveOmittedToken(domain string) string {
+	if d.omittedToken != "" {
+		return d.omittedToken
+	}
+	return domain
+}
+
+// auditDomainScopePolicy declares the explicit disposition of one registered
+// C0 AuditLog domain across all five non-full ViewScope presets.
+type auditDomainScopePolicy struct {
+	spouse          auditDomainScopeDisposition
+	executor        auditDomainScopeDisposition
+	estateAttorney  auditDomainScopeDisposition
+	cpa             auditDomainScopeDisposition
+	insuranceBroker auditDomainScopeDisposition
+}
+
+func (p auditDomainScopePolicy) forScope(scope ViewScope) (auditDomainScopeDisposition, bool) {
+	switch scope {
+	case ViewScopeSpouse:
+		return p.spouse, true
+	case ViewScopeExecutor:
+		return p.executor, true
+	case ViewScopeEstateAttorney:
+		return p.estateAttorney, true
+	case ViewScopeCPA:
+		return p.cpa, true
+	case ViewScopeInsuranceBroker:
+		return p.insuranceBroker, true
+	default:
+		return auditDomainScopeDisposition{}, false
+	}
+}
+
+// auditDomainScopeDispositions is the single declarative policy table mapping
+// every registered C0 auditLogSources domain ID to its explicit disposition
+// across all five non-full ViewScope presets (spouse, executor,
+// estate_attorney, cpa, insurance_broker).
+//
+// ViewScopeFull allows every domain registered in auditLogSourceByDomain.
+// Unknown scopes and unknown domains always fail closed (false).
+// TestViewScopeAuditDomainRegistryExhaustiveness enforces 1:1 coverage with
+// auditLogSources and disclosure consistency with viewScopePolicyOmittedDomains.
+var auditDomainScopeDispositions = map[string]auditDomainScopePolicy{
+	"advisor-contact": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"change-proposal": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"data-source": {
+		spouse:          auditDomainDeny,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"decision-record": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"document-ref": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"equity-grant": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainDeny,
+	},
+	"estate-instrument": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainDeny,
+	},
+	"exception-state": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"household-currency-record": {
+		spouse:          auditDomainDeny,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"household-entity": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"household-mandate": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"hsa-receipt": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainDeny,
+	},
+	"insurance-policy": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainAllow,
+	},
+	"monthly-close": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"other-asset": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"ownership-edge": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainDenyAs("ownership-beneficiaries"),
+		insuranceBroker: auditDomainDeny,
+	},
+	"quote": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"real-estate-property": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainAllow,
+		estateAttorney:  auditDomainAllow,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainAllow,
+	},
+	"scenario": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"source-record": {
+		spouse:          auditDomainDeny,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"sync-coverage": {
+		spouse:          auditDomainDeny,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+}
+
 // ScopeAllowsAuditDomain reports whether C0 AuditLog domain is permitted to be
 // scanned and emitted under scope. Unknown scopes and unknown domains fail
 // closed (false).
@@ -327,95 +540,18 @@ func ScopeAllowsAuditDomain(scope ViewScope, domain string) bool {
 	if _, ok := auditLogSourceByDomain[domain]; !ok {
 		return false
 	}
-	switch scope {
-	case ViewScopeFull:
+	if scope == ViewScopeFull {
 		return true
-	case ViewScopeSpouse:
-		switch domain {
-		case "advisor-contact",
-			"change-proposal",
-			"decision-record",
-			"document-ref",
-			"equity-grant",
-			"estate-instrument",
-			"exception-state",
-			"household-entity",
-			"household-mandate",
-			"hsa-receipt",
-			"insurance-policy",
-			"monthly-close",
-			"other-asset",
-			"ownership-edge",
-			"quote",
-			"real-estate-property",
-			"scenario":
-			return true
-		default:
-			return false
-		}
-	case ViewScopeExecutor:
-		switch domain {
-		case "advisor-contact",
-			"decision-record",
-			"document-ref",
-			"equity-grant",
-			"estate-instrument",
-			"household-entity",
-			"insurance-policy",
-			"other-asset",
-			"ownership-edge",
-			"real-estate-property":
-			return true
-		default:
-			return false
-		}
-	case ViewScopeEstateAttorney:
-		switch domain {
-		case "advisor-contact",
-			"decision-record",
-			"document-ref",
-			"equity-grant",
-			"estate-instrument",
-			"household-entity",
-			"insurance-policy",
-			"other-asset",
-			"ownership-edge",
-			"real-estate-property":
-			return true
-		default:
-			return false
-		}
-	case ViewScopeCPA:
-		switch domain {
-		case "advisor-contact",
-			"decision-record",
-			"document-ref",
-			"equity-grant",
-			"estate-instrument",
-			"household-entity",
-			"hsa-receipt",
-			"other-asset",
-			"real-estate-property":
-			return true
-		default:
-			return false
-		}
-	case ViewScopeInsuranceBroker:
-		switch domain {
-		case "advisor-contact",
-			"decision-record",
-			"document-ref",
-			"household-entity",
-			"insurance-policy",
-			"other-asset",
-			"real-estate-property":
-			return true
-		default:
-			return false
-		}
-	default:
+	}
+	policy, ok := auditDomainScopeDispositions[domain]
+	if !ok {
 		return false
 	}
+	disp, ok := policy.forScope(scope)
+	if !ok {
+		return false
+	}
+	return disp.allow
 }
 
 // ScopeAllowsAuditProposalID reports whether AuditLogEntry.ProposalID is

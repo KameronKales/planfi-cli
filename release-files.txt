@@ -1398,6 +1398,7 @@ planning/adapter_conformance.go
 planning/adapter_conformance_test.go
 planning/view_scope.go
 planning/view_scope_redact.go
+planning/view_scope_export_test.go
 planning/view_scope_test.go
 planning/audit_log_view_scope_test.go
 planning/household_graph_types.go
