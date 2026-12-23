@@ -644,3 +644,267 @@ func TestRolloutAuditPhaseReadinessDAG(t *testing.T) {
 		t.Fatal("FormatRolloutAuditMarkdown must emit LF-only UTF-8 without BOM")
 	}
 }
+
+func TestRolloutAuditRegressionFixes(t *testing.T) {
+	root := makeStorageRoot(t, "022.sql", "023.sql")
+	t0 := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	t.Run("explicit_closed_state_required_for_prerequisites", func(t *testing.T) {
+		for _, badState := range []string{"unknown", "OPEN", "", "draft"} {
+			snap := Snapshot{
+				Repository: "synthetic/planfi-cli",
+				Issues: []Issue{
+					{Number: 1032, Title: "Prereq with non-closed state", State: badState},
+				},
+			}
+			rep, err := AuditArchitectureGateRollout(snap, RolloutAuditOptions{
+				RootDir: root,
+				Policy: RolloutPolicy{
+					Phase0PrereqIssues: []int{1032},
+					Phase2PrereqIssues: []int{1032},
+					Attestations: RolloutAttestations{
+						ControllerFlagsDeployed: true,
+						ShadowSoakVerified:      true,
+					},
+				},
+			})
+			if err != nil {
+				t.Fatalf("state=%q audit failed: %v", badState, err)
+			}
+			for _, p := range rep.PhaseReadiness {
+				if p.Ready {
+					t.Fatalf("state=%q expected phase %s Ready=false, got %+v", badState, p.Phase, p)
+				}
+			}
+		}
+	})
+
+	t.Run("preserve_dependency_evaluator_blockers_for_closed_unmerged_dep", func(t *testing.T) {
+		snap := Snapshot{
+			Repository: "synthetic/planfi-cli",
+			Issues: []Issue{
+				{
+					Number: 1,
+					Title:  "Dependency closed as not_planned (no merged PR)",
+					State:  "closed",
+					Labels: []string{LabelTypeSlice},
+					Slice:  &SliceMeta{ParentCapability: 900, SliceKey: "s1"},
+				},
+				{
+					Number: 2,
+					Title:  "Dependent slice",
+					State:  "open",
+					Labels: []string{LabelTypeSlice, "stage:ready"},
+					Slice:  &SliceMeta{ParentCapability: 900, SliceKey: "s2", DependsOn: []int{1}},
+				},
+			},
+		}
+		_, _, capBlocked, _ := BuildCapabilityStatuses(snap, DefaultConfig())
+		rep, err := AuditArchitectureGateRollout(snap, RolloutAuditOptions{RootDir: root})
+		if err != nil {
+			t.Fatalf("audit failed: %v", err)
+		}
+		if len(capBlocked[2]) != 1 || capBlocked[2][0] != 1 {
+			t.Fatalf("expected BuildCapabilityStatuses blocked_by=[1], got %v", capBlocked[2])
+		}
+		if len(rep.InFlightWork) != 1 || len(rep.InFlightWork[0].BlockedBy) != 1 || rep.InFlightWork[0].BlockedBy[0] != 1 {
+			t.Fatalf("expected rollout audit to preserve blocked_by=[1] from evaluator, got %+v", rep.InFlightWork)
+		}
+	})
+
+	t.Run("architecture_route_parity_for_triggered_single_slice_spec", func(t *testing.T) {
+		triggeredSingle := Issue{
+			Number: 501,
+			Title:  "Update ViewScope authorization boundary",
+			State:  "open",
+			Labels: []string{"stage:spec"},
+			ScopeAssessment: &ScopeAssessment{
+				SecurityBoundary: true,
+				AffectedDomains:  []string{"planning"},
+			},
+		}
+		routineSingle := Issue{
+			Number: 502,
+			Title:  "Clarify help message",
+			State:  "open",
+			Labels: []string{"stage:spec"},
+			ScopeAssessment: &ScopeAssessment{
+				AffectedDomains: []string{"cli"},
+			},
+		}
+		exemptCap := Issue{
+			Number: 503,
+			Title:  "Grandfathered capability",
+			State:  "open",
+			Labels: []string{LabelTypeCapability, "stage:spec"},
+			Comments: []Comment{
+				{ID: 1, Author: "owner", AuthorAssociation: "OWNER", Body: `<!-- planfi-arch-exemption: {"issue":503,"reason":"grandfathered","approved_by":"owner"} -->`, CreatedAt: t0},
+			},
+		}
+		snap := Snapshot{
+			Repository: "synthetic/planfi-cli",
+			Issues:     []Issue{triggeredSingle, routineSingle, exemptCap},
+		}
+		clsTriggered := ClassifyArchitectureGate(triggeredSingle, ArchGateContext{})
+		if !clsTriggered.Required {
+			t.Fatalf("expected ClassifyArchitectureGate to require review for #501, got %+v", clsTriggered)
+		}
+		rep, err := AuditArchitectureGateRollout(snap, RolloutAuditOptions{RootDir: root})
+		if err != nil {
+			t.Fatalf("audit failed: %v", err)
+		}
+		byNum := make(map[int]QueuedSpecEntry, len(rep.QueuedSpecs))
+		for _, q := range rep.QueuedSpecs {
+			byNum[q.Number] = q
+		}
+		if got := byNum[501].MigrationPath; got != "stage:spec -> stage:arch-review -> stage:ready" {
+			t.Fatalf("#501 MigrationPath = %q, want %q", got, "stage:spec -> stage:arch-review -> stage:ready")
+		}
+		if byNum[501].IsCapability {
+			t.Fatalf("#501 should remain single-slice (IsCapability=false)")
+		}
+		if got := byNum[502].MigrationPath; got != "stage:spec -> stage:ready" {
+			t.Fatalf("#502 MigrationPath = %q, want %q", got, "stage:spec -> stage:ready")
+		}
+		if got := byNum[503].MigrationPath; got != "stage:spec -> stage:decompose" {
+			t.Fatalf("#503 MigrationPath = %q, want %q (owner exemption handled by arch classifier)", got, "stage:spec -> stage:decompose")
+		}
+	})
+
+	t.Run("migration_field_presence_and_zero_comment_text_leakage", func(t *testing.T) {
+		secretSentence := "This ordinary comment sentence must never appear in report diagnostics."
+		secretJSONToken := "SECRET_MALFORMED_JSON_SENTENCE_XYZ"
+
+		invalidCases := []struct {
+			num  int
+			body string
+			comm string
+		}{
+			{num: 601, body: `<!-- planfi-migration-target: {"file":"024.sql","version":0} -->`},
+			{num: 602, body: `<!-- planfi-migration-target: {"file":"024.sql","version":-1} -->`},
+			{num: 603, body: `<!-- planfi-migration-target: {"file":"024.sql","version":null} -->`},
+			{num: 604, body: `<!-- planfi-migration-target: {"file":"","version":24} -->`},
+			{num: 605, body: `<!-- planfi-migration-target: {"version":0} -->`},
+			{num: 606, comm: `<!-- planfi-migration-target: {"file":"` + secretSentence + `"} -->`},
+			{num: 607, comm: `<!-- planfi-migration-target: {` + secretJSONToken + `} -->`},
+		}
+		var issues []Issue
+		for _, tc := range invalidCases {
+			iss := Issue{
+				Number: tc.num,
+				Title:  "Migration validation case",
+				Body:   tc.body,
+				State:  "open",
+				Labels: []string{LabelTypeSlice, "stage:ready"},
+			}
+			if tc.comm != "" {
+				iss.Comments = []Comment{
+					{ID: int64(tc.num), Author: "maintainer", AuthorAssociation: "OWNER", Body: tc.comm, CreatedAt: t0},
+				}
+			}
+			issues = append(issues, iss)
+		}
+		// Also include a valid dual-field declaration {"file":"024.sql","version":24}.
+		issues = append(issues, Issue{
+			Number: 608,
+			Title:  "Valid dual-field migration",
+			Body:   `<!-- planfi-migration-target: {"file":"024.sql","version":24} -->`,
+			State:  "open",
+			Labels: []string{LabelTypeSlice, "stage:ready"},
+		})
+
+		rep, err := AuditArchitectureGateRollout(Snapshot{Repository: "synthetic/planfi-cli", Issues: issues}, RolloutAuditOptions{RootDir: root})
+		if err != nil {
+			t.Fatalf("audit failed: %v", err)
+		}
+		if rep.Summary.BlockingConflictsCount != len(invalidCases) {
+			t.Fatalf("BlockingConflictsCount = %d, want %d (conflicts=%+v)", rep.Summary.BlockingConflictsCount, len(invalidCases), rep.ConcreteConflicts)
+		}
+		conflictsByIssue := make(map[int]RolloutConflict, len(rep.ConcreteConflicts))
+		for _, c := range rep.ConcreteConflicts {
+			conflictsByIssue[c.Issue] = c
+		}
+		for _, tc := range invalidCases {
+			c, ok := conflictsByIssue[tc.num]
+			if !ok {
+				t.Fatalf("expected blocking invalid_migration_target for #%d", tc.num)
+			}
+			if c.Code != RolloutConflictInvalidMigration || !c.Blocking || c.Confidence != RolloutConfidenceDeclared {
+				t.Fatalf("#%d conflict = %+v, want blocking declared invalid_migration_target", tc.num, c)
+			}
+		}
+		if !strings.Contains(conflictsByIssue[606].Detail, `"file"`) || !strings.Contains(conflictsByIssue[606].Detail, "NNN.sql") {
+			t.Fatalf("#606 detail should name bad field and expected format, got %q", conflictsByIssue[606].Detail)
+		}
+		if _, hasConflict := conflictsByIssue[608]; hasConflict {
+			t.Fatalf("#608 valid dual-field migration should have zero conflicts")
+		}
+
+		// Serialized JSON and Markdown must NEVER leak raw comment text.
+		rawJSON, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(rawJSON, []byte(secretSentence)) || bytes.Contains(rawJSON, []byte(secretJSONToken)) {
+			t.Fatalf("serialized JSON leaked comment text:\n%s", string(rawJSON))
+		}
+		md := FormatRolloutAuditMarkdown(rep)
+		if strings.Contains(md, secretSentence) || strings.Contains(md, secretJSONToken) {
+			t.Fatalf("rendered Markdown leaked comment text:\n%s", md)
+		}
+	})
+
+	t.Run("markdown_escapes_literal_backslashes_adjacent_to_delimiters", func(t *testing.T) {
+		trickyTitle := `dir\|pipe \[link](https://x) \` + "`code`"
+		rep, err := AuditArchitectureGateRollout(Snapshot{
+			Repository: "synthetic/planfi-cli",
+			Issues: []Issue{
+				{
+					Number:            701,
+					Title:             trickyTitle,
+					State:             "open",
+					Author:            `user\|name`,
+					AuthorAssociation: "NONE",
+				},
+			},
+		}, RolloutAuditOptions{RootDir: root})
+		if err != nil {
+			t.Fatalf("audit failed: %v", err)
+		}
+		md := FormatRolloutAuditMarkdown(rep)
+		wantCell := `dir\\\|pipe \\\[link\](https://x) \\\` + "`code\\`"
+		if !strings.Contains(md, wantCell) {
+			t.Fatalf("expected backslash-escaped cell %q in markdown:\n%s", wantCell, md)
+		}
+		// Verify the rendered table row for #701 still has exactly 6 columns (7 unescaped '|' delimiters).
+		var rowLine string
+		for _, line := range strings.Split(md, "\n") {
+			if strings.HasPrefix(line, "| #701 |") {
+				rowLine = line
+				break
+			}
+		}
+		if rowLine == "" {
+			t.Fatalf("missing #701 table row in markdown:\n%s", md)
+		}
+		unescapedPipes := 0
+		escaped := false
+		for i := 0; i < len(rowLine); i++ {
+			ch := rowLine[i]
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '|' {
+				unescapedPipes++
+			}
+		}
+		if unescapedPipes != 7 {
+			t.Fatalf("expected 7 unescaped pipe delimiters (6 columns) in row %q, got %d", rowLine, unescapedPipes)
+		}
+	})
+}

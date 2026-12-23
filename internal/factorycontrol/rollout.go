@@ -1,6 +1,7 @@
 package factorycontrol
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -274,38 +275,74 @@ func ResolveMigrationTarget(iss Issue) (int, bool, error) {
 }
 
 func parseMigrationTargetDeclaration(payload string) (int, error) {
-	var decl MigrationTargetDeclaration
-	if err := json.Unmarshal([]byte(payload), &decl); err != nil {
-		return 0, fmt.Errorf("invalid planfi-migration-target JSON: %w", err)
-	}
-	if decl.Version < 0 {
-		return 0, fmt.Errorf("invalid planfi-migration-target version %d: must be positive", decl.Version)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil || fields == nil {
+		return 0, errors.New(`invalid planfi-migration-target: expected JSON object with "file" (NNN.sql) and/or positive "version"`)
 	}
 
-	file := strings.TrimSpace(decl.File)
+	var rawFile, rawVersion json.RawMessage
+	hasFile, hasVersion := false, false
+	for k, v := range fields {
+		switch {
+		case strings.EqualFold(k, "file"):
+			if hasFile {
+				return 0, errors.New(`invalid planfi-migration-target: duplicate "file" field (expected NNN.sql)`)
+			}
+			rawFile = v
+			hasFile = true
+		case strings.EqualFold(k, "version"):
+			if hasVersion {
+				return 0, errors.New(`invalid planfi-migration-target: duplicate "version" field (expected positive integer)`)
+			}
+			rawVersion = v
+			hasVersion = true
+		}
+	}
+
+	if !hasFile && !hasVersion {
+		return 0, errors.New(`invalid planfi-migration-target: must specify "file" (NNN.sql) or positive "version"`)
+	}
+
 	fileVer := 0
-	if file != "" {
+	if hasFile {
+		if bytes.Equal(bytes.TrimSpace(rawFile), []byte("null")) {
+			return 0, errors.New(`invalid planfi-migration-target: "file" must be a non-empty string matching NNN.sql`)
+		}
+		var fileVal string
+		if err := json.Unmarshal(rawFile, &fileVal); err != nil {
+			return 0, errors.New(`invalid planfi-migration-target: "file" must be a string matching NNN.sql`)
+		}
+		file := strings.TrimSpace(fileVal)
 		m := migrationDeclFileRe.FindStringSubmatch(file)
 		if len(m) != 2 {
-			return 0, fmt.Errorf("invalid planfi-migration-target file %q: expected NNN.sql", decl.File)
+			return 0, errors.New(`invalid planfi-migration-target: "file" must match NNN.sql (positive 1-3 digit migration number)`)
 		}
 		n, err := strconv.Atoi(m[1])
 		if err != nil || n <= 0 {
-			return 0, fmt.Errorf("invalid planfi-migration-target file %q: migration version must be > 0", decl.File)
+			return 0, errors.New(`invalid planfi-migration-target: "file" migration number must be positive (expected NNN.sql)`)
 		}
 		fileVer = n
 	}
 
-	if file == "" && decl.Version == 0 {
-		return 0, errors.New("invalid planfi-migration-target: must specify non-empty file or positive version")
+	explicitVer := 0
+	if hasVersion {
+		if bytes.Equal(bytes.TrimSpace(rawVersion), []byte("null")) {
+			return 0, errors.New(`invalid planfi-migration-target: "version" must be a positive integer`)
+		}
+		var v int
+		if err := json.Unmarshal(rawVersion, &v); err != nil || v <= 0 {
+			return 0, errors.New(`invalid planfi-migration-target: "version" must be a positive integer`)
+		}
+		explicitVer = v
 	}
-	if fileVer > 0 && decl.Version > 0 && fileVer != decl.Version {
-		return 0, fmt.Errorf("conflicting planfi-migration-target: file %q (version %d) disagrees with version %d", decl.File, fileVer, decl.Version)
+
+	if hasFile && hasVersion && fileVer != explicitVer {
+		return 0, errors.New(`invalid planfi-migration-target: "file" and "version" disagree (expected matching NNN.sql and positive integer)`)
 	}
-	if fileVer > 0 {
+	if hasFile {
 		return fileVer, nil
 	}
-	return decl.Version, nil
+	return explicitVer, nil
 }
 
 func validateRolloutPolicy(policy RolloutPolicy) error {
@@ -439,16 +476,24 @@ func AuditArchitectureGateRollout(snap Snapshot, opts RolloutAuditOptions) (Roll
 		}
 
 		if st == "spec" && !hasLabel(iss.Labels, "needs-human") {
-			isCap := IsCapabilityIssue(iss) || hasLabel(iss.Labels, LabelScopeMultiSlice)
+			sa := ResolveScopeAssessment(iss)
+			taxRollover := isAnnualTaxYearRollover(iss, extractPositiveSpecText(iss))
+			isCap := isMultiSliceIssue(iss, sa, taxRollover)
+			archGate := ClassifyArchitectureGate(iss, ArchGateContext{
+				OpenPR:                  openPRByIssue[iss.Number] != nil,
+				HasMaterializedChildren: HasMaterializedChildrenForIssue(snap, iss.Number),
+			})
 			risk := "risk:standard"
 			if hasLabel(iss.Labels, "risk:high") {
 				risk = "risk:high"
 			}
-			migPath := "stage:spec -> stage:ready"
+			proceedStage := "stage:ready"
 			if isCap {
-				migPath = "stage:spec -> stage:arch-review -> stage:decompose"
-			} else if hasLabel(iss.Labels, LabelArchReviewRequired) {
-				migPath = "stage:spec -> stage:arch-review -> stage:ready"
+				proceedStage = LabelStageDecompose
+			}
+			migPath := "stage:spec -> " + proceedStage
+			if archGate.Required {
+				migPath = "stage:spec -> " + LabelStageArchReview + " -> " + proceedStage
 			}
 			report.QueuedSpecs = append(report.QueuedSpecs, QueuedSpecEntry{
 				Number:              iss.Number,
@@ -485,9 +530,6 @@ func AuditArchitectureGateRollout(snap Snapshot, opts RolloutAuditOptions) (Roll
 
 		var blockedBy []int
 		for _, depNum := range capBlockedByNums[iss.Number] {
-			if depIss, ok := issueByNum[depNum]; ok && !isOpen(depIss.State) {
-				continue
-			}
 			blockedBy = appendUniqueInt(blockedBy, depNum)
 		}
 		sort.Ints(blockedBy)
@@ -707,6 +749,10 @@ func containsInt(list []int, target int) bool {
 	return false
 }
 
+func isClosed(state string) bool {
+	return strings.EqualFold(strings.TrimSpace(state), "closed")
+}
+
 func evaluateRolloutPhases(policy RolloutPolicy, issueByNum map[int]Issue, report RolloutAuditReport) []PhaseGateCheck {
 	checkPrereqs := func(prereqs []int) []string {
 		var sorted []int
@@ -724,8 +770,12 @@ func evaluateRolloutPhases(policy RolloutPolicy, issueByNum map[int]Issue, repor
 				blocking = append(blocking, fmt.Sprintf("prerequisite issue #%d not found as closed in snapshot", n))
 				continue
 			}
-			if isOpen(iss.State) {
-				blocking = append(blocking, fmt.Sprintf("prerequisite issue #%d is still open", n))
+			if !isClosed(iss.State) {
+				if isOpen(iss.State) {
+					blocking = append(blocking, fmt.Sprintf("prerequisite issue #%d is still open", n))
+				} else {
+					blocking = append(blocking, fmt.Sprintf("prerequisite issue #%d is not closed", n))
+				}
 			}
 		}
 		return blocking
@@ -808,13 +858,14 @@ func formatIssueNums(nums []int) string {
 	return strings.Join(parts, ", ")
 }
 
-// escapeRolloutMarkdown neutralizes Markdown table, link, inline-code, newline,
-// and raw HTML delimiters in untrusted external fields (issue titles, authors).
+// escapeRolloutMarkdown neutralizes Markdown table, link, inline-code, backslash,
+// newline, and raw HTML delimiters in untrusted external fields (issue titles, authors).
 func escapeRolloutMarkdown(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", " ")
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	replacer := strings.NewReplacer(
+		`\`, `\\`,
 		`|`, `\|`,
 		"`", "\\`",
 		`[`, `\[`,

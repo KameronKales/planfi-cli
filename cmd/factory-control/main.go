@@ -173,7 +173,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			policy.Attestations.ShadowSoakVerified = *shadowSoakVerified
 		}
 
-		snap, err := loadSnapshot(context.Background(), *fixturePath, *repo, *apiURL)
+		snap, err := loadRolloutSnapshot(context.Background(), *fixturePath, *repo, *apiURL, policy)
 		if err != nil {
 			fmt.Fprintf(stderr, "factory-control: %v\n", err)
 			return 1
@@ -498,6 +498,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func loadSnapshot(ctx context.Context, fixturePath, repo, apiURL string) (factorycontrol.Snapshot, error) {
+	return loadSnapshotWithFetch(ctx, fixturePath, repo, apiURL, func(client *factorycontrol.GitHubClient) (factorycontrol.Snapshot, error) {
+		return client.FetchSnapshot(ctx, repo)
+	})
+}
+
+func loadRolloutSnapshot(ctx context.Context, fixturePath, repo, apiURL string, policy factorycontrol.RolloutPolicy) (factorycontrol.Snapshot, error) {
+	return loadSnapshotWithFetch(ctx, fixturePath, repo, apiURL, func(client *factorycontrol.GitHubClient) (factorycontrol.Snapshot, error) {
+		return client.FetchRolloutSnapshot(ctx, repo, policy)
+	})
+}
+
+func loadSnapshotWithFetch(ctx context.Context, fixturePath, repo, apiURL string, fetch func(*factorycontrol.GitHubClient) (factorycontrol.Snapshot, error)) (factorycontrol.Snapshot, error) {
 	if fixturePath != "" && repo != "" {
 		return factorycontrol.Snapshot{}, errors.New("specify either --fixture or --repo, not both")
 	}
@@ -528,7 +540,7 @@ func loadSnapshot(ctx context.Context, fixturePath, repo, apiURL string) (factor
 		BaseURL: apiURL,
 		Token:   token,
 	}
-	return client.FetchSnapshot(ctx, repo)
+	return fetch(client)
 }
 
 func builtInCircuitBreakerDrill() factorycontrol.Snapshot {

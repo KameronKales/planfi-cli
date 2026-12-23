@@ -96,3 +96,131 @@ func TestParseNextLink(t *testing.T) {
 		t.Fatalf("expected empty next link, got %q", got)
 	}
 }
+
+func TestFetchRolloutSnapshotLoadsReviewCommentsPagesAndMissingPrereqs(t *testing.T) {
+	root := makeStorageRoot(t, "022.sql", "023.sql")
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/actions/workflows":
+			_, _ = w.Write([]byte(`{"workflows":[]}`))
+		case "/repos/owner/repo/issues":
+			state := r.URL.Query().Get("state")
+			if state == "open" {
+				_, _ = w.Write([]byte(`[
+					{"number":301,"title":"Open review slice with occupied comment","state":"open","comments":1,"labels":[{"name":"stage:review"}]},
+					{"number":302,"title":"Open review slice retargeted on comment page 2","state":"open","comments":101,"labels":[{"name":"stage:review"}]}
+				]`))
+				return
+			}
+			if state == "closed" {
+				// Older closed prerequisite #813 is NOT in the 50-item recent window.
+				_, _ = w.Write([]byte(`[
+					{"number":1033,"title":"Recently closed prereq","state":"closed","comments":0}
+				]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/301/comments":
+			_, _ = w.Write([]byte(`[
+				{"id":1,"body":"<!-- planfi-migration-target: {\"file\":\"022.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T01:00:00Z","user":{"login":"maintainer"}}
+			]`))
+		case "/repos/owner/repo/issues/302/comments":
+			page := r.URL.Query().Get("page")
+			if page == "" || page == "1" {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/issues/302/comments?per_page=100&page=2>; rel="next"`, server.URL))
+				_, _ = w.Write([]byte(`[
+					{"id":10,"body":"<!-- planfi-migration-target: {\"file\":\"022.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T01:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			if page == "2" {
+				_, _ = w.Write([]byte(`[
+					{"id":11,"body":"Retargeting:\n<!-- planfi-migration-target: {\"file\":\"024.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T02:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/813":
+			_, _ = w.Write([]byte(`{"number":813,"title":"Older closed control-plane prerequisite","state":"closed","labels":[{"name":"mix:hygiene"}]}`))
+		case "/repos/owner/repo/issues/9999":
+			http.NotFound(w, r)
+		case "/repos/owner/repo/issues/8888":
+			// A PR number supplied as a prerequisite must not count as a closed issue.
+			_, _ = w.Write([]byte(`{"number":8888,"title":"Closed PR not an issue","state":"closed","pull_request":{}}`))
+		case "/repos/owner/repo/pulls":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := &GitHubClient{BaseURL: server.URL, HTTPClient: server.Client()}
+	policy := RolloutPolicy{
+		Phase0PrereqIssues: []int{813, 1033},
+		Phase2PrereqIssues: []int{813, 1033},
+		Attestations: RolloutAttestations{
+			ControllerFlagsDeployed: true,
+			ShadowSoakVerified:      true,
+		},
+	}
+
+	snap, err := client.FetchRolloutSnapshot(context.Background(), "owner/repo", policy)
+	if err != nil {
+		t.Fatalf("FetchRolloutSnapshot failed: %v", err)
+	}
+
+	report, err := AuditArchitectureGateRollout(snap, RolloutAuditOptions{
+		RootDir: root,
+		Policy:  policy,
+	})
+	if err != nil {
+		t.Fatalf("AuditArchitectureGateRollout failed: %v", err)
+	}
+
+	// #301 (stage:review, 1 OWNER comment declaring 022.sql) MUST produce a blocking conflict.
+	// #302 (stage:review, page 1 declares 022.sql, page 2 retargets to 024.sql) MUST be clean.
+	if report.Summary.BlockingConflictsCount != 1 {
+		t.Fatalf("BlockingConflictsCount = %d, want 1 (conflicts=%+v)", report.Summary.BlockingConflictsCount, report.ConcreteConflicts)
+	}
+	if report.ConcreteConflicts[0].Issue != 301 || report.ConcreteConflicts[0].Code != RolloutConflictOccupiedMigration || !report.ConcreteConflicts[0].Blocking {
+		t.Fatalf("unexpected conflict: %+v", report.ConcreteConflicts[0])
+	}
+	inFlightByNum := make(map[int]InFlightSliceEntry, len(report.InFlightWork))
+	for _, s := range report.InFlightWork {
+		inFlightByNum[s.Number] = s
+	}
+	if s301 := inFlightByNum[301]; s301.PreserveAllowed || s301.DeclaredMigration != 22 {
+		t.Fatalf("#301 = %+v, want PreserveAllowed=false DeclaredMigration=22", s301)
+	}
+	if s302 := inFlightByNum[302]; !s302.PreserveAllowed || s302.DeclaredMigration != 24 {
+		t.Fatalf("#302 = %+v, want PreserveAllowed=true DeclaredMigration=24 (page-2 retarget)", s302)
+	}
+
+	// Older closed prerequisite #813 was hydrated by number -> phase0_prereqs must be Ready=true.
+	if !report.PhaseReadiness[0].Ready {
+		t.Fatalf("phase0_prereqs should be ready after hydrating older closed #813, got %+v", report.PhaseReadiness[0])
+	}
+
+	// Missing (404) or PR-backed prerequisites must remain fail-closed blocked.
+	missingPolicy := RolloutPolicy{
+		Phase0PrereqIssues: []int{813, 9999, 8888},
+		Attestations:       RolloutAttestations{ControllerFlagsDeployed: true},
+	}
+	snapMissing, err := client.FetchRolloutSnapshot(context.Background(), "owner/repo", missingPolicy)
+	if err != nil {
+		t.Fatalf("FetchRolloutSnapshot(missingPolicy) failed: %v", err)
+	}
+	repMissing, err := AuditArchitectureGateRollout(snapMissing, RolloutAuditOptions{
+		RootDir: root,
+		Policy:  missingPolicy,
+	})
+	if err != nil {
+		t.Fatalf("AuditArchitectureGateRollout(missingPolicy) failed: %v", err)
+	}
+	if repMissing.PhaseReadiness[0].Ready {
+		t.Fatalf("phase0_prereqs must stay blocked for 404 (#9999) and PR (#8888), got %+v", repMissing.PhaseReadiness[0])
+	}
+}

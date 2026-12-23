@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -792,5 +795,116 @@ func TestCLIRolloutAudit(t *testing.T) {
 	errOut.Reset()
 	if code := run([]string{"rollout-audit", "--fixture", filepath.Join(dir, "missing.json")}, &out, &errOut); code != 1 {
 		t.Fatalf("missing fixture exited %d, want 1", code)
+	}
+}
+
+func TestCLIRolloutAuditLiveModeCommentsAndOlderPrereqs(t *testing.T) {
+	dir := t.TempDir()
+	storageDir := filepath.Join(dir, "internal", "storage")
+	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(storageDir, "023.sql"), []byte("-- v23\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	retargeted := false
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/owner/repo/actions/workflows":
+			_, _ = w.Write([]byte(`{"workflows":[]}`))
+		case "/repos/owner/repo/issues":
+			state := r.URL.Query().Get("state")
+			if state == "open" {
+				_, _ = w.Write([]byte(`[
+					{"number":410,"title":"Open review slice","state":"open","comments":101,"labels":[{"name":"stage:review"}]}
+				]`))
+				return
+			}
+			// Older closed prerequisite #813 is intentionally omitted from the recent closed page.
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/410/comments":
+			page := r.URL.Query().Get("page")
+			if page == "" || page == "1" {
+				if retargeted {
+					w.Header().Set("Link", fmt.Sprintf(`<%s/repos/owner/repo/issues/410/comments?per_page=100&page=2>; rel="next"`, server.URL))
+				}
+				_, _ = w.Write([]byte(`[
+					{"id":1,"body":"<!-- planfi-migration-target: {\"file\":\"022.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T01:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			if page == "2" && retargeted {
+				_, _ = w.Write([]byte(`[
+					{"id":2,"body":"<!-- planfi-migration-target: {\"file\":\"024.sql\"} -->","author_association":"OWNER","created_at":"2026-12-23T02:00:00Z","user":{"login":"maintainer"}}
+				]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case "/repos/owner/repo/issues/813":
+			_, _ = w.Write([]byte(`{"number":813,"title":"Older closed prereq","state":"closed"}`))
+		case "/repos/owner/repo/pulls":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	// 1. Open stage:review issue with OWNER comment declaring 022.sql -> exits 2 under --fail-on-conflicts.
+	var out, errOut bytes.Buffer
+	code := run([]string{
+		"rollout-audit",
+		"--repo", "owner/repo",
+		"--api-url", server.URL,
+		"--root", dir,
+		"--phase0-prereqs", "813",
+		"--phase2-prereqs", "813",
+		"--controller-flags-deployed",
+		"--shadow-soak-verified",
+		"--fail-on-conflicts",
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("live stage:review blocking conflict exited %d, want 2 (out=%s err=%s)", code, out.String(), errOut.String())
+	}
+	var rep1 factorycontrol.RolloutAuditReport
+	if err := json.Unmarshal(out.Bytes(), &rep1); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out.String())
+	}
+	if rep1.Summary.BlockingConflictsCount != 1 || !rep1.PhaseReadiness[0].Ready {
+		t.Fatalf("expected 1 blocking conflict and phase0 ready via hydrated #813, got summary=%+v phase0=%+v", rep1.Summary, rep1.PhaseReadiness[0])
+	}
+
+	// 2. Page-2 OWNER comment retargets to 024.sql -> exits 0 and all 3 phases ready.
+	retargeted = true
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"rollout-audit",
+		"--repo", "owner/repo",
+		"--api-url", server.URL,
+		"--root", dir,
+		"--phase0-prereqs", "813",
+		"--phase2-prereqs", "813",
+		"--controller-flags-deployed",
+		"--shadow-soak-verified",
+		"--fail-on-conflicts",
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("live page-2 retarget exited %d, want 0 (out=%s err=%s)", code, out.String(), errOut.String())
+	}
+	var rep2 factorycontrol.RolloutAuditReport
+	if err := json.Unmarshal(out.Bytes(), &rep2); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out.String())
+	}
+	if rep2.Summary.BlockingConflictsCount != 0 {
+		t.Fatalf("expected 0 blocking conflicts after page-2 retarget, got %+v", rep2.ConcreteConflicts)
+	}
+	for _, p := range rep2.PhaseReadiness {
+		if !p.Ready {
+			t.Fatalf("expected phase %s ready after page-2 retarget and hydrated #813, got %+v", p.Phase, p)
+		}
 	}
 }

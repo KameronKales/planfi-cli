@@ -3,12 +3,61 @@ package factorycontrol
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
+
+type githubStatusError struct {
+	URL        string
+	StatusCode int
+}
+
+func (e *githubStatusError) Error() string {
+	return fmt.Sprintf("GitHub API %s returned HTTP %d", e.URL, e.StatusCode)
+}
+
+type ghIssuePayload struct {
+	Number            int    `json:"number"`
+	Title             string `json:"title"`
+	Body              string `json:"body"`
+	State             string `json:"state"`
+	AuthorAssociation string `json:"author_association"`
+	User              struct {
+		Login string `json:"login"`
+	} `json:"user"`
+	Comments    *int       `json:"comments"`
+	PullRequest *struct{}  `json:"pull_request"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	ClosedAt    *time.Time `json:"closed_at"`
+	Labels      []struct {
+		Name string `json:"name"`
+	} `json:"labels"`
+}
+
+func (gi ghIssuePayload) toIssue() Issue {
+	labels := make([]string, 0, len(gi.Labels))
+	for _, l := range gi.Labels {
+		labels = append(labels, l.Name)
+	}
+	return Issue{
+		Number:            gi.Number,
+		Title:             gi.Title,
+		Body:              gi.Body,
+		State:             gi.State,
+		Author:            gi.User.Login,
+		AuthorAssociation: gi.AuthorAssociation,
+		Labels:            labels,
+		CreatedAt:         gi.CreatedAt,
+		UpdatedAt:         gi.UpdatedAt,
+		ClosedAt:          gi.ClosedAt,
+	}
+}
 
 // DefaultGitHubAPIBase is the GitHub REST API root URL.
 const DefaultGitHubAPIBase = "https://api.github.com"
@@ -101,30 +150,12 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 	}
 
 	// 2. All open issues (paginated) plus recently closed issues (skipping PR items returned by /issues).
-	type ghIssue struct {
-		Number            int    `json:"number"`
-		Title             string `json:"title"`
-		Body              string `json:"body"`
-		State             string `json:"state"`
-		AuthorAssociation string `json:"author_association"`
-		User              struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		Comments    *int       `json:"comments"`
-		PullRequest *struct{}  `json:"pull_request"`
-		CreatedAt   time.Time  `json:"created_at"`
-		UpdatedAt   time.Time  `json:"updated_at"`
-		ClosedAt    *time.Time `json:"closed_at"`
-		Labels      []struct {
-			Name string `json:"name"`
-		} `json:"labels"`
-	}
 	const maxOpenIssuePages = 20
-	var ghIssues []ghIssue
+	var ghIssues []ghIssuePayload
 	seenIssue := make(map[int]bool)
 	openURL := fmt.Sprintf("%s/repos/%s/issues?state=open&per_page=100&sort=updated&direction=desc", base, repo)
 	for page := 0; openURL != "" && page < maxOpenIssuePages; page++ {
-		var batch []ghIssue
+		var batch []ghIssuePayload
 		nextURL, err := c.getJSONWithLink(ctx, httpClient, openURL, &batch)
 		if err != nil {
 			return Snapshot{}, fmt.Errorf("fetch open issues (page %d): %w", page+1, err)
@@ -141,7 +172,7 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		}
 		openURL = nextURL
 	}
-	var closedIssues []ghIssue
+	var closedIssues []ghIssuePayload
 	closedURL := fmt.Sprintf("%s/repos/%s/issues?state=closed&per_page=50&sort=updated&direction=desc", base, repo)
 	if err := c.getJSON(ctx, httpClient, closedURL, &closedIssues); err != nil {
 		return Snapshot{}, fmt.Errorf("fetch closed issues: %w", err)
@@ -153,36 +184,25 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		seenIssue[gi.Number] = true
 		ghIssues = append(ghIssues, gi)
 	}
+	commentsFetched := make(map[int]bool, len(ghIssues))
+	commentCountByIssue := make(map[int]*int, len(ghIssues))
 	for _, gi := range ghIssues {
 		if gi.PullRequest != nil {
 			continue
 		}
-		labels := make([]string, 0, len(gi.Labels))
-		for _, l := range gi.Labels {
-			labels = append(labels, l.Name)
-		}
-		iss := Issue{
-			Number:            gi.Number,
-			Title:             gi.Title,
-			Body:              gi.Body,
-			State:             gi.State,
-			Author:            gi.User.Login,
-			AuthorAssociation: gi.AuthorAssociation,
-			Labels:            labels,
-			CreatedAt:         gi.CreatedAt,
-			UpdatedAt:         gi.UpdatedAt,
-			ClosedAt:          gi.ClosedAt,
-		}
+		iss := gi.toIssue()
+		commentCountByIssue[iss.Number] = gi.Comments
 		// Fetch comments & label events for open stage:ready, stage:spec, stage:arch-review,
 		// capability, decompose, or verify issues so resume-in-place, architecture approval,
 		// and capability metadata markers work live.
-		if isOpen(gi.State) && (hasLabel(labels, "stage:ready") || hasLabel(labels, "stage:spec") || hasLabel(labels, LabelStageArchReview) || hasLabel(labels, LabelTypeCapability) || hasLabel(labels, LabelStageDecompose) || hasLabel(labels, LabelStageVerify)) {
+		if isOpen(gi.State) && (hasLabel(iss.Labels, "stage:ready") || hasLabel(iss.Labels, "stage:spec") || hasLabel(iss.Labels, LabelStageArchReview) || hasLabel(iss.Labels, LabelTypeCapability) || hasLabel(iss.Labels, LabelStageDecompose) || hasLabel(iss.Labels, LabelStageVerify)) {
 			if gi.Comments == nil || *gi.Comments > 0 {
 				comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
 				if err != nil {
 					return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", gi.Number, err)
 				}
 				iss.Comments = comments
+				commentsFetched[iss.Number] = true
 			}
 			events, err := c.fetchIssueEvents(ctx, httpClient, base, repo, gi.Number)
 			if err != nil {
@@ -269,11 +289,102 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		snap.PullRequests = append(snap.PullRequests, pr)
 	}
 
+	// Ensure all audited in-flight candidates (including stage:review, type:slice,
+	// and enrolled issues linked to an open PR) have all comment pages loaded so
+	// structured declarations and retargets in later comments are never missed.
+	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests, snap.Repository)
+	mergedPRByIssue := mapMergedPRsByIssue(snap.PullRequests)
+	for i := range snap.Issues {
+		iss := &snap.Issues[i]
+		if commentsFetched[iss.Number] || !isOpen(iss.State) {
+			continue
+		}
+		if !hasAnyRecognizedEnrollmentLabel(iss.Labels) {
+			continue
+		}
+		st := issueStage(iss.Labels)
+		if st == "spec" && !hasLabel(iss.Labels, "needs-human") {
+			continue
+		}
+		if !isInFlightWorkCandidate(*iss, st, openPRByIssue, mergedPRByIssue) {
+			continue
+		}
+		if cnt, ok := commentCountByIssue[iss.Number]; ok && cnt != nil && *cnt == 0 {
+			continue
+		}
+		comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, iss.Number)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", iss.Number, err)
+		}
+		iss.Comments = comments
+		commentsFetched[iss.Number] = true
+	}
+
 	return snap, nil
 }
 
+// FetchRolloutSnapshot fetches a live Snapshot and hydrates any configured
+// prerequisite issues (from policy.Phase0PrereqIssues and policy.Phase2PrereqIssues,
+// excluding policy.SelfIssue) that are absent from the recently-closed issues window.
+func (c *GitHubClient) FetchRolloutSnapshot(ctx context.Context, repo string, policy RolloutPolicy) (Snapshot, error) {
+	snap, err := c.FetchSnapshot(ctx, repo)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == "" {
+		base = DefaultGitHubAPIBase
+	}
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+	present := make(map[int]bool, len(snap.Issues))
+	for _, iss := range snap.Issues {
+		present[iss.Number] = true
+	}
+	var missingPrereqs []int
+	for _, list := range [][]int{policy.Phase0PrereqIssues, policy.Phase2PrereqIssues} {
+		for _, n := range list {
+			if n <= 0 || (policy.SelfIssue > 0 && n == policy.SelfIssue) || present[n] {
+				continue
+			}
+			missingPrereqs = appendUniqueInt(missingPrereqs, n)
+		}
+	}
+	sort.Ints(missingPrereqs)
+	for _, n := range missingPrereqs {
+		iss, found, err := c.fetchIssueByNumber(ctx, httpClient, base, repo, n)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("fetch prerequisite issue #%d: %w", n, err)
+		}
+		if found {
+			snap.Issues = append(snap.Issues, iss)
+			present[n] = true
+		}
+	}
+	return snap, nil
+}
+
+func (c *GitHubClient) fetchIssueByNumber(ctx context.Context, hc *http.Client, base, repo string, number int) (Issue, bool, error) {
+	var gi ghIssuePayload
+	url := fmt.Sprintf("%s/repos/%s/issues/%d", base, repo, number)
+	if err := c.getJSON(ctx, hc, url, &gi); err != nil {
+		var statusErr *githubStatusError
+		if errors.As(err, &statusErr) && (statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone) {
+			return Issue{}, false, nil
+		}
+		return Issue{}, false, err
+	}
+	if gi.PullRequest != nil {
+		return Issue{}, false, nil
+	}
+	return gi.toIssue(), true, nil
+}
+
 func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, base, repo string, number int) ([]Comment, error) {
-	var raw []struct {
+	const maxCommentPages = 50
+	type ghComment struct {
 		ID                int64     `json:"id"`
 		Body              string    `json:"body"`
 		AuthorAssociation string    `json:"author_association"`
@@ -282,18 +393,34 @@ func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, 
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/issues/%d/comments?per_page=100", base, repo, number), &raw); err != nil {
-		return nil, err
-	}
-	out := make([]Comment, 0, len(raw))
-	for _, item := range raw {
-		out = append(out, Comment{
-			ID:                item.ID,
-			Author:            item.User.Login,
-			AuthorAssociation: item.AuthorAssociation,
-			Body:              item.Body,
-			CreatedAt:         item.CreatedAt,
-		})
+	var out []Comment
+	seen := make(map[int64]bool)
+	nextURL := fmt.Sprintf("%s/repos/%s/issues/%d/comments?per_page=100", base, repo, number)
+	for page := 0; nextURL != "" && page < maxCommentPages; page++ {
+		var raw []ghComment
+		linkNext, err := c.getJSONWithLink(ctx, hc, nextURL, &raw)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range raw {
+			if item.ID != 0 {
+				if seen[item.ID] {
+					continue
+				}
+				seen[item.ID] = true
+			}
+			out = append(out, Comment{
+				ID:                item.ID,
+				Author:            item.User.Login,
+				AuthorAssociation: item.AuthorAssociation,
+				Body:              item.Body,
+				CreatedAt:         item.CreatedAt,
+			})
+		}
+		if linkNext != "" && !strings.HasPrefix(linkNext, base) {
+			break
+		}
+		nextURL = linkNext
 	}
 	return out, nil
 }
@@ -426,7 +553,7 @@ func (c *GitHubClient) getJSONWithLink(ctx context.Context, hc *http.Client, url
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Never echo request headers or tokens.
-		return "", fmt.Errorf("GitHub API %s returned HTTP %d", url, resp.StatusCode)
+		return "", &githubStatusError{URL: url, StatusCode: resp.StatusCode}
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return "", fmt.Errorf("decode GitHub API %s: %w", url, err)
