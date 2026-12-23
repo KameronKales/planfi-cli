@@ -81,6 +81,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |
 | Product direction, ranked pillars and prioritization | [Product North Star](mission.md) |
 | Agent-first architecture, composability and trust boundaries | [Agent-First Architectural Principles](architecture-principles.md) |
+| Canonical package ownership, domain map and trust boundaries | [Domain Map & Trust Boundaries](architecture-map.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 

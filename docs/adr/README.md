@@ -1,0 +1,37 @@
+# PlanFi Architecture Decision Records (ADR) Registry
+
+`docs/adr/` is PlanFi's local-first, Git-tracked architectural memory. Each Architecture Decision Record captures a high-impact design decision, evaluated alternatives (always including **No Change** and extending an existing primitive), canonical domain ownership, downstream consumer impact, compatibility and trust-boundary analysis, testable invariants (`INV-NNNN-XX`), and explicit reconsideration triggers.
+
+## Offline Distribution Policy (Intentionally Non-Embedded)
+
+`docs/guides.go` embeds only top-level `docs/*.md` and `docs/walkthroughs/*.md` via `//go:embed *.md walkthroughs/*.md`. Files under `docs/adr/` are **intentionally not embedded** into the `planfi` binary so accumulating historical ADRs never bloat `planfi guide` output or binary size. Instead, every file in `docs/adr/` is registered in `release-files.txt` and distributed in official source and binary release archives by `scripts/package-release.py`.
+
+For the concise, binary-embedded domain ownership and trust-boundary reference, see [PlanFi Domain Map and Trust Boundaries](../architecture-map.md) (`planfi guide architecture-map`).
+
+## Naming, Numbering & Lifecycle
+
+- **Filename format:** `NNNN-kebab-case-slug.md` (zero-padded 4-digit sequential number matching `ADR-NNNN`, e.g., `0000-adr-process.md`).
+- **Template:** Copy [TEMPLATE.md](TEMPLATE.md) verbatim. Every ADR must include all 8 canonical metadata keys in order and all 9 numbered sections.
+- **Lifecycle statuses:**
+  - `Proposed` — Drafted during specification or architectural review; not yet approved for implementation.
+  - `Accepted` — Approved architectural decision actively governing affected domains and invariants.
+  - `Rejected` — Evaluated and declined; preserved in Git so future proposals do not repeat rejected dead ends.
+  - `Superseded by ADR-NNNN` — Replaced by a newer accepted ADR.
+  - `Deprecated` — Retired because the underlying subsystem or assumption no longer applies.
+- **Immutability rule:** Accepted ADRs are **never** silently rewritten to change architectural intent or remove invariants. Material changes must be recorded in a new ADR that populates `Supersedes: ADR-XXXX`, updates the prior ADR's `Status` to `Superseded by ADR-YYYY` and `Superseded By: ADR-YYYY`, and updates the Registry Index below.
+
+## Registry Index
+
+| ADR-ID | Title | Status | Affected Domains | Supersedes | File |
+| --- | --- | --- | --- | --- | --- |
+| `ADR-0000` | Adopt Durable Architecture Decision Records and Principal Architect Review | `Accepted` | `docs`, `agent-skills`, `governance` | `None` | [0000-adr-process.md](0000-adr-process.md) |
+
+## Cross-References & Automation Ownership
+
+- **Templates & Seed Decision:** [ADR Template](TEMPLATE.md) · [ADR-0000: ADR Process](0000-adr-process.md)
+- **Foundational Guides:** [PlanFi Domain Map and Trust Boundaries](../architecture-map.md) · [Agent-First Architectural Principles](../architecture-principles.md) · [Product North Star](../mission.md)
+- **Review Skill:** `.agents/skills/planfi-principal-architect/SKILL.md`
+- **Enforcement & Automation Boundary:** Issue `#1032` defines this durable ADR registry, template, invariant ID format (`INV-NNNN-XX`), domain/trust-boundary map, and principal architect review rubric. Prompt-only guidance and Markdown conventions are **not** automated enforcement. Downstream automation is owned separately:
+  - `#1033` (and `#1038` rollout) — Automated digest-bound pre-decomposition architecture approval gate in repo validators and the K3s factory controller.
+  - `#1035` — Capability-completion verification of approved ADR invariants tied to commit SHA and ADR revision.
+  - `#1036` — Deterministic CI architecture regression checks derived from approved ADRs.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Principal Architect"
+  short_description: "Pre-build architectural review, durable ADRs, reuse analysis and trust boundaries"
+  default_prompt: "Use $planfi-principal-architect to review a high-risk PlanFi proposal against docs/architecture-principles.md, docs/architecture-map.md, and docs/adr/, evaluate No Change and reuse alternatives, draft or update an ADR, and emit a structured planfi-arch-review verdict."

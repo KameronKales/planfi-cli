@@ -14,10 +14,13 @@ Route every ticket through the smallest required set of skills before implementa
 | Ticket type | Required route |
 | --- | --- |
 | Small (`single-slice`) financial feature | `planfi-market-research` (if discovery) → `planfi-product-manager` → `planfi-financial-specialist` → `planfi-financial-ux-designer` (if CLI/UI flow) → `planfi-ship-work` → `planfi-pr-reviewer` |
-| Large (`multi-slice-capability`) product capability | `planfi-market-research` (once per capability) → `planfi-product-manager` (scope assessment) → `planfi-capability-decomposer` → deterministic `validate-decomposition` (+ conditional independent review) → dependency-aware child slices (`planfi-ship-work` → `planfi-pr-reviewer`) → `planfi-capability-verifier` → complete or bounded corrective slices |
+| High-risk architectural proposal (`single-slice` new domain/migration, trust-boundary, or cross-domain contract) | `planfi-market-research` (if discovery) → `planfi-product-manager` → `planfi-principal-architect` (ADR + review rubric) → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Large (`multi-slice-capability`) product capability | `planfi-market-research` (once per capability) → `planfi-product-manager` (scope assessment) → `planfi-principal-architect` (ADR + pre-decomposition design review) → `planfi-capability-decomposer` → deterministic `validate-decomposition` (+ conditional independent review) → dependency-aware child slices (`planfi-ship-work` → `planfi-pr-reviewer`) → `planfi-capability-verifier` → complete or bounded corrective slices |
 | Typed `ops` / Go API polish or DX fix | `planfi-typed-operation` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
+
+> **Enforcement boundary:** Issue `#1032` defines the `planfi-principal-architect` skill, risk-based triggers, explicit exemptions, and `docs/adr/` rubric; prompt-only guidance is not automated enforcement. Automated digest-bound pre-decomposition gating in repo validators and the K3s controller is tracked in `#1033` (and `#1038`).
 
 ## Control plane ownership (Single Source of Truth)
 
