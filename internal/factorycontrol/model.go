@@ -152,6 +152,9 @@ type Config struct {
 	TargetMix                    map[string]float64 `json:"target_mix"`
 	ContentionFiles              []string           `json:"contention_files"`
 	EnableCapabilities           bool               `json:"enable_capabilities,omitempty"`
+	DisableArchitectureApproval  bool               `json:"disable_architecture_approval,omitempty"`
+	MaxArchReviewAttempts        int                `json:"max_arch_review_attempts,omitempty"`
+	ADRRootDir                   string             `json:"adr_root_dir,omitempty"`
 	MaxVerificationAttempts      int                `json:"max_verification_attempts,omitempty"`
 	MaxFollowUpSlices            int                `json:"max_follow_up_slices,omitempty"`
 	MaxCapabilityExecutions      int                `json:"max_capability_executions,omitempty"`
@@ -174,6 +177,8 @@ func DefaultConfig() Config {
 			"cli/ops_schema.go",
 		},
 		EnableCapabilities:           false,
+		DisableArchitectureApproval:  false,
+		MaxArchReviewAttempts:        DefaultMaxArchReviewAttempts,
 		MaxVerificationAttempts:      3,
 		MaxFollowUpSlices:            5,
 		MaxCapabilityExecutions:      25,

@@ -20,21 +20,24 @@ Route every ticket through the smallest required set of skills before implementa
 | Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
 
-> **Enforcement boundary:** Issue `#1032` defines the `planfi-principal-architect` skill, risk-based triggers, explicit exemptions, and `docs/adr/` rubric; prompt-only guidance is not automated enforcement. Automated digest-bound pre-decomposition gating in repo validators and the K3s controller is tracked in `#1033` (and `#1038`).
+> **Enforcement boundary:** `planfi-cli`'s `cmd/factory-control` (`validate-arch-approval`, `spec-digest`, and hardened `validate-decomposition` / `PlanChildMaterialization` / `Evaluate`) mechanically enforces digest-bound, independent architecture approval locally and in CI (`#1033`). **Prompt-only guidance is not live dispatch enforcement:** live K3s cluster dispatch gating on `stage:arch-review`, durable spec-author provenance across restarts, and `ReviewerRegistry` independent-family routing require the companion `KameronKales/home-assistant-k3s/factory` controller ticket (coordinated with `#1038`) to be deployed.
 
 ## Control plane ownership (Single Source of Truth)
 
 Live scheduling, queue selection, parent-capability `DependsOn` gating, concurrency caps, review backpressure, and model-pool cooldowns are owned **exclusively** by the K3s controller in `KameronKales/home-assistant-k3s/factory/`. Do not duplicate live scheduling rules here.
 
 `planfi-cli`'s `cmd/factory-control` (backed by `internal/factorycontrol`) is the **repo-local deterministic validator and worker utility** for:
-- `validate-decomposition` and `validate-completeness` (used by `planfi-capability-decomposer` and `planfi-capability-verifier`)
+- `spec-digest` and `validate-arch-approval` (canonical SHA-256 spec/ADR digests and fail-closed independent `stage:arch-review` approval gating for `planfi-principal-architect`, `planfi-capability-decomposer`, and the companion `home-assistant-k3s/factory` controller)
+- `validate-decomposition` and `validate-completeness` (used by `planfi-capability-decomposer` and `planfi-capability-verifier`; `validate-decomposition` fails closed without valid independent architecture approval)
 - `brief` (bounded failure handoff summaries used by `planfi-ship-work` on retries)
 - `drill` (red-main circuit-breaker verification in `.github/workflows/factory-control.yml`)
 - `plan` / `status` / `migrate` (read-only offline diagnostics and CI red-main watchdog)
 
 ```sh
 go run ./cmd/factory-control brief --repo KameronKales/planfi-cli --issue <N> --format markdown
-go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json>
+go run ./cmd/factory-control spec-digest --fixture <snapshot.json> --issue <N> --root . --adr-ids ADR-0000
+go run ./cmd/factory-control validate-arch-approval --fixture <snapshot.json> --issue <N> --root . --spec-author <model-id> --expected-reviewer-group <group>
+go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json> --root .
 go run ./cmd/factory-control validate-completeness --fixture <snapshot.json> --issue <N> --report <report.json> --head-sha <SHA>
 go run ./cmd/factory-control drill
 ```

@@ -51,6 +51,7 @@ type DecompositionValidationResult struct {
 	IndependentReviewReason   string               `json:"independent_review_reason,omitempty"`
 	TopologicalOrder          []string             `json:"topological_order,omitempty"`
 	UncoveredCriteria         []string             `json:"uncovered_criteria,omitempty"`
+	ArchApproval              *ArchApprovalResult  `json:"arch_approval,omitempty"`
 	Errors                    []DecompositionError `json:"errors,omitempty"`
 }
 
@@ -72,10 +73,23 @@ type MaterializationPlan struct {
 }
 
 // ValidateDecomposition deterministically validates a DecompositionPlan against
-// its parent capability before child issues may be materialized or dispatched.
+// its parent capability (including mandatory independent architecture approval)
+// before child issues may be materialized or dispatched.
 func ValidateDecomposition(parent Issue, plan DecompositionPlan) DecompositionValidationResult {
+	return ValidateDecompositionWithOptions(parent, plan, ArchApprovalOptions{})
+}
+
+// ValidateDecompositionWithOptions validates a DecompositionPlan with explicit
+// architecture-approval verification options (ADR root, spec author, expected group).
+func ValidateDecompositionWithOptions(parent Issue, plan DecompositionPlan, opts ArchApprovalOptions) DecompositionValidationResult {
 	res := DecompositionValidationResult{
 		CapabilityIssue: parent.Number,
+	}
+
+	archRes := ValidateArchApproval(parent, opts)
+	res.ArchApproval = &archRes
+	if archRes.GateRequired && !archRes.Approved {
+		res.Errors = append(res.Errors, archApprovalToDecompError(archRes))
 	}
 
 	if plan.CapabilityIssue != 0 && parent.Number != 0 && plan.CapabilityIssue != parent.Number {
@@ -89,6 +103,7 @@ func ValidateDecomposition(parent Issue, plan DecompositionPlan) DecompositionVa
 			Code:    "empty_plan",
 			Message: "decomposition plan must contain at least one slice",
 		})
+		res.Valid = false
 		return res
 	}
 
@@ -396,7 +411,17 @@ func CanonicalSliceKey(parentNumber int, sliceKey string) string {
 // to create for a validated DecompositionPlan. Retries, restarts, and webhook
 // replays will never schedule duplicate creation for already-materialized slices.
 func PlanChildMaterialization(parent Issue, plan DecompositionPlan, existingIssues []Issue) (MaterializationPlan, error) {
-	val := ValidateDecomposition(parent, plan)
+	return PlanChildMaterializationWithOptions(parent, plan, existingIssues, ArchApprovalOptions{})
+}
+
+// PlanChildMaterializationWithOptions computes the idempotent child materialization
+// plan with explicit architecture-approval options. Already-started partial
+// materializations are grandfathered so retries/restarts stay idempotent.
+func PlanChildMaterializationWithOptions(parent Issue, plan DecompositionPlan, existingIssues []Issue, opts ArchApprovalOptions) (MaterializationPlan, error) {
+	if !opts.HasMaterializedChildren {
+		opts.HasMaterializedChildren = hasExistingChildrenForParent(parent.Number, existingIssues)
+	}
+	val := ValidateDecompositionWithOptions(parent, plan, opts)
 	if !val.Valid {
 		return MaterializationPlan{}, fmt.Errorf("cannot materialize invalid decomposition plan for #%d (%d error(s))", parent.Number, len(val.Errors))
 	}

@@ -167,9 +167,10 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 			UpdatedAt: gi.UpdatedAt,
 			ClosedAt:  gi.ClosedAt,
 		}
-		// Fetch comments & label events for open stage:ready, capability, decompose,
-		// or verify issues so resume-in-place and capability metadata markers work live.
-		if isOpen(gi.State) && (hasLabel(labels, "stage:ready") || hasLabel(labels, LabelTypeCapability) || hasLabel(labels, LabelStageDecompose) || hasLabel(labels, LabelStageVerify)) {
+		// Fetch comments & label events for open stage:ready, stage:spec, stage:arch-review,
+		// capability, decompose, or verify issues so resume-in-place, architecture approval,
+		// and capability metadata markers work live.
+		if isOpen(gi.State) && (hasLabel(labels, "stage:ready") || hasLabel(labels, "stage:spec") || hasLabel(labels, LabelStageArchReview) || hasLabel(labels, LabelTypeCapability) || hasLabel(labels, LabelStageDecompose) || hasLabel(labels, LabelStageVerify)) {
 			if gi.Comments == nil || *gi.Comments > 0 {
 				comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
 				if err != nil {
