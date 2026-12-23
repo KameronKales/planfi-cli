@@ -267,6 +267,15 @@ jobs:
       - name: Check release source coverage for all CLI targets
         id: sources
         run: python3 scripts/package-release.py --check-sources
+      - name: Run deterministic architecture regression checks
+        run: |
+          storage_out=$(go test -v -count=1 ./internal/storage -run '^TestSQLiteMigrationSequenceUniquenessAndMonotonicity$')
+          printf '%s\n' "$storage_out"
+          printf '%s\n' "$storage_out" | grep -Fq -- '--- PASS: TestSQLiteMigrationSequenceUniquenessAndMonotonicity'
+          planning_out=$(go test -v -count=1 ./planning -run '^(TestNoSupersededOverallDigestHelpers|TestViewScopeAuditDomainRegistryExhaustiveness)$')
+          printf '%s\n' "$planning_out"
+          printf '%s\n' "$planning_out" | grep -Fq -- '--- PASS: TestNoSupersededOverallDigestHelpers'
+          printf '%s\n' "$planning_out" | grep -Fq -- '--- PASS: TestViewScopeAuditDomainRegistryExhaustiveness'
       - name: Verify the generated public plan matches the schema
         run: |
           go generate ./planning
