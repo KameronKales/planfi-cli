@@ -14,8 +14,8 @@ func TestListAndReadGuides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List(false) failed: %v", err)
 	}
-	if len(guideList) < 44 {
-		t.Fatalf("List(false) returned %d guides, want >= 44", len(guideList))
+	if len(guideList) < 45 {
+		t.Fatalf("List(false) returned %d guides, want >= 45", len(guideList))
 	}
 	if guideList[0].Topic != "start" || guideList[0].Title != "Your first session" {
 		t.Fatalf("List(false)[0] = %+v, want {Topic:start Title:Your first session}", guideList[0])
@@ -40,13 +40,27 @@ func TestListAndReadGuides(t *testing.T) {
 		}
 	}
 
-	for _, topic := range []string{"start", "integration"} {
-		doc, err := Read(topic, false)
+	for _, tc := range []struct {
+		topic     string
+		wantTitle string
+	}{
+		{"start", "Your first session"},
+		{"integration", ""},
+		{"mission", "PlanFi Product North Star"},
+		{"architecture-principles", "Agent-First Architectural Principles"},
+	} {
+		doc, err := Read(tc.topic, false)
 		if err != nil {
-			t.Fatalf("Read(%q, false) failed: %v", topic, err)
+			t.Fatalf("Read(%q, false) failed: %v", tc.topic, err)
 		}
-		if doc.Kind != "guide" || doc.Topic != topic || strings.TrimSpace(doc.Markdown) == "" {
-			t.Fatalf("unexpected guide doc for %q: %+v", topic, doc)
+		if doc.Kind != "guide" || doc.Topic != tc.topic || strings.TrimSpace(doc.Markdown) == "" {
+			t.Fatalf("unexpected guide doc for %q: %+v", tc.topic, doc)
+		}
+		if doc.Title == "" || strings.Contains(doc.Title, "\r") {
+			t.Fatalf("Read(%q, false) malformed title: %q", tc.topic, doc.Title)
+		}
+		if tc.wantTitle != "" && doc.Title != tc.wantTitle {
+			t.Fatalf("Read(%q, false) title = %q, want %q", tc.topic, doc.Title, tc.wantTitle)
 		}
 	}
 }
@@ -192,6 +206,16 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(start) missing canonical start topic")
 	}
 
+	for _, query := range []string{"trust boundaries", "composability"} {
+		matches, err := Search(query, false)
+		if err != nil {
+			t.Fatalf("Search(%q): %v", query, err)
+		}
+		if !hasTopic(matches, "architecture-principles") {
+			t.Fatalf("Search(%q) missing architecture-principles: %+v", query, matches)
+		}
+	}
+
 	ex529, err := Search("529", true)
 	if err != nil {
 		t.Fatalf("Search(529, true): %v", err)
@@ -324,6 +348,8 @@ func TestGuideReadAndShowParity(t *testing.T) {
 	}{
 		{"start", "start", false, []string{"start"}, "guide"},
 		{"operations", "operations", false, []string{"operations"}, "guide"},
+		{"mission", "mission", false, []string{"mission"}, "guide"},
+		{"architecture-principles", "architecture-principles", false, []string{"architecture-principles"}, "guide"},
 		{"dated-household", "dated-household", true, []string{"example", "dated-household"}, "example"},
 	}
 	for _, tc := range cases {
@@ -367,6 +393,7 @@ func TestGuideErrors(t *testing.T) {
 		{"nonexistent-example-xyz", true},
 		{"no-such-guide", false},
 		{"operations.md", false},
+		{"architecture-principles.md", false},
 		{"dated-household", false},
 		{"operations", true},
 		{"start", true},

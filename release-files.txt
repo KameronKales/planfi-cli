@@ -229,6 +229,7 @@ decision_goals.go
 decision_sequence.go
 docs/README.md
 docs/accounts.md
+docs/architecture-principles.md
 docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif
 docs/bank-reconciliation.md

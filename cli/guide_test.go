@@ -145,8 +145,11 @@ func TestGuideJSONIndexAndSearch(t *testing.T) {
 
 	// 1. planfi --json guide
 	_, idx, _ := decodeIndex(t, []string{"--json", "guide"})
-	if idx.Kind != "guide" || len(idx.Guides) < 44 || idx.Guides[0].Topic != "start" {
+	if idx.Kind != "guide" || len(idx.Guides) < 45 || idx.Guides[0].Topic != "start" {
 		t.Fatalf("unexpected guide index: kind=%q len=%d first=%+v", idx.Kind, len(idx.Guides), idx.Guides[0])
+	}
+	if !hasTopic(idx.Guides, "architecture-principles") || !hasTopic(idx.Guides, "mission") {
+		t.Fatalf("guide index missing architecture-principles or mission: %+v", idx.Guides)
 	}
 	for _, g := range idx.Guides {
 		if g.Topic == "README" {
@@ -202,6 +205,7 @@ func TestGuideJSONSingleDocumentAndPlainParity(t *testing.T) {
 	}{
 		{"start", []string{"guide", "start"}, []string{"--json", "guide", "start"}, "guide", "start"},
 		{"operations", []string{"guide", "operations"}, []string{"--json", "guide", "operations"}, "guide", "operations"},
+		{"architecture-principles", []string{"guide", "architecture-principles"}, []string{"--json", "guide", "architecture-principles"}, "guide", "architecture-principles"},
 		{"dated-household", []string{"guide", "example", "dated-household"}, []string{"--json", "guide", "example", "dated-household"}, "example", "dated-household"},
 	}
 
