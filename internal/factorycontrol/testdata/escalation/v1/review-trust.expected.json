@@ -30,6 +30,7 @@
         "failure_class": "implementation_defect",
         "routing_action": "corrective_retry",
         "reason_code": "bounded_corrective_retry",
+        "action_key": "synthetic/planfi-cli:issue=2010:pr=2020:epoch=0:attempt=1:head=1111111111111111111111111111111111111111:action=corrective_retry",
         "review_waived": false,
         "ignored_untrusted_reviews": 1,
         "prs": [
@@ -80,6 +81,7 @@
           "failure_class": "implementation_defect",
           "routing_action": "corrective_retry",
           "reason_code": "bounded_corrective_retry",
+          "action_key": "synthetic/planfi-cli:issue=2010:pr=2020:epoch=0:attempt=1:head=1111111111111111111111111111111111111111:action=corrective_retry",
           "review_ids": [9107, 9108],
           "ci_attempts": [],
           "actionable_findings": [

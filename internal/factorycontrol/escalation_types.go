@@ -1,6 +1,7 @@
 package factorycontrol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -84,6 +85,7 @@ const (
 	PRLifecycleReopened   = "reopened"
 	PRLifecycleSuperseded = "superseded"
 	PRLifecycleMerged     = "merged"
+	PRLifecycleUnknown    = "unknown"
 )
 
 var (
@@ -195,15 +197,87 @@ type EscalationProvenance struct {
 	FailureClass       string              `json:"failure_class"`
 	RoutingAction      string              `json:"routing_action"`
 	ReasonCode         string              `json:"reason_code"`
-	ActionKey          string              `json:"action_key,omitempty"`
+	ActionKey          string              `json:"action_key"`
 	ReviewIDs          []int64             `json:"review_ids"`
 	CIAttempts         []CIAttemptEvidence `json:"ci_attempts"`
 	ActionableFindings []string            `json:"actionable_findings"`
 	ReviewWaived       bool                `json:"review_waived"`
 }
 
+var (
+	provenanceRequiredJSONFields = []string{
+		"schema",
+		"repository",
+		"issue",
+		"pr",
+		"head_sha",
+		"epoch",
+		"policy_version",
+		"failure_class",
+		"routing_action",
+		"reason_code",
+		"action_key",
+		"review_ids",
+		"ci_attempts",
+		"actionable_findings",
+		"review_waived",
+	}
+	provenanceNullableJSONFields = map[string]bool{
+		"pr": true,
+	}
+	adjudicationRequiredJSONFields = []string{
+		"schema",
+		"repository",
+		"issue",
+		"pr",
+		"head_sha",
+		"epoch",
+		"policy_version",
+		"assignment_id",
+		"evidence_digest",
+		"verdict",
+		"rationale",
+	}
+)
+
+// UnmarshalJSON enforces required field presence and non-null typed arrays /
+// explicit zero values at the factory-escalation/v1 wire boundary.
+func (p *EscalationProvenance) UnmarshalJSON(data []byte) error {
+	if err := checkRequiredJSONFields(data, provenanceRequiredJSONFields, provenanceNullableJSONFields); err != nil {
+		return err
+	}
+	type alias EscalationProvenance
+	var aux alias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*p = EscalationProvenance(aux)
+	return nil
+}
+
+// BuildEscalationActionKey constructs a deterministic, collision-resistant
+// action key scoped to repository, issue, PR (or "none"), epoch, attempt,
+// full head SHA (or "none"), and routing action.
+func BuildEscalationActionKey(repo string, issue int, pr *int, epoch int, attempt int, headSHA string, action string) string {
+	repoPart := strings.ToLower(strings.TrimSpace(repo))
+	prPart := "none"
+	if pr != nil && *pr > 0 {
+		prPart = fmt.Sprintf("%d", *pr)
+	}
+	headPart := strings.ToLower(strings.TrimSpace(headSHA))
+	if headPart == "" {
+		headPart = "none"
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	return fmt.Sprintf("%s:issue=%d:pr=%s:epoch=%d:attempt=%d:head=%s:action=%s",
+		repoPart, issue, prPart, epoch, attempt, headPart, strings.TrimSpace(action))
+}
+
 // ValidateEscalationProvenance checks required factory-escalation/v1 provenance
-// invariants, including ReviewWaived == false and non-nil typed evidence arrays.
+// invariants, including explicit epoch, action_key, non-nil typed evidence
+// arrays, and ReviewWaived == false.
 func ValidateEscalationProvenance(p EscalationProvenance) error {
 	if p.Schema != FactoryEscalationSchemaV1 {
 		return fmt.Errorf("%w: schema must be %q, got %q", ErrInvalidEscalationRecord, FactoryEscalationSchemaV1, p.Schema)
@@ -220,7 +294,13 @@ func ValidateEscalationProvenance(p EscalationProvenance) error {
 	if p.PR != nil && !isFullCommitSHA(p.HeadSHA) {
 		return fmt.Errorf("%w: head_sha must be a 40-char hex SHA when pr is set, got %q", ErrInvalidEscalationRecord, p.HeadSHA)
 	}
-	if p.Epoch != nil && *p.Epoch < 0 {
+	if p.PR == nil && strings.TrimSpace(p.HeadSHA) != "" {
+		return fmt.Errorf("%w: head_sha must be empty when pr is null, got %q", ErrInvalidEscalationRecord, p.HeadSHA)
+	}
+	if p.Epoch == nil {
+		return fmt.Errorf("%w: epoch is required", ErrInvalidEscalationRecord)
+	}
+	if *p.Epoch < 0 {
 		return fmt.Errorf("%w: epoch must be >= 0 when set, got %d", ErrInvalidEscalationRecord, *p.Epoch)
 	}
 	if strings.TrimSpace(p.PolicyVersion) == "" {
@@ -235,8 +315,24 @@ func ValidateEscalationProvenance(p EscalationProvenance) error {
 	if strings.TrimSpace(p.ReasonCode) == "" {
 		return fmt.Errorf("%w: reason_code must be non-empty", ErrInvalidEscalationRecord)
 	}
+	if strings.TrimSpace(p.ActionKey) == "" {
+		return fmt.Errorf("%w: action_key must be non-empty", ErrInvalidEscalationRecord)
+	}
+	if p.ReviewIDs == nil {
+		return fmt.Errorf("%w: review_ids must be a non-nil array", ErrInvalidEscalationRecord)
+	}
+	if p.CIAttempts == nil {
+		return fmt.Errorf("%w: ci_attempts must be a non-nil array", ErrInvalidEscalationRecord)
+	}
+	if p.ActionableFindings == nil {
+		return fmt.Errorf("%w: actionable_findings must be a non-nil array", ErrInvalidEscalationRecord)
+	}
 	if p.ReviewWaived {
 		return fmt.Errorf("%w: review_waived must always be false", ErrInvalidEscalationRecord)
+	}
+	if (p.RoutingAction == EscalationActionCorrectiveRetry || p.RoutingAction == EscalationActionRouteAdjudicator) &&
+		len(p.ReviewIDs) == 0 && len(p.CIAttempts) == 0 {
+		return fmt.Errorf("%w: %s provenance requires at least one verified review_id or ci_attempt", ErrInvalidEscalationRecord, p.RoutingAction)
 	}
 	for _, rid := range p.ReviewIDs {
 		if rid <= 0 {
@@ -263,12 +359,28 @@ type EscalationAdjudicationRecord struct {
 	Issue          int    `json:"issue"`
 	PR             int    `json:"pr"`
 	HeadSHA        string `json:"head_sha"`
-	Epoch          int    `json:"epoch"`
+	Epoch          *int   `json:"epoch"`
 	PolicyVersion  string `json:"policy_version"`
 	AssignmentID   string `json:"assignment_id"`
 	EvidenceDigest string `json:"evidence_digest"`
 	Verdict        string `json:"verdict"`
 	Rationale      string `json:"rationale"`
+}
+
+// UnmarshalJSON enforces required field presence and explicit epoch (preserving
+// explicit zero while rejecting omitted or null) at the factory-adjudication/v1
+// wire boundary.
+func (r *EscalationAdjudicationRecord) UnmarshalJSON(data []byte) error {
+	if err := checkRequiredJSONFields(data, adjudicationRequiredJSONFields, nil); err != nil {
+		return err
+	}
+	type alias EscalationAdjudicationRecord
+	var aux alias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*r = EscalationAdjudicationRecord(aux)
+	return nil
 }
 
 // ValidateEscalationAdjudicationRecord checks required factory-adjudication/v1
@@ -289,8 +401,11 @@ func ValidateEscalationAdjudicationRecord(r EscalationAdjudicationRecord) error 
 	if !isFullCommitSHA(r.HeadSHA) {
 		return fmt.Errorf("%w: head_sha must be a 40-char hex SHA, got %q", ErrInvalidEscalationRecord, r.HeadSHA)
 	}
-	if r.Epoch < 0 {
-		return fmt.Errorf("%w: epoch must be >= 0, got %d", ErrInvalidEscalationRecord, r.Epoch)
+	if r.Epoch == nil {
+		return fmt.Errorf("%w: epoch is required", ErrInvalidEscalationRecord)
+	}
+	if *r.Epoch < 0 {
+		return fmt.Errorf("%w: epoch must be >= 0, got %d", ErrInvalidEscalationRecord, *r.Epoch)
 	}
 	if strings.TrimSpace(r.PolicyVersion) == "" {
 		return fmt.Errorf("%w: policy_version must be non-empty", ErrInvalidEscalationRecord)
@@ -308,6 +423,26 @@ func ValidateEscalationAdjudicationRecord(r EscalationAdjudicationRecord) error 
 	}
 	if strings.TrimSpace(r.Rationale) == "" {
 		return fmt.Errorf("%w: rationale must be non-empty", ErrInvalidEscalationRecord)
+	}
+	return nil
+}
+
+func checkRequiredJSONFields(data []byte, required []string, nullableAllowed map[string]bool) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		return fmt.Errorf("%w: expected JSON object, got null", ErrInvalidEscalationRecord)
+	}
+	for _, key := range required {
+		val, ok := raw[key]
+		if !ok {
+			return fmt.Errorf("%w: missing required field %q", ErrInvalidEscalationRecord, key)
+		}
+		if !nullableAllowed[key] && strings.TrimSpace(string(val)) == "null" {
+			return fmt.Errorf("%w: required field %q must not be null", ErrInvalidEscalationRecord, key)
+		}
 	}
 	return nil
 }

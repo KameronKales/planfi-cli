@@ -111,6 +111,13 @@ type IssueEvent struct {
 	CreatedAt        time.Time `json:"created_at,omitempty"`
 }
 
+// ClosingIssueRef represents a GitHub-observed closing issue reference on a PR
+// (for example, from GraphQL closingIssuesReferences).
+type ClosingIssueRef struct {
+	Repository string `json:"repository,omitempty"`
+	Issue      int    `json:"issue"`
+}
+
 // PullRequest describes an open or recently closed pull request.
 type PullRequest struct {
 	Number            int                            `json:"number"`
@@ -128,6 +135,7 @@ type PullRequest struct {
 	BaseRef           string                         `json:"base_ref,omitempty"`
 	BaseRepoFullName  string                         `json:"base_repo_full_name,omitempty"`
 	HTMLURL           string                         `json:"html_url,omitempty"`
+	ClosingRefs       []ClosingIssueRef              `json:"closing_refs,omitempty"`
 	LinkedIssues      []int                          `json:"linked_issues,omitempty"`
 	ChangedFiles      []string                       `json:"changed_files,omitempty"`
 	FirstPassCI       *bool                          `json:"first_pass_ci,omitempty"`

@@ -72,6 +72,14 @@
         "head_sha": "6666666666666666666666666666666666666666",
         "head_repo_full_name": "synthetic/planfi-cli",
         "base_repo_full_name": "synthetic/planfi-cli",
+        "closing_refs": [
+          { "repository": "synthetic/planfi-cli", "issue": 3011 }
+        ],
+        "observation": {
+          "complete": true,
+          "reviews": { "complete": true, "truncated": false, "page_count": 1 },
+          "closing_refs": { "complete": true, "truncated": false, "page_count": 1 }
+        },
         "reviews": [
           {
             "id": 9301,
@@ -105,6 +113,14 @@
         "head_sha": "7777777777777777777777777777777777777777",
         "head_repo_full_name": "synthetic/planfi-cli",
         "base_repo_full_name": "synthetic/planfi-cli",
+        "closing_refs": [
+          { "repository": "synthetic/planfi-cli", "issue": 3012 }
+        ],
+        "observation": {
+          "complete": true,
+          "reviews": { "complete": true, "truncated": false, "page_count": 1 },
+          "closing_refs": { "complete": true, "truncated": false, "page_count": 1 }
+        },
         "reviews": [
           {
             "id": 9302,
@@ -129,7 +145,11 @@
         "head_sha": "8888888888888888888888888888888888888888",
         "head_repo_full_name": "synthetic/planfi-cli",
         "base_repo_full_name": "synthetic/planfi-cli",
+        "closing_refs": [
+          { "repository": "synthetic/planfi-cli", "issue": 3013 }
+        ],
         "observation": {
+          "closing_refs": { "complete": true, "truncated": false, "page_count": 1 },
           "reviews": {
             "complete": false,
             "truncated": true,

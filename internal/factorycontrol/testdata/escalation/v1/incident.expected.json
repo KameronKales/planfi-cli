@@ -30,6 +30,7 @@
         "failure_class": "implementation_defect",
         "routing_action": "corrective_retry",
         "reason_code": "bounded_corrective_retry",
+        "action_key": "synthetic/planfi-cli:issue=1040:pr=1050:epoch=0:attempt=1:head=c96390745e24f6b73017496007855cdfa0f287b2:action=corrective_retry",
         "review_waived": false,
         "prs": [
           {
@@ -67,6 +68,7 @@
           "failure_class": "implementation_defect",
           "routing_action": "corrective_retry",
           "reason_code": "bounded_corrective_retry",
+          "action_key": "synthetic/planfi-cli:issue=1040:pr=1050:epoch=0:attempt=1:head=c96390745e24f6b73017496007855cdfa0f287b2:action=corrective_retry",
           "review_ids": [6474359845],
           "ci_attempts": [],
           "actionable_findings": ["`internal/factorycontrol/digest.go:42` token delta checksum mismatch"],
@@ -90,6 +92,7 @@
         "failure_class": "implementation_defect",
         "routing_action": "corrective_retry",
         "reason_code": "bounded_corrective_retry",
+        "action_key": "synthetic/planfi-cli:issue=1041:pr=1051:epoch=0:attempt=1:head=e4966d9d8a4194585379dde1da73e98f26d87bd5:action=corrective_retry",
         "review_waived": false,
         "prs": [
           {
@@ -127,6 +130,7 @@
           "failure_class": "implementation_defect",
           "routing_action": "corrective_retry",
           "reason_code": "bounded_corrective_retry",
+          "action_key": "synthetic/planfi-cli:issue=1041:pr=1051:epoch=0:attempt=1:head=e4966d9d8a4194585379dde1da73e98f26d87bd5:action=corrective_retry",
           "review_ids": [6474409496],
           "ci_attempts": [],
           "actionable_findings": ["`sdk/typescript/catalog.test.ts:18` stale SDK catalog expectation"],

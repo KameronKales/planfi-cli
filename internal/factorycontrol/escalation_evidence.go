@@ -17,6 +17,8 @@ var (
 	closingRefRe = regexp.MustCompile(`(?i)\b(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\s+(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#([1-9][0-9]*)(?:[^0-9]|$)`)
 
 	reviewMetaMarkerRe = regexp.MustCompile(`(?s)<!--\s*planfi-review-meta\s*:\s*(\{.*?\})\s*-->`)
+	htmlCommentRe      = regexp.MustCompile(`(?s)<!--.*?-->`)
+	htmlCodeBlockRe    = regexp.MustCompile(`(?is)<(?:code|pre)\b[^>]*>.*?</(?:code|pre)>`)
 
 	branchAttemptQualifiers = map[string]bool{
 		"try":     true,
@@ -47,16 +49,19 @@ var (
 // PROwnershipResolution captures the canonical PR-to-issue attribution result
 // for a single pull request.
 type PROwnershipResolution struct {
-	PRNumber          int
-	Issues            []int
-	Source            string
-	Conflicting       bool
-	ConflictIssues    []int
-	ConflictReason    string
-	UnverifiedLegacy  []int
-	CrossRepo         bool
-	Fork              bool
-	RepoIdentityKnown bool
+	PRNumber              int
+	Issues                []int
+	Source                string
+	Conflicting           bool
+	ConflictIssues        []int
+	ConflictReason        string
+	UnverifiedLegacy      []int
+	CrossRepo             bool
+	Fork                  bool
+	RepoIdentityKnown     bool
+	ClosingRefsObserved   bool
+	ClosingRefsIncomplete bool
+	ClosingRefRepoUnknown bool
 }
 
 // OpeningReviewMetadata holds strictly parsed opening metadata lines from a
@@ -112,7 +117,39 @@ func ResolvePROwnership(pr PullRequest, snapshotRepo string) PROwnershipResoluti
 		res.RepoIdentityKnown = true
 	}
 
-	closingRefs := extractSameRepoClosingRefs(pr.Body, repo)
+	var closingRefs []int
+	hasObservedClosingRefsChannel := pr.ClosingRefs != nil || (pr.Observation != nil && pr.Observation.ClosingRefs != nil)
+	if pr.Observation != nil && pr.Observation.ClosingRefs != nil {
+		if collectionObservationComplete(pr.Observation.ClosingRefs) {
+			res.ClosingRefsObserved = true
+		} else {
+			res.ClosingRefsIncomplete = true
+		}
+	}
+
+	if hasObservedClosingRefsChannel {
+		for _, ref := range pr.ClosingRefs {
+			if ref.Issue <= 0 {
+				continue
+			}
+			refRepo := strings.TrimSpace(ref.Repository)
+			if refRepo != "" {
+				if repo == "" || !strings.EqualFold(refRepo, repo) {
+					continue
+				}
+				closingRefs = appendUniqueInt(closingRefs, ref.Issue)
+				continue
+			}
+			if repo != "" && (strings.EqualFold(baseRepo, repo) || strings.EqualFold(prRepo, repo)) {
+				closingRefs = appendUniqueInt(closingRefs, ref.Issue)
+			} else {
+				res.ClosingRefRepoUnknown = true
+			}
+		}
+		sort.Ints(closingRefs)
+	} else {
+		closingRefs = extractSameRepoClosingRefs(pr.Body, repo)
+	}
 	branchRefs := extractOwnershipBranchIssues(pr.HeadRef)
 	explicitRefs := uniqueSortedPositiveInts(pr.LinkedIssues)
 
@@ -209,6 +246,9 @@ func extractSameRepoClosingRefs(body, snapshotRepo string) []int {
 	}
 
 	cleaned := strings.Join(activeLines, "\n")
+	cleaned = htmlCommentRe.ReplaceAllString(cleaned, " ")
+	cleaned = htmlCodeBlockRe.ReplaceAllString(cleaned, " ")
+	cleaned = stripInlineCodeSpans(cleaned)
 	repo := strings.TrimSpace(snapshotRepo)
 	var out []int
 	for _, m := range closingRefRe.FindAllStringSubmatch(cleaned, -1) {
@@ -229,6 +269,52 @@ func extractSameRepoClosingRefs(body, snapshotRepo string) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// stripInlineCodeSpans removes CommonMark inline backtick code spans (single
+// or multi-backtick) so documentation examples like `Closes #1040` are never
+// mistaken for closing references.
+func stripInlineCodeSpans(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	n := len(s)
+	for i := 0; i < n; {
+		if s[i] != '`' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		ticks := 0
+		for i+ticks < n && s[i+ticks] == '`' {
+			ticks++
+		}
+		// Find matching closing run of exact length `ticks`.
+		j := i + ticks
+		found := -1
+		for j < n {
+			if s[j] != '`' {
+				j++
+				continue
+			}
+			closeTicks := 0
+			for j+closeTicks < n && s[j+closeTicks] == '`' {
+				closeTicks++
+			}
+			if closeTicks == ticks {
+				found = j
+				break
+			}
+			j += closeTicks
+		}
+		if found >= 0 {
+			b.WriteByte(' ')
+			i = found + ticks
+		} else {
+			b.WriteString(s[i : i+ticks])
+			i += ticks
+		}
+	}
+	return b.String()
 }
 
 // extractOwnershipBranchIssues extracts positive issue numbers from a
@@ -483,7 +569,7 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 			continue
 		}
 		if res.Conflicting {
-			if isOpen(pr.State) && !(pr.Draft != nil && *pr.Draft) &&
+			if !isExplicitlyClosedOrMergedPR(pr) && !(pr.Draft != nil && *pr.Draft) &&
 				!(strings.TrimSpace(pr.AuthorAssociation) != "" && !isExplicitlyTrustedAssociation(pr.AuthorAssociation)) {
 				for _, num := range res.ConflictIssues {
 					conflictsByIssue[num] = appendUniqueString(conflictsByIssue[num], fmt.Sprintf("pr_ownership_conflict:pr#%d:%s", pr.Number, res.ConflictReason))
@@ -497,6 +583,10 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 			prsByIssue[owner] = append(prsByIssue[owner], attributedPR{pr: pr, resolution: res})
 			continue
 		}
+		if !res.ClosingRefsObserved && !isExplicitlyClosedOrMergedPR(pr) && !(pr.Draft != nil && *pr.Draft) &&
+			!(strings.TrimSpace(pr.AuthorAssociation) != "" && !isExplicitlyTrustedAssociation(pr.AuthorAssociation)) {
+			snapMissing = appendUniqueString(snapMissing, fmt.Sprintf("pr_closing_refs_incomplete:pr#%d", pr.Number))
+		}
 		for _, num := range res.UnverifiedLegacy {
 			unverifiedLegacyByIssue[num] = appendUniqueInt(unverifiedLegacyByIssue[num], pr.Number)
 		}
@@ -504,8 +594,11 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 
 	rows := make([]EscalationIssueRow, 0, len(issueNums))
 	for _, issueNum := range issueNums {
-		iss := issueByNum[issueNum]
+		iss, issueObserved := issueByNum[issueNum]
 		issueMissing := append([]string(nil), snapMissing...)
+		if !issueObserved {
+			issueMissing = append(issueMissing, "issue_observation_missing")
+		}
 		issueMissing = append(issueMissing, collectTargetMissingEvidence(iss.Observation, "issue")...)
 		if iss.Repository != "" && repo != "" && !strings.EqualFold(strings.TrimSpace(iss.Repository), repo) {
 			issueMissing = append(issueMissing, "issue_repository_mismatch")
@@ -516,7 +609,6 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 		for _, prNum := range unverifiedLegacyByIssue[issueNum] {
 			issueMissing = append(issueMissing, fmt.Sprintf("pr_ownership_unverified:pr#%d", prNum))
 		}
-		issueMissing = dedupeSortedStrings(issueMissing)
 
 		row := EscalationIssueRow{
 			Issue:             issueNum,
@@ -543,11 +635,15 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 			if prRow.LifecycleStatus == PRLifecycleSuperseded {
 				row.SupersededPRs = appendUniqueInt(row.SupersededPRs, item.pr.Number)
 			}
+			if prRow.LifecycleStatus == PRLifecycleUnknown {
+				issueMissing = append(issueMissing, prRow.MissingEvidence...)
+			}
 			if isActiveEligible {
 				row.LinkedOpenPRs = appendUniqueInt(row.LinkedOpenPRs, item.pr.Number)
 				activeRows = append(activeRows, prRow)
 			}
 		}
+		issueMissing = dedupeSortedStrings(issueMissing)
 		sort.Ints(row.LinkedPRs)
 		sort.Ints(row.LinkedOpenPRs)
 		sort.Ints(row.SupersededPRs)
@@ -564,12 +660,17 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 
 		case len(activeRows) == 0:
 			epochObs := findControllerEpoch(snap.ControllerExport, repo, issueNum, nil)
-			if epochObs != nil {
+			if epochObs != nil && epochObs.Epoch >= 0 {
 				row.Epoch = intPtr(epochObs.Epoch)
-				row.CorrectiveRetriesUsed = intPtr(epochObs.CorrectiveRetriesUsed)
-			} else if controllerConfirmsInitialEpoch(snap.ControllerExport) {
+				if epochObs.CorrectiveRetriesUsed >= 0 {
+					row.CorrectiveRetriesUsed = intPtr(epochObs.CorrectiveRetriesUsed)
+				}
+			} else if epochObs == nil && controllerConfirmsInitialEpoch(snap.ControllerExport, repo) {
 				row.Epoch = intPtr(0)
 				row.CorrectiveRetriesUsed = intPtr(0)
+			}
+			if row.Epoch == nil {
+				issueMissing = dedupeSortedStrings(append(issueMissing, "controller_epoch_unknown"))
 			}
 			if len(issueMissing) > 0 {
 				row.EvidenceStatus = EvidenceStatusIndeterminate
@@ -610,7 +711,13 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 				row.BounceCount = active.BounceCount
 				row.RoutingAction = active.RoutingAction
 				row.ReasonCode = active.ReasonCode
-				if active.CurrentHeadStatus == HeadStatusChangesRequested && len(active.VerifiedReviewIDs) > 0 {
+				if active.CurrentHeadStatus == HeadStatusChangesRequested && len(active.VerifiedReviewIDs) > 0 && active.Epoch != nil {
+					attempt := 1
+					if active.CorrectiveRetriesUsed != nil && *active.CorrectiveRetriesUsed >= 0 {
+						attempt = *active.CorrectiveRetriesUsed + 1
+					}
+					actionKey := BuildEscalationActionKey(repo, issueNum, intPtr(active.PRNumber), *active.Epoch, attempt, active.HeadSHA, active.RoutingAction)
+					row.ActionKey = actionKey
 					prov := &EscalationProvenance{
 						Schema:             FactoryEscalationSchemaV1,
 						Repository:         repo,
@@ -623,6 +730,7 @@ func EvaluateEscalationEvidence(snap Snapshot, policy EscalationPolicy, targetIs
 						FailureClass:       active.FailureClass,
 						RoutingAction:      active.RoutingAction,
 						ReasonCode:         active.ReasonCode,
+						ActionKey:          actionKey,
 						ReviewIDs:          append([]int64(nil), active.VerifiedReviewIDs...),
 						CIAttempts:         append([]CIAttemptEvidence(nil), active.CIAttempts...),
 						ActionableFindings: SanitizeActionableFindings(active.ActionableFindings, DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes),
@@ -675,19 +783,26 @@ func evaluatePREvidenceRow(
 	export *ControllerObservationExport,
 	policy EscalationPolicy,
 ) (EscalationPREvidenceRow, bool) {
-	state := strings.ToLower(strings.TrimSpace(pr.State))
-	if pr.Merged || state == "merged" {
+	rawState := strings.ToLower(strings.TrimSpace(pr.State))
+	state := ""
+	lifecycle := PRLifecycleUnknown
+	switch {
+	case rawState == "open" && pr.Merged:
+		// Contradictory open + merged state cannot establish lifecycle.
+		state = rawState
+		lifecycle = PRLifecycleUnknown
+	case rawState == "merged" || (pr.Merged && (rawState == "" || rawState == "closed")):
 		state = "merged"
-	} else if state != "open" {
-		state = "closed"
-	}
-
-	lifecycle := PRLifecycleActive
-	switch state {
-	case "merged":
 		lifecycle = PRLifecycleMerged
-	case "closed":
+	case rawState == "closed":
+		state = "closed"
 		lifecycle = PRLifecycleSuperseded
+	case rawState == "open":
+		state = "open"
+		lifecycle = PRLifecycleActive
+	default:
+		state = rawState
+		lifecycle = PRLifecycleUnknown
 	}
 
 	prNumCopy := pr.Number
@@ -712,12 +827,25 @@ func evaluatePREvidenceRow(
 		CIAttempts:           []CIAttemptEvidence{},
 	}
 
-	if epochObs != nil {
+	if epochObs != nil && epochObs.Epoch >= 0 {
 		row.Epoch = intPtr(epochObs.Epoch)
-		row.CorrectiveRetriesUsed = intPtr(epochObs.CorrectiveRetriesUsed)
-	} else if controllerConfirmsInitialEpoch(export) {
+		if epochObs.CorrectiveRetriesUsed >= 0 {
+			row.CorrectiveRetriesUsed = intPtr(epochObs.CorrectiveRetriesUsed)
+		}
+	} else if epochObs == nil && controllerConfirmsInitialEpoch(export, repo) {
 		row.Epoch = intPtr(0)
 		row.CorrectiveRetriesUsed = intPtr(0)
+	}
+
+	// Unobserved or contradictory PR lifecycle state cannot be assumed closed.
+	if lifecycle == PRLifecycleUnknown {
+		row.EvidenceStatus = EvidenceStatusIndeterminate
+		row.MissingEvidence = []string{"pr_state_unknown"}
+		row.CurrentHeadStatus = HeadStatusIndeterminate
+		row.BounceCount = nil
+		row.RoutingAction = EscalationActionHoldIncomplete
+		row.ReasonCode = "missing_or_indeterminate_evidence"
+		return row, false
 	}
 
 	// Closed or merged PRs are preserved strictly as history.
@@ -753,6 +881,12 @@ func evaluatePREvidenceRow(
 	if !ownership.RepoIdentityKnown {
 		missing = append(missing, "pr_repo_identity_unknown")
 	}
+	if ownership.ClosingRefRepoUnknown {
+		missing = append(missing, "pr_closing_ref_repo_unknown")
+	}
+	if pr.Observation == nil || pr.Observation.ClosingRefs == nil {
+		missing = append(missing, "pr_closing_refs_incomplete")
+	}
 	if pr.Draft == nil {
 		missing = append(missing, "pr_draft_status_unknown")
 	}
@@ -765,7 +899,26 @@ func evaluatePREvidenceRow(
 	if !isFullCommitSHA(pr.HeadSHA) {
 		missing = append(missing, "pr_head_sha_invalid")
 	}
+	if pr.Observation == nil || pr.Observation.Reviews == nil {
+		missing = append(missing, "pr_reviews_incomplete")
+	}
 	missing = append(missing, collectTargetMissingEvidence(pr.Observation, "pr")...)
+	if row.Epoch == nil {
+		missing = append(missing, "controller_epoch_unknown")
+	}
+
+	// Establish PR eligibility before promoting any reviews to verified IDs or
+	// lower bounds: an unobserved draft flag, unverified repo/ownership, or
+	// unknown PR author trust could resolve to an ignored PR with true count 0.
+	prEligible := !ownership.Conflicting &&
+		ownership.RepoIdentityKnown &&
+		!ownership.ClosingRefRepoUnknown &&
+		ownership.ClosingRefsObserved &&
+		!ownership.ClosingRefsIncomplete &&
+		pr.Draft != nil && !*pr.Draft &&
+		strings.TrimSpace(pr.Author) != "" &&
+		isExplicitlyTrustedAssociation(pr.AuthorAssociation) &&
+		isFullCommitSHA(pr.HeadSHA)
 
 	ackReviewIDs := map[int64]bool{}
 	if epochObs != nil {
@@ -818,8 +971,28 @@ func evaluatePREvidenceRow(
 			continue
 		}
 
-		// Check reviewer trust before treating as missing evidence so known
-		// untrusted accounts are cleanly ignored.
+		if rawState == "" || (rawState != "APPROVED" && rawState != "CHANGES_REQUESTED" && rawState != "COMMENTED") {
+			missing = append(missing, "review_state_unknown")
+			continue
+		}
+
+		// Parse opening metadata block before actor/trust checks so an ordinary
+		// verdictless COMMENTED observation is cleanly ignored without
+		// suppressing a verified decision.
+		meta := ParseOpeningReviewMetadata(rev.Body)
+		if rawState == "COMMENTED" && meta.VerdictCount == 0 {
+			row.IgnoredReviews = append(row.IgnoredReviews, IgnoredReviewRecord{
+				ReviewID:          rev.ID,
+				Author:            rev.Author,
+				AuthorAssociation: rev.AuthorAssociation,
+				State:             rawState,
+				Reason:            "comment_without_verdict",
+			})
+			continue
+		}
+
+		// From this point on the review is a potential verdict: ignore known
+		// untrusted accounts and require authenticated actor + trust otherwise.
 		if strings.TrimSpace(rev.AuthorAssociation) != "" && !isExplicitlyTrustedAssociation(rev.AuthorAssociation) {
 			row.IgnoredUntrustedReviews++
 			row.IgnoredReviews = append(row.IgnoredReviews, IgnoredReviewRecord{
@@ -831,38 +1004,12 @@ func evaluatePREvidenceRow(
 			})
 			continue
 		}
-
-		// Parse opening metadata block early so comment-only prose without a
-		// verdict is cleanly ignored if state is COMMENTED and metadata is valid.
-		meta := ParseOpeningReviewMetadata(rev.Body)
-
-		if rawState == "" {
-			missing = append(missing, "review_state_unknown")
-			continue
-		}
-		if rawState != "APPROVED" && rawState != "CHANGES_REQUESTED" && rawState != "COMMENTED" {
-			missing = append(missing, "review_state_unknown")
-			continue
-		}
 		if strings.TrimSpace(rev.Author) == "" {
 			missing = append(missing, "review_actor_unknown")
 			continue
 		}
 		if strings.TrimSpace(rev.AuthorAssociation) == "" {
 			missing = append(missing, "review_trust_unknown")
-			continue
-		}
-
-		// Reconcile native state and opening metadata verdict before ID/SHA
-		// checks only for ignoring verdictless COMMENTED prose.
-		if rawState == "COMMENTED" && meta.VerdictCount == 0 {
-			row.IgnoredReviews = append(row.IgnoredReviews, IgnoredReviewRecord{
-				ReviewID:          rev.ID,
-				Author:            rev.Author,
-				AuthorAssociation: rev.AuthorAssociation,
-				State:             rawState,
-				Reason:            "comment_without_verdict",
-			})
 			continue
 		}
 
@@ -990,17 +1137,20 @@ func evaluatePREvidenceRow(
 	sortInt64s(staleHeadReviewIDs)
 	sortInt64s(allBlockingReviewIDs)
 
-	if currentHeadReviewIDs != nil {
-		row.CurrentHeadReviewIDs = currentHeadReviewIDs
+	distinctRejectedHeads := 0
+	if prEligible {
+		if currentHeadReviewIDs != nil {
+			row.CurrentHeadReviewIDs = currentHeadReviewIDs
+		}
+		if allBlockingReviewIDs != nil {
+			row.VerifiedReviewIDs = allBlockingReviewIDs
+		}
+		row.RejectedHeadSHAs = rejectedHeads
+		row.StaleHeadReviewIDs = staleHeadReviewIDs
+		row.ActionableFindings = SanitizeActionableFindings(currentHeadFindings, DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes)
+		distinctRejectedHeads = len(rejectedHeads)
 	}
-	if allBlockingReviewIDs != nil {
-		row.VerifiedReviewIDs = allBlockingReviewIDs
-	}
-	row.RejectedHeadSHAs = rejectedHeads
-	row.StaleHeadReviewIDs = staleHeadReviewIDs
-	row.ActionableFindings = SanitizeActionableFindings(currentHeadFindings, DefaultMaxProvenanceFindings, DefaultMaxProvenanceFindingBytes)
 
-	distinctRejectedHeads := len(rejectedHeads)
 	missing = dedupeSortedStrings(missing)
 
 	if len(missing) > 0 {
@@ -1008,7 +1158,9 @@ func evaluatePREvidenceRow(
 		row.MissingEvidence = missing
 		row.CurrentHeadStatus = HeadStatusIndeterminate
 		row.BounceCount = nil
-		row.VerifiedRejectedHeadsLowerBound = distinctRejectedHeads
+		if prEligible {
+			row.VerifiedRejectedHeadsLowerBound = distinctRejectedHeads
+		}
 		row.RoutingAction = EscalationActionHoldIncomplete
 		row.ReasonCode = "missing_or_indeterminate_evidence"
 		return row, true
@@ -1238,24 +1390,40 @@ func CompareLegacyVsCanonicalAttribution(snap Snapshot, policy EscalationPolicy,
 
 func collectSnapshotMissingEvidence(snap Snapshot) []string {
 	var missing []string
-	if strings.TrimSpace(snap.Repository) == "" {
+	repo := strings.TrimSpace(snap.Repository)
+	if repo == "" {
 		missing = append(missing, "snapshot_repository_missing")
 	}
-	if snap.ObservationCompleteness != nil {
+	if snap.ObservationCompleteness == nil {
+		missing = append(missing, "pull_requests_incomplete")
+	} else {
 		oc := snap.ObservationCompleteness
 		missing = append(missing, checkCollectionCompleteness(oc.Issues, "issues")...)
 		missing = append(missing, checkCollectionCompleteness(oc.PullRequests, "pull_requests")...)
 		missing = append(missing, checkCollectionCompleteness(oc.OpenPullRequests, "open_pull_requests")...)
 		missing = append(missing, checkCollectionCompleteness(oc.ClosedPullRequests, "closed_pull_requests")...)
 		missing = append(missing, checkCollectionCompleteness(oc.ControllerExport, "controller_export")...)
+		if oc.PullRequests == nil {
+			switch {
+			case oc.OpenPullRequests == nil && oc.ClosedPullRequests == nil:
+				missing = append(missing, "pull_requests_incomplete")
+			case oc.OpenPullRequests == nil:
+				missing = append(missing, "open_pull_requests_incomplete")
+			case oc.ClosedPullRequests == nil:
+				missing = append(missing, "closed_pull_requests_incomplete")
+			}
+		}
 		missing = append(missing, oc.MissingSources...)
 	}
 	if snap.ControllerExport != nil {
 		exp := snap.ControllerExport
-		if exp.Complete != nil && !*exp.Complete {
+		if strings.TrimSpace(exp.Repository) == "" || (repo != "" && !strings.EqualFold(strings.TrimSpace(exp.Repository), repo)) {
+			missing = append(missing, "controller_export_repository_mismatch")
+		}
+		if exp.Complete == nil || !*exp.Complete {
 			missing = append(missing, "controller_export_incomplete")
 		}
-		if exp.ReceiptHistoryComplete != nil && !*exp.ReceiptHistoryComplete {
+		if exp.ReceiptHistoryComplete == nil || !*exp.ReceiptHistoryComplete {
 			missing = append(missing, "controller_receipt_history_incomplete")
 		}
 		missing = append(missing, exp.MissingSources...)
@@ -1280,6 +1448,27 @@ func collectTargetMissingEvidence(obs *TargetObservationCompleteness, prefix str
 	return dedupeSortedStrings(missing)
 }
 
+func collectionObservationComplete(c *CollectionObservationCompleteness) bool {
+	if c == nil || c.Complete == nil || !*c.Complete {
+		return false
+	}
+	if c.Truncated != nil && *c.Truncated {
+		return false
+	}
+	if strings.TrimSpace(c.Error) != "" {
+		return false
+	}
+	return len(c.MissingSources) == 0
+}
+
+func isExplicitlyClosedOrMergedPR(pr PullRequest) bool {
+	state := strings.ToLower(strings.TrimSpace(pr.State))
+	if state == "open" && pr.Merged {
+		return false
+	}
+	return state == "closed" || state == "merged" || (pr.Merged && state == "")
+}
+
 func checkCollectionCompleteness(c *CollectionObservationCompleteness, name string) []string {
 	if c == nil {
 		return nil
@@ -1298,8 +1487,17 @@ func checkCollectionCompleteness(c *CollectionObservationCompleteness, name stri
 	return missing
 }
 
-func findControllerEpoch(export *ControllerObservationExport, repo string, issue int, pr *int) *ControllerEpochObservation {
+func controllerExportMatchesRepo(export *ControllerObservationExport, repo string) bool {
 	if export == nil {
+		return false
+	}
+	r := strings.TrimSpace(repo)
+	expRepo := strings.TrimSpace(export.Repository)
+	return r != "" && expRepo != "" && strings.EqualFold(expRepo, r)
+}
+
+func findControllerEpoch(export *ControllerObservationExport, repo string, issue int, pr *int) *ControllerEpochObservation {
+	if !controllerExportMatchesRepo(export, repo) {
 		return nil
 	}
 	for i := range export.Epochs {
@@ -1320,14 +1518,14 @@ func findControllerEpoch(export *ControllerObservationExport, repo string, issue
 	return nil
 }
 
-func controllerConfirmsInitialEpoch(export *ControllerObservationExport) bool {
-	if export == nil {
+func controllerConfirmsInitialEpoch(export *ControllerObservationExport, repo string) bool {
+	if !controllerExportMatchesRepo(export, repo) {
 		return false
 	}
 	if export.Complete == nil || !*export.Complete {
 		return false
 	}
-	if export.ReceiptHistoryComplete != nil && !*export.ReceiptHistoryComplete {
+	if export.ReceiptHistoryComplete == nil || !*export.ReceiptHistoryComplete {
 		return false
 	}
 	return len(export.MissingSources) == 0

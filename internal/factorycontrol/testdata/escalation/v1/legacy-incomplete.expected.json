@@ -24,8 +24,12 @@
         "epoch": null,
         "evidence_status": "indeterminate",
         "missing_evidence": [
+          "controller_epoch_unknown",
+          "pr_closing_refs_incomplete",
           "pr_draft_status_unknown",
           "pr_repo_identity_unknown",
+          "pr_reviews_incomplete",
+          "pull_requests_incomplete",
           "review_trust_unknown"
         ],
         "current_head_status": "indeterminate",
@@ -46,8 +50,11 @@
             "epoch": null,
             "evidence_status": "indeterminate",
             "missing_evidence": [
+              "controller_epoch_unknown",
+              "pr_closing_refs_incomplete",
               "pr_draft_status_unknown",
               "pr_repo_identity_unknown",
+              "pr_reviews_incomplete",
               "review_trust_unknown"
             ],
             "current_head_status": "indeterminate",
@@ -71,7 +78,11 @@
         "head_sha": "6666666666666666666666666666666666666666",
         "epoch": null,
         "evidence_status": "indeterminate",
-        "missing_evidence": ["review_id_missing"],
+        "missing_evidence": [
+          "controller_epoch_unknown",
+          "pull_requests_incomplete",
+          "review_id_missing"
+        ],
         "current_head_status": "indeterminate",
         "bounce_count": null,
         "verified_bounce_lower_bound": 1,
@@ -90,7 +101,10 @@
             "lifecycle_status": "active",
             "epoch": null,
             "evidence_status": "indeterminate",
-            "missing_evidence": ["review_id_missing"],
+            "missing_evidence": [
+              "controller_epoch_unknown",
+              "review_id_missing"
+            ],
             "current_head_status": "indeterminate",
             "bounce_count": null,
             "verified_rejected_heads_lower_bound": 1,
@@ -115,7 +129,11 @@
         "head_sha": "7777777777777777777777777777777777777777",
         "epoch": null,
         "evidence_status": "indeterminate",
-        "missing_evidence": ["review_head_header_mismatch"],
+        "missing_evidence": [
+          "controller_epoch_unknown",
+          "pull_requests_incomplete",
+          "review_head_header_mismatch"
+        ],
         "current_head_status": "indeterminate",
         "bounce_count": null,
         "corrective_retries_used": null,
@@ -133,7 +151,10 @@
             "lifecycle_status": "active",
             "epoch": null,
             "evidence_status": "indeterminate",
-            "missing_evidence": ["review_head_header_mismatch"],
+            "missing_evidence": [
+              "controller_epoch_unknown",
+              "review_head_header_mismatch"
+            ],
             "current_head_status": "indeterminate",
             "bounce_count": null,
             "corrective_retries_used": null,
@@ -156,9 +177,11 @@
         "epoch": null,
         "evidence_status": "indeterminate",
         "missing_evidence": [
+          "controller_epoch_unknown",
           "pr_reviews_fetch_error",
           "pr_reviews_incomplete",
-          "pr_reviews_truncated"
+          "pr_reviews_truncated",
+          "pull_requests_incomplete"
         ],
         "current_head_status": "indeterminate",
         "bounce_count": null,
@@ -178,6 +201,7 @@
             "epoch": null,
             "evidence_status": "indeterminate",
             "missing_evidence": [
+              "controller_epoch_unknown",
               "pr_reviews_fetch_error",
               "pr_reviews_incomplete",
               "pr_reviews_truncated"
