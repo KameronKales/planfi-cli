@@ -30,6 +30,8 @@ type Issue struct {
 	Title                 string               `json:"title"`
 	Body                  string               `json:"body,omitempty"`
 	State                 string               `json:"state"`
+	Author                string               `json:"author,omitempty"`
+	AuthorAssociation     string               `json:"author_association,omitempty"`
 	Labels                []string             `json:"labels"`
 	Domains               []string             `json:"domains,omitempty"`
 	Attempts              int                  `json:"attempts,omitempty"`

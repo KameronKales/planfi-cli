@@ -102,10 +102,14 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 
 	// 2. All open issues (paginated) plus recently closed issues (skipping PR items returned by /issues).
 	type ghIssue struct {
-		Number      int        `json:"number"`
-		Title       string     `json:"title"`
-		Body        string     `json:"body"`
-		State       string     `json:"state"`
+		Number            int    `json:"number"`
+		Title             string `json:"title"`
+		Body              string `json:"body"`
+		State             string `json:"state"`
+		AuthorAssociation string `json:"author_association"`
+		User              struct {
+			Login string `json:"login"`
+		} `json:"user"`
 		Comments    *int       `json:"comments"`
 		PullRequest *struct{}  `json:"pull_request"`
 		CreatedAt   time.Time  `json:"created_at"`
@@ -158,14 +162,16 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 			labels = append(labels, l.Name)
 		}
 		iss := Issue{
-			Number:    gi.Number,
-			Title:     gi.Title,
-			Body:      gi.Body,
-			State:     gi.State,
-			Labels:    labels,
-			CreatedAt: gi.CreatedAt,
-			UpdatedAt: gi.UpdatedAt,
-			ClosedAt:  gi.ClosedAt,
+			Number:            gi.Number,
+			Title:             gi.Title,
+			Body:              gi.Body,
+			State:             gi.State,
+			Author:            gi.User.Login,
+			AuthorAssociation: gi.AuthorAssociation,
+			Labels:            labels,
+			CreatedAt:         gi.CreatedAt,
+			UpdatedAt:         gi.UpdatedAt,
+			ClosedAt:          gi.ClosedAt,
 		}
 		// Fetch comments & label events for open stage:ready, stage:spec, stage:arch-review,
 		// capability, decompose, or verify issues so resume-in-place, architecture approval,

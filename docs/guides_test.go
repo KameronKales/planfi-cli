@@ -533,3 +533,82 @@ func TestArchitectureMapGuide(t *testing.T) {
 		}
 	}
 }
+
+func TestFactoryRolloutGuide(t *testing.T) {
+	doc, err := Read("factory-rollout", false)
+	if err != nil {
+		t.Fatalf("Read(factory-rollout, false) failed: %v", err)
+	}
+	if doc.Kind != "guide" || doc.Topic != "factory-rollout" || doc.Title != "Architecture-Gate Rollout & Conflict Audit" {
+		t.Fatalf("Read(factory-rollout, false) metadata = %+v", doc)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(factory-rollout, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("factory-rollout.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"factory-rollout-audit/v1",
+		"HOLD_NEW_DECOMPOSITION",
+		"ARCH_GATE_MODE",
+		"ENABLE_CAPABILITIES",
+		"planfi-migration-target",
+		"rollout-audit",
+		"phase0_prereqs",
+		"phase1_hold_shadow",
+		"phase2_enforce",
+		"Rollback",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("factory-rollout.md missing required generic section/token %q", tok)
+		}
+	}
+
+	// Strict private-topology exclusion (B4 / AC-7).
+	lower := strings.ToLower(doc.Markdown)
+	forbiddenTokens := []string{
+		"kubectl",
+		"ghcr.io/",
+		"platform/lab-services",
+		"/var/lib/",
+		"configmap.yaml",
+		"controller.yaml",
+		"pi1",
+		"4870239",
+	}
+	for _, bad := range forbiddenTokens {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("factory-rollout.md leaked private deployment topology token %q", bad)
+		}
+	}
+
+	matches, err := Search("rollout-audit", false)
+	if err != nil {
+		t.Fatalf("Search(rollout-audit, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "factory-rollout" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(rollout-audit, false) missing factory-rollout: %+v", matches)
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"factory-rollout"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([factory-rollout]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(factory-rollout): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(factory-rollout) = %+v, want %+v", decoded, doc)
+	}
+}
