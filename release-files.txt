@@ -28,6 +28,8 @@
 .agents/skills/planfi-model-audit/scripts/check_models.py
 .agents/skills/planfi-pr-reviewer/SKILL.md
 .agents/skills/planfi-pr-reviewer/agents/openai.yaml
+.agents/skills/planfi-principal-architect/SKILL.md
+.agents/skills/planfi-principal-architect/agents/openai.yaml
 .agents/skills/planfi-product-manager/SKILL.md
 .agents/skills/planfi-product-manager/agents/openai.yaml
 .agents/skills/planfi-product-manager/examples/scenario-spec.md
@@ -229,6 +231,10 @@ decision_goals.go
 decision_sequence.go
 docs/README.md
 docs/accounts.md
+docs/adr/0000-adr-process.md
+docs/adr/README.md
+docs/adr/TEMPLATE.md
+docs/architecture-map.md
 docs/architecture-principles.md
 docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif

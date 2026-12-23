@@ -14,8 +14,8 @@ func TestListAndReadGuides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List(false) failed: %v", err)
 	}
-	if len(guideList) < 45 {
-		t.Fatalf("List(false) returned %d guides, want >= 45", len(guideList))
+	if len(guideList) < 46 {
+		t.Fatalf("List(false) returned %d guides, want >= 46", len(guideList))
 	}
 	if guideList[0].Topic != "start" || guideList[0].Title != "Your first session" {
 		t.Fatalf("List(false)[0] = %+v, want {Topic:start Title:Your first session}", guideList[0])
@@ -457,5 +457,79 @@ func TestGuideShowJSONEmptyArray(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"guides":[]`) {
 		t.Fatalf("ShowJSON zero-match = %s, want literal []", buf.String())
+	}
+}
+
+func TestArchitectureMapGuide(t *testing.T) {
+	doc, err := Read("architecture-map", false)
+	if err != nil {
+		t.Fatalf("Read(architecture-map, false) failed: %v", err)
+	}
+	if doc.Kind != "guide" || doc.Topic != "architecture-map" || doc.Title != "PlanFi Domain Map and Trust Boundaries" {
+		t.Fatalf("Read(architecture-map, false) metadata = %+v, want kind=guide topic=architecture-map title=%q", doc, "PlanFi Domain Map and Trust Boundaries")
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(architecture-map, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") {
+		t.Fatal("architecture-map.md must use LF endings without CR")
+	}
+
+	hasTopic := func(items []GuideInfo, topic string) bool {
+		for _, g := range items {
+			if g.Topic == topic {
+				return true
+			}
+		}
+		return false
+	}
+	for _, query := range []string{"trust boundaries", "canonical"} {
+		matches, err := Search(query, false)
+		if err != nil {
+			t.Fatalf("Search(%q, false) failed: %v", query, err)
+		}
+		if !hasTopic(matches, "architecture-map") {
+			t.Fatalf("Search(%q, false) missing architecture-map: %+v", query, matches)
+		}
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"architecture-map"}, &plain); err != nil {
+		t.Fatalf("Show([architecture-map]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(architecture-map) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"architecture-map"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([architecture-map]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(architecture-map): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(architecture-map) = %+v, want %+v", decoded, doc)
+	}
+
+	// Negative non-embedding assertions for docs/adr/: individual ADRs must stay
+	// out of the embedded binary guide index.
+	for _, topic := range []string{"adr/README", "adr/0000-adr-process"} {
+		if _, err := Read(topic, false); !errors.Is(err, ErrInvalidTopic) {
+			t.Fatalf("Read(%q, false) err = %v, want ErrInvalidTopic", topic, err)
+		}
+	}
+	if _, err := Read("0000-adr-process", false); !errors.Is(err, ErrGuideNotFound) {
+		t.Fatalf("Read(0000-adr-process, false) err = %v, want ErrGuideNotFound", err)
+	}
+	allGuides, err := List(false)
+	if err != nil {
+		t.Fatalf("List(false) failed: %v", err)
+	}
+	for _, item := range allGuides {
+		if strings.HasPrefix(item.Topic, "adr") || strings.HasPrefix(item.Topic, "0000-") {
+			t.Fatalf("List(false) unexpectedly exposed docs/adr entry %q", item.Topic)
+		}
 	}
 }
