@@ -908,3 +908,85 @@ func TestCLIRolloutAuditLiveModeCommentsAndOlderPrereqs(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIEvaluateEscalation(t *testing.T) {
+	incidentFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "escalation", "v1", "incident.input.json")
+	indeterminateP0Fixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "escalation", "v1", "p0-github-only-indeterminate.input.json")
+
+	// 1. Repeated offline JSON invocations are byte-identical.
+	var out1, err1, out2, err2 bytes.Buffer
+	code1 := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "json"}, &out1, &err1)
+	code2 := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "json"}, &out2, &err2)
+	if code1 != 0 || code2 != 0 {
+		t.Fatalf("incident fixture exited %d/%d, want 0 (err=%s)", code1, code2, err1.String())
+	}
+	if out1.String() != out2.String() {
+		t.Fatalf("repeated CLI invocations are not byte-identical")
+	}
+	var rep factorycontrol.EscalationReport
+	if err := json.Unmarshal(out1.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid JSON output: %v", err)
+	}
+	if !rep.DryRun || rep.Schema != factorycontrol.FactoryEscalationSchemaV1 || len(rep.Issues) != 4 {
+		t.Fatalf("unexpected report header/issues: dry_run=%t schema=%q issues=%d", rep.DryRun, rep.Schema, len(rep.Issues))
+	}
+
+	// 2. Markdown rendering + --output file write.
+	mdOutFile := filepath.Join(t.TempDir(), "escalation.md")
+	var mdOut, mdErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--include-p0", "--format", "markdown", "--output", mdOutFile}, &mdOut, &mdErr); code != 0 {
+		t.Fatalf("markdown mode exited %d: %s", code, mdErr.String())
+	}
+	if !strings.Contains(mdOut.String(), "# Factory Escalation Evaluation") {
+		t.Fatalf("missing Markdown heading: %s", mdOut.String())
+	}
+	written, err := os.ReadFile(mdOutFile)
+	if err != nil || string(written) != mdOut.String() {
+		t.Fatalf("--output file mismatch: err=%v", err)
+	}
+
+	// 3. Unknown --issue exits 2; missing --fixture exits 1; invalid --policy exits 2.
+	var tmpOut, tmpErr bytes.Buffer
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--issue", "999999"}, &tmpOut, &tmpErr); code != 2 {
+		t.Fatalf("unknown --issue exited %d, want 2", code)
+	}
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", filepath.Join(t.TempDir(), "missing.json")}, &tmpOut, &tmpErr); code != 1 {
+		t.Fatalf("missing --fixture exited %d, want 1", code)
+	}
+	badPolicyFile := filepath.Join(t.TempDir(), "bad-policy.json")
+	_ = os.WriteFile(badPolicyFile, []byte(`{"policy_version":"","max_corrective_retries":0}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", incidentFixture, "--policy", badPolicyFile}, &tmpOut, &tmpErr); code != 2 {
+		t.Fatalf("invalid --policy exited %d, want 2", code)
+	}
+
+	// 4. --fail-on-deadlock: indeterminate P0 exits 0; confirmed deadlocked P0 exits 2.
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", indeterminateP0Fixture, "--include-p0", "--fail-on-deadlock"}, &tmpOut, &tmpErr); code != 0 {
+		t.Fatalf("indeterminate P0 with --fail-on-deadlock exited %d, want 0 (err=%s)", code, tmpErr.String())
+	}
+	deadlockFile := filepath.Join(t.TempDir(), "deadlock.json")
+	_ = os.WriteFile(deadlockFile, []byte(`{
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-23T12:00:00Z",
+		"controller_export": {
+			"schema": "controller-observation-export/v1",
+			"repository": "synthetic/planfi-cli",
+			"observed_at": "2026-12-23T12:00:00Z",
+			"complete": true,
+			"queue_coverage_complete": true
+		},
+		"issues": [
+			{"number": 900, "title": "Held P0", "state": "open", "labels": ["priority:p0", "stage:ready", "needs-human"]}
+		]
+	}`), 0o600)
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-escalation", "--fixture", deadlockFile, "--include-p0", "--fail-on-deadlock"}, &tmpOut, &tmpErr); code != 2 {
+		t.Fatalf("confirmed deadlock with --fail-on-deadlock exited %d, want 2 (out=%s err=%s)", code, tmpOut.String(), tmpErr.String())
+	}
+}
