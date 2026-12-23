@@ -612,3 +612,115 @@ func TestFactoryRolloutGuide(t *testing.T) {
 		t.Fatalf("ShowJSON(factory-rollout) = %+v, want %+v", decoded, doc)
 	}
 }
+
+func TestArchitectureCohesionGuide(t *testing.T) {
+	doc, err := Read("architecture-cohesion", false)
+	if err != nil {
+		t.Fatalf("Read(architecture-cohesion, false) failed: %v", err)
+	}
+	wantTitle := "Architectural Cohesion Audit & Queued-Spec Redesign Guide"
+	if doc.Kind != "guide" || doc.Topic != "architecture-cohesion" || doc.Title != wantTitle {
+		t.Fatalf("Read(architecture-cohesion, false) metadata = %+v, want kind=guide topic=architecture-cohesion title=%q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(architecture-cohesion, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("architecture-cohesion.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"b0387de",
+		"211 ops",
+		"16 domains",
+		"196 non-test",
+		"252,088",
+		"1,144 exported types",
+		"206 methods",
+		"022.sql",
+		"ce72d35",
+		"023.sql",
+		"C6 Governance",
+		"C8 Visibility",
+		"A1 Ingestion",
+		"A3 Standing Authorization",
+		"A4 Strategy Composition",
+		"A5 External Actions",
+		"V7 Adversarial Conformance",
+		"#1034",
+		"planfi-api-gardener",
+		"#1036",
+		"#1011",
+		"#1012",
+		"#930",
+		"#943",
+		"#938",
+		"#1030",
+		"#941",
+		"householdStateDomains",
+		"evaluateMCPAccessPolicy",
+		"ProposalStagingStore",
+		"auditDomainScopeDispositions",
+		"HouseholdState.Digest",
+		"DecisionRecord",
+		"ViewScope",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("architecture-cohesion.md missing required token/section %q", tok)
+		}
+	}
+
+	// Merge-order safety with #1031/#1032: never emit Markdown links to #1031/#1032 paths.
+	forbiddenMarkdownLinks := []string{
+		"](mission.md",
+		"](docs/mission.md",
+		"](architecture-principles.md",
+		"](docs/architecture-principles.md",
+		"](architecture-map.md",
+		"](docs/architecture-map.md",
+		"](adr/",
+		"](docs/adr/",
+		"planfi-principal-architect/SKILL.md)",
+	}
+	for _, bad := range forbiddenMarkdownLinks {
+		if strings.Contains(doc.Markdown, bad) {
+			t.Fatalf("architecture-cohesion.md must reference #1031/#1032 paths in inline backticks, not Markdown link %q", bad)
+		}
+	}
+
+	matches, err := Search("architecture-cohesion", false)
+	if err != nil {
+		t.Fatalf("Search(architecture-cohesion, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "architecture-cohesion" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(architecture-cohesion, false) missing architecture-cohesion: %+v", matches)
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"architecture-cohesion"}, &plain); err != nil {
+		t.Fatalf("Show([architecture-cohesion]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(architecture-cohesion) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"architecture-cohesion"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([architecture-cohesion]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(architecture-cohesion): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(architecture-cohesion) = %+v, want %+v", decoded, doc)
+	}
+}
