@@ -251,16 +251,23 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 			}
 			if isCap || isMultiSliceSpec || stage == "decompose" || stage == "verify" {
 				st, hasStatus := capStatusByIssue[iss.Number]
-				if hasStatus && st.RemediationLimitExceeded {
+				if hasStatus && (st.RemediationLimitExceeded || st.VerificationStatus == "needs_human") {
+					reason := strings.TrimSpace(st.EscalationReason)
+					if reason == "" {
+						reason = strings.TrimSpace(st.RemediationLimitReason)
+					}
+					if reason == "" {
+						reason = fmt.Sprintf("capability #%d verification requires human decision", iss.Number)
+					}
 					dec.Blocked = append(dec.Blocked, BlockedIssue{
 						Number: iss.Number,
 						Title:  iss.Title,
-						Reason: st.RemediationLimitReason,
+						Reason: reason,
 					})
 					dec.Escalations = append(dec.Escalations, Escalation{
 						Number:   iss.Number,
 						Title:    iss.Title,
-						Reason:   st.RemediationLimitReason,
+						Reason:   reason,
 						Attempts: st.VerificationAttempts,
 					})
 					continue

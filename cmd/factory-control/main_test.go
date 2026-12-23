@@ -398,3 +398,241 @@ func TestCLIArchApprovalAndSpecDigestSubcommands(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIValidateCompletenessArchitecturalInvariants(t *testing.T) {
+	dir := t.TempDir()
+	adrDir := filepath.Join(dir, "custom-adrs")
+	if err := os.MkdirAll(adrDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	adrContent := "# ADR-0001: Composable Visibility Policies\n\n" +
+		"- **ADR-ID:** `ADR-0001`\n" +
+		"- **Status:** `Accepted`\n" +
+		"- **Invariants:** `INV-0001-01, INV-0001-02`\n\n" +
+		"## 7. Explicit Invariants\n\n" +
+		"| ID | Statement | Enforcement | Verification |\n" +
+		"| --- | --- | --- | --- |\n" +
+		"| `INV-0001-01` | Read-only ViewScope enforces authorization notice. | `test` | `go test ./planning` |\n" +
+		"| `INV-0001-02` | Reuse canonical projections. | `test` | `go test ./cli` |\n"
+	adrFile := filepath.Join(adrDir, "0001-visibility-policies.md")
+	if err := os.WriteFile(adrFile, []byte(adrContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	digest, _ := factorycontrol.ComputeADRDigest([]string{"ADR-0001"}, map[string]string{"ADR-0001": adrContent})
+	headSHA := "abcdef1234567890abcdef1234567890abcdef12"
+
+	parent := factorycontrol.Issue{
+		Number: 779,
+		Title:  "C8: Composable visibility policies",
+		State:  "open",
+		Labels: []string{factorycontrol.LabelTypeCapability, factorycontrol.LabelStageVerify, "mix:feature"},
+		Capability: &factorycontrol.CapabilityMeta{
+			AcceptanceCriteria: []factorycontrol.AcceptanceCriterion{
+				{ID: "AC-1", Description: "Visibility policy evaluation", Required: true},
+			},
+			ApprovedADRIDs: []string{"ADR-0001"},
+		},
+	}
+	legacyParent := factorycontrol.Issue{
+		Number: 452,
+		Title:  "Legacy pre-ADR capability",
+		State:  "open",
+		Labels: []string{factorycontrol.LabelTypeCapability, factorycontrol.LabelStageVerify, "mix:feature"},
+		Capability: &factorycontrol.CapabilityMeta{
+			AcceptanceCriteria: []factorycontrol.AcceptanceCriterion{
+				{ID: "AC-1", Description: "Done", Required: true},
+			},
+		},
+	}
+
+	snapPath := filepath.Join(dir, "snapshot.json")
+	rawSnap, _ := json.Marshal(factorycontrol.Snapshot{
+		Repository: "synthetic/planfi",
+		MainRuns:   []factorycontrol.WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success", HeadSHA: headSHA}},
+		Issues:     []factorycontrol.Issue{parent, legacyParent},
+	})
+	if err := os.WriteFile(snapPath, rawSnap, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeReport := func(name string, rep factorycontrol.CompletenessReport) string {
+		p := filepath.Join(dir, name)
+		raw, _ := json.Marshal(rep)
+		if err := os.WriteFile(p, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	validReport := factorycontrol.CompletenessReport{
+		CapabilityIssue:  779,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    1,
+		CriteriaVerified: 1,
+		Criteria: []factorycontrol.CriterionEvidence{
+			{Criterion: "AC-1", Status: factorycontrol.CriterionImplementedVerified, Evidence: "TestPolicy passes", VerifiedSHA: headSHA},
+		},
+		ADRIDs:          []string{"ADR-0001"},
+		ADRDigestSHA256: digest,
+		ArchitecturalChecks: []factorycontrol.ArchitecturalCheckEvidence{
+			{ID: "INV-0001-01", Category: factorycontrol.ArchCheckCategoryADRInvariant, ADRID: "ADR-0001", Status: factorycontrol.ArchCheckVerified, Evidence: "TestViewScope passes", VerifiedSHA: headSHA},
+			{ID: "INV-0001-02", Category: factorycontrol.ArchCheckCategoryADRInvariant, ADRID: "ADR-0001", Status: factorycontrol.ArchCheckVerified, Evidence: "TestReuse passes", VerifiedSHA: headSHA},
+			{ID: "COMP-1", Category: factorycontrol.ArchCheckCategoryCrossDomainComposition, Status: factorycontrol.ArchCheckVerified, Evidence: "Cross-domain test passes", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: factorycontrol.ArchCheckCategoryExtensionUseCase, Status: factorycontrol.ArchCheckVerified, Evidence: "CLI/Go/MCP verified", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: factorycontrol.ArchCheckCategoryTrustBoundary, Status: factorycontrol.ArchCheckVerified, Evidence: "Trust boundary verified", VerifiedSHA: headSHA},
+		},
+	}
+	validRepPath := writeReport("valid-arch.json", validReport)
+
+	// 1. Valid ADR-verified report with --adr-dir, --adr-ids, --expected-adr-digest exits 0.
+	var out, errOut bytes.Buffer
+	code := run([]string{
+		"validate-completeness",
+		"--fixture", snapPath,
+		"--issue", "779",
+		"--report", validRepPath,
+		"--head-sha", headSHA,
+		"--adr-dir", adrDir,
+		"--adr-ids", "ADR-0001",
+		"--expected-adr-digest", digest,
+	}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("expected exit 0 for valid ADR-verified report, got %d: %s%s", code, out.String(), errOut.String())
+	}
+
+	// 2. Missing invariant exits 2 with missing_invariants and error_codes in JSON.
+	missingInvRep := validReport
+	missingInvRep.ArchitecturalChecks = validReport.ArchitecturalChecks[1:]
+	missingInvPath := writeReport("missing-inv.json", missingInvRep)
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"validate-completeness",
+		"--fixture", snapPath,
+		"--issue", "779",
+		"--report", missingInvPath,
+		"--head-sha", headSHA,
+		"--adr-dir", adrDir,
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("expected exit 2 for missing invariant, got %d", code)
+	}
+	var res factorycontrol.CompletenessValidationResult
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("parse result JSON: %v\n%s", err, out.String())
+	}
+	if res.Valid || len(res.MissingInvariants) != 1 || res.MissingInvariants[0] != "INV-0001-01" {
+		t.Fatalf("expected missing_invariants=[INV-0001-01], got %+v", res)
+	}
+
+	// 3. Stale ADR digest exits 2 with stale_adr_revision: true.
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"validate-completeness",
+		"--fixture", snapPath,
+		"--issue", "779",
+		"--report", validRepPath,
+		"--head-sha", headSHA,
+		"--adr-dir", adrDir,
+		"--expected-adr-digest", strings.Repeat("a", 64),
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("expected exit 2 for stale ADR digest, got %d", code)
+	}
+	res = factorycontrol.CompletenessValidationResult{}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if !res.StaleADRRevision {
+		t.Fatalf("expected stale_adr_revision=true, got %+v", res)
+	}
+
+	// 4. Misclassified trust_boundary violation in optional_improvements exits 2 with blocking_violation_misclassified.
+	misclassRep := validReport
+	misclassRep.OptionalImprovements = []factorycontrol.BlockingGap{
+		{Criterion: "TRUST-1", Category: factorycontrol.ArchCheckCategoryTrustBoundary, Severity: "non_blocking", Description: "Downgraded", Evidence: "failed"},
+	}
+	misclassPath := writeReport("misclass.json", misclassRep)
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{
+		"validate-completeness",
+		"--fixture", snapPath,
+		"--issue", "779",
+		"--report", misclassPath,
+		"--head-sha", headSHA,
+		"--adr-dir", adrDir,
+	}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("expected exit 2 for misclassified trust_boundary violation, got %d", code)
+	}
+	if !strings.Contains(out.String(), "blocking_violation_misclassified") {
+		t.Fatalf("expected blocking_violation_misclassified in output:\n%s", out.String())
+	}
+
+	// 5. Legacy pre-ADR capability exits 0 without --require-arch-checks, and exits 2 with --require-arch-checks.
+	legacyRepPath := writeReport("legacy.json", factorycontrol.CompletenessReport{
+		CapabilityIssue:  452,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    1,
+		CriteriaVerified: 1,
+		Criteria: []factorycontrol.CriterionEvidence{
+			{Criterion: "AC-1", Status: factorycontrol.CriterionImplementedVerified, Evidence: "ok"},
+		},
+	})
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", legacyRepPath, "--head-sha", headSHA}, &out, &errOut); code != 0 {
+		t.Fatalf("expected exit 0 for legacy pre-ADR capability, got %d: %s%s", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", legacyRepPath, "--head-sha", headSHA, "--require-arch-checks"}, &out, &errOut); code != 2 {
+		t.Fatalf("expected exit 2 for legacy report when --require-arch-checks is set, got %d", code)
+	}
+
+	// 5b. Zero-ADR report under --require-arch-checks requires EmptyADRDigestSHA256.
+	forcedZeroADRRep := factorycontrol.CompletenessReport{
+		CapabilityIssue:  452,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    1,
+		CriteriaVerified: 1,
+		Criteria: []factorycontrol.CriterionEvidence{
+			{Criterion: "AC-1", Status: factorycontrol.CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+		ArchitecturalChecks: []factorycontrol.ArchitecturalCheckEvidence{
+			{ID: "COMP-1", Category: factorycontrol.ArchCheckCategoryCrossDomainComposition, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: factorycontrol.ArchCheckCategoryExtensionUseCase, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: factorycontrol.ArchCheckCategoryTrustBoundary, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+	}
+	forcedNoDigestPath := writeReport("forced-no-digest.json", forcedZeroADRRep)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", forcedNoDigestPath, "--head-sha", headSHA, "--require-arch-checks"}, &out, &errOut); code != 2 {
+		t.Fatalf("expected exit 2 for --require-arch-checks missing empty ADR digest, got %d: %s", code, out.String())
+	}
+	forcedZeroADRRep.ADRDigestSHA256 = factorycontrol.EmptyADRDigestSHA256
+	forcedEmptyDigestPath := writeReport("forced-empty-digest.json", forcedZeroADRRep)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", forcedEmptyDigestPath, "--head-sha", headSHA, "--require-arch-checks"}, &out, &errOut); code != 0 {
+		t.Fatalf("expected exit 0 for --require-arch-checks with EmptyADRDigestSHA256, got %d: %s%s", code, out.String(), errOut.String())
+	}
+
+	// 6. Invalid JSON report exits 1.
+	badJSONPath := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(badJSONPath, []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "779", "--report", badJSONPath, "--head-sha", headSHA}, &out, &errOut); code != 1 {
+		t.Fatalf("expected exit 1 for malformed report JSON, got %d", code)
+	}
+}
