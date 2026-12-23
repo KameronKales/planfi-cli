@@ -334,6 +334,8 @@ echo '{"asOf":"2026-03-31","lookbackMonths":15}' | planfi --db "$db" --json ops 
 
 In this example, `StreamBox` is detected as a `monthly` recurring charge (`priceStatus: "increased"`, `priceDelta: "$3.00"`, `priceDeltaBps: 2001`, `estimatedAnnualCost: "$215.88"`, `annualizedPriceDelta: "$36.00"`, `nextExpectedDate: "2026-04-15"`), while variable `Trader Joe's` grocery purchases are suppressed by the interval-regularity and amount-consistency gates. Check `evidenceStatus` before acting on an empty list (`no_bank_postings`, `insufficient_history`, or `complete`).
 
+- **Same-day multi-policy streams:** When a merchant bills multiple recurring policies or subscriptions on the same day (for example, two separate insurance policies charged under the same merchant name each month), `detect-recurring-charges` deterministically partitions close (`< 7`-day) charges into amount-clustered sub-streams and applies the standard cadence-regularity and amount-consistency gates to each sub-stream independently. Variable-amount merchants with occasional same-day visits remain suppressed.
+
 ## Track non-monthly bill sinking-fund targets
 
 Use `ops sinking-fund-targets` (or `Household.SinkingFundTargets` in Go) to compute steady-state and partial-year catch-up monthly accruals for upcoming `quarterly` (3-month cycle) and `annual` (12-month cycle) expense schedules against dated category envelope reserves without mutating the household. Supply `date` (`YYYY-MM-DD`, 1900–2199) and optional `horizonMonths` (`1`–`36`, default `12`).

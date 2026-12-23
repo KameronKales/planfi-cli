@@ -480,29 +480,16 @@ func detectRecurringChargesWithPlan(
 	big100 := big.NewInt(100)
 	big10000 := big.NewInt(10000)
 
-	totalAnnualBig := new(big.Int)
-	totalCreepBig := new(big.Int)
-	for _, g := range groups {
-		n := len(g.postings)
+	evaluateStream := func(merchant, destination string, stream []eligiblePosting) (RecurringChargeCandidate, *big.Int, *big.Int, bool, error) {
+		n := len(stream)
 		if n < 2 {
-			continue
+			return RecurringChargeCandidate{}, nil, nil, false, nil
 		}
-		// Sort within group deterministically by (Date, FITID, Key).
-		slices.SortFunc(g.postings, func(a, b eligiblePosting) int {
-			ap, bp := a.posting, b.posting
-			if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
-				return c
-			}
-			if c := cmp.Compare(ap.FITID, bp.FITID); c != 0 {
-				return c
-			}
-			return cmp.Compare(ap.Key, bp.Key)
-		})
 
 		// Compute consecutive day intervals and exact integer median.
 		intervals := make([]int, n-1)
 		for i := 1; i < n; i++ {
-			intervals[i-1] = g.postings[i].dayNum - g.postings[i-1].dayNum
+			intervals[i-1] = stream[i].dayNum - stream[i-1].dayNum
 		}
 		sortedIntervals := slices.Clone(intervals)
 		slices.Sort(sortedIntervals)
@@ -511,7 +498,7 @@ func detectRecurringChargesWithPlan(
 
 		spec, ok := classifyRecurringCadence(median)
 		if !ok || n < spec.minOcc {
-			continue
+			return RecurringChargeCandidate{}, nil, nil, false, nil
 		}
 
 		// Regularity gate: every interval >= minInterval and >= 75% in-band.
@@ -527,7 +514,7 @@ func detectRecurringChargesWithPlan(
 			}
 		}
 		if !regular || inBandCount*4 < len(intervals)*3 {
-			continue
+			return RecurringChargeCandidate{}, nil, nil, false, nil
 		}
 
 		// Amount-consistency gate (overflow-safe exact integer arithmetic).
@@ -536,7 +523,7 @@ func detectRecurringChargesWithPlan(
 		var minBig, maxBig *big.Int
 		stepChanges := 0
 		stepIdx := -1
-		for i, ep := range g.postings {
+		for i, ep := range stream {
 			a := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
 			amounts[i] = a
 			totalBig.Add(totalBig, a)
@@ -568,18 +555,18 @@ func detectRecurringChargesWithPlan(
 		rule2 := n == 2 && spread100.Cmp(new(big.Int).Mul(maxBig, big30)) <= 0
 		rule3 := n >= 3 && spread100.Cmp(new(big.Int).Mul(maxBig, big20)) <= 0
 		if !rule1 && !rule2 && !rule3 {
-			continue
+			return RecurringChargeCandidate{}, nil, nil, false, nil
 		}
 
-		first := g.postings[0]
-		latest := g.postings[n-1]
+		first := stream[0]
+		latest := stream[n-1]
 		firstBig := amounts[0]
 		latestBig := amounts[n-1]
 		avgBig := roundDivBig(totalBig, big.NewInt(int64(n)))
 		priceDeltaBig := new(big.Int).Sub(latestBig, firstBig)
 		priceDeltaBpsBig := roundDivBig(new(big.Int).Mul(priceDeltaBig, big10000), firstBig)
 		if !priceDeltaBpsBig.IsInt64() || priceDeltaBpsBig.Int64() < math.MinInt || priceDeltaBpsBig.Int64() > math.MaxInt {
-			return DetectRecurringChargesReport{}, errors.New("priceDeltaBps exceeds integer range")
+			return RecurringChargeCandidate{}, nil, nil, false, errors.New("priceDeltaBps exceeds integer range")
 		}
 		priceDeltaBps := int(priceDeltaBpsBig.Int64())
 
@@ -596,35 +583,35 @@ func detectRecurringChargesWithPlan(
 
 		firstUSD, err := bigToUSD(firstBig, "firstAmount")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 		latestUSD, err := bigToUSD(latestBig, "latestAmount")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 		avgUSD, err := bigToUSD(avgBig, "averageAmount")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 		priceDeltaUSD, err := bigToUSD(priceDeltaBig, "priceDelta")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 		estAnnualUSD, err := bigToUSD(estAnnualBig, "estimatedAnnualCost")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 		annualCreepUSD, err := bigToUSD(annualCreepBig, "annualizedPriceDelta")
 		if err != nil {
-			return DetectRecurringChargesReport{}, err
+			return RecurringChargeCandidate{}, nil, nil, false, err
 		}
 
 		fitIDs := make([]string, n)
 		scheduledEntryID := ""
 		if q.IncludeScheduled {
-			commonID := g.postings[0].matchedEntryID
+			commonID := stream[0].matchedEntryID
 			allSame := commonID != ""
-			for i, ep := range g.postings {
+			for i, ep := range stream {
 				fitIDs[i] = ep.posting.FITID
 				if ep.matchedEntryID != commonID {
 					allSame = false
@@ -634,17 +621,14 @@ func detectRecurringChargesWithPlan(
 				scheduledEntryID = commonID
 			}
 		} else {
-			for i, ep := range g.postings {
+			for i, ep := range stream {
 				fitIDs[i] = ep.posting.FITID
 			}
 		}
 
-		totalAnnualBig.Add(totalAnnualBig, estAnnualBig)
-		totalCreepBig.Add(totalCreepBig, annualCreepBig)
-
-		report.Candidates = append(report.Candidates, RecurringChargeCandidate{
-			Merchant:             g.merchant,
-			Destination:          g.destination,
+		return RecurringChargeCandidate{
+			Merchant:             merchant,
+			Destination:          destination,
 			Cadence:              spec.name,
 			MedianIntervalDays:   median,
 			Occurrences:          n,
@@ -661,7 +645,140 @@ func detectRecurringChargesWithPlan(
 			NextExpectedDate:     nextExpectedRecurringDate(latest.date, spec.name),
 			ScheduledEntryID:     scheduledEntryID,
 			FITIDs:               fitIDs,
+		}, estAnnualBig, annualCreepBig, true, nil
+	}
+
+	// partitionMultiPolicyStreams splits a merchant group that contains close
+	// (<7d, e.g. same-day) multi-charges into deterministic amount-clustered
+	// sub-streams (e.g. two insurance policies billed on the same day each
+	// month) so each sub-stream can pass the standard cadence and
+	// amount-consistency gates independently.
+	partitionMultiPolicyStreams := func(sorted []eligiblePosting) [][]eligiblePosting {
+		type policyCluster struct {
+			postings   []eligiblePosting
+			lastDayNum int
+			lastAmt    *big.Int
+		}
+		var clusters []*policyCluster
+		for i := 0; i < len(sorted); {
+			dayNum := sorted[i].dayNum
+			j := i + 1
+			for j < len(sorted) && sorted[j].dayNum == dayNum {
+				j++
+			}
+			batch := slices.Clone(sorted[i:j])
+			// Order same-day postings deterministically by positive amount asc, then FITID, then Key.
+			slices.SortFunc(batch, func(a, b eligiblePosting) int {
+				if c := cmp.Compare(-a.posting.Cents, -b.posting.Cents); c != 0 {
+					return c
+				}
+				if c := cmp.Compare(a.posting.FITID, b.posting.FITID); c != 0 {
+					return c
+				}
+				return cmp.Compare(a.posting.Key, b.posting.Key)
+			})
+
+			usedCluster := make([]bool, len(clusters))
+			for _, ep := range batch {
+				amt := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
+				bestIdx := -1
+				var bestDiff *big.Int
+				for ci, cl := range clusters {
+					if usedCluster[ci] || dayNum-cl.lastDayNum < 7 {
+						continue
+					}
+					diff := new(big.Int).Abs(new(big.Int).Sub(amt, cl.lastAmt))
+					maxRef := amt
+					if cl.lastAmt.Cmp(maxRef) > 0 {
+						maxRef = cl.lastAmt
+					}
+					// Within 50% step-change tolerance (matching amount-consistency rule1).
+					if new(big.Int).Mul(diff, big100).Cmp(new(big.Int).Mul(maxRef, big50)) > 0 {
+						continue
+					}
+					if bestIdx < 0 || diff.Cmp(bestDiff) < 0 {
+						bestIdx = ci
+						bestDiff = diff
+					}
+				}
+				if bestIdx >= 0 {
+					usedCluster[bestIdx] = true
+					clusters[bestIdx].postings = append(clusters[bestIdx].postings, ep)
+					clusters[bestIdx].lastDayNum = dayNum
+					clusters[bestIdx].lastAmt = amt
+				} else {
+					clusters = append(clusters, &policyCluster{
+						postings:   []eligiblePosting{ep},
+						lastDayNum: dayNum,
+						lastAmt:    amt,
+					})
+					usedCluster = append(usedCluster, true)
+				}
+			}
+			i = j
+		}
+		out := make([][]eligiblePosting, 0, len(clusters))
+		for _, cl := range clusters {
+			if len(cl.postings) >= 2 {
+				out = append(out, cl.postings)
+			}
+		}
+		return out
+	}
+
+	totalAnnualBig := new(big.Int)
+	totalCreepBig := new(big.Int)
+	for _, g := range groups {
+		if len(g.postings) < 2 {
+			continue
+		}
+		// Sort within group deterministically by (Date, FITID, Key).
+		slices.SortFunc(g.postings, func(a, b eligiblePosting) int {
+			ap, bp := a.posting, b.posting
+			if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(ap.FITID, bp.FITID); c != 0 {
+				return c
+			}
+			return cmp.Compare(ap.Key, bp.Key)
 		})
+
+		cand, estAnnualBig, annualCreepBig, ok, err := evaluateStream(g.merchant, g.destination, g.postings)
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+		if ok {
+			totalAnnualBig.Add(totalAnnualBig, estAnnualBig)
+			totalCreepBig.Add(totalCreepBig, annualCreepBig)
+			report.Candidates = append(report.Candidates, cand)
+			continue
+		}
+
+		// If the combined merchant group failed and has close (<7d, e.g. same-day)
+		// charges, attempt deterministic multi-policy stream partitioning.
+		hasCloseCharges := false
+		for i := 1; i < len(g.postings); i++ {
+			if g.postings[i].dayNum-g.postings[i-1].dayNum < 7 {
+				hasCloseCharges = true
+				break
+			}
+		}
+		if !hasCloseCharges {
+			continue
+		}
+		for _, sub := range partitionMultiPolicyStreams(g.postings) {
+			subCand, subAnnualBig, subCreepBig, subOK, err := evaluateStream(g.merchant, g.destination, sub)
+			if err != nil {
+				return DetectRecurringChargesReport{}, err
+			}
+			if !subOK {
+				continue
+			}
+			totalAnnualBig.Add(totalAnnualBig, subAnnualBig)
+			totalCreepBig.Add(totalCreepBig, subCreepBig)
+			report.Candidates = append(report.Candidates, subCand)
+		}
 	}
 
 	totalAnnualUSD, err := bigToUSD(totalAnnualBig, "totalAnnualizedCost")
@@ -674,7 +791,7 @@ func detectRecurringChargesWithPlan(
 	}
 
 	// Deterministic candidate sort order:
-	// estimatedAnnualCost desc -> abs(annualizedPriceDelta) desc -> lower(merchant) asc -> destination asc.
+	// estimatedAnnualCost desc -> abs(annualizedPriceDelta) desc -> lower(merchant) asc -> destination asc -> firstDate asc -> first FITID asc.
 	slices.SortFunc(report.Candidates, func(a, b RecurringChargeCandidate) int {
 		if c := cmp.Compare(b.EstimatedAnnualCost.Cents(), a.EstimatedAnnualCost.Cents()); c != 0 {
 			return c
@@ -685,7 +802,20 @@ func detectRecurringChargesWithPlan(
 		if c := cmp.Compare(strings.ToLower(a.Merchant), strings.ToLower(b.Merchant)); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.Destination, b.Destination)
+		if c := cmp.Compare(a.Destination, b.Destination); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.FirstDate, b.FirstDate); c != 0 {
+			return c
+		}
+		af, bf := "", ""
+		if len(a.FITIDs) > 0 {
+			af = a.FITIDs[0]
+		}
+		if len(b.FITIDs) > 0 {
+			bf = b.FITIDs[0]
+		}
+		return cmp.Compare(af, bf)
 	})
 
 	report.TotalAnnualizedCost = totalAnnualUSD

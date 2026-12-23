@@ -762,3 +762,100 @@ func TestDetectRecurringChargesOverflowSafeArithmeticAndBoundsErrors(t *testing.
 		}
 	})
 }
+
+func TestDetectRecurringChargesMultiPolicySameDay(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("two_same_day_insurance_policies_with_rate_hike", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		// Two State Farm policies billed on the exact same day every month:
+		// Policy A: $110.49/mo unchanged ($1,325.88/yr)
+		// Policy B: $206.04 -> $248.24/mo increased (+$42.20/mo, +$506.40/yr, $2,978.88/yr)
+		// Plus a variable grocery merchant with occasional same-day visits that MUST stay suppressed.
+		importRecurringCSV(t, h, "card-1005", "amex", "1005", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-09-06,STATE FARM INSURANCEBLOOMINGTON,sf-a1,-110.49",
+			"2026-09-06,STATE FARM INSURANCEBLOOMINGTON,sf-b1,-206.04",
+			"2026-10-06,STATE FARM INSURANCEBLOOMINGTON,sf-a2,-110.49",
+			"2026-10-06,STATE FARM INSURANCEBLOOMINGTON,sf-b2,-206.04",
+			"2026-11-06,STATE FARM INSURANCEBLOOMINGTON,sf-a3,-110.49",
+			"2026-11-06,STATE FARM INSURANCEBLOOMINGTON,sf-b3,-248.24",
+			"2026-12-08,STATE FARM INSURANCEBLOOMINGTON,sf-a4,-110.49",
+			"2026-12-08,STATE FARM INSURANCEBLOOMINGTON,sf-b4,-248.24",
+			// Irregular grocery store with same-day double visits — must NOT trigger false positives.
+			"2026-09-02,Whole Foods Market,wf-1,-42.10",
+			"2026-09-02,Whole Foods Market,wf-2,-18.50",
+			"2026-09-14,Whole Foods Market,wf-3,-119.30",
+			"2026-10-01,Whole Foods Market,wf-4,-65.20",
+			"2026-10-19,Whole Foods Market,wf-5,-91.00",
+			"2026-10-19,Whole Foods Market,wf-6,-14.80",
+			"2026-11-05,Whole Foods Market,wf-7,-138.45",
+		}, "\n")+"\n", nil, nil)
+
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			AsOf: "2026-12-23",
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 multi-policy State Farm candidates (and 0 Whole Foods), got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+
+		// Candidate 0: Policy B ($248.24/mo, $2,978.88/yr, increased +$42.20/mo, +$506.40/yr).
+		c0 := report.Candidates[0]
+		if c0.Cadence != "monthly" || c0.LatestAmount.Cents() != 24824 || c0.PriceStatus != "increased" ||
+			c0.PriceDelta.Cents() != 4220 || c0.EstimatedAnnualCost.Cents() != 297888 || c0.AnnualizedPriceDelta.Cents() != 50640 {
+			t.Fatalf("unexpected Policy B candidate: %+v", c0)
+		}
+
+		// Candidate 1: Policy A ($110.49/mo, $1,325.88/yr, unchanged).
+		c1 := report.Candidates[1]
+		if c1.Cadence != "monthly" || c1.LatestAmount.Cents() != 11049 || c1.PriceStatus != "unchanged" ||
+			c1.EstimatedAnnualCost.Cents() != 132588 || c1.AnnualizedPriceDelta.Cents() != 0 {
+			t.Fatalf("unexpected Policy A candidate: %+v", c1)
+		}
+
+		// Totals: $2,978.88 + $1,325.88 = $4,304.76 (430476 cents); creep = +$506.40 (50640 cents).
+		if report.TotalAnnualizedCost.Cents() != 430476 {
+			t.Fatalf("expected TotalAnnualizedCost=$4304.76 (430476 cents), got %s", report.TotalAnnualizedCost.String())
+		}
+		if report.TotalAnnualizedCreep.Cents() != 50640 {
+			t.Fatalf("expected TotalAnnualizedCreep=$506.40 (50640 cents), got %s", report.TotalAnnualizedCreep.String())
+		}
+	})
+
+	t.Run("two_identical_amount_same_day_policies", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "checking", "bank-1", "chk-1", "deposit", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-05,Mobile Carrier,mc-1a,-50.00",
+			"2026-01-05,Mobile Carrier,mc-1b,-50.00",
+			"2026-02-05,Mobile Carrier,mc-2a,-50.00",
+			"2026-02-05,Mobile Carrier,mc-2b,-50.00",
+			"2026-03-05,Mobile Carrier,mc-3a,-50.00",
+			"2026-03-05,Mobile Carrier,mc-3b,-50.00",
+		}, "\n")+"\n", nil, nil)
+
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-03-20"})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 identical-amount monthly streams, got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+		if report.TotalAnnualizedCost.Cents() != 120000 {
+			t.Fatalf("expected TotalAnnualizedCost=$1200.00, got %s", report.TotalAnnualizedCost.String())
+		}
+	})
+}
