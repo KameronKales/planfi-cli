@@ -249,12 +249,14 @@ func loadADRFileFromDir(adrDir, adrID string) (content string, found bool, confl
 // resolveCompletenessADRDocuments resolves governed ADR documents from explicit
 // opts.ADRDocuments, opts.ADRDir (or filepath.Join(opts.ADRRootDir, "docs", "adr")),
 // and strictly trusted embedded planfi-adr-draft blocks, detecting conflicts
-// between disk files and embedded drafts.
-func resolveCompletenessADRDocuments(parent Issue, adrIDs []string, opts CompletenessValidationOptions) (docs map[string]string, missing []string, conflicts []string) {
+// between disk files and embedded drafts. hasOverride is true when at least one
+// governed ADR was resolved from opts.ADRDocuments or disk (rather than purely
+// from embedded planfi-adr-draft blocks).
+func resolveCompletenessADRDocuments(parent Issue, adrIDs []string, opts CompletenessValidationOptions) (docs map[string]string, missing []string, conflicts []string, hasOverride bool) {
 	canonical := CanonicalizeADRIDs(adrIDs)
 	docs = make(map[string]string, len(canonical))
 	if len(canonical) == 0 {
-		return docs, nil, nil
+		return docs, nil, nil, false
 	}
 
 	adrDir := strings.TrimSpace(opts.ADRDir)
@@ -285,8 +287,10 @@ func resolveCompletenessADRDocuments(parent Issue, adrIDs []string, opts Complet
 		switch {
 		case hasExplicit:
 			docs[id] = explicitContent
+			hasOverride = true
 		case hasRepo:
 			docs[id] = repoContent
+			hasOverride = true
 		case hasDraft:
 			docs[id] = draftContent
 		default:
@@ -295,7 +299,42 @@ func resolveCompletenessADRDocuments(parent Issue, adrIDs []string, opts Complet
 	}
 	sort.Strings(missing)
 	sort.Strings(conflicts)
-	return docs, missing, conflicts
+	return docs, missing, conflicts, hasOverride
+}
+
+func checkCategoryByNormID(checks []ArchitecturalCheckEvidence) map[string]string {
+	m := make(map[string]string, len(checks))
+	for _, chk := range checks {
+		normID := strings.ToUpper(strings.TrimSpace(chk.ID))
+		cat := strings.ToLower(strings.TrimSpace(chk.Category))
+		if normID != "" && cat != "" {
+			if _, exists := m[normID]; !exists {
+				m[normID] = cat
+			}
+		}
+	}
+	return m
+}
+
+func effectiveGapCategory(g BlockingGap, checkCats map[string]string) string {
+	normCrit := strings.ToUpper(strings.TrimSpace(g.Criterion))
+	if normCrit != "" {
+		if chkCat, ok := checkCats[normCrit]; ok {
+			if chkCat == ArchCheckCategoryADRInvariant || chkCat == ArchCheckCategoryTrustBoundary {
+				return chkCat
+			}
+			if strings.TrimSpace(g.Category) == "" {
+				return chkCat
+			}
+		}
+	}
+	if cat := strings.ToLower(strings.TrimSpace(g.Category)); cat != "" {
+		return cat
+	}
+	if strictInvIDRe.MatchString(normCrit) {
+		return ArchCheckCategoryADRInvariant
+	}
+	return ""
 }
 
 func isNonDowngradableGap(g BlockingGap) bool {
@@ -304,6 +343,19 @@ func isNonDowngradableGap(g BlockingGap) bool {
 		return true
 	}
 	return strictInvIDRe.MatchString(strings.ToUpper(strings.TrimSpace(g.Criterion)))
+}
+
+func isNonDowngradableGapWithChecks(g BlockingGap, checkCats map[string]string) bool {
+	if isNonDowngradableGap(g) {
+		return true
+	}
+	if normCrit := strings.ToUpper(strings.TrimSpace(g.Criterion)); normCrit != "" {
+		chkCat := checkCats[normCrit]
+		if chkCat == ArchCheckCategoryADRInvariant || chkCat == ArchCheckCategoryTrustBoundary {
+			return true
+		}
+	}
+	return false
 }
 
 func sanitizeSliceKeyToken(s string) string {
@@ -333,11 +385,42 @@ func sanitizeSliceKeyToken(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+func buildCorrectiveSliceKey(parentNumber int, cat, crit string, attempt int, disambiguator string) string {
+	token := sanitizeSliceKeyToken(crit)
+	if token == "" {
+		token = "gap"
+	}
+	normCrit := strings.ToLower(strings.TrimSpace(crit))
+	suffix := ""
+	if disambiguator != "" {
+		suffix = "-" + disambiguator
+	} else if normCrit != token {
+		// Lossy sanitization (e.g. "EXT/SDK" vs "EXT-SDK") gets a stable
+		// deterministic disambiguator while ordinary IDs keep exact clean keys.
+		suffix = "-" + sha256Hex("planfi-slice-key-token/v1\n" + normCrit)[:8]
+	}
+
+	switch cat {
+	case "", "ac":
+		return fmt.Sprintf("cap-%d:fix-%s%s-v%d", parentNumber, token, suffix, attempt)
+	case ArchCheckCategoryADRInvariant:
+		if strings.HasPrefix(token, "inv-") {
+			return fmt.Sprintf("cap-%d:fix-%s%s-v%d", parentNumber, token, suffix, attempt)
+		}
+		return fmt.Sprintf("cap-%d:fix-inv-%s%s-v%d", parentNumber, token, suffix, attempt)
+	case ArchCheckCategoryCrossDomainComposition, ArchCheckCategoryExtensionUseCase, ArchCheckCategoryTrustBoundary:
+		return fmt.Sprintf("cap-%d:fix-arch-%s%s-v%d", parentNumber, token, suffix, attempt)
+	default:
+		return fmt.Sprintf("cap-%d:fix-%s%s-v%d", parentNumber, token, suffix, attempt)
+	}
+}
+
 func adrAmendmentEscalationReason(capabilityIssue int, report CompletenessReport) string {
+	checkCats := checkCategoryByNormID(report.ArchitecturalChecks)
 	var refs []string
 	seen := make(map[string]bool)
 	for _, g := range report.BlockingGaps {
-		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && !isNonDowngradableGap(g) {
+		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && !isNonDowngradableGapWithChecks(g, checkCats) {
 			continue
 		}
 		if !strings.EqualFold(strings.TrimSpace(g.RemediationAction), RemediationADRAmendment) {

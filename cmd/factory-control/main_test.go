@@ -595,6 +595,36 @@ func TestCLIValidateCompletenessArchitecturalInvariants(t *testing.T) {
 		t.Fatalf("expected exit 2 for legacy report when --require-arch-checks is set, got %d", code)
 	}
 
+	// 5b. Zero-ADR report under --require-arch-checks requires EmptyADRDigestSHA256.
+	forcedZeroADRRep := factorycontrol.CompletenessReport{
+		CapabilityIssue:  452,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    1,
+		CriteriaVerified: 1,
+		Criteria: []factorycontrol.CriterionEvidence{
+			{Criterion: "AC-1", Status: factorycontrol.CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+		ArchitecturalChecks: []factorycontrol.ArchitecturalCheckEvidence{
+			{ID: "COMP-1", Category: factorycontrol.ArchCheckCategoryCrossDomainComposition, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: factorycontrol.ArchCheckCategoryExtensionUseCase, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: factorycontrol.ArchCheckCategoryTrustBoundary, Status: factorycontrol.ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+	}
+	forcedNoDigestPath := writeReport("forced-no-digest.json", forcedZeroADRRep)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", forcedNoDigestPath, "--head-sha", headSHA, "--require-arch-checks"}, &out, &errOut); code != 2 {
+		t.Fatalf("expected exit 2 for --require-arch-checks missing empty ADR digest, got %d: %s", code, out.String())
+	}
+	forcedZeroADRRep.ADRDigestSHA256 = factorycontrol.EmptyADRDigestSHA256
+	forcedEmptyDigestPath := writeReport("forced-empty-digest.json", forcedZeroADRRep)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", forcedEmptyDigestPath, "--head-sha", headSHA, "--require-arch-checks"}, &out, &errOut); code != 0 {
+		t.Fatalf("expected exit 0 for --require-arch-checks with EmptyADRDigestSHA256, got %d: %s%s", code, out.String(), errOut.String())
+	}
+
 	// 6. Invalid JSON report exits 1.
 	badJSONPath := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(badJSONPath, []byte("{not-json"), 0o600); err != nil {

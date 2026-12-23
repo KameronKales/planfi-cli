@@ -595,31 +595,41 @@ func TestEvaluateCapabilityStatusWithArchitecturalVerification(t *testing.T) {
 		t.Fatalf("AC-6(a) expected VerificationStatus=eligible (not verified), got %+v", decStale.Capabilities)
 	}
 
-	// AC-6(b): Incomplete report with remediation_action: "adr_amendment" sets VerificationStatus="needs_human"
+	// AC-6(b): Valid incomplete report with remediation_action: "adr_amendment" sets VerificationStatus="needs_human"
 	// and adds parent to dec.Blocked + dec.Escalations.
 	parentAmend := makeC8TestCapability(t, []string{"ADR-0001"}, digest)
-	parentAmend.CompletenessReports = []CompletenessReport{
-		{
-			CapabilityIssue:  779,
-			VerificationSHA:  headSHA,
-			Verdict:          "incomplete",
-			CriteriaTotal:    2,
-			CriteriaVerified: 2,
-			ADRIDs:           []string{"ADR-0001"},
-			ADRDigestSHA256:  digest,
-			BlockingGaps: []BlockingGap{
-				{
-					Criterion:         "INV-0001-01",
-					Category:          ArchCheckCategoryADRInvariant,
-					ADRID:             "ADR-0001",
-					Severity:          "blocking",
-					Description:       "Requires superseding ADR-0001",
-					Evidence:          "Boundary conflict",
-					RemediationAction: RemediationADRAmendment,
-				},
+	validAmendReport := CompletenessReport{
+		CapabilityIssue:  779,
+		VerificationSHA:  headSHA,
+		Verdict:          "incomplete",
+		CriteriaTotal:    2,
+		CriteriaVerified: 2,
+		Criteria: []CriterionEvidence{
+			{Criterion: "AC-1", Status: CriterionImplementedVerified, Evidence: "TestVisibilityPolicy passes", VerifiedSHA: headSHA},
+			{Criterion: "AC-2", Status: CriterionImplementedVerified, Evidence: "TestProjectionPackets passes", VerifiedSHA: headSHA},
+		},
+		ADRIDs:          []string{"ADR-0001"},
+		ADRDigestSHA256: digest,
+		ArchitecturalChecks: []ArchitecturalCheckEvidence{
+			{ID: "INV-0001-01", Category: ArchCheckCategoryADRInvariant, ADRID: "ADR-0001", Status: ArchCheckViolated, Evidence: "Boundary conflict with Accepted ADR-0001", VerifiedSHA: headSHA},
+			{ID: "INV-0001-02", Category: ArchCheckCategoryADRInvariant, ADRID: "ADR-0001", Status: ArchCheckVerified, Evidence: "TestProjectionReuse passes", VerifiedSHA: headSHA},
+			{ID: "COMP-1", Category: ArchCheckCategoryCrossDomainComposition, Status: ArchCheckVerified, Evidence: "Cross-domain composition passes", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: ArchCheckCategoryExtensionUseCase, Status: ArchCheckVerified, Evidence: "CLI/Go/MCP verified", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: ArchCheckCategoryTrustBoundary, Status: ArchCheckVerified, Evidence: "Trust boundary verified", VerifiedSHA: headSHA},
+		},
+		BlockingGaps: []BlockingGap{
+			{
+				Criterion:         "INV-0001-01",
+				Category:          ArchCheckCategoryADRInvariant,
+				ADRID:             "ADR-0001",
+				Severity:          "blocking",
+				Description:       "Requires superseding ADR-0001",
+				Evidence:          "Boundary conflict",
+				RemediationAction: RemediationADRAmendment,
 			},
 		},
 	}
+	parentAmend.CompletenessReports = []CompletenessReport{validAmendReport}
 	decAmend, err := Evaluate(Snapshot{Repository: "synthetic/planfi", MainRuns: mainRuns, Issues: []Issue{parentAmend, c1, c2}, PullRequests: prs}, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -629,6 +639,27 @@ func TestEvaluateCapabilityStatusWithArchitecturalVerification(t *testing.T) {
 	}
 	if len(decAmend.Blocked) != 1 || decAmend.Blocked[0].Number != 779 || len(decAmend.Escalations) != 1 || decAmend.Escalations[0].Number != 779 {
 		t.Fatalf("AC-6(b) expected #779 in dec.Blocked and dec.Escalations, got blocked=%+v escalations=%+v", decAmend.Blocked, decAmend.Escalations)
+	}
+
+	// Regression (Finding 5): An invalidated incomplete report with an old adr_amendment gap
+	// must NOT escalate to needs_human when children are merged and budget remains; it must
+	// clear stale blocking gaps and reselect verify_capability.
+	parentInvalidated := makeC8TestCapability(t, []string{"ADR-0001"}, digest)
+	invalidatedAmend := validAmendReport
+	invalidatedAmend.Invalidated = true
+	parentInvalidated.CompletenessReports = []CompletenessReport{invalidatedAmend}
+	decInvalidated, err := Evaluate(Snapshot{Repository: "synthetic/planfi", MainRuns: mainRuns, Issues: []Issue{parentInvalidated, c1, c2}, PullRequests: prs}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decInvalidated.Action != "verify_capability" || decInvalidated.SelectedIssue == nil || decInvalidated.SelectedIssue.Number != 779 {
+		t.Fatalf("invalidated incomplete report expected verify_capability reselection, got %+v", decInvalidated)
+	}
+	if len(decInvalidated.Escalations) != 0 || len(decInvalidated.Blocked) != 0 {
+		t.Fatalf("invalidated incomplete report must not escalate or block parent, got escalations=%+v blocked=%+v", decInvalidated.Escalations, decInvalidated.Blocked)
+	}
+	if len(decInvalidated.Capabilities) != 1 || decInvalidated.Capabilities[0].VerificationStatus != "eligible" || len(decInvalidated.Capabilities[0].BlockingGaps) != 0 {
+		t.Fatalf("invalidated incomplete report expected VerificationStatus=eligible and empty BlockingGaps, got %+v", decInvalidated.Capabilities)
 	}
 
 	// AC-6(c): Fresh complete report marks VerificationStatus="verified" and populates architectural summary fields.
@@ -710,5 +741,177 @@ func TestCompletenessLegacyPreADRBackwardCompatibility(t *testing.T) {
 	}
 	if len(dec.Capabilities) != 1 || dec.Capabilities[0].VerificationStatus != "verified" {
 		t.Fatalf("AC-7 expected legacy capability verified in Evaluate, got %+v", dec.Capabilities)
+	}
+}
+
+func TestCompletenessReviewRegressionGuards(t *testing.T) {
+	headSHA := "abcdef1234567890abcdef1234567890abcdef12"
+	digestA, _ := ComputeADRDigest([]string{"ADR-0001"}, map[string]string{"ADR-0001": sampleADR0001LF})
+	optsWithADR := CompletenessValidationOptions{
+		ADRDocuments: map[string]string{"ADR-0001": sampleADR0001LF},
+	}
+
+	// Finding 1: Required AC evidence cannot be omitted in architectural mode by clearing criteria array,
+	// while legacy zero-ADR counter-only reports remain valid.
+	parentGov := makeC8TestCapability(t, []string{"ADR-0001"}, digestA)
+	repNoCriteria := makeValidC8CompleteReport(headSHA, digestA)
+	repNoCriteria.Criteria = nil
+	resNoCriteria := ValidateCompletenessReportWithOptions(parentGov, repNoCriteria, headSHA, optsWithADR)
+	if resNoCriteria.Valid || !slices.Equal(resNoCriteria.MissingCriteria, []string{"AC-1", "AC-2"}) || !slices.Contains(resNoCriteria.ErrorCodes, "missing_criterion") {
+		t.Fatalf("Finding 1: expected missing_criterion for AC-1 and AC-2 when criteria omitted in arch mode, got %+v", resNoCriteria)
+	}
+
+	legacyParent := makeC8TestCapability(t, nil, "")
+	legacyCounterOnly := CompletenessReport{
+		CapabilityIssue:  779,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    2,
+		CriteriaVerified: 2,
+	}
+	resLegacyCounterOnly := ValidateCompletenessReport(legacyParent, legacyCounterOnly, headSHA)
+	if !resLegacyCounterOnly.Valid {
+		t.Fatalf("Finding 1: legacy zero-ADR counter-only report must remain valid, got %+v", resLegacyCounterOnly)
+	}
+
+	// Finding 2: Default-options Go wrapper fails closed when governed ADR content cannot be resolved.
+	parentApprovedMeta := makeC8TestCapability(t, nil, "")
+	parentApprovedMeta.Capability.ApprovedADRIDs = []string{"ADR-0001"}
+	repNoInvariants := CompletenessReport{
+		CapabilityIssue:  779,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    2,
+		CriteriaVerified: 2,
+		Criteria: []CriterionEvidence{
+			{Criterion: "AC-1", Status: CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{Criterion: "AC-2", Status: CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+		ADRIDs:          []string{"ADR-0001"},
+		ADRDigestSHA256: strings.Repeat("b", 64),
+		ArchitecturalChecks: []ArchitecturalCheckEvidence{
+			{ID: "COMP-1", Category: ArchCheckCategoryCrossDomainComposition, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: ArchCheckCategoryExtensionUseCase, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: ArchCheckCategoryTrustBoundary, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+	}
+	resNoTruth := ValidateCompletenessReport(parentApprovedMeta, repNoInvariants, headSHA)
+	if resNoTruth.Valid || !slices.Contains(resNoTruth.ErrorCodes, "missing_adr_content") {
+		t.Fatalf("Finding 2: default-options wrapper must fail closed with missing_adr_content, got %+v", resNoTruth)
+	}
+
+	// Finding 3: Updated embedded draft cannot silently supersede trusted approved digest in draft-only path.
+	editedDraft := strings.Replace(sampleADR0001LF, "Option A rejected.", "Option A revisited.", 1)
+	digestB, _ := ComputeADRDigest([]string{"ADR-0001"}, map[string]string{"ADR-0001": editedDraft})
+	parentDraftDrifted := makeC8TestCapability(t, []string{"ADR-0001"}, digestA)
+	parentDraftDrifted.Body = "<!-- planfi-adr-draft: ADR-0001 -->\n" + editedDraft + "\n<!-- /planfi-adr-draft -->"
+	repDraftB := makeValidC8CompleteReport(headSHA, digestB)
+	resDraftDrifted := ValidateCompletenessReportWithOptions(parentDraftDrifted, repDraftB, headSHA, CompletenessValidationOptions{})
+	if resDraftDrifted.Valid || !resDraftDrifted.StaleADRRevision || !slices.Contains(resDraftDrifted.ErrorCodes, "stale_adr_revision") || resDraftDrifted.ExpectedADRDigestSHA256 != digestA {
+		t.Fatalf("Finding 3: updated embedded draft disagreeing with trusted approval must fail with stale_adr_revision (expected %s), got %+v", digestA, resDraftDrifted)
+	}
+
+	// Finding 4: Violated TRUST-1 check matched by a non_blocking gap with omitted category is rejected
+	// by validation AND still routed as a blocking corrective slice by PlanRemediationSlices.
+	repTrustDowngrade := makeValidC8CompleteReport(headSHA, digestA)
+	repTrustDowngrade.Verdict = "incomplete"
+	repTrustDowngrade.ArchitecturalChecks = append([]ArchitecturalCheckEvidence(nil), repTrustDowngrade.ArchitecturalChecks...)
+	repTrustDowngrade.ArchitecturalChecks[4].Status = ArchCheckViolated
+	repTrustDowngrade.BlockingGaps = []BlockingGap{
+		{
+			Criterion:   "TRUST-1",
+			Severity:    "non_blocking",
+			Description: "Existence oracle leaked",
+			Evidence:    "TestZeroExistenceOracle failed",
+		},
+	}
+	resTrustDowngrade := ValidateCompletenessReportWithOptions(parentGov, repTrustDowngrade, headSHA, optsWithADR)
+	if resTrustDowngrade.Valid || !slices.Contains(resTrustDowngrade.ErrorCodes, "blocking_violation_misclassified") {
+		t.Fatalf("Finding 4: violated TRUST-1 with non_blocking omitted-category gap must fail with blocking_violation_misclassified, got %+v", resTrustDowngrade)
+	}
+	cfg := DefaultConfig()
+	cfg.EnableCapabilities = true
+	remTrust := PlanRemediationSlices(parentGov, CapabilityStatus{CapabilityIssue: 779, VerificationAttempts: 1}, repTrustDowngrade, nil, cfg)
+	if len(remTrust.CorrectiveSlices) != 1 || remTrust.CorrectiveSlices[0].SliceKey != "cap-779:fix-arch-trust-1-v1" || len(remTrust.NonBlockingFollowUps) != 0 {
+		t.Fatalf("Finding 4: planner must route TRUST-1 as blocking corrective slice cap-779:fix-arch-trust-1-v1, got %+v", remTrust)
+	}
+
+	// Finding 6: Forced architectural verification (--require-arch-checks) with zero ADRs requires EmptyADRDigestSHA256.
+	repZeroADRNoDigest := CompletenessReport{
+		CapabilityIssue:  779,
+		VerificationSHA:  headSHA,
+		Verdict:          "complete",
+		CriteriaTotal:    2,
+		CriteriaVerified: 2,
+		Criteria: []CriterionEvidence{
+			{Criterion: "AC-1", Status: CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{Criterion: "AC-2", Status: CriterionImplementedVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+		ArchitecturalChecks: []ArchitecturalCheckEvidence{
+			{ID: "COMP-1", Category: ArchCheckCategoryCrossDomainComposition, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "EXT-1", Category: ArchCheckCategoryExtensionUseCase, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+			{ID: "TRUST-1", Category: ArchCheckCategoryTrustBoundary, Status: ArchCheckVerified, Evidence: "ok", VerifiedSHA: headSHA},
+		},
+	}
+	resForcedMissingDigest := ValidateCompletenessReportWithOptions(legacyParent, repZeroADRNoDigest, headSHA, CompletenessValidationOptions{
+		RequireArchitecturalChecks: true,
+	})
+	if resForcedMissingDigest.Valid || !slices.Contains(resForcedMissingDigest.ErrorCodes, "missing_adr_digest") || resForcedMissingDigest.ExpectedADRDigestSHA256 != EmptyADRDigestSHA256 {
+		t.Fatalf("Finding 6: forced arch mode with missing digest must fail with missing_adr_digest and ExpectedADRDigestSHA256=EmptyADRDigestSHA256, got %+v", resForcedMissingDigest)
+	}
+
+	repZeroADRBadDigest := repZeroADRNoDigest
+	repZeroADRBadDigest.ADRDigestSHA256 = strings.Repeat("c", 64)
+	resForcedBadDigest := ValidateCompletenessReportWithOptions(legacyParent, repZeroADRBadDigest, headSHA, CompletenessValidationOptions{
+		RequireArchitecturalChecks: true,
+	})
+	if resForcedBadDigest.Valid || !resForcedBadDigest.StaleADRRevision || !slices.Contains(resForcedBadDigest.ErrorCodes, "stale_adr_revision") || resForcedBadDigest.ExpectedADRDigestSHA256 != EmptyADRDigestSHA256 {
+		t.Fatalf("Finding 6: forced arch mode with arbitrary 64-hex digest must fail with stale_adr_revision, got %+v", resForcedBadDigest)
+	}
+
+	repZeroADREmptyDigest := repZeroADRNoDigest
+	repZeroADREmptyDigest.ADRDigestSHA256 = EmptyADRDigestSHA256
+	resForcedValidDigest := ValidateCompletenessReportWithOptions(legacyParent, repZeroADREmptyDigest, headSHA, CompletenessValidationOptions{
+		RequireArchitecturalChecks: true,
+	})
+	if !resForcedValidDigest.Valid || resForcedValidDigest.ExpectedADRDigestSHA256 != EmptyADRDigestSHA256 {
+		t.Fatalf("Finding 6: forced arch mode with EmptyADRDigestSHA256 must pass, got %+v", resForcedValidDigest)
+	}
+
+	// Finding 7: Distinct corrective gaps whose sanitized tokens collide (EXT/SDK vs EXT-SDK)
+	// must receive distinct stable slice keys while preserving cap-779:fix-arch-ext-sdk-v1 for EXT-SDK.
+	repCollision := makeValidC8CompleteReport(headSHA, digestA)
+	repCollision.Verdict = "incomplete"
+	repCollision.ArchitecturalChecks = append(append([]ArchitecturalCheckEvidence(nil), repCollision.ArchitecturalChecks...),
+		ArchitecturalCheckEvidence{ID: "EXT/SDK", Category: ArchCheckCategoryExtensionUseCase, Status: ArchCheckViolated, Evidence: "SDK path issue", VerifiedSHA: headSHA},
+		ArchitecturalCheckEvidence{ID: "EXT-SDK", Category: ArchCheckCategoryExtensionUseCase, Status: ArchCheckViolated, Evidence: "SDK contract issue", VerifiedSHA: headSHA},
+	)
+	repCollision.BlockingGaps = []BlockingGap{
+		{Criterion: "EXT/SDK", Category: ArchCheckCategoryExtensionUseCase, Severity: "blocking", Description: "Fix EXT/SDK path", Evidence: "failed"},
+		{Criterion: "EXT-SDK", Category: ArchCheckCategoryExtensionUseCase, Severity: "blocking", Description: "Fix EXT-SDK contract", Evidence: "failed"},
+	}
+	resCollisionVal := ValidateCompletenessReportWithOptions(parentGov, repCollision, headSHA, optsWithADR)
+	if !resCollisionVal.Valid {
+		t.Fatalf("Finding 7: expected collision fixture report to be valid, got %+v", resCollisionVal)
+	}
+	remCollision := PlanRemediationSlices(parentGov, CapabilityStatus{CapabilityIssue: 779, VerificationAttempts: 1}, repCollision, nil, cfg)
+	if len(remCollision.CorrectiveSlices) != 2 {
+		t.Fatalf("Finding 7: expected 2 distinct corrective slices, got %+v", remCollision)
+	}
+	keySlash := remCollision.CorrectiveSlices[0].SliceKey
+	keyDash := remCollision.CorrectiveSlices[1].SliceKey
+	if keyDash != "cap-779:fix-arch-ext-sdk-v1" {
+		t.Fatalf("Finding 7: ordinary ID EXT-SDK must keep key cap-779:fix-arch-ext-sdk-v1, got %q", keyDash)
+	}
+	if keySlash == keyDash || !strings.HasPrefix(keySlash, "cap-779:fix-arch-ext-sdk-") || !strings.HasSuffix(keySlash, "-v1") {
+		t.Fatalf("Finding 7: EXT/SDK must receive distinct disambiguated key, got keySlash=%q keyDash=%q", keySlash, keyDash)
+	}
+	// On retry when only EXT-SDK issue exists, EXT/SDK must still be planned (not satisfied by EXT-SDK's issue).
+	existingDashOnly := []Issue{
+		{Number: 910, Title: remCollision.CorrectiveSlices[1].Title, Body: remCollision.CorrectiveSlices[1].Body},
+	}
+	remRetry := PlanRemediationSlices(parentGov, CapabilityStatus{CapabilityIssue: 779, VerificationAttempts: 1}, repCollision, existingDashOnly, cfg)
+	if len(remRetry.CorrectiveSlices) != 1 || remRetry.CorrectiveSlices[0].SliceKey != keySlash || remRetry.AlreadyExists[keyDash] != 910 {
+		t.Fatalf("Finding 7: existing EXT-SDK slice must not satisfy EXT/SDK on retry, got %+v", remRetry)
 	}
 }

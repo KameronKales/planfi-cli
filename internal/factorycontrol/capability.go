@@ -699,7 +699,9 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			})
 			st.VerificationSHA = latest.VerificationSHA
 			st.CriteriaVerified = latest.CriteriaVerified
-			st.BlockingGaps = append([]BlockingGap(nil), latest.BlockingGaps...)
+			if val.Valid {
+				st.BlockingGaps = append([]BlockingGap(nil), latest.BlockingGaps...)
+			}
 			if len(latest.ADRIDs) > 0 {
 				st.ADRIDs = CanonicalizeADRIDs(latest.ADRIDs)
 			}
@@ -713,14 +715,13 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			}
 			st.ArchitecturalChecksVerified = verifiedArch
 
-			amendmentReason := adrAmendmentEscalationReason(parent.Number, latest)
 			if val.Valid && strings.EqualFold(latest.Verdict, "complete") && allChildrenMerged {
 				st.VerificationStatus = "verified"
 				if !parent.CreatedAt.IsZero() && !latest.VerifiedAt.IsZero() && !latest.VerifiedAt.Before(parent.CreatedAt) {
 					st.LeadTimeSeconds = int64(latest.VerifiedAt.Sub(parent.CreatedAt).Seconds())
 				}
-			} else if strings.EqualFold(latest.Verdict, "incomplete") {
-				if amendmentReason != "" {
+			} else if val.Valid && strings.EqualFold(latest.Verdict, "incomplete") {
+				if amendmentReason := adrAmendmentEscalationReason(parent.Number, latest); amendmentReason != "" {
 					st.VerificationStatus = "needs_human"
 					st.EscalationReason = amendmentReason
 				} else if st.RemediationLimitExceeded || hasLabel(parent.Labels, "needs-human") {

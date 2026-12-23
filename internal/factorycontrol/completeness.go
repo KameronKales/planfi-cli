@@ -177,75 +177,9 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 		addErr("negative_criteria_counts", "criteria counts must be non-negative")
 	}
 
-	// Verify parent acceptance criteria coverage.
+	// Resolve expected approved ADRs and determine whether architectural
+	// verification mode is active before checking criteria coverage.
 	meta := ResolveCapabilityMeta(parent)
-	evidenceByID := make(map[string]CriterionEvidence, len(report.Criteria))
-	for _, ce := range report.Criteria {
-		id := strings.TrimSpace(ce.Criterion)
-		if id == "" {
-			addErr("missing_criterion_id", "criterion evidence entry missing criterion ID")
-			continue
-		}
-		evidenceByID[id] = ce
-		st := strings.ToLower(strings.TrimSpace(ce.Status))
-		switch st {
-		case CriterionImplementedVerified, CriterionImplementedUnverified, CriterionPartiallyImplemented, CriterionNotImplemented, CriterionDeferredOrExcluded:
-		default:
-			addErr("invalid_criterion_status", fmt.Sprintf("criterion %s has invalid status %q", id, ce.Status))
-		}
-		if st == CriterionImplementedVerified && strings.TrimSpace(ce.Evidence) == "" {
-			addErr("missing_criterion_evidence", fmt.Sprintf("criterion %s marked implemented_and_verified without concrete evidence", id))
-		}
-		if cSHA := strings.TrimSpace(ce.VerifiedSHA); cSHA != "" && sha != "" && !shaMatches(sha, cSHA) {
-			addErr("mismatched_criterion_sha", fmt.Sprintf("criterion %s verified_sha %s does not match report verification_sha %s", id, shortSHA(cSHA), shortSHA(sha)))
-		}
-	}
-
-	if meta != nil {
-		requiredCount := 0
-		for _, ac := range meta.AcceptanceCriteria {
-			if !ac.Required || ac.Deferred {
-				continue
-			}
-			requiredCount++
-			if len(report.Criteria) > 0 {
-				ce, ok := evidenceByID[ac.ID]
-				if !ok {
-					res.MissingCriteria = append(res.MissingCriteria, ac.ID)
-					addErr("missing_criterion", fmt.Sprintf("report omits required parent acceptance criterion %s", ac.ID))
-					continue
-				}
-				if strings.EqualFold(ce.Status, CriterionDeferredOrExcluded) {
-					addErr("criterion_deferred", fmt.Sprintf("required criterion %s cannot be silently deferred or excluded by verifier", ac.ID))
-				}
-				if verdict == "complete" && !strings.EqualFold(ce.Status, CriterionImplementedVerified) {
-					addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete invalid while required criterion %s has status %q", ac.ID, ce.Status))
-				}
-			}
-		}
-		if requiredCount > 0 && report.CriteriaTotal < requiredCount {
-			addErr("insufficient_criteria_total", fmt.Sprintf("report criteria_total (%d) is less than parent required criteria (%d)", report.CriteriaTotal, requiredCount))
-		}
-		sort.Strings(res.MissingCriteria)
-	}
-
-	if verdict == "complete" {
-		if len(report.BlockingGaps) > 0 {
-			addErr("complete_with_blocking_gaps", fmt.Sprintf("verdict complete is invalid with %d unresolved blocking gap(s)", len(report.BlockingGaps)))
-		}
-		if report.CriteriaMissing > 0 || report.CriteriaPartial > 0 {
-			addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete is invalid with criteria_partial=%d and criteria_missing=%d", report.CriteriaPartial, report.CriteriaMissing))
-		}
-		if report.CriteriaTotal > 0 && report.CriteriaVerified < report.CriteriaTotal {
-			addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete requires all %d criteria verified (got %d)", report.CriteriaTotal, report.CriteriaVerified))
-		}
-	}
-
-	if verdict == "incomplete" && len(report.BlockingGaps) == 0 && report.CriteriaMissing == 0 && report.CriteriaPartial == 0 {
-		addErr("incomplete_without_gaps", "verdict incomplete must identify at least one blocking gap or partial/missing criterion")
-	}
-
-	// Resolve expected approved ADRs and validate report ADR IDs.
 	expectedADRIDs, malformedExpectedADRs, fallbackApprovedDigest := resolveExpectedApprovedADRs(parent, meta, opts)
 	for _, bad := range malformedExpectedADRs {
 		addErr("invalid_adr_id", fmt.Sprintf("malformed expected ADR ID %q (expected ADR-NNNN)", bad))
@@ -293,10 +227,77 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 		opts.RequireArchitecturalChecks ||
 		len(opts.RequiredInvariants) > 0
 
+	// Verify parent acceptance criteria coverage.
+	evidenceByID := make(map[string]CriterionEvidence, len(report.Criteria))
+	for _, ce := range report.Criteria {
+		id := strings.TrimSpace(ce.Criterion)
+		if id == "" {
+			addErr("missing_criterion_id", "criterion evidence entry missing criterion ID")
+			continue
+		}
+		evidenceByID[id] = ce
+		st := strings.ToLower(strings.TrimSpace(ce.Status))
+		switch st {
+		case CriterionImplementedVerified, CriterionImplementedUnverified, CriterionPartiallyImplemented, CriterionNotImplemented, CriterionDeferredOrExcluded:
+		default:
+			addErr("invalid_criterion_status", fmt.Sprintf("criterion %s has invalid status %q", id, ce.Status))
+		}
+		if st == CriterionImplementedVerified && strings.TrimSpace(ce.Evidence) == "" {
+			addErr("missing_criterion_evidence", fmt.Sprintf("criterion %s marked implemented_and_verified without concrete evidence", id))
+		}
+		if cSHA := strings.TrimSpace(ce.VerifiedSHA); cSHA != "" && sha != "" && !shaMatches(sha, cSHA) {
+			addErr("mismatched_criterion_sha", fmt.Sprintf("criterion %s verified_sha %s does not match report verification_sha %s", id, shortSHA(cSHA), shortSHA(sha)))
+		}
+	}
+
+	if meta != nil {
+		requiredCount := 0
+		for _, ac := range meta.AcceptanceCriteria {
+			if !ac.Required || ac.Deferred {
+				continue
+			}
+			requiredCount++
+			if len(report.Criteria) > 0 || archModeActive {
+				ce, ok := evidenceByID[ac.ID]
+				if !ok {
+					res.MissingCriteria = append(res.MissingCriteria, ac.ID)
+					addErr("missing_criterion", fmt.Sprintf("report omits required parent acceptance criterion %s", ac.ID))
+					continue
+				}
+				if strings.EqualFold(ce.Status, CriterionDeferredOrExcluded) {
+					addErr("criterion_deferred", fmt.Sprintf("required criterion %s cannot be silently deferred or excluded by verifier", ac.ID))
+				}
+				if verdict == "complete" && !strings.EqualFold(ce.Status, CriterionImplementedVerified) {
+					addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete invalid while required criterion %s has status %q", ac.ID, ce.Status))
+				}
+			}
+		}
+		if requiredCount > 0 && report.CriteriaTotal < requiredCount {
+			addErr("insufficient_criteria_total", fmt.Sprintf("report criteria_total (%d) is less than parent required criteria (%d)", report.CriteriaTotal, requiredCount))
+		}
+		sort.Strings(res.MissingCriteria)
+	}
+
+	if verdict == "complete" {
+		if len(report.BlockingGaps) > 0 {
+			addErr("complete_with_blocking_gaps", fmt.Sprintf("verdict complete is invalid with %d unresolved blocking gap(s)", len(report.BlockingGaps)))
+		}
+		if report.CriteriaMissing > 0 || report.CriteriaPartial > 0 {
+			addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete is invalid with criteria_partial=%d and criteria_missing=%d", report.CriteriaPartial, report.CriteriaMissing))
+		}
+		if report.CriteriaTotal > 0 && report.CriteriaVerified < report.CriteriaTotal {
+			addErr("complete_with_unverified_criterion", fmt.Sprintf("verdict complete requires all %d criteria verified (got %d)", report.CriteriaTotal, report.CriteriaVerified))
+		}
+	}
+
+	if verdict == "incomplete" && len(report.BlockingGaps) == 0 && report.CriteriaMissing == 0 && report.CriteriaPartial == 0 {
+		addErr("incomplete_without_gaps", "verdict incomplete must identify at least one blocking gap or partial/missing criterion")
+	}
+
 	// Validate report.ADRDigestSHA256 format whenever required or supplied.
 	rawReportDigest := strings.TrimSpace(report.ADRDigestSHA256)
 	reportDigestValid := sha256Hex64Re.MatchString(rawReportDigest)
-	if len(governedADRIDs) > 0 || strings.TrimSpace(opts.ExpectedADRDigest) != "" {
+	if archModeActive || strings.TrimSpace(opts.ExpectedADRDigest) != "" {
 		if !reportDigestValid {
 			addErr("missing_adr_digest", "architectural completeness report must include a valid 64-character lowercase hex adr_digest_sha256")
 		}
@@ -315,14 +316,11 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 
 	// Resolve ADR documents and validate status, digest freshness, and invariants.
 	if len(governedADRIDs) > 0 {
-		resolvedDocs, missingADRs, conflictingADRs := resolveCompletenessADRDocuments(parent, governedADRIDs, opts)
+		resolvedDocs, missingADRs, conflictingADRs, hasOverrideDocs := resolveCompletenessADRDocuments(parent, governedADRIDs, opts)
 		if len(conflictingADRs) > 0 {
 			addErr("conflicting_adr_draft", fmt.Sprintf("conflicting ADR content between docs/adr/ and embedded planfi-adr-draft for %s", strings.Join(conflictingADRs, ", ")))
 		}
-		hasContentSource := strings.TrimSpace(opts.ADRDir) != "" ||
-			strings.TrimSpace(opts.ADRRootDir) != "" ||
-			len(opts.ADRDocuments) > 0
-		if hasContentSource && len(missingADRs) > 0 {
+		if len(missingADRs) > 0 {
 			addErr("missing_adr_content", fmt.Sprintf("cannot resolve content for governed ADR(s): %s", strings.Join(missingADRs, ", ")))
 		}
 
@@ -348,12 +346,28 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 				res.StaleADRRevision = true
 				addErr("stale_adr_revision", fmt.Sprintf("report adr_digest_sha256 %s does not match current ADR digest %s", shortSHA(rawReportDigest), shortSHA(expectedDigest)))
 			}
-		} else if len(resolvedDocs) == 0 && strings.TrimSpace(opts.ExpectedADRDigest) == "" && fallbackApprovedDigest != "" {
+			// In the draft-only path (no disk/in-memory override), compare against
+			// both resolved draft content and the trusted approval digest so an
+			// edited embedded draft cannot silently supersede the approved digest.
+			if !hasOverrideDocs && strings.TrimSpace(opts.ExpectedADRDigest) == "" && fallbackApprovedDigest != "" {
+				if expectedDigest != fallbackApprovedDigest || (reportDigestValid && rawReportDigest != fallbackApprovedDigest) {
+					res.StaleADRRevision = true
+					res.ExpectedADRDigestSHA256 = fallbackApprovedDigest
+					addErr("stale_adr_revision", fmt.Sprintf("embedded ADR draft digest %s disagrees with trusted approved ADR digest %s", shortSHA(expectedDigest), shortSHA(fallbackApprovedDigest)))
+				}
+			}
+		} else if strings.TrimSpace(opts.ExpectedADRDigest) == "" && fallbackApprovedDigest != "" {
 			res.ExpectedADRDigestSHA256 = fallbackApprovedDigest
 			if reportDigestValid && rawReportDigest != fallbackApprovedDigest {
 				res.StaleADRRevision = true
 				addErr("stale_adr_revision", fmt.Sprintf("report adr_digest_sha256 %s does not match approved ADR digest %s", shortSHA(rawReportDigest), shortSHA(fallbackApprovedDigest)))
 			}
+		}
+	} else if archModeActive && len(malformedExpectedADRs) == 0 && len(report.ADRIDs) == 0 && strings.TrimSpace(opts.ExpectedADRDigest) == "" {
+		res.ExpectedADRDigestSHA256 = EmptyADRDigestSHA256
+		if reportDigestValid && rawReportDigest != EmptyADRDigestSHA256 {
+			res.StaleADRRevision = true
+			addErr("stale_adr_revision", fmt.Sprintf("report adr_digest_sha256 %s does not match empty ADR digest %s", shortSHA(rawReportDigest), shortSHA(EmptyADRDigestSHA256)))
 		}
 	}
 
@@ -373,6 +387,10 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 	}
 	sort.Strings(requiredInvariants)
 
+	// Index architectural check categories so gap severity checks resolve the
+	// matching check's category even when a gap omits its own category field.
+	checkCats := checkCategoryByNormID(report.ArchitecturalChecks)
+
 	// Validate blocking_gaps, non_blocking_gaps, and optional_improvements.
 	blockingGapByNormCriterion := make(map[string]BlockingGap, len(report.BlockingGaps))
 	for _, g := range report.BlockingGaps {
@@ -380,21 +398,21 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 		if ra != "" && ra != RemediationCodeFix && ra != RemediationADRAmendment {
 			addErr("invalid_remediation_action", fmt.Sprintf("blocking gap %q has invalid remediation_action %q (expected code_fix or adr_amendment)", g.Criterion, g.RemediationAction))
 		}
-		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && isNonDowngradableGap(g) {
-			addErr("blocking_violation_misclassified", fmt.Sprintf("blocking gap %q (%s) cannot be downgraded to severity non_blocking", g.Criterion, g.Category))
+		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && isNonDowngradableGapWithChecks(g, checkCats) {
+			addErr("blocking_violation_misclassified", fmt.Sprintf("blocking gap %q (%s) cannot be downgraded to severity non_blocking", g.Criterion, effectiveGapCategory(g, checkCats)))
 		}
 		if normCrit := strings.ToUpper(strings.TrimSpace(g.Criterion)); normCrit != "" {
 			blockingGapByNormCriterion[normCrit] = g
 		}
 	}
 	for _, g := range report.NonBlockingGaps {
-		if isNonDowngradableGap(g) {
-			addErr("blocking_violation_misclassified", fmt.Sprintf("non_blocking_gaps entry %q (%s) cannot downgrade ADR invariant or trust boundary violation", g.Criterion, g.Category))
+		if isNonDowngradableGapWithChecks(g, checkCats) {
+			addErr("blocking_violation_misclassified", fmt.Sprintf("non_blocking_gaps entry %q (%s) cannot downgrade ADR invariant or trust boundary violation", g.Criterion, effectiveGapCategory(g, checkCats)))
 		}
 	}
 	for _, g := range report.OptionalImprovements {
-		if isNonDowngradableGap(g) {
-			addErr("blocking_violation_misclassified", fmt.Sprintf("optional_improvements entry %q (%s) cannot downgrade ADR invariant or trust boundary violation", g.Criterion, g.Category))
+		if isNonDowngradableGapWithChecks(g, checkCats) {
+			addErr("blocking_violation_misclassified", fmt.Sprintf("optional_improvements entry %q (%s) cannot downgrade ADR invariant or trust boundary violation", g.Criterion, effectiveGapCategory(g, checkCats)))
 		}
 	}
 
@@ -471,8 +489,15 @@ func ValidateCompletenessReportWithOptions(parent Issue, report CompletenessRepo
 		}
 
 		if verdict == "incomplete" && st != ArchCheckVerified && (isProtectedCat || sev != "non_blocking") {
-			if _, ok := blockingGapByNormCriterion[normID]; !ok {
+			g, ok := blockingGapByNormCriterion[normID]
+			if !ok {
 				addErr("unreported_architectural_gap", fmt.Sprintf("non-verified blocking architectural check %s (%s) must have a matching blocking_gaps entry", id, cat))
+			} else if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") {
+				if isProtectedCat {
+					addErr("blocking_violation_misclassified", fmt.Sprintf("non-verified %s check %s cannot be matched by a non_blocking gap", cat, id))
+				} else {
+					addErr("unreported_architectural_gap", fmt.Sprintf("non-verified blocking architectural check %s (%s) cannot be satisfied by a non_blocking gap", id, cat))
+				}
 			}
 		}
 	}
@@ -526,20 +551,22 @@ func PlanRemediationSlices(parent Issue, st CapabilityStatus, report Completenes
 		CapabilityIssue: parent.Number,
 	}
 
+	checkCats := checkCategoryByNormID(report.ArchitecturalChecks)
+
 	for _, g := range report.NonBlockingGaps {
-		if !isNonDowngradableGap(g) {
+		if !isNonDowngradableGapWithChecks(g, checkCats) {
 			plan.NonBlockingFollowUps = append(plan.NonBlockingFollowUps, g)
 		}
 	}
 	for _, g := range report.OptionalImprovements {
-		if !isNonDowngradableGap(g) {
+		if !isNonDowngradableGapWithChecks(g, checkCats) {
 			plan.NonBlockingFollowUps = append(plan.NonBlockingFollowUps, g)
 		}
 	}
 
 	var blocking []BlockingGap
 	for _, g := range report.BlockingGaps {
-		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && !isNonDowngradableGap(g) {
+		if strings.EqualFold(strings.TrimSpace(g.Severity), "non_blocking") && !isNonDowngradableGapWithChecks(g, checkCats) {
 			plan.NonBlockingFollowUps = append(plan.NonBlockingFollowUps, g)
 			continue
 		}
@@ -590,34 +617,40 @@ func PlanRemediationSlices(parent Issue, st CapabilityStatus, report Completenes
 		bucket = "feature"
 	}
 
-	alreadyExists := make(map[string]int)
-	plannedCount := 0
+	type plannedGapKey struct {
+		crit string
+		cat  string
+		key  string
+	}
+	plannedMeta := make([]plannedGapKey, len(blocking))
+	baseKeyCounts := make(map[string]int, len(blocking))
 	for i, gap := range blocking {
 		crit := strings.TrimSpace(gap.Criterion)
 		if crit == "" {
 			crit = fmt.Sprintf("gap-%d", i+1)
 		}
-		token := sanitizeSliceKeyToken(crit)
-		if token == "" {
-			token = fmt.Sprintf("gap-%d", i+1)
-		}
+		cat := effectiveGapCategory(gap, checkCats)
+		key := buildCorrectiveSliceKey(parent.Number, cat, crit, attempt, "")
+		plannedMeta[i] = plannedGapKey{crit: crit, cat: cat, key: key}
+		baseKeyCounts[key]++
+	}
 
-		cat := strings.ToLower(strings.TrimSpace(gap.Category))
-		var key string
-		switch cat {
-		case "", "ac":
-			key = fmt.Sprintf("cap-%d:fix-%s-v%d", parent.Number, token, attempt)
-		case ArchCheckCategoryADRInvariant:
-			if strings.HasPrefix(token, "inv-") {
-				key = fmt.Sprintf("cap-%d:fix-%s-v%d", parent.Number, token, attempt)
-			} else {
-				key = fmt.Sprintf("cap-%d:fix-inv-%s-v%d", parent.Number, token, attempt)
+	usedKeys := make(map[string]bool, len(blocking))
+	alreadyExists := make(map[string]int)
+	plannedCount := 0
+	for i, gap := range blocking {
+		crit := plannedMeta[i].crit
+		cat := plannedMeta[i].cat
+		key := plannedMeta[i].key
+		if baseKeyCounts[key] > 1 || usedKeys[key] {
+			normCrit := strings.ToLower(strings.TrimSpace(crit))
+			disambig := sha256Hex(fmt.Sprintf("planfi-slice-key-collision/v1\n%s\n%s", cat, normCrit))[:8]
+			key = buildCorrectiveSliceKey(parent.Number, cat, crit, attempt, disambig)
+			for n := 2; usedKeys[key]; n++ {
+				key = buildCorrectiveSliceKey(parent.Number, cat, crit, attempt, fmt.Sprintf("%s-%d", disambig, n))
 			}
-		case ArchCheckCategoryCrossDomainComposition, ArchCheckCategoryExtensionUseCase, ArchCheckCategoryTrustBoundary:
-			key = fmt.Sprintf("cap-%d:fix-arch-%s-v%d", parent.Number, token, attempt)
-		default:
-			key = fmt.Sprintf("cap-%d:fix-%s-v%d", parent.Number, token, attempt)
 		}
+		usedKeys[key] = true
 
 		if num, ok := existingByKey[key]; ok {
 			alreadyExists[key] = num
