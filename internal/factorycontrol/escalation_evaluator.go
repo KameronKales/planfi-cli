@@ -80,7 +80,7 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 		}
 
 		// Count coalesced consumed retry attempts in this epoch.
-		consumedRetries, reservedAttempt := analyzeConsumedAttempts(attempts)
+		consumedRetries := countConsumedRetries(attempts)
 		retriesUsed := consumedRetries
 		if hasEpoch && ep.CorrectiveRetriesUsed > retriesUsed {
 			retriesUsed = ep.CorrectiveRetriesUsed
@@ -104,11 +104,12 @@ func EvaluateReviewEscalation(snap Snapshot, export *ControllerObservationExport
 			continue
 		}
 
-		// Check if current failing evidence is already covered by a reserved/consumed attempt (replay idempotency).
-		if reservedAttempt != nil && evidenceCoveredByAttempt(reservedAttempt, row.HeadSHA, unackedReviewIDs, ciFailed) {
+		// Check if ALL current failing evidence is covered by the union of reserved/consumed attempts
+		// for this epoch and head (multi-attempt replay idempotency).
+		if reservedKey, covered := findCoveringReservedActionKey(attempts, row.HeadSHA, unackedReviewIDs, ciFailed); covered {
 			row.RoutingAction = EscalationActionNone
 			row.ReasonCode = "already_reserved"
-			row.ActionKey = reservedAttempt.ActionKey
+			row.ActionKey = reservedKey
 			if row.ActionKey == "" {
 				row.ActionKey = BuildEscalationActionKey(report.Repository, row.Issue, row.ActivePR, epochNum, maxInt(retriesUsed, 1), row.HeadSHA, EscalationActionCorrectiveRetry)
 			}
@@ -339,53 +340,98 @@ func detectContradictoryAttempts(attempts []ControllerConsumedAttempt) string {
 	return ""
 }
 
-func analyzeConsumedAttempts(attempts []ControllerConsumedAttempt) (int, *ControllerConsumedAttempt) {
+func countConsumedRetries(attempts []ControllerConsumedAttempt) int {
 	seenRetryIDs := make(map[string]bool)
-	var latest *ControllerConsumedAttempt
-	for i := range attempts {
-		a := attempts[i]
+	for _, a := range attempts {
 		if a.ConsumesRetry {
 			seenRetryIDs[strings.TrimSpace(a.AttemptID)] = true
 		}
-		cp := a
-		latest = &cp
 	}
-	return len(seenRetryIDs), latest
+	return len(seenRetryIDs)
 }
 
-func evidenceCoveredByAttempt(a *ControllerConsumedAttempt, headSHA string, reviewIDs []int64, ciFailed []CIAttemptEvidence) bool {
-	if a == nil {
-		return false
-	}
-	if strings.TrimSpace(a.HeadSHA) != "" && strings.TrimSpace(headSHA) != "" && !strings.EqualFold(strings.TrimSpace(a.HeadSHA), strings.TrimSpace(headSHA)) {
-		return false
-	}
-	if len(reviewIDs) == 0 && len(ciFailed) == 0 {
-		return false
-	}
-	coveredReviews := make(map[int64]bool, len(a.ReviewIDs))
-	for _, id := range a.ReviewIDs {
-		coveredReviews[id] = true
-	}
-	for _, id := range reviewIDs {
-		if !coveredReviews[id] {
-			return false
-		}
+// findCoveringReservedActionKey builds the union of covered review IDs and CI
+// (workflow_run_id, run_attempt) keys across all consumed attempts for the
+// target epoch and head. When every unacknowledged failing item is covered, it
+// returns the action_key of the attempt covering the newest evidence
+// (deterministic by highest CI (run_id, run_attempt), then highest review_id,
+// then lexicographic ActionKey—independent of AttemptID string order).
+func findCoveringReservedActionKey(attempts []ControllerConsumedAttempt, headSHA string, reviewIDs []int64, ciFailed []CIAttemptEvidence) (string, bool) {
+	if len(attempts) == 0 || (len(reviewIDs) == 0 && len(ciFailed) == 0) {
+		return "", false
 	}
 	type ciKey struct {
 		runID   int64
 		attempt int
 	}
-	coveredCI := make(map[ciKey]bool, len(a.CIAttempts))
-	for _, c := range a.CIAttempts {
-		coveredCI[ciKey{runID: c.WorkflowRunID, attempt: c.RunAttempt}] = true
+	coveredReviews := make(map[int64]bool)
+	coveredCI := make(map[ciKey]bool)
+	var matching []ControllerConsumedAttempt
+
+	normHead := strings.ToLower(strings.TrimSpace(headSHA))
+	for _, a := range attempts {
+		aHead := strings.ToLower(strings.TrimSpace(a.HeadSHA))
+		if aHead != "" && normHead != "" && aHead != normHead {
+			continue
+		}
+		matching = append(matching, a)
+		for _, id := range a.ReviewIDs {
+			coveredReviews[id] = true
+		}
+		for _, c := range a.CIAttempts {
+			coveredCI[ciKey{runID: c.WorkflowRunID, attempt: c.RunAttempt}] = true
+		}
+	}
+	for _, id := range reviewIDs {
+		if !coveredReviews[id] {
+			return "", false
+		}
 	}
 	for _, c := range ciFailed {
 		if !coveredCI[ciKey{runID: c.WorkflowRunID, attempt: c.RunAttempt}] {
-			return false
+			return "", false
 		}
 	}
-	return true
+
+	// Pick the attempt covering the newest evidence deterministically.
+	bestKey := ""
+	bestRunID := int64(-1)
+	bestRunAttempt := -1
+	bestRevID := int64(-1)
+	for _, a := range matching {
+		var maxRunID int64 = -1
+		maxRunAttempt := -1
+		for _, c := range a.CIAttempts {
+			if c.WorkflowRunID > maxRunID || (c.WorkflowRunID == maxRunID && c.RunAttempt > maxRunAttempt) {
+				maxRunID = c.WorkflowRunID
+				maxRunAttempt = c.RunAttempt
+			}
+		}
+		var maxRevID int64 = -1
+		for _, id := range a.ReviewIDs {
+			if id > maxRevID {
+				maxRevID = id
+			}
+		}
+		better := false
+		switch {
+		case maxRunID != bestRunID:
+			better = maxRunID > bestRunID
+		case maxRunAttempt != bestRunAttempt:
+			better = maxRunAttempt > bestRunAttempt
+		case maxRevID != bestRevID:
+			better = maxRevID > bestRevID
+		default:
+			better = a.ActionKey > bestKey
+		}
+		if better {
+			bestRunID = maxRunID
+			bestRunAttempt = maxRunAttempt
+			bestRevID = maxRevID
+			bestKey = a.ActionKey
+		}
+	}
+	return bestKey, true
 }
 
 func extractPRCheckRunEvidence(pr *PullRequest, ep ControllerEpochObservation) (failed []CIAttemptEvidence, transient []CIAttemptEvidence, findings []string) {

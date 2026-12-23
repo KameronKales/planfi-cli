@@ -116,6 +116,38 @@ func TestEscalationBudget(t *testing.T) {
 			t.Fatalf("attempt B got action=%q bounces=%v, want route_adjudicator / 0", repB.Issues[0].RoutingAction, repB.Issues[0].BounceCount)
 		}
 
+		// Step 3b: Multi-attempt replay after B is reserved (in both forward and shuffled attempt order)
+		// must return none / already_reserved and reuse B's action key regardless of AttemptID lexicographic order.
+		attB := ControllerConsumedAttempt{
+			AttemptID:     "att-10",
+			ActionKey:     repB.Issues[0].ActionKey,
+			Issue:         gotA.Issue,
+			PR:            gotA.ActivePR,
+			Epoch:         0,
+			HeadSHA:       gotA.HeadSHA,
+			Action:        EscalationActionRouteAdjudicator,
+			CIAttempts:    []CIAttemptEvidence{{WorkflowRunID: 7001, RunAttempt: 2, HeadSHA: gotA.HeadSHA}},
+			ConsumesRetry: false,
+		}
+		expReplayBForward := expReplay
+		expReplayBForward.ConsumedAttempts = []ControllerConsumedAttempt{expReplay.ConsumedAttempts[0], attB}
+		expReplayBShuffled := expReplay
+		expReplayBShuffled.ConsumedAttempts = []ControllerConsumedAttempt{attB, expReplay.ConsumedAttempts[0]}
+		repBReplay1, err := EvaluateReviewEscalation(snapB, &expReplayBForward, policy)
+		if err != nil {
+			t.Fatalf("replay B forward: %v", err)
+		}
+		repBReplay2, err := EvaluateReviewEscalation(snapB, &expReplayBShuffled, policy)
+		if err != nil {
+			t.Fatalf("replay B shuffled: %v", err)
+		}
+		for label, r := range map[string]EscalationReport{"forward": repBReplay1, "shuffled": repBReplay2} {
+			if r.Issues[0].RoutingAction != EscalationActionNone || r.Issues[0].ReasonCode != "already_reserved" || r.Issues[0].ActionKey != attB.ActionKey {
+				t.Fatalf("replay B (%s) got action=%q reason=%q key=%q, want none / already_reserved / %q",
+					label, r.Issues[0].RoutingAction, r.Issues[0].ReasonCode, r.Issues[0].ActionKey, attB.ActionKey)
+			}
+		}
+
 		// Step 4: Post-REMEDIATE attempt C fails -> terminal escalate_needs_human, bounce_count == 0.
 		expC := expReplay
 		expC.DecisionReceipts = []ControllerDecisionReceipt{{
