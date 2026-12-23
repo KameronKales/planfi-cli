@@ -525,8 +525,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 63 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 63 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 65 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 65 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -536,8 +536,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 63 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 65 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -780,8 +780,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 63 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 63 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 65 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 65 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC2Collections(t, ctx, srcMem)
 
@@ -791,8 +791,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 63 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 65 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -1421,7 +1421,7 @@ func TestSnapshotAndCopyC5HouseholdMandateRoundTripAndLegacyPreV18Import(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
 		expReceipt.Records["household_mandate"] != 1 || expReceipt.Records["household_mandate_revision"] != 2 {
 		t.Fatalf("unexpected C5 export receipt: %+v", expReceipt)
 	}
@@ -1755,7 +1755,7 @@ func TestSnapshotAndCopyC6GovernanceRoundTripAndLegacyPreV19Import(t *testing.T)
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
 		expReceipt.Records["change_proposal"] != 1 || expReceipt.Records["change_proposal_revision"] != 4 ||
 		expReceipt.Records["decision_record"] != 1 || expReceipt.Records["decision_record_revision"] != 4 ||
 		expReceipt.Records["exception_state"] != 1 || expReceipt.Records["exception_state_revision"] != 4 {
@@ -2054,7 +2054,7 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
 		expReceipt.Records["monthly_close"] != 1 || expReceipt.Records["monthly_close_revision"] != 4 {
 		t.Fatalf("unexpected C7 export receipt: %+v", expReceipt)
 	}
@@ -2369,7 +2369,7 @@ func TestSnapshotA1RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
 		expReceipt.Records["data_source"] != 1 || expReceipt.Records["data_source_revision"] != 4 ||
 		expReceipt.Records["sync_coverage"] != 1 || expReceipt.Records["sync_coverage_revision"] != 4 ||
 		expReceipt.Records["source_record"] != 1 || expReceipt.Records["source_record_revision"] != 4 {
@@ -2703,7 +2703,7 @@ func TestSnapshotC10RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
 		expReceipt.Records["household_goal"] != 1 || expReceipt.Records["household_goal_revision"] != 4 ||
 		expReceipt.Records["household_life_event"] != 1 || expReceipt.Records["household_life_event_revision"] != 4 ||
 		expReceipt.Records["baseline_plan"] != 1 || expReceipt.Records["baseline_plan_revision"] != 4 {
@@ -2913,4 +2913,306 @@ func TestSnapshotC10RoundTripAndLegacyCompatibility(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCopySnapshotVerifyTaxYearPosition(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+	sha1 := strings.Repeat("b", 64)
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		// Active TaxYearPosition rev 1 -> rev 2 (superseded rev 1 + active rev 2).
+		if err := writeC1Dual(t, w, "v1/taxyearposition", "v1/taxyearpositionrev", "2026", 1, "2026-06-30", t1,
+			sampleTaxYearPositionPayloadJSON(2026, "married_joint")); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/taxyearposition", "v1/taxyearpositionrev", "2026", 2, "2026-12-31", t2,
+			sampleTaxYearPositionPayloadJSON(2026, "single")); err != nil {
+			return err
+		}
+		// Archived (tombstoned) TaxYearPosition rev 1 -> tombstoned rev 2.
+		if err := writeC1Dual(t, w, "v1/taxyearposition", "v1/taxyearpositionrev", "2025", 1, "2025-12-31", t1,
+			`{"taxYear":2025,"filingStatus":"married_joint","priorYearSafeHarbor":{"returnFiled":false,"totalTax":{"currency":"USD","amount":"0.00"},"agi":{"currency":"USD","amount":"0.00"}}}`); err != nil {
+			return err
+		}
+		if err := TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/taxyearposition",
+			RevisionCollection: "v1/taxyearpositionrev",
+			EntityParts:        []string{"2025"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-07-02",
+			RecordedAt:         t2,
+		}); err != nil {
+			return err
+		}
+		// DocumentRef/v1.1 records (k1 with required taxYear + w2 with optional taxYear).
+		if err := writeC1Dual(t, w, "v1/documentref", "v1/documentrefrev", "doc-k1-2026", 1, "2026-03-15", t1,
+			fmt.Sprintf(`{"id":"doc-k1-2026","kind":"k1","title":"Cedar LP K-1","uri":"file:///demo/k1-2026.pdf","sha256":%q,"effectiveDate":"2026-03-15","taxYear":2026,"linkedRefs":[]}`, sha1)); err != nil {
+			return err
+		}
+		return writeC1Dual(t, w, "v1/documentref", "v1/documentrefrev", "doc-w2-2026", 1, "2026-01-31", t1,
+			fmt.Sprintf(`{"id":"doc-w2-2026","kind":"w2","title":"2026 W-2","uri":"file:///demo/w2-2026.pdf","sha256":%q,"effectiveDate":"2026-01-31","taxYear":2026,"linkedRefs":[]}`, sha1))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dumpTYP := func(t *testing.T, st household.Store) map[string][]string {
+		t.Helper()
+		out := map[string][]string{}
+		if err := st.View(ctx, func(r household.Reader) error {
+			for _, col := range []string{"v1/taxyearposition", "v1/taxyearpositionrev", "v1/documentref", "v1/documentrefrev"} {
+				rows, err := r.Scan(col, household.ScanOptions{})
+				if err != nil {
+					return err
+				}
+				items := make([]string, 0, len(rows))
+				for _, row := range rows {
+					var norm any
+					if err := json.Unmarshal(row.Value, &norm); err != nil {
+						return err
+					}
+					canon, err := json.Marshal(norm)
+					if err != nil {
+						return err
+					}
+					items = append(items, strings.Join(row.Parts, "/")+"="+string(canon))
+				}
+				out[col] = items
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	wantDump := dumpTYP(t, srcMem)
+
+	// 1. Copy and Snapshot round-trip active, superseded, and tombstoned TaxYearPosition envelopes across Memory and SQLite.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 ||
+		expReceipt.Records["tax_year_position"] != 1 || expReceipt.Records["tax_year_position_revision"] != 4 ||
+		expReceipt.Records["document_ref"] != 2 || expReceipt.Records["document_ref_revision"] != 2 {
+		t.Fatalf("unexpected TaxYearPosition export receipt: %+v", expReceipt)
+	}
+
+	memCopyDst, memCopyStore := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy memory->memory: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, memCopyDst); err != nil ||
+		ver.Records["tax_year_position"] != 1 || ver.Records["tax_year_position_revision"] != 4 {
+		t.Fatalf("VerifyStore(memCopyDst): err=%v records=%+v", err, ver.Records)
+	}
+	if !reflect.DeepEqual(dumpTYP(t, memCopyStore), wantDump) {
+		t.Fatalf("memory Copy mismatch:\ngot  %+v\nwant %+v", dumpTYP(t, memCopyStore), wantDump)
+	}
+
+	memSnapDst, memSnapStore := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot(memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpTYP(t, memSnapStore), wantDump) {
+		t.Fatalf("memory ImportSnapshot mismatch:\ngot  %+v\nwant %+v", dumpTYP(t, memSnapStore), wantDump)
+	}
+
+	if sqliteEnabled {
+		sqlCopyDst := filepath.Join(t.TempDir(), "typ-copy.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyDst); err != nil {
+			t.Fatalf("Copy memory->sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlCopyDst); err != nil ||
+			ver.Records["tax_year_position"] != 1 || ver.Records["tax_year_position_revision"] != 4 {
+			t.Fatalf("Verify(sqlCopyDst): err=%v records=%+v", err, ver.Records)
+		}
+		sqlStore, err := OpenStore(ctx, sqlCopyDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQLCopy := dumpTYP(t, sqlStore)
+		sqlStore.Close()
+		if !reflect.DeepEqual(gotSQLCopy, wantDump) {
+			t.Fatalf("sqlite Copy mismatch:\ngot  %+v\nwant %+v", gotSQLCopy, wantDump)
+		}
+
+		sqlSnapDst := filepath.Join(t.TempDir(), "typ-snap.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot(sqlite): %v", err)
+		}
+		if ver, err := Verify(ctx, sqlSnapDst); err != nil ||
+			ver.Records["tax_year_position"] != 1 || ver.Records["tax_year_position_revision"] != 4 {
+			t.Fatalf("Verify(sqlSnapDst): err=%v records=%+v", err, ver.Records)
+		}
+		sqlSnapStore, err := OpenStore(ctx, sqlSnapDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQLSnap := dumpTYP(t, sqlSnapStore)
+		sqlSnapStore.Close()
+		if !reflect.DeepEqual(gotSQLSnap, wantDump) {
+			t.Fatalf("sqlite ImportSnapshot mismatch:\ngot  %+v\nwant %+v", gotSQLSnap, wantDump)
+		}
+	}
+
+	// 2. Pre-v23 (schema_version=22) legacy snapshots omitting taxyearposition/taxyearpositionrev import cleanly as empty.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 22
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if sc.Name != "taxyearposition" && sc.Name != "taxyearpositionrev" {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v23 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil ||
+		ver.Records["tax_year_position"] != 0 || ver.Records["tax_year_position_revision"] != 0 {
+		t.Fatalf("VerifyStore after pre-v23 import: err=%v records=%+v", err, ver.Records)
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v23.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v23 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil ||
+			ver.Records["tax_year_position"] != 0 || ver.Records["tax_year_position_revision"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v23 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 3. Snapshot import fails closed on missing companion taxyearpositionrev, future schemaVersion > 1,
+	// key/taxYear mismatch, secret material, unknown field, and DocumentRef/v1.1 taxYear violation.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("rejects_missing_companion_taxyearpositionrev", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "taxyearpositionrev" {
+				continue
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot missing taxyearpositionrev to be rejected")
+		}
+	})
+	t.Run("rejects_empty_current_missing_companion_taxyearpositionrev", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+		for _, sc := range baseSnap.Collections {
+			if sc.Name == "taxyearpositionrev" {
+				continue
+			}
+			if sc.Name == "taxyearposition" {
+				sc.Records = []SnapshotRecord{}
+			}
+			bad.Collections = append(bad.Collections, sc)
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with empty taxyearposition missing taxyearpositionrev to be rejected")
+		}
+	})
+	t.Run("rejects_future_schema_taxyearposition", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "taxyearposition" || sc.Name == "taxyearpositionrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`\"schemaVersion\":1`), []byte(`\"schemaVersion\":2`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); !errors.Is(err, ErrUnsupportedSchemaVersion) {
+			t.Fatalf("expected ErrUnsupportedSchemaVersion on future taxyearposition, got %v", err)
+		}
+	})
+	t.Run("rejects_taxyear_key_mismatch", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "taxyearposition" || sc.Name == "taxyearpositionrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`\"taxYear\":2026`), []byte(`\"taxYear\":2027`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with TaxYearPosition taxYear/key mismatch to be rejected")
+		}
+	})
+	t.Run("rejects_secret_material_in_notes", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "taxyearposition" || sc.Name == "taxyearpositionrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`Indented note for CPA.`), []byte(`mnemonic: abandon ability`))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with secret material in TaxYearPosition notes to be rejected")
+		}
+	})
+	t.Run("rejects_document_ref_v1_1_k1_missing_taxyear", func(t *testing.T) {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if sc.Name == "documentref" || sc.Name == "documentrefrev" {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(`,\"taxYear\":2026`), []byte(``))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+			t.Fatal("expected snapshot with k1 DocumentRef missing taxYear to be rejected")
+		}
+	})
 }

@@ -559,8 +559,8 @@ func TestCopySnapshotVerifyFourWayAndLegacyImportParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if len(srcVerify.Records) != 63 {
-		t.Fatalf("expected 63 collections in VerifyStore, got %d", len(srcVerify.Records))
+	if len(srcVerify.Records) != 65 {
+		t.Fatalf("expected 65 collections in VerifyStore, got %d", len(srcVerify.Records))
 	}
 	srcDump := dumpAllRevisions(t, ctx, srcMem)
 
@@ -570,7 +570,7 @@ func TestCopySnapshotVerifyFourWayAndLegacyImportParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 63 {
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 65 {
 		t.Fatalf("unexpected export receipt: %+v", expReceipt)
 	}
 	memSnapDst, memSnapStore := registerMemoryStore(t)

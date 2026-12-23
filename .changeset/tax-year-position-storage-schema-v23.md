@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add strictly additive SQLite migration `023.sql` (`storage.Version = 23`, sequenced after A1's `021.sql` and C10's `022.sql` per `#983` maintainer note) creating `STRICT` C0 dual tables for `TaxYearPosition` (`tax_year_position` / `tax_year_position_revision`; logical collections `v1/taxyearposition` and `v1/taxyearpositionrev`), update `validateDocumentRefPayload` for `DocumentRef/v1.1` (`k1`, `1099`, and `estimated_tax_receipt` requiring 4-digit `taxYear`; optional `taxYear` on `w2`, `paystub`, `statement`, and `capital_improvement`; `taxYear` rejection on `trust`, `will`, `poa`, `deed`, and `policy_dec`), and enforce full 4-way parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` (importing pre-v23 `<= 22` snapshots cleanly as empty while failing closed on missing companion `taxyearpositionrev`), `VerifyReader` / `VerifyStore` (`TaxYearPosition/v1` exact-cent validation, `schemaVersion <= 1` fail-closed `ErrUnsupportedSchemaVersion`, and offline secret screening), `ProposalStagingStore` write-denial, frozen upgrade-corpus 0-cent replay parity, and `-tags planfi_nosqlite` builds (slice `#983` of capability `#942`).
+
+Calculation impact: None. Migration `023.sql` is strictly additive with zero existing table alterations, zero historical row rewrites, and exact 0-cent replay delta across all frozen upgrade-corpus databases; all existing planning calculations, decision conformance cases, negative controls, and peer benchmarks remain unchanged.
