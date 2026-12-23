@@ -20,13 +20,15 @@ const (
 )
 
 var (
-	controlMarkerStripRe = regexp.MustCompile(`(?is)<!--\s*planfi-(?:arch-review|arch-exemption|decomposition|completeness-report|factory-status)\s*:.*?-->`)
-	nonSpecCommentRe     = regexp.MustCompile(`(?is)<!--\s*planfi-(?:arch-review|arch-exemption|decomposition|completeness-report|factory-status)\s*:`)
-	archReviewMarkerRe   = regexp.MustCompile(`(?is)<!--\s*planfi-arch-review\s*:(.*?)-->`)
-	archExemptionRe      = regexp.MustCompile(`(?is)<!--\s*planfi-arch-exemption\s*:(.*?)-->`)
-	specMetaMarkerRe     = regexp.MustCompile(`(?is)<!--\s*planfi-(?:scope-assessment|capability-meta)\s*:`)
-	adrDraftBlockRe      = regexp.MustCompile(`(?is)<!--\s*planfi-adr-draft\s*:\s*([A-Za-z0-9_-]+)\s*-->(.*?)<!--\s*/planfi-adr-draft\s*-->`)
-	adrIDFormatRe        = regexp.MustCompile(`^ADR-([0-9]{4,})$`)
+	controlMarkerStripRe                   = regexp.MustCompile(`(?is)<!--\s*planfi-(?:arch-review|arch-exemption|decomposition|completeness-report|factory-status)\s*:.*?-->`)
+	nonSpecCommentRe                       = regexp.MustCompile(`(?is)<!--\s*planfi-(?:arch-review|arch-exemption|decomposition|completeness-report|factory-status)\s*:`)
+	standaloneEscalationProvenancePrefixRe = regexp.MustCompile(`(?s)^planfi-escalation-provenance\s*:\s*(\{.*\})$`)
+	standaloneAdjudicationPrefixRe         = regexp.MustCompile(`(?s)^planfi-adjudication\s*:\s*(\{.*\})$`)
+	archReviewMarkerRe                     = regexp.MustCompile(`(?is)<!--\s*planfi-arch-review\s*:(.*?)-->`)
+	archExemptionRe                        = regexp.MustCompile(`(?is)<!--\s*planfi-arch-exemption\s*:(.*?)-->`)
+	specMetaMarkerRe                       = regexp.MustCompile(`(?is)<!--\s*planfi-(?:scope-assessment|capability-meta)\s*:`)
+	adrDraftBlockRe                        = regexp.MustCompile(`(?is)<!--\s*planfi-adr-draft\s*:\s*([A-Za-z0-9_-]+)\s*-->(.*?)<!--\s*/planfi-adr-draft\s*-->`)
+	adrIDFormatRe                          = regexp.MustCompile(`^ADR-([0-9]{4,})$`)
 
 	markdownHeadingRe  = regexp.MustCompile(`^(#{1,6})\s+(.+?)\s*$`)
 	excludedHeadingRe  = regexp.MustCompile(`(?i)\b(?:out\s+of\s+scope|exclusions?|non[-\s]?goals?|not\s+in\s+scope|unchanged)\b`)
@@ -199,11 +201,100 @@ func isExplicitlyOwnerAssociation(assoc string) bool {
 	return strings.EqualFold(strings.TrimSpace(assoc), "OWNER")
 }
 
-func isExplicitlyTrustedSpecComment(c Comment) bool {
+// IsDesignatedControlEnvelopeActor defines the designated-actor trust policy
+// for standalone `factory-escalation/v1` (`planfi-escalation-provenance`) and
+// `factory-adjudication/v1` (`planfi-adjudication`) control envelopes.
+//
+// Designated actor policy:
+//   - Only explicit repository actors whose GitHub author_association satisfies
+//     isExplicitlyTrustedAssociation (OWNER, MEMBER, or COLLABORATOR,
+//     case-insensitive), matching the factory control-envelope actor contract,
+//     are authorized to emit standalone control envelopes excluded from
+//     ComputeSpecDigest.
+//   - Untrusted or unverified associations (NONE, CONTRIBUTOR,
+//     FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, MANNEQUIN, or empty/unknown "") are
+//     never accepted as designated control-envelope actors.
+func IsDesignatedControlEnvelopeActor(c Comment) bool {
+	return isExplicitlyTrustedAssociation(c.AuthorAssociation)
+}
+
+func extractSingleHTMLCommentBody(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(normalizeCanonicalText(raw))
+	if len(trimmed) < len("<!---->") {
+		return "", false
+	}
+	if !strings.HasPrefix(trimmed, "<!--") || !strings.HasSuffix(trimmed, "-->") {
+		return "", false
+	}
+	// Require the entire trimmed comment body to be one single HTML comment
+	// with no earlier closing delimiter (rejecting multiple comments or prose
+	// sandwiched between HTML comments).
+	if strings.Index(trimmed, "-->") != len(trimmed)-len("-->") {
+		return "", false
+	}
+	return strings.TrimSpace(trimmed[len("<!--") : len(trimmed)-len("-->")]), true
+}
+
+// ParseEscalationProvenanceEnvelope parses a strictly standalone
+// `<!-- planfi-escalation-provenance: {...} -->` HTML comment envelope and
+// validates all required `factory-escalation/v1` schema invariants.
+func ParseEscalationProvenanceEnvelope(raw string) (EscalationProvenance, error) {
+	inner, ok := extractSingleHTMLCommentBody(raw)
+	if !ok {
+		return EscalationProvenance{}, fmt.Errorf("%w: provenance comment must be a single standalone <!-- planfi-escalation-provenance: {...} --> envelope", ErrInvalidEscalationRecord)
+	}
+	m := standaloneEscalationProvenancePrefixRe.FindStringSubmatch(inner)
+	if len(m) != 2 {
+		return EscalationProvenance{}, fmt.Errorf("%w: provenance comment must be a single standalone <!-- planfi-escalation-provenance: {...} --> envelope", ErrInvalidEscalationRecord)
+	}
+	var rec EscalationProvenance
+	if err := json.Unmarshal([]byte(m[1]), &rec); err != nil {
+		return EscalationProvenance{}, fmt.Errorf("%w: invalid provenance JSON payload: %v", ErrInvalidEscalationRecord, err)
+	}
+	if err := ValidateEscalationProvenance(rec); err != nil {
+		return EscalationProvenance{}, err
+	}
+	return rec, nil
+}
+
+// IsStandaloneControlEnvelopeComment reports whether c is a genuine standalone
+// `factory-escalation/v1` (`planfi-escalation-provenance`) or
+// `factory-adjudication/v1` (`planfi-adjudication`) control envelope posted by
+// a designated repository actor for issueNumber.
+//
+// Only comments returning true from this predicate are excluded from
+// ComputeSpecDigest as escalation/adjudication control envelopes. Explanatory
+// prose, mixed prose+marker comments, fenced code-block examples, multiple
+// HTML comments, malformed JSON markers, missing required schema fields,
+// mismatched issue numbers, and non-designated actors all return false and
+// remain governed by existing spec-author trust rules.
+func IsStandaloneControlEnvelopeComment(issueNumber int, c Comment) bool {
+	if issueNumber <= 0 || !IsDesignatedControlEnvelopeActor(c) {
+		return false
+	}
+	inner, ok := extractSingleHTMLCommentBody(c.Body)
+	if !ok {
+		return false
+	}
+	if standaloneEscalationProvenancePrefixRe.MatchString(inner) {
+		rec, err := ParseEscalationProvenanceEnvelope(c.Body)
+		return err == nil && rec.Issue == issueNumber
+	}
+	if standaloneAdjudicationPrefixRe.MatchString(inner) {
+		env, err := ParseAdjudicationEnvelope(c.Body)
+		return err == nil && env.Issue == issueNumber
+	}
+	return false
+}
+
+func isExplicitlyTrustedSpecComment(issueNumber int, c Comment) bool {
 	if !isTrustedAssociation(c.AuthorAssociation) {
 		return false
 	}
 	if nonSpecCommentRe.MatchString(c.Body) {
+		return false
+	}
+	if IsStandaloneControlEnvelopeComment(issueNumber, c) {
 		return false
 	}
 	return true
@@ -234,7 +325,7 @@ func ComputeSpecDigest(iss Issue) string {
 
 	idx := 0
 	for _, c := range sortedCommentsChronological(iss.Comments) {
-		if !isExplicitlyTrustedSpecComment(c) {
+		if !isExplicitlyTrustedSpecComment(iss.Number, c) {
 			continue
 		}
 		fmt.Fprintf(&b, "--- spec-comment:%d ---\n", idx)
@@ -359,7 +450,7 @@ func extractEmbeddedADRDrafts(iss Issue) map[string]string {
 		scan(iss.Body)
 	}
 	for _, c := range sortedCommentsChronological(iss.Comments) {
-		if !isExplicitlyTrustedSpecComment(c) {
+		if !isExplicitlyTrustedSpecComment(iss.Number, c) {
 			continue
 		}
 		scan(c.Body)
@@ -717,7 +808,7 @@ func extractPositiveSpecText(iss Issue) string {
 	b.WriteByte('\n')
 	b.WriteString(stripExcludedSections(stripControlMarkers(iss.Body)))
 	for _, c := range sortedCommentsChronological(iss.Comments) {
-		if !isExplicitlyTrustedSpecComment(c) {
+		if !isExplicitlyTrustedSpecComment(iss.Number, c) {
 			continue
 		}
 		b.WriteByte('\n')
