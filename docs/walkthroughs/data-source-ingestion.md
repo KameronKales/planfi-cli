@@ -304,7 +304,8 @@ JSON
 JSON
 
 # 6. Inspect 21-domain audit-log, verify storage integrity, archive one source,
-#    and confirm default read-only planfi mcp permits reads while blocking writes.
+#    and confirm default read-only planfi mcp permits reads and ingest-normalized-batch dryRun:true
+#    via SQLite mode=ro while blocking mutating writes (including dryRun:false/omitted).
 ./planfi --db "$db" --json ops audit-log <<'JSON'
 {"targetRef":{"domain":"data-source","keyParts":["chase-agg"]},"limit":10}
 JSON
@@ -319,7 +320,9 @@ JSON
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources"}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-source-coverage","request":{"asOf":"2026-06-16","sourceIds":["vanguard-stmt"],"includeUnboundTargets":false}}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-07-02","payload":{"id":"blocked-src","name":"Blocked","kind":"aggregator","supportedDomains":["transactions"],"valuationPolicy":"observed"}}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"chase-agg","dryRun":true,"bankTransactions":[{"externalRecordId":"ext-mcp-dry","targetRef":"bank:checking-1","status":"pending","effectiveDate":"2026-06-16","amount":{"currency":"USD","amount":"-12.50"},"payee":"DRY RUN CAFE","observedAt":"2026-06-16T12:00:00Z"}]}}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"chase-agg","dryRun":false,"bankTransactions":[{"externalRecordId":"ext-mcp-blocked","targetRef":"bank:checking-1","status":"pending","effectiveDate":"2026-06-16","amount":{"currency":"USD","amount":"-12.50"},"payee":"BLOCKED CAFE","observedAt":"2026-06-16T12:00:00Z"}]}}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-07-02","payload":{"id":"blocked-src","name":"Blocked","kind":"aggregator","supportedDomains":["transactions"],"valuationPolicy":"observed"}}}}}
 JSONL
 ```
 
@@ -334,6 +337,6 @@ JSONL
 | Disjoint gap & backfill coalescing (Case 2B) | `assess-source-coverage` | Before backfill: `effectiveStatus: "incomplete_history"`, `gaps: [{2026-04-01..2026-04-30}]`. After overlapping backfill `[2026-03-28..2026-05-03]`: single `coveredWindows: [{2026-01-01..2026-06-15}]`, `ready: true`. |
 | Multi-source precedence (Case 3) | `ingest-normalized-batch` | Rank 20 `$10,449.80` vs rank 10 `$10,450.25` fails closed (`authority_conflict`); exact-cent `$10,450.25` returns `corroborated`; older `2026-06-15` returns `ignored_stale_observation`. |
 | Payroll & observed `$0.00` (Case 4) | `ingest-normalized-batch` | `$5,000.00 - $2,500.00 = $2,500.00` accepted; `$0.00` card statement preserved as known `$0.00`; credential URLs/tokens/BIP-39 phrases rejected with sanitized `invalid_input`. |
-| Read-only MCP enforcement | `planfi mcp` | `planfi_ops_catalog` returns the 3 read ops (`assess-source-coverage`, `get-data-source`, `list-data-sources`); `save-data-source` returns `isError: true` with `code: "write_not_permitted"`. |
+| Read-only MCP enforcement | `planfi mcp` | `planfi_ops_catalog` returns 4 ops (`assess-source-coverage`, `get-data-source`, `ingest-normalized-batch` as `action-dependent`, `list-data-sources`); `ingest-normalized-batch` with strict boolean `dryRun: true` succeeds via SQLite `mode=ro` (`dryRun: true`, `applied: false`, `appliedCount: 0`); `ingest-normalized-batch` with `dryRun: false`/omitted/non-boolean and `save-data-source` return `isError: true` with `code: "write_not_permitted"`. |
 
 External Go adapters should validate payloads offline against `planning.ValidateNormalizedBatchOffline` and run the 8-check offline conformance harness `planning.VerifyAdapterContract` before submitting batches through `ops ingest-normalized-batch` (never storing provider credentials or OAuth tokens in household files). See [sources operations reference](../operations.md#sources), [storage schema v21](../storage.md#a1-financial-data-sources-sync-coverage-and-source-records-schema-v21), and [application integration](../integration.md#validate-external-go-adapters-offline-planningverifyadaptercontract).

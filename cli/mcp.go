@@ -28,8 +28,11 @@ responses to stdout. No non-JSON-RPC output is written to stdout.
 
 Options:
   --db TARGET       Household SQLite file or store URL (defaults to PLANFI_DB).
-  --allow-writes    Permit canonical write operations and mutating use-budget-cash actions.
+  --allow-writes    Permit canonical write operations and mutating action-dependent calls
+                    (non-status use-budget-cash, non-dryRun ingest-normalized-batch).
                     Default is read-only: canonical write operations are rejected,
+                    read-only action-dependent calls (use-budget-cash status,
+                    ingest-normalized-batch dryRun: true) run read-only (mode=ro),
                     stage-change-proposal is permitted strictly through the proposal-staging
                     fence (zero canonical table mutations), and all other existing SQLite
                     reads are opened read-only (mode=ro).
@@ -40,8 +43,24 @@ const (
 	mcpStageProposalOperation = "stage-change-proposal"
 )
 
-func isMCPProposalStagingOperation(name string) bool {
-	return name == mcpStageProposalOperation
+// mcpAccessMode classifies how an MCP tool call is permitted to access the
+// household store across Layer 1 (policy check before opening any store) and
+// Layer 2 (storage enforcement wrapper). Its zero value fails closed.
+type mcpAccessMode uint8
+
+const (
+	mcpAccessDenyWrite mcpAccessMode = iota
+	mcpAccessAllowReadOnly
+	mcpAccessAllowProposalStaging
+	mcpAccessAllowWrite
+)
+
+// mcpActionDependentReadOnlyPredicates maps each action-dependent operation
+// name to a strict predicate deciding whether the raw request JSON object is
+// strictly read-only. Unregistered action-dependent operations fail closed.
+var mcpActionDependentReadOnlyPredicates = map[string]func([]byte) bool{
+	"use-budget-cash":         mcpUseBudgetCashReadOnly,
+	"ingest-normalized-batch": mcpIngestNormalizedBatchReadOnly,
 }
 
 type mcpOptions struct {
@@ -95,7 +114,7 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 }
 
 func newMCPServer(opts mcpOptions) *mcp.Server {
-	modeNote := "Server is running in read-only mode (default): canonical write operations and mutating use-budget-cash actions are blocked, while stage-change-proposal is permitted through the proposal-staging fence (mutating only ChangeProposal staging collections with zero canonical table writes). Start with --allow-writes to permit canonical household mutations."
+	modeNote := "Server is running in read-only mode (default): canonical write operations and mutating action-dependent calls (non-status use-budget-cash, non-dryRun ingest-normalized-batch) are blocked, while read-only action-dependent calls (use-budget-cash status, ingest-normalized-batch dryRun: true) run read-only (mode=ro) and stage-change-proposal is permitted through the proposal-staging fence (mutating only ChangeProposal staging collections with zero canonical table writes). Start with --allow-writes to permit canonical household mutations."
 	if opts.allowWrites {
 		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
 	}
@@ -481,23 +500,26 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		}
 
 		// Layer 1: Operation access policy gate (runs before any household store open).
-		if blocked := checkMCPOperationPolicy(op, reqBytes, opts.allowWrites); blocked != nil {
-			return mcp.JSONToolResult(blocked, true)
+		accessMode := evaluateMCPAccessPolicy(op, reqBytes, opts.allowWrites)
+		if accessMode == mcpAccessDenyWrite {
+			return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
 		}
 
 		if reqBytes[0] != '{' {
 			return mcpToolError("invalid_input", op.Name, "request must be a JSON object")
 		}
 
-		// Layer 2: Storage layer enforcement gate (ProposalStagingStore for
-		// stage-change-proposal, readOnlyStore + SQLite mode=ro for all other ops).
-		execCtx := ctx
-		if !opts.allowWrites {
-			if isMCPProposalStagingOperation(op.Name) {
-				execCtx = withProposalStagingHousehold(ctx)
-			} else {
-				execCtx = withReadOnlyHousehold(ctx)
-			}
+		// Layer 2: Storage layer enforcement gate driven directly by accessMode.
+		var execCtx context.Context
+		switch accessMode {
+		case mcpAccessAllowReadOnly:
+			execCtx = withReadOnlyHousehold(ctx)
+		case mcpAccessAllowProposalStaging:
+			execCtx = withProposalStagingHousehold(ctx)
+		case mcpAccessAllowWrite:
+			execCtx = ctx
+		default:
+			return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
 		}
 
 		res, err := typedOperation(execCtx, opts.dbPath, op.Name, "mcp", reqBytes)
@@ -570,50 +592,75 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 }
 
 func mcpOperationPermittedInCatalog(opName, access string, allowWrites bool) bool {
-	if allowWrites {
-		return true
-	}
-	if access == "write" {
-		return isMCPProposalStagingOperation(opName)
-	}
-	return access == "none" || access == "read" || access == "action-dependent"
-}
-
-func checkMCPOperationPolicy(op operationDefinition, reqBytes []byte, allowWrites bool) map[string]any {
-	if allowWrites {
-		return nil
-	}
-	switch op.HouseholdAccess {
+	switch access {
 	case "none", "read":
-		return nil
+		return true
 	case "write":
-		if isMCPProposalStagingOperation(op.Name) {
-			return nil
-		}
-		return mcpWriteBlockedDetail(op.Name)
+		return allowWrites || opName == mcpStageProposalOperation
 	case "action-dependent":
-		if mcpActionDependentPermittedReadOnly(reqBytes) {
-			return nil
+		if allowWrites {
+			return true
 		}
-		return mcpWriteBlockedDetail(op.Name)
+		_, hasReadOnly := mcpActionDependentReadOnlyPredicates[opName]
+		return hasReadOnly
 	default:
 		// Fail closed for any unrecognized household access mode.
-		return mcpWriteBlockedDetail(op.Name)
+		return false
 	}
 }
 
-func mcpActionDependentPermittedReadOnly(reqBytes []byte) bool {
+func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrites bool) mcpAccessMode {
+	switch op.HouseholdAccess {
+	case "none", "read":
+		return mcpAccessAllowReadOnly
+	case "write":
+		if allowWrites {
+			return mcpAccessAllowWrite
+		}
+		if op.Name == mcpStageProposalOperation {
+			return mcpAccessAllowProposalStaging
+		}
+		return mcpAccessDenyWrite
+	case "action-dependent":
+		if pred, ok := mcpActionDependentReadOnlyPredicates[op.Name]; ok && pred(reqBytes) {
+			return mcpAccessAllowReadOnly
+		}
+		if allowWrites {
+			return mcpAccessAllowWrite
+		}
+		return mcpAccessDenyWrite
+	default:
+		// Fail closed for any unrecognized household access mode.
+		return mcpAccessDenyWrite
+	}
+}
+
+func decodeStrictMCPJSONObject(reqBytes []byte) (map[string]any, bool) {
 	d := json.NewDecoder(bytes.NewReader(reqBytes))
 	v, err := contractjson.ReadValue(d)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	obj, ok := v.(map[string]any)
+	return obj, ok
+}
+
+func mcpUseBudgetCashReadOnly(reqBytes []byte) bool {
+	obj, ok := decodeStrictMCPJSONObject(reqBytes)
 	if !ok {
 		return false
 	}
 	action, ok := obj["action"].(string)
 	return ok && action == string(planning.InspectBudgetCash)
+}
+
+func mcpIngestNormalizedBatchReadOnly(reqBytes []byte) bool {
+	obj, ok := decodeStrictMCPJSONObject(reqBytes)
+	if !ok {
+		return false
+	}
+	dryRun, ok := obj["dryRun"].(bool)
+	return ok && dryRun
 }
 
 func mcpWriteBlockedDetail(opName string) map[string]any {

@@ -1372,18 +1372,20 @@ func TestMCPCatalogAccessAndExcludeDeprecatedFilters(t *testing.T) {
 			t.Fatalf("allowWrites=%v (3) failed: %+v", allowWrites, obj3)
 		}
 		ops3 := obj3["operations"].([]any)
-		seenUseBudgetCash := false
+		seenActionDep := map[string]bool{}
 		for _, item := range ops3 {
 			m := item.(map[string]any)
 			if m["householdAccess"] != "action-dependent" || m["permitted"] != true {
 				t.Fatalf("(3) unexpected op %+v", m)
 			}
-			if m["name"] == "use-budget-cash" {
-				seenUseBudgetCash = true
+			if name, ok := m["name"].(string); ok {
+				seenActionDep[name] = true
 			}
 		}
-		if !seenUseBudgetCash {
-			t.Fatal("(3) expected use-budget-cash in access=action-dependent")
+		for _, wantOp := range []string{"use-budget-cash", "ingest-normalized-batch"} {
+			if !seenActionDep[wantOp] {
+				t.Fatalf("(3) expected %q in access=action-dependent, got %+v", wantOp, ops3)
+			}
 		}
 
 		// (4) access:"write" (respects default includeWriteOps == allowWrites)
@@ -3716,6 +3718,261 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 	}
 }
 
+func TestEvaluateMCPAccessPolicy(t *testing.T) {
+	// Zero value of mcpAccessMode must fail closed.
+	var zeroMode mcpAccessMode
+	if zeroMode != mcpAccessDenyWrite {
+		t.Fatalf("zero mcpAccessMode = %v, want mcpAccessDenyWrite", zeroMode)
+	}
+
+	// Exhaustiveness guard: every registered action-dependent operation in the catalog
+	// must have an explicit read-only predicate in mcpActionDependentReadOnlyPredicates.
+	for _, op := range listOperations(catalogFilter{Access: "action-dependent"}) {
+		if _, ok := mcpActionDependentReadOnlyPredicates[op.Name]; !ok {
+			t.Fatalf("registered action-dependent op %q missing predicate in mcpActionDependentReadOnlyPredicates", op.Name)
+		}
+	}
+
+	mkOp := func(name, access string) operationDefinition {
+		return operationDefinition{operationInfo: operationInfo{Name: name, HouseholdAccess: access}}
+	}
+
+	cases := []struct {
+		name   string
+		op     operationDefinition
+		req    string
+		wantRO mcpAccessMode
+		wantRW mcpAccessMode
+	}{
+		{
+			name:   "none_access",
+			op:     mkOp("forecast", "none"),
+			req:    `{}`,
+			wantRO: mcpAccessAllowReadOnly,
+			wantRW: mcpAccessAllowReadOnly,
+		},
+		{
+			name:   "read_access",
+			op:     mkOp("household-state", "read"),
+			req:    `{}`,
+			wantRO: mcpAccessAllowReadOnly,
+			wantRW: mcpAccessAllowReadOnly,
+		},
+		{
+			name:   "write_stage_change_proposal",
+			op:     mkOp("stage-change-proposal", "write"),
+			req:    `{}`,
+			wantRO: mcpAccessAllowProposalStaging,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "write_canonical_op",
+			op:     mkOp("save-entry", "write"),
+			req:    `{}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_status",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"status"}`,
+			wantRO: mcpAccessAllowReadOnly,
+			wantRW: mcpAccessAllowReadOnly,
+		},
+		{
+			name:   "use_budget_cash_link",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"link"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_copy",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"copy"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_unlink",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"unlink"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_omitted_action",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_duplicate_key_smuggling",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"link","action":"status"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "use_budget_cash_malformed_json",
+			op:     mkOp("use-budget-cash", "action-dependent"),
+			req:    `{"scenario":"default","action":"status"`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_true",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":true}`,
+			wantRO: mcpAccessAllowReadOnly,
+			wantRW: mcpAccessAllowReadOnly,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_false",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":false}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_omitted",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_string_true",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":"true"}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_number_one",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":1}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_dry_run_null",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":null}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_duplicate_key_smuggling",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":false,"dryRun":true}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_duplicate_true_keys",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":true,"dryRun":true}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_malformed_json",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":true`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_trailing_document",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `{"sourceId":"src-1","dryRun":true}{}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_non_object_array",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    `[true]`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "ingest_normalized_batch_empty_bytes",
+			op:     mkOp("ingest-normalized-batch", "action-dependent"),
+			req:    ``,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "unregistered_action_dependent_op_fails_closed_read_only",
+			op:     mkOp("unregistered-action-op", "action-dependent"),
+			req:    `{"action":"status","dryRun":true}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessAllowWrite,
+		},
+		{
+			name:   "unrecognized_household_access_empty_fails_closed",
+			op:     mkOp("household-state", ""),
+			req:    `{}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessDenyWrite,
+		},
+		{
+			name:   "unrecognized_household_access_bogus_fails_closed",
+			op:     mkOp("household-state", "admin"),
+			req:    `{}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessDenyWrite,
+		},
+		{
+			name:   "unrecognized_household_access_uppercase_fails_closed",
+			op:     mkOp("household-state", "READ"),
+			req:    `{}`,
+			wantRO: mcpAccessDenyWrite,
+			wantRW: mcpAccessDenyWrite,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false); got != tc.wantRO {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false) = %v, want %v", tc.op, tc.req, got, tc.wantRO)
+			}
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true); got != tc.wantRW {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true) = %v, want %v", tc.op, tc.req, got, tc.wantRW)
+			}
+		})
+	}
+
+	// Verify catalog permission helper aligns with fail-closed policy semantics.
+	catalogCases := []struct {
+		opName string
+		access string
+		wantRO bool
+		wantRW bool
+	}{
+		{"forecast", "none", true, true},
+		{"household-state", "read", true, true},
+		{"stage-change-proposal", "write", true, true},
+		{"save-data-source", "write", false, true},
+		{"use-budget-cash", "action-dependent", true, true},
+		{"ingest-normalized-batch", "action-dependent", true, true},
+		{"unregistered-action-op", "action-dependent", false, true},
+		{"household-state", "unknown", false, false},
+		{"household-state", "", false, false},
+	}
+	for _, tc := range catalogCases {
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false); got != tc.wantRO {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRO)
+		}
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true); got != tc.wantRW {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true) = %v, want %v", tc.opName, tc.access, got, tc.wantRW)
+		}
+	}
+}
+
 func TestMCPA1SourcesDomainControls(t *testing.T) {
 	requireSQLite(t)
 	ctx := context.Background()
@@ -3753,6 +4010,11 @@ func TestMCPA1SourcesDomainControls(t *testing.T) {
 		t.Fatalf("close seed db: %v", err)
 	}
 
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read seed sqlite bytes: %v", err)
+	}
+
 	hInit, err := planning.OpenReadOnly(ctx, dbPath)
 	if err != nil {
 		t.Fatalf("open read-only initial: %v", err)
@@ -3765,26 +4027,37 @@ func TestMCPA1SourcesDomainControls(t *testing.T) {
 
 	// 1. Default read-only planfi mcp:
 	//    - preserves exact 7 curated MCP tool names unchanged,
-	//    - catalogs 3 read sources ops by default (and marks all 4 write ops permitted=false with includeWriteOps:true),
-	//    - executes get-data-source, list-data-sources, and assess-source-coverage via mode=ro,
-	//    - rejects save-data-source, archive-data-source, record-sync-coverage, and ingest-normalized-batch
-	//      with write_not_permitted, exact mcpWriteBlockedMessage, and zero mutation.
+	//    - catalogs 4 sources ops by default (3 read + action-dependent ingest-normalized-batch) and marks
+	//      ingest-normalized-batch permitted=true (and the 3 write ops permitted=false) with includeWriteOps:true,
+	//    - catalogs both use-budget-cash and ingest-normalized-batch under access:"action-dependent",
+	//    - executes get-data-source, list-data-sources, assess-source-coverage, and ingest-normalized-batch(dryRun:true)
+	//      via mode=ro with dryRun:true/applied:false/appliedCount:0 and bit-identical HouseholdState.Digest & SQLite bytes,
+	//    - rejects save-data-source, archive-data-source, record-sync-coverage, and non-boolean/false/omitted/duplicate/malformed
+	//      ingest-normalized-batch requests with write_not_permitted, exact mcpWriteBlockedMessage, and zero mutation.
 	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"sources","includeWriteOps":true}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-data-source","request":{"id":"mcp-checking"}}}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-data-sources","request":{"domain":"transactions"}}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-source-coverage","request":{"asOf":"2026-06-15","evaluatedAt":"2026-06-15T12:00:00Z"}}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-06-15","payload":{"id":"blocked-src","name":"Blocked","kind":"manual","supportedDomains":["transactions"],"valuationPolicy":"manual_attested"}}}}}`,
-		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-data-source","request":{"id":"mcp-checking","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
-		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"record-sync-coverage","request":{"sourceId":"mcp-checking","domain":"transactions","targetRef":"bank:checking","status":"no_activity","lastSyncedAt":"2026-06-15T12:00:00Z"}}}}`,
-		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":true,"bankTransactions":[{"externalRecordId":"tx-ro","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"access":"action-dependent"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-data-source","request":{"id":"mcp-checking"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-data-sources","request":{"domain":"transactions"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-source-coverage","request":{"asOf":"2026-06-15","evaluatedAt":"2026-06-15T12:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":true,"bankTransactions":[{"externalRecordId":"tx-ro","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-data-source","request":{"effectiveAt":"2026-06-15","payload":{"id":"blocked-src","name":"Blocked","kind":"manual","supportedDomains":["transactions"],"valuationPolicy":"manual_attested"}}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-data-source","request":{"id":"mcp-checking","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"record-sync-coverage","request":{"sourceId":"mcp-checking","domain":"transactions","targetRef":"bank:checking","status":"no_activity","lastSyncedAt":"2026-06-15T12:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":false,"bankTransactions":[{"externalRecordId":"tx-ro-false","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","bankTransactions":[{"externalRecordId":"tx-ro-omit","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":"true","bankTransactions":[{"externalRecordId":"tx-ro-str","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":1,"bankTransactions":[{"externalRecordId":"tx-ro-num","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":null,"bankTransactions":[{"externalRecordId":"tx-ro-null","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":false,"dryRun":true,"bankTransactions":[{"externalRecordId":"tx-ro-dup","targetRef":"bank:checking","status":"pending","effectiveDate":"2026-06-15","amount":{"currency":"USD","amount":"-5.00"},"payee":"Coffee","observedAt":"2026-06-15T12:00:00Z"}]}}}}`,
+		`{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":[true]}}}`,
 	)
-	if len(roResps) != 11 {
-		t.Fatalf("read-only A1 MCP session got %d responses, want 11", len(roResps))
+	if len(roResps) != 19 {
+		t.Fatalf("read-only A1 MCP session got %d responses, want 19", len(roResps))
 	}
 
 	listRaw, _ := json.Marshal(roResps[1].Result)
@@ -3811,54 +4084,107 @@ func TestMCPA1SourcesDomainControls(t *testing.T) {
 	}
 
 	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
-	if roCatCall.IsError || roCatObj["count"] != float64(3) {
-		t.Fatalf("read-only sources catalog = isError:%v %+v, want count=3", roCatCall.IsError, roCatObj)
+	if roCatCall.IsError || roCatObj["count"] != float64(4) {
+		t.Fatalf("read-only sources catalog = isError:%v %+v, want count=4", roCatCall.IsError, roCatObj)
 	}
 	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
 	if roAllCatCall.IsError || roAllCatObj["count"] != float64(7) {
 		t.Fatalf("read-only sources catalog(includeWrites) = isError:%v %+v, want count=7", roAllCatCall.IsError, roAllCatObj)
 	}
 	permittedByOp := map[string]bool{}
+	accessByOp := map[string]string{}
 	for _, rawOp := range roAllCatObj["operations"].([]any) {
 		opObj := rawOp.(map[string]any)
-		permittedByOp[opObj["name"].(string)] = opObj["permitted"].(bool)
+		name := opObj["name"].(string)
+		permittedByOp[name] = opObj["permitted"].(bool)
+		accessByOp[name] = opObj["householdAccess"].(string)
 	}
 	wantPermitted := map[string]bool{
 		"get-data-source":         true,
 		"list-data-sources":       true,
 		"assess-source-coverage":  true,
+		"ingest-normalized-batch": true,
 		"save-data-source":        false,
 		"archive-data-source":     false,
 		"record-sync-coverage":    false,
-		"ingest-normalized-batch": false,
 	}
 	for opName, want := range wantPermitted {
 		if permittedByOp[opName] != want {
 			t.Errorf("read-only sources catalog permitted[%s] = %v, want %v", opName, permittedByOp[opName], want)
 		}
 	}
+	if accessByOp["ingest-normalized-batch"] != "action-dependent" {
+		t.Fatalf("ingest-normalized-batch householdAccess = %q, want action-dependent", accessByOp["ingest-normalized-batch"])
+	}
 
-	getCall, getEnv := decodeCallToolResult(t, roResps[4])
+	actDepCall, actDepObj := decodeCallToolResult(t, roResps[4])
+	if actDepCall.IsError {
+		t.Fatalf("access=action-dependent catalog error: %+v", actDepObj)
+	}
+	actDepNames := map[string]bool{}
+	for _, rawOp := range actDepObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		if opObj["householdAccess"] != "action-dependent" || opObj["permitted"] != true {
+			t.Fatalf("unexpected action-dependent catalog entry: %+v", opObj)
+		}
+		actDepNames[opObj["name"].(string)] = true
+	}
+	for _, wantName := range []string{"use-budget-cash", "ingest-normalized-batch"} {
+		if !actDepNames[wantName] {
+			t.Fatalf("access=action-dependent catalog missing %q: %+v", wantName, actDepNames)
+		}
+	}
+
+	getCall, getEnv := decodeCallToolResult(t, roResps[5])
 	if getCall.IsError || getEnv["result"].(map[string]any)["revision"] != "1" {
 		t.Fatalf("read-only get-data-source = isError:%v %+v", getCall.IsError, getEnv)
 	}
-	listCall, listEnv := decodeCallToolResult(t, roResps[5])
+	listCall, listEnv := decodeCallToolResult(t, roResps[6])
 	if listCall.IsError || len(listEnv["result"].([]any)) != 1 {
 		t.Fatalf("read-only list-data-sources = isError:%v %+v", listCall.IsError, listEnv)
 	}
-	assessCall, assessEnv := decodeCallToolResult(t, roResps[6])
+	assessCall, assessEnv := decodeCallToolResult(t, roResps[7])
 	if assessCall.IsError || assessEnv["result"].(map[string]any)["asOf"] != "2026-06-15" {
 		t.Fatalf("read-only assess-source-coverage = isError:%v %+v", assessCall.IsError, assessEnv)
 	}
 
-	for _, idx := range []int{7, 8, 9, 10} {
-		blockedCall, blockedObj := decodeCallToolResult(t, roResps[idx])
-		if !blockedCall.IsError || blockedObj["code"] != "write_not_permitted" {
-			t.Fatalf("read-only write op[%d] = isError:%v %+v, want write_not_permitted", idx, blockedCall.IsError, blockedObj)
+	dryCall, dryEnv := decodeCallToolResult(t, roResps[8])
+	if dryCall.IsError {
+		t.Fatalf("read-only ingest-normalized-batch(dryRun:true) failed: %+v", dryEnv)
+	}
+	dryRes := dryEnv["result"].(map[string]any)
+	if dryRes["dryRun"] != true || dryRes["applied"] != false || dryRes["appliedCount"] != float64(0) || dryRes["ready"] != true {
+		t.Fatalf("read-only ingest-normalized-batch(dryRun:true) result = %+v, want dryRun=true applied=false appliedCount=0 ready=true", dryRes)
+	}
+
+	blockedChecks := []struct {
+		idx int
+		op  string
+	}{
+		{9, "save-data-source"},
+		{10, "archive-data-source"},
+		{11, "record-sync-coverage"},
+		{12, "ingest-normalized-batch"},
+		{13, "ingest-normalized-batch"},
+		{14, "ingest-normalized-batch"},
+		{15, "ingest-normalized-batch"},
+		{16, "ingest-normalized-batch"},
+		{17, "ingest-normalized-batch"},
+		{18, "ingest-normalized-batch"},
+	}
+	for _, bc := range blockedChecks {
+		blockedCall, blockedObj := decodeCallToolResult(t, roResps[bc.idx])
+		if !blockedCall.IsError || blockedObj["code"] != "write_not_permitted" || blockedObj["operation"] != bc.op || blockedObj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only blocked op[%d] (%s) = isError:%v %+v, want write_not_permitted with exact mcpWriteBlockedMessage", bc.idx, bc.op, blockedCall.IsError, blockedObj)
 		}
-		if msg, _ := blockedObj["message"].(string); !strings.Contains(msg, "Write operations require starting planfi mcp with --allow-writes.") {
-			t.Fatalf("read-only write op[%d] message = %q, want mcpWriteBlockedMessage", idx, msg)
-		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes after read-only A1 session: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("read-only A1 MCP session (including dryRun:true) mutated SQLite database bytes")
 	}
 
 	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
@@ -3870,8 +4196,26 @@ func TestMCPA1SourcesDomainControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(afterROState, beforeState) {
+	if afterROState.Digest != beforeState.Digest || !reflect.DeepEqual(afterROState, beforeState) {
 		t.Fatalf("read-only A1 MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// Layer-1 fail-closed before store open & mode=ro non-creation on missing SQLite file.
+	missingDB := filepath.Join(t.TempDir(), "missing-a1.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":false}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"mcp-checking","dryRun":true}}}}`,
+	)
+	missFalseCall, missFalseObj := decodeCallToolResult(t, missingResps[0])
+	if !missFalseCall.IsError || missFalseObj["code"] != "write_not_permitted" || missFalseObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("missingDB dryRun:false = isError:%v %+v, want Layer-1 write_not_permitted before store open", missFalseCall.IsError, missFalseObj)
+	}
+	missTrueCall, _ := decodeCallToolResult(t, missingResps[1])
+	if !missTrueCall.IsError {
+		t.Fatal("expected error running dryRun:true against missing SQLite DB in read-only MCP")
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP ingest-normalized-batch created missing SQLite file: statErr=%v", statErr)
 	}
 
 	// 2. planfi mcp --allow-writes permits all 4 write ops and preserves exact 7 curated tools.
