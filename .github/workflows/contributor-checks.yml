@@ -246,7 +246,9 @@ jobs:
       - name: Check calculation release notes
         env:
           BASE_SHA: ${{ needs.candidate.outputs.base || github.event.pull_request.base.sha }}
-        run: python3 scripts/check-calculation-note.py "$BASE_SHA"
+        run: |
+          python3 scripts/test-calculation-note.py
+          python3 scripts/check-calculation-note.py "$BASE_SHA"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24

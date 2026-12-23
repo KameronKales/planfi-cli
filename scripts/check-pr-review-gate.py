@@ -26,6 +26,90 @@ VERDICT_RE = re.compile(r"(?i)\bVerdict\s*[:—-]\s*`?(APPROVE|REQUEST_CHANGES)`
 INDEPENDENT_REVIEWER_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Independent-Reviewer\*{0,2}\s*:\s*`?([A-Za-z0-9._/@:-]+)`?")
 SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
 DOC_RUNNER_RE = re.compile(r"(?:python[23]?|py -3|node|ruby|bash|sh)\s+(?:\S*/)?(?:examples/)?[\w-]+\.(?:py|[cm]?js|rb|sh)\b|\]\([^)]*examples/[^)]*\.py\)")
+VALID_CHANGESET_BUMPS = {"major", "minor", "patch"}
+CHANGESET_FRONTMATTER_RE = re.compile(r"^---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
+
+
+def _unquote_yaml_scalar(token):
+    token = token.strip()
+    if not token:
+        return None
+    if token[0] in ("'", '"'):
+        quote = token[0]
+        if len(token) < 2 or token[-1] != quote:
+            return None
+        inner = token[1:-1]
+        if quote in inner:
+            return None
+        return inner
+    if "'" in token or '"' in token:
+        return None
+    return token
+
+
+def load_workspace_packages(root=ROOT):
+    pkg_json = Path(root) / "package.json"
+    if not pkg_json.is_file():
+        return {"planfi-cli"}
+    data = json.loads(pkg_json.read_text(encoding="utf-8"))
+    name = (data.get("name") or "").strip()
+    return {name} if name else {"planfi-cli"}
+
+
+def validate_changeset_frontmatter(path, raw_bytes, valid_packages):
+    """Validate that a .changeset/*.md file has valid Changesets YAML frontmatter."""
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        return "UTF-8 BOM before frontmatter '---' breaks Changesets parsing"
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return f"not valid UTF-8 ({exc})"
+
+    match = CHANGESET_FRONTMATTER_RE.match(text)
+    if not match:
+        return "missing or unclosed YAML frontmatter '---' delimiters"
+
+    seen = set()
+    for line in match.group(1).splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if line[0] in (" ", "\t") or stripped.startswith("-") or ":" not in stripped:
+            return f"invalid frontmatter line {line!r} (expected '\"<package>\": major|minor|patch')"
+        raw_key, raw_val = stripped.split(":", 1)
+        pkg = _unquote_yaml_scalar(raw_key)
+        bump = _unquote_yaml_scalar(raw_val)
+        if not pkg:
+            return f"invalid package key in frontmatter line {line!r}"
+        if pkg in seen:
+            return f"duplicate package {pkg!r} in frontmatter"
+        seen.add(pkg)
+        if pkg not in valid_packages:
+            expected = ", ".join(sorted(valid_packages))
+            return f"unknown package {pkg!r} (not in workspace; expected {expected})"
+        if bump not in VALID_CHANGESET_BUMPS:
+            return f"invalid release bump {raw_val.strip()!r} for {pkg!r} (expected major, minor, or patch)"
+
+    if not seen:
+        expected = ", ".join(sorted(valid_packages))
+        return f"empty frontmatter (expected '\"{expected}\": major|minor|patch')"
+    return None
+
+
+def validate_workspace_changesets(root=ROOT):
+    root_path = Path(root)
+    changeset_dir = root_path / ".changeset"
+    if not changeset_dir.is_dir():
+        return []
+    valid_packages = load_workspace_packages(root_path)
+    errors = []
+    for path in sorted(changeset_dir.glob("*.md")):
+        if path.name == "README.md" or not path.is_file():
+            continue
+        err = validate_changeset_frontmatter(path, path.read_bytes(), valid_packages)
+        if err:
+            errors.append((path.relative_to(root_path).as_posix(), err))
+    return errors
 
 
 def parse_unified_diff(diff_text):
@@ -192,6 +276,7 @@ def evaluate_pr(
     is_first_commit=True,
     check_sources_error=None,
     calc_note_error=None,
+    invalid_changesets=None,
     unformatted_go_files=None,
     stale_generate_files=None,
 ):
@@ -306,8 +391,18 @@ def evaluate_pr(
                     "minimal_fix": f"Add {nf} to release-files.txt.",
                 })
 
-    # 5. Calculation impact / Changeset check.
-    if calc_note_error:
+    # 5a. Changeset frontmatter validation.
+    for cs_path, cs_err in (invalid_changesets or []):
+        findings.append({
+            "file": cs_path,
+            "line": 1,
+            "category": "invalid_changeset",
+            "failure_mode": f"Invalid changeset frontmatter: {cs_err}",
+            "minimal_fix": 'Use valid Changesets YAML frontmatter with workspace package "planfi-cli" and bump major, minor, or patch (e.g., \'"planfi-cli": minor\').',
+        })
+
+    # 5b. Calculation impact / Changeset check.
+    if calc_note_error and not (invalid_changesets and calc_note_error.startswith("Invalid changeset")):
         findings.append({
             "file": ".changeset",
             "line": 1,
@@ -446,6 +541,8 @@ def main():
     if src_proc.returncode != 0:
         check_sources_error = (src_proc.stderr or src_proc.stdout).strip()
 
+    invalid_changesets = validate_workspace_changesets(ROOT)
+
     calc_note_error = None
     calc_proc = subprocess.run([sys.executable, str(ROOT / "scripts/check-calculation-note.py"), args.base_sha],
                                cwd=ROOT, capture_output=True, text=True)
@@ -489,6 +586,7 @@ def main():
         is_first_commit=args.is_first_commit,
         check_sources_error=check_sources_error,
         calc_note_error=calc_note_error,
+        invalid_changesets=invalid_changesets,
         unformatted_go_files=unformatted_go_files,
         stale_generate_files=stale_generate_files,
     )
