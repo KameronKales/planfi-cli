@@ -551,6 +551,7 @@ internal/storage/019.sql
 internal/storage/020.sql
 internal/storage/021.sql
 internal/storage/022.sql
+internal/storage/023.sql
 internal/storage/a1_verify.go
 internal/storage/as_of.go
 internal/storage/as_of_test.go
@@ -573,6 +574,7 @@ internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
 internal/storage/staging.go
 internal/storage/staging_test.go
+internal/storage/tax_year_position_verify.go
 internal/storage/upgrade_corpus_test.go
 internal/storage/verify_c10.go
 internal/validation/AGENTS.md

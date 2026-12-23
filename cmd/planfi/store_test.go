@@ -3150,6 +3150,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"household_goal", "household_goal_revision",
 		"household_life_event", "household_life_event_revision",
 		"baseline_plan", "baseline_plan_revision",
+		"tax_year_position", "tax_year_position_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3887,10 +3888,35 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/baselineplan", "v1/baselineplanrev", "draft-2025", 1, "2026-01-15", ts1, bpOld); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/baselineplan",
 					RevisionCollection: "v1/baselineplanrev",
 					EntityParts:        []string{"draft-2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed TaxYearPosition collections (migration 23): active (v1 -> v2) and tombstoned (v1 -> tombstone v2).
+				typ2026V1 := `{"taxYear":2026,"filingStatus":"married_joint","priorYearSafeHarbor":{"returnFiled":true,"totalTax":{"currency":"USD","amount":"40000.00"},"agi":{"currency":"USD","amount":"150000.01"}},"carryforwards":{"shortTermCapitalLoss":{"currency":"USD","amount":"3500.00"},"longTermCapitalLoss":{"currency":"USD","amount":"1000.00"}},"estimatedTaxPayments":[{"id":"fed-q1","jurisdiction":"federal","quarter":1,"paymentDate":"2026-04-15","amount":{"currency":"USD","amount":"3000.00"}}],"withholdingSnapshots":[{"id":"w2-primary","source":"w2","jurisdiction":"federal","asOf":"2026-06-30","grossIncome":{"currency":"USD","amount":"120000.00"},"taxWithheld":{"currency":"USD","amount":"24000.00"},"additionalMedicareWithheld":{"currency":"USD","amount":"180.00"}}],"estimatedCurrentYearFederalTax":{"currency":"USD","amount":"52000.00"},"notes":"Mid-year 2026 tax-year position."}`
+				typ2026V2 := `{"taxYear":2026,"filingStatus":"married_joint","priorYearSafeHarbor":{"returnFiled":true,"totalTax":{"currency":"USD","amount":"40000.00"},"agi":{"currency":"USD","amount":"150000.01"}},"carryforwards":{"shortTermCapitalLoss":{"currency":"USD","amount":"3500.00"},"longTermCapitalLoss":{"currency":"USD","amount":"1000.00"}},"estimatedTaxPayments":[{"id":"fed-q1","jurisdiction":"federal","quarter":1,"paymentDate":"2026-04-15","amount":{"currency":"USD","amount":"3000.00"}},{"id":"ca-q1","jurisdiction":"state","stateCode":"CA","quarter":1,"paymentDate":"2026-04-15","amount":{"currency":"USD","amount":"1250.00"}}],"withholdingSnapshots":[{"id":"w2-primary","source":"w2","jurisdiction":"federal","asOf":"2026-12-31","grossIncome":{"currency":"USD","amount":"240000.00"},"taxWithheld":{"currency":"USD","amount":"34000.00"},"additionalMedicareWithheld":{"currency":"USD","amount":"360.00"}}],"deductionsAndCredits":{"stateAndLocalTaxesPaid":{"currency":"USD","amount":"10000.00"}},"estimatedCurrentYearFederalTax":{"currency":"USD","amount":"52000.00"},"notes":"Updated 2026 tax-year position."}`
+				typ2025Old := `{"taxYear":2025,"filingStatus":"married_joint","priorYearSafeHarbor":{"returnFiled":false,"totalTax":{"currency":"USD","amount":"0.00"},"agi":{"currency":"USD","amount":"0.00"}}}`
+				if err := writeC1("v1/taxyearposition", "v1/taxyearpositionrev", "2026", 1, "2026-06-30", ts1, typ2026V1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/taxyearposition", "v1/taxyearpositionrev", "2026", 2, "2026-12-31", ts2, typ2026V2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/taxyearposition", "v1/taxyearpositionrev", "2025", 1, "2025-12-31", ts1, typ2025Old); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/taxyearposition",
+					RevisionCollection: "v1/taxyearpositionrev",
+					EntityParts:        []string{"2025"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3904,7 +3930,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 63 logical collections are populated (count > 0).
+			// Confirm ALL 65 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
