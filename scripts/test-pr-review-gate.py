@@ -384,6 +384,36 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertEqual(res["verdict"], "APPROVE")
         self.assertEqual(res["blocking_categories"], [])
 
+    def test_blocks_invalid_changeset_frontmatter(self):
+        validate = GATE["validate_changeset_frontmatter"]
+        bad_err = validate(
+            Path(".changeset/multi-policy-recurring-streams.md"),
+            b"---\nbump: minor\n---\n\nDetect streams.\n",
+            {"planfi-cli"},
+        )
+        self.assertIsNotNone(bad_err)
+        self.assertIn("bump", bad_err)
+
+        good_err = validate(
+            Path(".changeset/multi-policy-recurring-streams.md"),
+            b'---\n"planfi-cli": minor\n---\n\nDetect streams.\n',
+            {"planfi-cli"},
+        )
+        self.assertIsNone(good_err)
+
+        res = EVALUATE(
+            pr_number=1081,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text="",
+            invalid_changesets=[(".changeset/multi-policy-recurring-streams.md", bad_err)],
+            calc_note_error=f"Invalid changeset frontmatter:\n- .changeset/multi-policy-recurring-streams.md: {bad_err}",
+        )
+        self.assertEqual(res["verdict"], "REQUEST_CHANGES")
+        self.assertEqual(res["blocking_categories"], ["invalid_changeset"])
+        self.assertEqual(res["findings"][0]["file"], ".changeset/multi-policy-recurring-streams.md")
+
 
 if __name__ == "__main__":
     unittest.main()
