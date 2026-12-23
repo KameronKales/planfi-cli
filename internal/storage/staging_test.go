@@ -967,3 +967,179 @@ func TestProposalStagingStoreRejectsA1Collections(t *testing.T) {
 		})
 	}
 }
+
+func TestProposalStagingStoreRejectsC10Collections(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v22",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v22-c10.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	type c10Pair struct {
+		label   string
+		curCol  string
+		revCol  string
+		seedID  string
+		otherID string
+		payload json.RawMessage
+	}
+	pairs := []c10Pair{
+		{
+			label:   "householdgoal",
+			curCol:  "householdgoal",
+			revCol:  "householdgoalrev",
+			seedID:  "goal-emergency",
+			otherID: "goal-education",
+			payload: json.RawMessage(`{"id":"goal-emergency"}`),
+		},
+		{
+			label:   "householdlifeevent",
+			curCol:  "householdlifeevent",
+			revCol:  "householdlifeeventrev",
+			seedID:  "ev-parental-leave",
+			otherID: "ev-relocation",
+			payload: json.RawMessage(`{"id":"ev-parental-leave"}`),
+		},
+		{
+			label:   "baselineplan",
+			curCol:  "baselineplan",
+			revCol:  "baselineplanrev",
+			seedID:  "default",
+			otherID: "alt-plan",
+			payload: json.RawMessage(`{"id":"default"}`),
+		},
+	}
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-c10-rb","status":"pending"}`))
+
+			for _, p := range pairs {
+				row1 := stagingEnvelopeRow(t, 1, p.payload)
+				row2 := stagingEnvelopeRow(t, 2, p.payload)
+
+				// Seed canonical current + revision rows via the full store.
+				if err := full.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K(p.curCol, p.seedID), row1); err != nil {
+						return err
+					}
+					return tx.Put(K(p.revCol, p.seedID, FormatRevisionKey(1)), row1)
+				}); err != nil {
+					t.Fatalf("seed %s: %v", p.label, err)
+				}
+
+				// 1. View permits reads of both current and revision collections.
+				var beforeCur, beforeRev []byte
+				if err := staged.View(ctx, func(r Reader) error {
+					var err error
+					beforeCur, err = r.Get(K(p.curCol, p.seedID))
+					if err != nil {
+						return fmt.Errorf("Get(%s): %w", p.curCol, err)
+					}
+					beforeRev, err = r.Get(K(p.revCol, p.seedID, FormatRevisionKey(1)))
+					if err != nil {
+						return fmt.Errorf("Get(%s): %w", p.revCol, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("View %s failed: %v", p.label, err)
+				}
+
+				// 2. Direct Put and Delete fail closed with ErrWriteNotPermitted on all 6 C10 collections.
+				for _, target := range []Key{
+					K(p.curCol, p.seedID),
+					K(p.curCol, p.otherID),
+					K(p.revCol, p.seedID, FormatRevisionKey(2)),
+					K(p.revCol, p.otherID, FormatRevisionKey(1)),
+				} {
+					if err := staged.Update(ctx, func(tx Writer) error {
+						return tx.Put(target, row2)
+					}); !errors.Is(err, ErrWriteNotPermitted) {
+						t.Fatalf("%s Put(%v) err = %v, want ErrWriteNotPermitted", p.label, target, err)
+					}
+					if err := staged.Update(ctx, func(tx Writer) error {
+						return tx.Delete(target)
+					}); !errors.Is(err, ErrWriteNotPermitted) {
+						t.Fatalf("%s Delete(%v) err = %v, want ErrWriteNotPermitted", p.label, target, err)
+					}
+				}
+
+				// 3. Mixed allowed changeproposal Put + forbidden C10 Put/Delete (including swallowed error) rolls back atomically.
+				for _, tc := range []struct {
+					label string
+					op    func(tx Writer) error
+				}{
+					{"put_cur", func(tx Writer) error { return tx.Put(K(p.curCol, p.otherID), row1) }},
+					{"put_rev", func(tx Writer) error { return tx.Put(K(p.revCol, p.otherID, FormatRevisionKey(1)), row1) }},
+					{"delete_cur", func(tx Writer) error { return tx.Delete(K(p.curCol, p.seedID)) }},
+					{"delete_rev", func(tx Writer) error { return tx.Delete(K(p.revCol, p.seedID, FormatRevisionKey(1))) }},
+				} {
+					propID := "prop-c10-" + p.label + "-" + tc.label
+					err := staged.Update(ctx, func(tx Writer) error {
+						if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+							return err
+						}
+						if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+							return err
+						}
+						_ = tc.op(tx) // intentionally swallow error; wrapper must still fail closed and roll back
+						return nil
+					})
+					if !errors.Is(err, ErrWriteNotPermitted) {
+						t.Fatalf("%s/%s swallowed err = %v, want ErrWriteNotPermitted", p.label, tc.label, err)
+					}
+					if err := staged.View(ctx, func(r Reader) error {
+						if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+							return fmt.Errorf("%s/%s leaked changeproposal %s: err=%v", p.label, tc.label, propID, err)
+						}
+						if _, err := r.Get(K(p.curCol, p.otherID)); !errors.Is(err, ErrNotFound) {
+							return fmt.Errorf("%s/%s leaked %s %s: err=%v", p.label, tc.label, p.curCol, p.otherID, err)
+						}
+						gotCur, err := r.Get(K(p.curCol, p.seedID))
+						if err != nil || string(gotCur) != string(beforeCur) {
+							return fmt.Errorf("%s/%s mutated %s %s: err=%v", p.label, tc.label, p.curCol, p.seedID, err)
+						}
+						gotRev, err := r.Get(K(p.revCol, p.seedID, FormatRevisionKey(1)))
+						if err != nil || string(gotRev) != string(beforeRev) {
+							return fmt.Errorf("%s/%s mutated %s %s: err=%v", p.label, tc.label, p.revCol, p.seedID, err)
+						}
+						return nil
+					}); err != nil {
+						t.Fatalf("verify rollback after %s/%s: %v", p.label, tc.label, err)
+					}
+				}
+			}
+		})
+	}
+}
