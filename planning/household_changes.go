@@ -73,6 +73,9 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 	if since == nil || since.Digest == "" || since.BudgetCursor < 0 || since.BudgetCursor > now.BudgetCursor {
 		return emptyHouseholdChanges(now, true), nil
 	}
+	if !sinceDigestMatchesOwnDomains(*since) {
+		return emptyHouseholdChanges(now, true), nil
+	}
 
 	changedDomains := diffHouseholdDomains(*since, now)
 	digestMatches := digestMatchesHouseholdState(*since, now)
@@ -128,6 +131,33 @@ func stateChangesTx(tx household.Reader, since *HouseholdState) (HouseholdChange
 	res.ChangedBudgetKeys = changedBudgetKeys
 	res.RemovedBudgetKeys = removedBudgetKeys
 	return res, nil
+}
+
+// sinceDigestMatchesOwnDomains validates that since.Digest matches the canonical
+// SHA-256 of since's own per-domain digests across householdStateDomains. All
+// non-optional base domains must be present with non-empty digests and
+// non-negative counts; optional post-base domains omitted in legacy or
+// out-of-order capability tokens (DomainState{}) are excluded from since's
+// canonical domain set.
+func sinceDigestMatchesOwnDomains(since HouseholdState) bool {
+	if since.Digest == "" {
+		return false
+	}
+	expected := sha256.New()
+	for _, d := range householdStateDomains {
+		dom := d.get(since)
+		if dom == (DomainState{}) {
+			if d.optional {
+				continue
+			}
+			return false
+		}
+		if dom.Digest == "" || dom.Count < 0 {
+			return false
+		}
+		fmt.Fprintf(expected, "%s=%s\n", d.name, dom.Digest)
+	}
+	return since.Digest == hex.EncodeToString(expected.Sum(nil))
 }
 
 func digestMatchesHouseholdState(since, now HouseholdState) bool {

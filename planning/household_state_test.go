@@ -1200,8 +1200,9 @@ func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
 				t.Fatalf("unexpected empty C2 state: %+v", state)
 			}
 
-			// 2. Legacy pre-C2 HouseholdState JSON token (lacking documents/advisors fields, pre-C2 digest)
-			// yields a deterministic valid delta and upgrades the caller's token.
+			// 2. Legacy pre-C2 HouseholdState JSON token (lacking base documents/advisors fields and
+			// carrying an unauthenticated placeholder digest) fails closed to fullResyncRequired=true
+			// with empty deltas while returning current state to upgrade the caller's token.
 			stateJSON, err := json.Marshal(state)
 			if err != nil {
 				t.Fatal(err)
@@ -1225,8 +1226,8 @@ func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if legacyDelta.FullResyncRequired || !slices.Equal(legacyDelta.ChangedDomains, []string{"advisors", "documents"}) {
-				t.Fatalf("legacy pre-C2 token delta = (resync=%v, domains=%v), want (false, [advisors documents])",
+			if !legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("legacy pre-C2 token delta = (resync=%v, domains=%v), want (true, [])",
 					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
 			}
 			if !reflect.DeepEqual(legacyDelta.State, state) {
@@ -1350,7 +1351,8 @@ func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
 			}
 			state = next
 
-			// 8. Legacy pre-C2 token combined with a budget mutation produces valid incremental delta for all changed domains.
+			// 8. After a budget mutation, the unauthenticated pre-C2 token still fails closed while
+			// the valid current-schema token produces an incremental budget delta.
 			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(1007), ""); err != nil {
 				t.Fatal(err)
 			}
@@ -1358,11 +1360,19 @@ func TestHouseholdStateAndHouseholdChangesC2DocumentsAndAdvisors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if combinedDelta.FullResyncRequired ||
-				!slices.Equal(combinedDelta.ChangedDomains, []string{"advisors", "budget", "documents"}) ||
-				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
-				t.Fatalf("combined legacy pre-C2 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [advisors budget documents], [@cash])",
+			if !combinedDelta.FullResyncRequired || len(combinedDelta.ChangedDomains) != 0 || len(combinedDelta.ChangedBudgetKeys) != 0 {
+				t.Fatalf("combined legacy pre-C2 delta = (resync=%v, domains=%v, budgetKeys=%v), want (true, [], [])",
 					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+			validBudgetDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validBudgetDelta.FullResyncRequired ||
+				!slices.Equal(validBudgetDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(validBudgetDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("valid state budget delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					validBudgetDelta.FullResyncRequired, validBudgetDelta.ChangedDomains, validBudgetDelta.ChangedBudgetKeys)
 			}
 
 			// 9. Prove current-state reads NEVER scan C2 revision history collections.
@@ -1455,8 +1465,9 @@ func TestHouseholdStateAndHouseholdChangesC3OtherAssets(t *testing.T) {
 				t.Fatalf("unexpected empty C3 state: %+v", state)
 			}
 
-			// 2. Legacy pre-C3 HouseholdState JSON token (lacking otherAssets field, pre-C3 digest)
-			// yields deterministic incremental delta and upgrades caller token.
+			// 2. Legacy pre-C3 HouseholdState JSON token (lacking base otherAssets field and
+			// carrying an unauthenticated placeholder digest) fails closed to fullResyncRequired=true
+			// with empty deltas while returning current state to upgrade the caller's token.
 			stateJSON, err := json.Marshal(state)
 			if err != nil {
 				t.Fatal(err)
@@ -1479,8 +1490,8 @@ func TestHouseholdStateAndHouseholdChangesC3OtherAssets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if legacyDelta.FullResyncRequired || !slices.Equal(legacyDelta.ChangedDomains, []string{"otherAssets"}) {
-				t.Fatalf("legacy pre-C3 token delta = (resync=%v, domains=%v), want (false, [otherAssets])",
+			if !legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("legacy pre-C3 token delta = (resync=%v, domains=%v), want (true, [])",
 					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
 			}
 			if !reflect.DeepEqual(legacyDelta.State, state) {
@@ -1581,7 +1592,8 @@ func TestHouseholdStateAndHouseholdChangesC3OtherAssets(t *testing.T) {
 			}
 			state = next
 
-			// 7. Legacy pre-C3 token combined with a budget mutation produces valid incremental delta.
+			// 7. After a budget mutation, the unauthenticated pre-C3 token still fails closed while
+			// the valid current-schema token produces an incremental budget delta.
 			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(1007), ""); err != nil {
 				t.Fatal(err)
 			}
@@ -1589,11 +1601,19 @@ func TestHouseholdStateAndHouseholdChangesC3OtherAssets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if combinedDelta.FullResyncRequired ||
-				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget", "otherAssets"}) ||
-				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
-				t.Fatalf("combined legacy pre-C3 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget otherAssets], [@cash])",
+			if !combinedDelta.FullResyncRequired || len(combinedDelta.ChangedDomains) != 0 || len(combinedDelta.ChangedBudgetKeys) != 0 {
+				t.Fatalf("combined legacy pre-C3 delta = (resync=%v, domains=%v, budgetKeys=%v), want (true, [], [])",
 					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+			validBudgetDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validBudgetDelta.FullResyncRequired ||
+				!slices.Equal(validBudgetDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(validBudgetDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("valid state budget delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					validBudgetDelta.FullResyncRequired, validBudgetDelta.ChangedDomains, validBudgetDelta.ChangedBudgetKeys)
 			}
 
 			// 8. Prove current-state reads NEVER scan v1/otherassetrev.
@@ -1682,8 +1702,9 @@ func TestHouseholdStateAndChangesC4InsurancePoliciesCurrentOnlyAndLegacyToken(t 
 				t.Fatalf("unexpected empty C4 state: %+v", state)
 			}
 
-			// 2. Legacy pre-C4 HouseholdState JSON token (lacking insurancePolicies field, pre-C4 digest)
-			// yields deterministic incremental delta and upgrades caller token.
+			// 2. Legacy pre-C4 HouseholdState JSON token (lacking base insurancePolicies field and
+			// carrying an unauthenticated placeholder digest) fails closed to fullResyncRequired=true
+			// with empty deltas while returning current state to upgrade the caller's token.
 			stateJSON, err := json.Marshal(state)
 			if err != nil {
 				t.Fatal(err)
@@ -1706,8 +1727,8 @@ func TestHouseholdStateAndChangesC4InsurancePoliciesCurrentOnlyAndLegacyToken(t 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if legacyDelta.FullResyncRequired || !slices.Equal(legacyDelta.ChangedDomains, []string{"insurancePolicies"}) {
-				t.Fatalf("legacy pre-C4 token delta = (resync=%v, domains=%v), want (false, [insurancePolicies])",
+			if !legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("legacy pre-C4 token delta = (resync=%v, domains=%v), want (true, [])",
 					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
 			}
 			if !reflect.DeepEqual(legacyDelta.State, state) {
@@ -1808,7 +1829,8 @@ func TestHouseholdStateAndChangesC4InsurancePoliciesCurrentOnlyAndLegacyToken(t 
 			}
 			state = next
 
-			// 7. Legacy pre-C4 token combined with a budget mutation produces valid incremental delta.
+			// 7. After a budget mutation, the unauthenticated pre-C4 token still fails closed while
+			// the valid current-schema token produces an incremental budget delta.
 			if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(1007), ""); err != nil {
 				t.Fatal(err)
 			}
@@ -1816,11 +1838,19 @@ func TestHouseholdStateAndChangesC4InsurancePoliciesCurrentOnlyAndLegacyToken(t 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if combinedDelta.FullResyncRequired ||
-				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget", "insurancePolicies"}) ||
-				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
-				t.Fatalf("combined legacy pre-C4 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget insurancePolicies], [@cash])",
+			if !combinedDelta.FullResyncRequired || len(combinedDelta.ChangedDomains) != 0 || len(combinedDelta.ChangedBudgetKeys) != 0 {
+				t.Fatalf("combined legacy pre-C4 delta = (resync=%v, domains=%v, budgetKeys=%v), want (true, [], [])",
 					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+			validBudgetDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if validBudgetDelta.FullResyncRequired ||
+				!slices.Equal(validBudgetDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(validBudgetDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("valid state budget delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					validBudgetDelta.FullResyncRequired, validBudgetDelta.ChangedDomains, validBudgetDelta.ChangedBudgetKeys)
 			}
 
 			// 8. Prove current-state reads NEVER scan v1/insurancepolicyrev.
@@ -2944,12 +2974,154 @@ func b0387deOverallDigest(state planning.HouseholdState) string {
 	return hex.EncodeToString(overall.Sum(nil))
 }
 
-func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
+func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planning.Household) (emptyState, populated planning.HouseholdState) {
+	t.Helper()
 	const wantEmptyB0387DEDigest = "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e"
 
-	ctx := t.Context()
-	var memEmpty, memPopulated planning.HouseholdState
+	var err error
+	emptyState, err = h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptyState.Digest != wantEmptyB0387DEDigest {
+		t.Fatalf("empty StateSummary.Digest = %s, want b0387de %s", emptyState.Digest, wantEmptyB0387DEDigest)
+	}
+	if wantRef := b0387deOverallDigest(emptyState); emptyState.Digest != wantRef {
+		t.Fatalf("empty StateSummary.Digest = %s, want ref %s", emptyState.Digest, wantRef)
+	}
 
+	// Populate multiple base and post-base optional domains deterministically.
+	if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "chk-1",
+		Destination: "checking-1",
+		Date:        "2026-05-15",
+		Amount:      planning.USDFromCents(-10000),
+		Payee:       "Corner Market",
+		Category:    "groceries",
+	}); err != nil {
+		t.Fatalf("SaveManualPosting: %v", err)
+	}
+	openingCash := planning.USDFromCents(100000)
+	bankClose := planning.USDFromCents(90000)
+	if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+		Destination: "checking-1",
+		Date:        "2026-05-31",
+		Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
+		BankClose:   &bankClose,
+	}); err != nil {
+		t.Fatalf("FinishBankReconciliation: %v", err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
+		t.Fatalf("ReconcileMonth: %v", err)
+	}
+	plan := planning.Plan{
+		Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+		DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
+	}
+	if _, err := h.CreateScenario(ctx, "base", plan); err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: planning.InvestmentAccount{
+		ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+		AsOf: "2026-05-31", Balance: planning.KnownBalance(planning.USDFromCents(250000)),
+		Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(250000)}},
+	}}); err != nil {
+		t.Fatalf("SaveInvestmentAccount: %v", err)
+	}
+	price, err := planning.ParseUnitPrice("50.25")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "VTI", Price: price, AsOf: time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC), Source: "synthetic",
+	}}); err != nil {
+		t.Fatalf("SaveQuotes: %v", err)
+	}
+	if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+		t.Fatalf("SetReportingCurrency: %v", err)
+	}
+	if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-05-01",
+		Payload: planning.HouseholdMandate{
+			CashReserveFloor:    planning.USDFromCents(25_000_00),
+			CashReserveTarget:   planning.USDFromCents(40_000_00),
+			MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+			AllocationTargets: []planning.MandateAllocationTarget{
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1000,
+			MinUmbrellaCoverageRatioBps: 10000,
+			TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+			AlertMaterialityUSD:         planning.USDFromCents(500_00),
+			FamilyPriorities:            []string{},
+		},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdMandate: %v", err)
+	}
+	midState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+		EffectiveAt: "2026-05-15",
+		Payload: planning.DecisionRecord{
+			ID:             "dec-parity-1",
+			Title:          "Hold reserve",
+			Status:         planning.DecisionStatusProposed,
+			Category:       planning.DecisionCategoryCashReserve,
+			SnapshotDigest: midState.Digest,
+			Summary:        "Maintain reserve",
+			Rationale:      "Policy aligned",
+			ApprovedBy:     []string{},
+			Alternatives:   []planning.DecisionAlternative{},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDecisionRecord: %v", err)
+	}
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
+		t.Fatalf("CloseMonth: %v", err)
+	}
+	if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.DataSource{
+			ID:               "agg-checking",
+			Name:             "Checking Aggregator",
+			Kind:             planning.DataSourceKindAggregator,
+			ProviderLabel:    "simplefin",
+			SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+			ValuationPolicy:  planning.ValuationPolicyObserved,
+			Bindings: []planning.AccountSourceBinding{{
+				TargetRef:         "bank:checking-1",
+				ExternalAccountID: "ext-chk-1",
+				BankAccountKind:   planning.BankAccountKindDeposit,
+				BankID:            "BANK-1",
+				SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+				DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 20},
+			}},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDataSource: %v", err)
+	}
+
+	populated, err = h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantRef := b0387deOverallDigest(populated); populated.Digest != wantRef {
+		t.Fatalf("populated StateSummary.Digest = %s, want b0387de ref %s", populated.Digest, wantRef)
+	}
+	if populated.Digest == emptyState.Digest {
+		t.Fatalf("populated digest did not advance from empty digest")
+	}
+	return emptyState, populated
+}
+
+func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
 	// Verify HouseholdState has exactly 25 DomainState fields matching our descriptor coverage.
 	stateType := reflect.TypeFor[planning.HouseholdState]()
 	domainFieldCount := 0
@@ -2964,6 +3136,7 @@ func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
 
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
 			var h *planning.Household
 			var err error
 			if backend == "memory" {
@@ -2977,170 +3150,57 @@ func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
 			}
 			defer h.Close()
 
-			// 1. Empty household digest matches b0387de bit-for-bit.
-			emptyState, err := h.StateSummary(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if emptyState.Digest != wantEmptyB0387DEDigest {
-				t.Fatalf("empty StateSummary.Digest = %s, want b0387de %s", emptyState.Digest, wantEmptyB0387DEDigest)
-			}
-			if wantRef := b0387deOverallDigest(emptyState); emptyState.Digest != wantRef {
-				t.Fatalf("empty StateSummary.Digest = %s, want ref %s", emptyState.Digest, wantRef)
-			}
-
-			// 2. Populate multiple base and post-base optional domains deterministically.
-			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
-				t.Fatalf("SetOpeningCash: %v", err)
-			}
-			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
-				ID:          "chk-1",
-				Destination: "checking-1",
-				Date:        "2026-05-15",
-				Amount:      planning.USDFromCents(-10000),
-				Payee:       "Corner Market",
-				Category:    "groceries",
-			}); err != nil {
-				t.Fatalf("SaveManualPosting: %v", err)
-			}
-			openingCash := planning.USDFromCents(100000)
-			bankClose := planning.USDFromCents(90000)
-			if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
-				Destination: "checking-1",
-				Date:        "2026-05-31",
-				Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
-				BankClose:   &bankClose,
-			}); err != nil {
-				t.Fatalf("FinishBankReconciliation: %v", err)
-			}
-			if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
-				t.Fatalf("ReconcileMonth: %v", err)
-			}
-			plan := planning.Plan{
-				Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
-				DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
-				Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
-			}
-			if _, err := h.CreateScenario(ctx, "base", plan); err != nil {
-				t.Fatalf("CreateScenario: %v", err)
-			}
-			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: planning.InvestmentAccount{
-				ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
-				AsOf: "2026-05-31", Balance: planning.KnownBalance(planning.USDFromCents(250000)),
-				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(250000)}},
-			}}); err != nil {
-				t.Fatalf("SaveInvestmentAccount: %v", err)
-			}
-			price, err := planning.ParseUnitPrice("50.25")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
-				Symbol: "VTI", Price: price, AsOf: time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC), Source: "synthetic",
-			}}); err != nil {
-				t.Fatalf("SaveQuotes: %v", err)
-			}
-			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
-				t.Fatalf("SetReportingCurrency: %v", err)
-			}
-			if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
-				EffectiveAt: "2026-05-01",
-				Payload: planning.HouseholdMandate{
-					CashReserveFloor:    planning.USDFromCents(25_000_00),
-					CashReserveTarget:   planning.USDFromCents(40_000_00),
-					MonthlyInvestTarget: planning.USDFromCents(2_500_00),
-					AllocationTargets: []planning.MandateAllocationTarget{
-						{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
-						{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
-					},
-					MaxSingleStockBps:           1000,
-					MinUmbrellaCoverageRatioBps: 10000,
-					TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
-					AlertMaterialityUSD:         planning.USDFromCents(500_00),
-					FamilyPriorities:            []string{},
-				},
-			}); err != nil {
-				t.Fatalf("SaveHouseholdMandate: %v", err)
-			}
-			midState, err := h.StateSummary(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
-				EffectiveAt: "2026-05-15",
-				Payload: planning.DecisionRecord{
-					ID:             "dec-parity-1",
-					Title:          "Hold reserve",
-					Status:         planning.DecisionStatusProposed,
-					Category:       planning.DecisionCategoryCashReserve,
-					SnapshotDigest: midState.Digest,
-					Summary:        "Maintain reserve",
-					Rationale:      "Policy aligned",
-					ApprovedBy:     []string{},
-					Alternatives:   []planning.DecisionAlternative{},
-				},
-			}); err != nil {
-				t.Fatalf("SaveDecisionRecord: %v", err)
-			}
-			if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
-				t.Fatalf("CloseMonth: %v", err)
-			}
-			if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
-				EffectiveAt: "2026-06-01",
-				Payload: planning.DataSource{
-					ID:               "agg-checking",
-					Name:             "Checking Aggregator",
-					Kind:             planning.DataSourceKindAggregator,
-					ProviderLabel:    "simplefin",
-					SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
-					ValuationPolicy:  planning.ValuationPolicyObserved,
-					Bindings: []planning.AccountSourceBinding{{
-						TargetRef:         "bank:checking-1",
-						ExternalAccountID: "ext-chk-1",
-						BankAccountKind:   planning.BankAccountKindDeposit,
-						BankID:            "BANK-1",
-						SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
-						DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 20},
-					}},
-				},
-			}); err != nil {
-				t.Fatalf("SaveDataSource: %v", err)
-			}
-
-			populated, err := h.StateSummary(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if wantRef := b0387deOverallDigest(populated); populated.Digest != wantRef {
-				t.Fatalf("populated StateSummary.Digest = %s, want b0387de ref %s", populated.Digest, wantRef)
-			}
-			if populated.Digest == emptyState.Digest {
-				t.Fatalf("populated digest did not advance from empty digest")
-			}
-
-			if backend == "memory" {
-				memEmpty = emptyState
-				memPopulated = populated
-			} else {
-				if !reflect.DeepEqual(memEmpty, emptyState) {
-					t.Fatalf("empty memory vs sqlite StateSummary mismatch:\nmemory: %+v\nsqlite: %+v", memEmpty, emptyState)
-				}
-				if memPopulated.Digest != b0387deOverallDigest(memPopulated) {
-					t.Fatalf("memory populated digest failed b0387de check")
-				}
-				if populated.Budget.Count != memPopulated.Budget.Count ||
-					populated.Bank.Count != memPopulated.Bank.Count ||
-					populated.Scenarios.Count != memPopulated.Scenarios.Count ||
-					populated.Accounts.Count != memPopulated.Accounts.Count ||
-					populated.Quotes.Count != memPopulated.Quotes.Count ||
-					populated.Currency.Count != memPopulated.Currency.Count ||
-					populated.HouseholdMandate.Count != memPopulated.HouseholdMandate.Count ||
-					populated.DecisionRecords.Count != memPopulated.DecisionRecords.Count ||
-					populated.MonthlyCloses.Count != memPopulated.MonthlyCloses.Count ||
-					populated.DataSources.Count != memPopulated.DataSources.Count {
-					t.Fatalf("memory vs sqlite populated counts diverged:\nmemory: %+v\nsqlite: %+v", memPopulated, populated)
-				}
+			_, populated := populateB0387DEParityHousehold(t, ctx, h)
+			if populated.Budget.Count == 0 ||
+				populated.Bank.Count == 0 ||
+				populated.Scenarios.Count == 0 ||
+				len(populated.ScenarioRevisions) != 1 ||
+				populated.Accounts.Count == 0 ||
+				len(populated.AccountRevisions) != 1 ||
+				populated.Quotes.Count != 1 ||
+				populated.Currency.Count != 1 ||
+				populated.HouseholdMandate.Count != 1 ||
+				populated.DecisionRecords.Count != 1 ||
+				populated.MonthlyCloses.Count != 1 ||
+				populated.DataSources.Count != 1 {
+				t.Fatalf("unexpected populated domain counts on %s: %+v", backend, populated)
 			}
 		})
 	}
+
+	t.Run("cross_backend_parity", func(t *testing.T) {
+		requireSQLite(t)
+		ctx := t.Context()
+
+		memH, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer memH.Close()
+
+		sqliteH, err := planning.Open(ctx, filepath.Join(t.TempDir(), "b0387de-cross-parity.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sqliteH.Close()
+
+		memEmpty, memPopulated := populateB0387DEParityHousehold(t, ctx, memH)
+		sqliteEmpty, sqlitePopulated := populateB0387DEParityHousehold(t, ctx, sqliteH)
+
+		if !reflect.DeepEqual(memEmpty, sqliteEmpty) {
+			t.Fatalf("empty memory vs sqlite StateSummary mismatch:\nmemory: %+v\nsqlite: %+v", memEmpty, sqliteEmpty)
+		}
+		if sqlitePopulated.Budget.Count != memPopulated.Budget.Count ||
+			sqlitePopulated.Bank.Count != memPopulated.Bank.Count ||
+			sqlitePopulated.Scenarios.Count != memPopulated.Scenarios.Count ||
+			sqlitePopulated.Accounts.Count != memPopulated.Accounts.Count ||
+			sqlitePopulated.Quotes.Count != memPopulated.Quotes.Count ||
+			sqlitePopulated.Currency.Count != memPopulated.Currency.Count ||
+			sqlitePopulated.HouseholdMandate.Count != memPopulated.HouseholdMandate.Count ||
+			sqlitePopulated.DecisionRecords.Count != memPopulated.DecisionRecords.Count ||
+			sqlitePopulated.MonthlyCloses.Count != memPopulated.MonthlyCloses.Count ||
+			sqlitePopulated.DataSources.Count != memPopulated.DataSources.Count {
+			t.Fatalf("memory vs sqlite populated counts diverged:\nmemory: %+v\nsqlite: %+v", memPopulated, sqlitePopulated)
+		}
+	})
 }
