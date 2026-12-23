@@ -563,6 +563,7 @@ internal/storage/021.sql
 internal/storage/022.sql
 internal/storage/023.sql
 internal/storage/a1_verify.go
+internal/storage/architecture_test.go
 internal/storage/as_of.go
 internal/storage/as_of_test.go
 internal/storage/backfill.go
@@ -604,6 +605,7 @@ internal/validation/medicare.go
 market.go
 mortgage.go
 planning/AGENTS.md
+planning/architecture_test.go
 planning/marketplace.go
 planning/retirement_earnings.go
 planning/retirement_strategy.go
