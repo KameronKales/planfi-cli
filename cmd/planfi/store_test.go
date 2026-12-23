@@ -3147,6 +3147,9 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"data_source", "data_source_revision",
 		"sync_coverage", "sync_coverage_revision",
 		"source_record", "source_record_revision",
+		"household_goal", "household_goal_revision",
+		"household_life_event", "household_life_event_revision",
+		"baseline_plan", "baseline_plan_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3810,10 +3813,84 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/sourcerecord", "v1/sourcerecordrev", srOld.ID, 1, "2026-01-10", ts1, mustCanonicalJSON(srOld)); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/sourcerecord",
 					RevisionCollection: "v1/sourcerecordrev",
 					EntityParts:        []string{srOld.ID},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed C10 HouseholdGoal, HouseholdLifeEvent, and BaselineFinancialPlan collections (migration 22):
+				// active, superseded, and tombstoned envelopes.
+				goalActiveV1 := `{"id":"goal-education","name":"Maya College Fund","category":"education","status":"active","priority":"important","priorityRank":1,"cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"115000.00"}},"targetAmountBasis":"nominal","targetDate":"2031-06-30","flexibility":{"amountFlexibility":"flexible","minAcceptableAmount":{"currency":"USD","amount":"105000.00"},"timingFlexibility":"fixed","maxDelayMonths":0},"ownerEntityIds":["pat"],"beneficiaryEntityIds":["child-maya"],"fundingSources":[{"sourceKind":"investment_account","sourceRef":"edu-529-maya","allocationBps":10000,"plannedMonthlyContribution":{"currency":"USD","amount":"200.00"},"expectedAnnualReturnBps":600}],"dependsOnGoalIds":[],"notes":"College savings goal."}`
+				goalActiveV2 := `{"id":"goal-education","name":"Maya College Fund v2","category":"education","status":"active","priority":"important","priorityRank":1,"cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"120000.00"}},"targetAmountBasis":"nominal","targetDate":"2031-06-30","flexibility":{"amountFlexibility":"flexible","minAcceptableAmount":{"currency":"USD","amount":"105000.00"},"timingFlexibility":"fixed","maxDelayMonths":0},"ownerEntityIds":["pat"],"beneficiaryEntityIds":["child-maya"],"fundingSources":[{"sourceKind":"investment_account","sourceRef":"edu-529-maya","allocationBps":10000,"plannedMonthlyContribution":{"currency":"USD","amount":"250.00"},"expectedAnnualReturnBps":600}],"dependsOnGoalIds":[],"notes":"Updated college savings goal."}`
+				goalOld := `{"id":"goal-old-car","name":"Legacy Vehicle Goal","category":"discretionary","status":"canceled","priority":"aspirational","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"discretionary","timingFlexibility":"flexible_months","maxDelayMonths":12},"ownerEntityIds":[],"beneficiaryEntityIds":[],"fundingSources":[],"dependsOnGoalIds":[]}`
+				if err := writeC1("v1/householdgoal", "v1/householdgoalrev", "goal-education", 1, "2026-01-31", ts1, goalActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdgoal", "v1/householdgoalrev", "goal-education", 2, "2026-02-01", ts2, goalActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdgoal", "v1/householdgoalrev", "goal-old-car", 1, "2026-01-15", ts1, goalOld); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/householdgoal",
+					RevisionCollection: "v1/householdgoalrev",
+					EntityParts:        []string{"goal-old-car"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				evActiveV1 := `{"id":"ev-parental-leave","name":"Parental Leave","kind":"parental_leave","status":"hypothetical","eventDate":"2026-07-01","endDate":"2026-12-31","affectedEntityIds":["pat"],"affectedGoalIds":["goal-education"],"impacts":{"monthlyIncomeDelta":{"status":"known","value":{"currency":"USD","amount":"-3000.00"}},"monthlyExpenseDelta":{"status":"known","value":{"currency":"USD","amount":"500.00"}},"taxTreatment":"not_applicable"},"investMapping":{"earnerIndex":0},"notes":"Six-month leave."}`
+				evActiveV2 := `{"id":"ev-parental-leave","name":"Parental Leave Revised","kind":"parental_leave","status":"planned","eventDate":"2026-07-01","endDate":"2026-12-31","affectedEntityIds":["pat"],"affectedGoalIds":["goal-education"],"impacts":{"monthlyIncomeDelta":{"status":"known","value":{"currency":"USD","amount":"-2800.00"}},"monthlyExpenseDelta":{"status":"known","value":{"currency":"USD","amount":"500.00"}},"taxTreatment":"not_applicable"},"investMapping":{"earnerIndex":0},"notes":"Confirmed leave."}`
+				evOld := `{"id":"ev-old-move","name":"Canceled Relocation","kind":"relocation","status":"canceled","eventDate":"2026-09-01","affectedEntityIds":[],"affectedGoalIds":[],"impacts":{"taxTreatment":"not_applicable"}}`
+				if err := writeC1("v1/householdlifeevent", "v1/householdlifeeventrev", "ev-parental-leave", 1, "2026-01-31", ts1, evActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdlifeevent", "v1/householdlifeeventrev", "ev-parental-leave", 2, "2026-02-01", ts2, evActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/householdlifeevent", "v1/householdlifeeventrev", "ev-old-move", 1, "2026-01-15", ts1, evOld); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/householdlifeevent",
+					RevisionCollection: "v1/householdlifeeventrev",
+					EntityParts:        []string{"ev-old-move"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				bpActiveV1 := `{"id":"default","name":"Household Baseline Plan","status":"active","bindings":{"scenarioId":"base","budgetCashMode":"live_budget_cash","bindAllActiveInvestmentAccounts":true,"investmentAccountIds":[],"bindAllActiveLoans":true,"lenderLoanIds":[],"bindAllActiveProperties":true,"realEstatePropertyIds":[],"bindAllActiveOtherAssets":true,"otherAssetIds":[],"bindAllActiveGoals":true,"goalIds":[],"bindAllPlannedLifeEvents":true,"lifeEventIds":[],"incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-01-15","maxAssumptionAgeDays":180,"maxObservationAgeDays":45,"horizonMonths":120,"inflationBps":250,"expectedReturnsBps":{"cashBps":300,"taxableBrokerageBps":600,"taxDeferredBps":600,"education529Bps":600},"assumedMonthlyIncome":{"currency":"USD","amount":"14000.00"},"assumedMonthlyExpenses":{"currency":"USD","amount":"9000.00"},"assumedMonthlyDebtService":{"currency":"USD","amount":"1000.00"},"effectiveTaxRateBps":2200,"filingStatus":"married_joint"},"notes":"Initial baseline."}`
+				bpActiveV2 := `{"id":"default","name":"Household Baseline Plan v2","status":"active","bindings":{"scenarioId":"base","budgetCashMode":"live_budget_cash","bindAllActiveInvestmentAccounts":true,"investmentAccountIds":[],"bindAllActiveLoans":true,"lenderLoanIds":[],"bindAllActiveProperties":true,"realEstatePropertyIds":[],"bindAllActiveOtherAssets":true,"otherAssetIds":[],"bindAllActiveGoals":true,"goalIds":[],"bindAllPlannedLifeEvents":true,"lifeEventIds":[],"incomeSource":"budget_recurring","expenseSource":"budget_recurring"},"assumptions":{"assumptionsReviewedAt":"2026-02-01","maxAssumptionAgeDays":180,"maxObservationAgeDays":45,"horizonMonths":120,"inflationBps":250,"expectedReturnsBps":{"cashBps":300,"taxableBrokerageBps":600,"taxDeferredBps":600,"education529Bps":600},"assumedMonthlyIncome":{"currency":"USD","amount":"14000.00"},"assumedMonthlyExpenses":{"currency":"USD","amount":"9000.00"},"assumedMonthlyDebtService":{"currency":"USD","amount":"1000.00"},"effectiveTaxRateBps":2200,"filingStatus":"married_joint"},"notes":"Updated baseline."}`
+				bpOld := `{"id":"draft-2025","name":"Prior Draft Plan","status":"archived","bindings":{"budgetCashMode":"none","incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2025-12-01","horizonMonths":60}}`
+				if err := writeC1("v1/baselineplan", "v1/baselineplanrev", "default", 1, "2026-01-31", ts1, bpActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/baselineplan", "v1/baselineplanrev", "default", 2, "2026-02-01", ts2, bpActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/baselineplan", "v1/baselineplanrev", "draft-2025", 1, "2026-01-15", ts1, bpOld); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/baselineplan",
+					RevisionCollection: "v1/baselineplanrev",
+					EntityParts:        []string{"draft-2025"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3827,7 +3904,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 57 logical collections are populated (count > 0).
+			// Confirm ALL 63 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

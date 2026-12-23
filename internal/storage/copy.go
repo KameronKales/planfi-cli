@@ -57,6 +57,9 @@ var collections = []collection{
 	{"datasource", "data_source", 21}, {"datasourcerev", "data_source_revision", 21},
 	{"synccoverage", "sync_coverage", 21}, {"synccoveragerev", "sync_coverage_revision", 21},
 	{"sourcerecord", "source_record", 21}, {"sourcerecordrev", "source_record_revision", 21},
+	{"householdgoal", "household_goal", 22}, {"householdgoalrev", "household_goal_revision", 22},
+	{"householdlifeevent", "household_life_event", 22}, {"householdlifeeventrev", "household_life_event_revision", 22},
+	{"baselineplan", "baseline_plan", 22}, {"baselineplanrev", "baseline_plan_revision", 22},
 }
 
 type revisionCollectionSpec struct {
@@ -67,27 +70,30 @@ type revisionCollectionSpec struct {
 }
 
 var revisionCollections = map[string]revisionCollectionSpec{
-	"quote_obs":           {parentName: "quote", parentReceipt: "quote", entityPartCount: 1},
-	"scenario_rev":        {parentName: "scenario", parentReceipt: "scenario", entityPartCount: 1},
-	"equitygrant_rev":     {parentName: "equitygrant", parentReceipt: "equity_grant", entityPartCount: 1},
-	"realestate_rev":      {parentName: "realestate", parentReceipt: "real_estate_property", entityPartCount: 1},
-	"hsareceipt_rev":      {parentName: "hsareceipt", parentReceipt: "hsa_receipt", entityPartCount: 1},
-	"currency_rev":        {parentName: "currency", parentReceipt: "household_currency_record", entityPartCount: 2},
-	"householdentityrev":  {parentName: "householdentity", parentReceipt: "household_entity", entityPartCount: 1, strictCurrentHistory: true},
-	"estateinstrumentrev": {parentName: "estateinstrument", parentReceipt: "estate_instrument", entityPartCount: 1, strictCurrentHistory: true},
-	"ownershipedgerev":    {parentName: "ownershipedge", parentReceipt: "ownership_edge", entityPartCount: 1, strictCurrentHistory: true},
-	"documentrefrev":      {parentName: "documentref", parentReceipt: "document_ref", entityPartCount: 1, strictCurrentHistory: true},
-	"advisorcontactrev":   {parentName: "advisorcontact", parentReceipt: "advisor_contact", entityPartCount: 1, strictCurrentHistory: true},
-	"otherassetrev":       {parentName: "otherasset", parentReceipt: "other_asset", entityPartCount: 1, strictCurrentHistory: true},
-	"insurancepolicyrev":  {parentName: "insurancepolicy", parentReceipt: "insurance_policy", entityPartCount: 1, strictCurrentHistory: true},
-	"householdmandaterev": {parentName: "householdmandate", parentReceipt: "household_mandate", entityPartCount: 1, strictCurrentHistory: true},
-	"changeproposalrev":   {parentName: "changeproposal", parentReceipt: "change_proposal", entityPartCount: 1, strictCurrentHistory: true},
-	"decisionrecordrev":   {parentName: "decisionrecord", parentReceipt: "decision_record", entityPartCount: 1, strictCurrentHistory: true},
-	"exceptionstaterev":   {parentName: "exceptionstate", parentReceipt: "exception_state", entityPartCount: 1, strictCurrentHistory: true},
-	"monthlycloserev":     {parentName: "monthlyclose", parentReceipt: "monthly_close", entityPartCount: 1, strictCurrentHistory: true},
-	"datasourcerev":       {parentName: "datasource", parentReceipt: "data_source", entityPartCount: 1, strictCurrentHistory: true},
-	"synccoveragerev":     {parentName: "synccoverage", parentReceipt: "sync_coverage", entityPartCount: 1, strictCurrentHistory: true},
-	"sourcerecordrev":     {parentName: "sourcerecord", parentReceipt: "source_record", entityPartCount: 1, strictCurrentHistory: true},
+	"quote_obs":             {parentName: "quote", parentReceipt: "quote", entityPartCount: 1},
+	"scenario_rev":          {parentName: "scenario", parentReceipt: "scenario", entityPartCount: 1},
+	"equitygrant_rev":       {parentName: "equitygrant", parentReceipt: "equity_grant", entityPartCount: 1},
+	"realestate_rev":        {parentName: "realestate", parentReceipt: "real_estate_property", entityPartCount: 1},
+	"hsareceipt_rev":        {parentName: "hsareceipt", parentReceipt: "hsa_receipt", entityPartCount: 1},
+	"currency_rev":          {parentName: "currency", parentReceipt: "household_currency_record", entityPartCount: 2},
+	"householdentityrev":    {parentName: "householdentity", parentReceipt: "household_entity", entityPartCount: 1, strictCurrentHistory: true},
+	"estateinstrumentrev":   {parentName: "estateinstrument", parentReceipt: "estate_instrument", entityPartCount: 1, strictCurrentHistory: true},
+	"ownershipedgerev":      {parentName: "ownershipedge", parentReceipt: "ownership_edge", entityPartCount: 1, strictCurrentHistory: true},
+	"documentrefrev":        {parentName: "documentref", parentReceipt: "document_ref", entityPartCount: 1, strictCurrentHistory: true},
+	"advisorcontactrev":     {parentName: "advisorcontact", parentReceipt: "advisor_contact", entityPartCount: 1, strictCurrentHistory: true},
+	"otherassetrev":         {parentName: "otherasset", parentReceipt: "other_asset", entityPartCount: 1, strictCurrentHistory: true},
+	"insurancepolicyrev":    {parentName: "insurancepolicy", parentReceipt: "insurance_policy", entityPartCount: 1, strictCurrentHistory: true},
+	"householdmandaterev":   {parentName: "householdmandate", parentReceipt: "household_mandate", entityPartCount: 1, strictCurrentHistory: true},
+	"changeproposalrev":     {parentName: "changeproposal", parentReceipt: "change_proposal", entityPartCount: 1, strictCurrentHistory: true},
+	"decisionrecordrev":     {parentName: "decisionrecord", parentReceipt: "decision_record", entityPartCount: 1, strictCurrentHistory: true},
+	"exceptionstaterev":     {parentName: "exceptionstate", parentReceipt: "exception_state", entityPartCount: 1, strictCurrentHistory: true},
+	"monthlycloserev":       {parentName: "monthlyclose", parentReceipt: "monthly_close", entityPartCount: 1, strictCurrentHistory: true},
+	"datasourcerev":         {parentName: "datasource", parentReceipt: "data_source", entityPartCount: 1, strictCurrentHistory: true},
+	"synccoveragerev":       {parentName: "synccoverage", parentReceipt: "sync_coverage", entityPartCount: 1, strictCurrentHistory: true},
+	"sourcerecordrev":       {parentName: "sourcerecord", parentReceipt: "source_record", entityPartCount: 1, strictCurrentHistory: true},
+	"householdgoalrev":      {parentName: "householdgoal", parentReceipt: "household_goal", entityPartCount: 1, strictCurrentHistory: true},
+	"householdlifeeventrev": {parentName: "householdlifeevent", parentReceipt: "household_life_event", entityPartCount: 1, strictCurrentHistory: true},
+	"baselineplanrev":       {parentName: "baselineplan", parentReceipt: "baseline_plan", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -108,54 +114,60 @@ type jsonStringField struct {
 }
 
 var embeddedJSONFields = map[string][]jsonStringField{
-	"assumption":          {{field: "value"}},
-	"account":             {{field: "assumptions"}},
-	"budget":              {{field: "payload"}},
-	"history":             {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
-	"statement":           {{field: "statement_json"}},
-	"inventory":           {{field: "account_json"}},
-	"valuation":           {{field: "account_json"}},
-	"investflow":          {{field: "flow_json"}},
-	"currency":            {{field: "document"}},
-	"equitygrant":         {{field: "grant_json"}},
-	"realestate":          {{field: "property_json"}},
-	"hsareceipt":          {{field: "receipt_json"}},
-	"quote_obs":           {{field: "envelope_json"}},
-	"scenario_rev":        {{field: "envelope_json"}},
-	"equitygrant_rev":     {{field: "envelope_json"}},
-	"realestate_rev":      {{field: "envelope_json"}},
-	"hsareceipt_rev":      {{field: "envelope_json"}},
-	"currency_rev":        {{field: "envelope_json"}},
-	"householdentity":     {{field: "envelope_json"}},
-	"householdentityrev":  {{field: "envelope_json"}},
-	"estateinstrument":    {{field: "envelope_json"}},
-	"estateinstrumentrev": {{field: "envelope_json"}},
-	"ownershipedge":       {{field: "envelope_json"}},
-	"ownershipedgerev":    {{field: "envelope_json"}},
-	"documentref":         {{field: "envelope_json"}},
-	"documentrefrev":      {{field: "envelope_json"}},
-	"advisorcontact":      {{field: "envelope_json"}},
-	"advisorcontactrev":   {{field: "envelope_json"}},
-	"otherasset":          {{field: "envelope_json"}},
-	"otherassetrev":       {{field: "envelope_json"}},
-	"insurancepolicy":     {{field: "envelope_json"}},
-	"insurancepolicyrev":  {{field: "envelope_json"}},
-	"householdmandate":    {{field: "envelope_json"}},
-	"householdmandaterev": {{field: "envelope_json"}},
-	"changeproposal":      {{field: "envelope_json"}},
-	"changeproposalrev":   {{field: "envelope_json"}},
-	"decisionrecord":      {{field: "envelope_json"}},
-	"decisionrecordrev":   {{field: "envelope_json"}},
-	"exceptionstate":      {{field: "envelope_json"}},
-	"exceptionstaterev":   {{field: "envelope_json"}},
-	"monthlyclose":        {{field: "envelope_json"}},
-	"monthlycloserev":     {{field: "envelope_json"}},
-	"datasource":          {{field: "envelope_json"}},
-	"datasourcerev":       {{field: "envelope_json"}},
-	"synccoverage":        {{field: "envelope_json"}},
-	"synccoveragerev":     {{field: "envelope_json"}},
-	"sourcerecord":        {{field: "envelope_json"}},
-	"sourcerecordrev":     {{field: "envelope_json"}},
+	"assumption":            {{field: "value"}},
+	"account":               {{field: "assumptions"}},
+	"budget":                {{field: "payload"}},
+	"history":               {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
+	"statement":             {{field: "statement_json"}},
+	"inventory":             {{field: "account_json"}},
+	"valuation":             {{field: "account_json"}},
+	"investflow":            {{field: "flow_json"}},
+	"currency":              {{field: "document"}},
+	"equitygrant":           {{field: "grant_json"}},
+	"realestate":            {{field: "property_json"}},
+	"hsareceipt":            {{field: "receipt_json"}},
+	"quote_obs":             {{field: "envelope_json"}},
+	"scenario_rev":          {{field: "envelope_json"}},
+	"equitygrant_rev":       {{field: "envelope_json"}},
+	"realestate_rev":        {{field: "envelope_json"}},
+	"hsareceipt_rev":        {{field: "envelope_json"}},
+	"currency_rev":          {{field: "envelope_json"}},
+	"householdentity":       {{field: "envelope_json"}},
+	"householdentityrev":    {{field: "envelope_json"}},
+	"estateinstrument":      {{field: "envelope_json"}},
+	"estateinstrumentrev":   {{field: "envelope_json"}},
+	"ownershipedge":         {{field: "envelope_json"}},
+	"ownershipedgerev":      {{field: "envelope_json"}},
+	"documentref":           {{field: "envelope_json"}},
+	"documentrefrev":        {{field: "envelope_json"}},
+	"advisorcontact":        {{field: "envelope_json"}},
+	"advisorcontactrev":     {{field: "envelope_json"}},
+	"otherasset":            {{field: "envelope_json"}},
+	"otherassetrev":         {{field: "envelope_json"}},
+	"insurancepolicy":       {{field: "envelope_json"}},
+	"insurancepolicyrev":    {{field: "envelope_json"}},
+	"householdmandate":      {{field: "envelope_json"}},
+	"householdmandaterev":   {{field: "envelope_json"}},
+	"changeproposal":        {{field: "envelope_json"}},
+	"changeproposalrev":     {{field: "envelope_json"}},
+	"decisionrecord":        {{field: "envelope_json"}},
+	"decisionrecordrev":     {{field: "envelope_json"}},
+	"exceptionstate":        {{field: "envelope_json"}},
+	"exceptionstaterev":     {{field: "envelope_json"}},
+	"monthlyclose":          {{field: "envelope_json"}},
+	"monthlycloserev":       {{field: "envelope_json"}},
+	"datasource":            {{field: "envelope_json"}},
+	"datasourcerev":         {{field: "envelope_json"}},
+	"synccoverage":          {{field: "envelope_json"}},
+	"synccoveragerev":       {{field: "envelope_json"}},
+	"sourcerecord":          {{field: "envelope_json"}},
+	"sourcerecordrev":       {{field: "envelope_json"}},
+	"householdgoal":         {{field: "envelope_json"}},
+	"householdgoalrev":      {{field: "envelope_json"}},
+	"householdlifeevent":    {{field: "envelope_json"}},
+	"householdlifeeventrev": {{field: "envelope_json"}},
+	"baselineplan":          {{field: "envelope_json"}},
+	"baselineplanrev":       {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -169,44 +181,50 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 	datasets := map[string]struct{}{}
 	inventories := map[string]struct{}{}
 	currentEntities := map[string]map[string]struct{}{
-		"quote":            {},
-		"scenario":         {},
-		"equitygrant":      {},
-		"realestate":       {},
-		"hsareceipt":       {},
-		"currency":         {},
-		"householdentity":  {},
-		"estateinstrument": {},
-		"ownershipedge":    {},
-		"documentref":      {},
-		"advisorcontact":   {},
-		"otherasset":       {},
-		"insurancepolicy":  {},
-		"householdmandate": {},
-		"changeproposal":   {},
-		"decisionrecord":   {},
-		"exceptionstate":   {},
-		"monthlyclose":     {},
-		"datasource":       {},
-		"synccoverage":     {},
-		"sourcerecord":     {},
+		"quote":              {},
+		"scenario":           {},
+		"equitygrant":        {},
+		"realestate":         {},
+		"hsareceipt":         {},
+		"currency":           {},
+		"householdentity":    {},
+		"estateinstrument":   {},
+		"ownershipedge":      {},
+		"documentref":        {},
+		"advisorcontact":     {},
+		"otherasset":         {},
+		"insurancepolicy":    {},
+		"householdmandate":   {},
+		"changeproposal":     {},
+		"decisionrecord":     {},
+		"exceptionstate":     {},
+		"monthlyclose":       {},
+		"datasource":         {},
+		"synccoverage":       {},
+		"sourcerecord":       {},
+		"householdgoal":      {},
+		"householdlifeevent": {},
+		"baselineplan":       {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
-		"householdentity":  {},
-		"estateinstrument": {},
-		"ownershipedge":    {},
-		"documentref":      {},
-		"advisorcontact":   {},
-		"otherasset":       {},
-		"insurancepolicy":  {},
-		"householdmandate": {},
-		"changeproposal":   {},
-		"decisionrecord":   {},
-		"exceptionstate":   {},
-		"monthlyclose":     {},
-		"datasource":       {},
-		"synccoverage":     {},
-		"sourcerecord":     {},
+		"householdentity":    {},
+		"estateinstrument":   {},
+		"ownershipedge":      {},
+		"documentref":        {},
+		"advisorcontact":     {},
+		"otherasset":         {},
+		"insurancepolicy":    {},
+		"householdmandate":   {},
+		"changeproposal":     {},
+		"decisionrecord":     {},
+		"exceptionstate":     {},
+		"monthlyclose":       {},
+		"datasource":         {},
+		"synccoverage":       {},
+		"sourcerecord":       {},
+		"householdgoal":      {},
+		"householdlifeevent": {},
+		"baselineplan":       {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -260,7 +278,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -437,6 +455,42 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateSourceRecordPayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "householdgoalrev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateHouseholdGoalPayload(receipt, parts, revInfo.rawPayload)...)
+							}
+						case "householdlifeeventrev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateHouseholdLifeEventPayload(receipt, parts, revInfo.rawPayload)...)
+							}
+						case "baselineplanrev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateBaselinePlanPayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -444,7 +498,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -934,6 +988,14 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			Message:    fmt.Sprintf("%s %s has invalid source record composite key %q", receipt, formatRecordKey(parts), parts[0]),
 		}}
 	}
+	if (name == "householdgoalrev" || name == "householdlifeeventrev" || name == "baselineplanrev") && !isValidC6RecordID(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid id key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
 	return nil
 }
 
@@ -1016,6 +1078,13 @@ func validateC1CurrentRow(
 				Key:        parts,
 				Message:    fmt.Sprintf("%s %s has invalid source record composite key %q", receipt, formatRecordKey(parts), parts[0]),
 			})
+		} else if (name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan") && !isValidC6RecordID(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid id key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
 		}
 	}
 
@@ -1079,7 +1148,7 @@ func validateC1CurrentRow(
 		return state, issues
 	}
 	state.schemaVersion = hdr.SchemaVersion
-	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord") && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord" || name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -1179,6 +1248,12 @@ func validateC1CurrentRow(
 			issues = append(issues, validateSyncCoveragePayload(receipt, parts, trimmedPayload)...)
 		case "sourcerecord":
 			issues = append(issues, validateSourceRecordPayload(receipt, parts, trimmedPayload)...)
+		case "householdgoal":
+			issues = append(issues, validateHouseholdGoalPayload(receipt, parts, trimmedPayload)...)
+		case "householdlifeevent":
+			issues = append(issues, validateHouseholdLifeEventPayload(receipt, parts, trimmedPayload)...)
+		case "baselineplan":
+			issues = append(issues, validateBaselinePlanPayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
