@@ -724,3 +724,78 @@ func TestArchitectureCohesionGuide(t *testing.T) {
 		t.Fatalf("ShowJSON(architecture-cohesion) = %+v, want %+v", decoded, doc)
 	}
 }
+
+func TestFactoryEscalationGuide(t *testing.T) {
+	doc, err := Read("factory-escalation", false)
+	if err != nil {
+		t.Fatalf("Read(factory-escalation, false) failed: %v", err)
+	}
+	wantTitle := "Evidence-Bound Factory Escalation & Operator Guide"
+	if doc.Kind != "guide" || doc.Topic != "factory-escalation" || doc.Title != wantTitle {
+		t.Fatalf("Read(factory-escalation, false) metadata = %+v, want title %q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(factory-escalation, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("factory-escalation.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"factory-escalation/v1",
+		"factory-adjudication/v1",
+		"evaluate-escalation",
+		"/resume",
+		"adaptive-v3",
+		"indeterminate",
+		"Rollback",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("factory-escalation.md missing required token %q", tok)
+		}
+	}
+
+	lower := strings.ToLower(doc.Markdown)
+	forbiddenTokens := []string{
+		"kubectl",
+		"ghcr.io/",
+		"platform/lab-services",
+		"/var/lib/",
+		"configmap.yaml",
+		"controller.yaml",
+		"pi1",
+	}
+	for _, bad := range forbiddenTokens {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("factory-escalation.md leaked private deployment topology token %q", bad)
+		}
+	}
+
+	matches, err := Search("evaluate-escalation", false)
+	if err != nil {
+		t.Fatalf("Search(evaluate-escalation, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "factory-escalation" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(evaluate-escalation, false) missing factory-escalation: %+v", matches)
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"factory-escalation"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([factory-escalation]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(factory-escalation): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(factory-escalation) = %+v, want %+v", decoded, doc)
+	}
+}

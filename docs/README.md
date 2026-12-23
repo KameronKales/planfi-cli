@@ -84,6 +84,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Canonical package ownership, domain map and trust boundaries | [Domain Map & Trust Boundaries](architecture-map.md) |
 | Architectural cohesion baseline, capability boundaries and queued-spec checklists | [Architectural Cohesion Audit & Queued-Spec Redesign Guide](architecture-cohesion.md) |
 | Phased architecture-gate rollout, migration conflict audit and enrollment policy | [Architecture-Gate Rollout & Conflict Audit](factory-rollout.md) |
+| Evidence-bound review/CI escalation, `/resume` epochs and P0 deadlock diagnostics | [Evidence-Bound Factory Escalation & Operator Guide](factory-escalation.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 
