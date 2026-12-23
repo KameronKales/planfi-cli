@@ -649,6 +649,8 @@ func detectRecurringChargesWithPlan(
 			}
 		}
 
+		// Both asOf and latest.posting.Date are validated YYYY-MM-DD dates; if
+		// billDateDiffDays ever fails defensively, default to "active".
 		activityStatus := "active"
 		// Defensive fallback: asOf and posting dates are validated YYYY-MM-DD earlier;
 		// if billDateDiffDays ever returns !ok, default to "active".

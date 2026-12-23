@@ -900,4 +900,81 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 	if report.TotalAnnualizedCost.Cents() != 126420 {
 		t.Fatalf("expected active-only TotalAnnualizedCost=$1264.20 (126420 cents), got %s", report.TotalAnnualizedCost.String())
 	}
+
+	t.Run("exact_staleness_threshold_boundaries", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			rows       []string
+			activeAsOf string // exact threshold days after latest -> active
+			staleAsOf  string // threshold + 1 days after latest -> stale_or_canceled
+			wantCad    string
+		}{
+			{
+				name: "monthly_65d_vs_66d",
+				rows: []string{
+					"2026-01-10,CloudBackup,cb-1,-10.00",
+					"2026-02-10,CloudBackup,cb-2,-10.00",
+				},
+				activeAsOf: "2026-04-16", // 2026-02-10 + 65d = 2026-04-16
+				staleAsOf:  "2026-04-17", // 2026-02-10 + 66d = 2026-04-17
+				wantCad:    "monthly",
+			},
+			{
+				name: "biweekly_35d_vs_36d",
+				rows: []string{
+					"2026-01-01,LawnCare,lc-1,-45.00",
+					"2026-01-15,LawnCare,lc-2,-45.00",
+					"2026-01-29,LawnCare,lc-3,-45.00",
+				},
+				activeAsOf: "2026-03-05", // 2026-01-29 + 35d = 2026-03-05
+				staleAsOf:  "2026-03-06", // 2026-01-29 + 36d = 2026-03-06
+				wantCad:    "biweekly",
+			},
+			{
+				name: "quarterly_130d_vs_131d",
+				rows: []string{
+					"2026-01-05,WaterUtility,wu-1,-90.00",
+					"2026-04-05,WaterUtility,wu-2,-90.00",
+				},
+				activeAsOf: "2026-08-13", // 2026-04-05 + 130d = 2026-08-13
+				staleAsOf:  "2026-08-14", // 2026-04-05 + 131d = 2026-08-14
+				wantCad:    "quarterly",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				bh, err := planning.WithStore(memory.New())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer bh.Close()
+
+				csv := "Date,Payee,Ref,Amount\n" + strings.Join(tc.rows, "\n") + "\n"
+				importRecurringCSV(t, bh, "checking", "bank-b", "acct-b", "deposit", csv, nil, nil)
+
+				activeRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: tc.activeAsOf})
+				if err != nil {
+					t.Fatalf("activeAsOf=%s: %v", tc.activeAsOf, err)
+				}
+				if len(activeRep.Candidates) != 1 || activeRep.Candidates[0].Cadence != tc.wantCad || activeRep.Candidates[0].ActivityStatus != "active" {
+					t.Fatalf("expected 1 active %s candidate at %s, got %+v", tc.wantCad, tc.activeAsOf, activeRep.Candidates)
+				}
+				if activeRep.TotalAnnualizedCost.Cents() <= 0 {
+					t.Fatalf("expected active candidate included in TotalAnnualizedCost, got %s", activeRep.TotalAnnualizedCost.String())
+				}
+
+				staleRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: tc.staleAsOf})
+				if err != nil {
+					t.Fatalf("staleAsOf=%s: %v", tc.staleAsOf, err)
+				}
+				if len(staleRep.Candidates) != 1 || staleRep.Candidates[0].Cadence != tc.wantCad || staleRep.Candidates[0].ActivityStatus != "stale_or_canceled" {
+					t.Fatalf("expected 1 stale_or_canceled %s candidate at %s, got %+v", tc.wantCad, tc.staleAsOf, staleRep.Candidates)
+				}
+				if staleRep.TotalAnnualizedCost.Cents() != 0 {
+					t.Fatalf("expected stale candidate excluded from TotalAnnualizedCost, got %s", staleRep.TotalAnnualizedCost.String())
+				}
+			})
+		}
+	})
 }
