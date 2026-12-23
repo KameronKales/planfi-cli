@@ -243,7 +243,7 @@ jobs:
       - name: Verify candidate checkout
         if: github.event_name == 'workflow_dispatch'
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: Check changesets and calculation release notes
+      - name: Check calculation release notes
         env:
           BASE_SHA: ${{ needs.candidate.outputs.base || github.event.pull_request.base.sha }}
         run: |
