@@ -205,7 +205,11 @@ func summarizeAttempt(attempt int, pr PullRequest) AttemptSummary {
 		return reviews[i].ID > reviews[j].ID
 	})
 	for _, rev := range reviews {
-		verdict := normalizeVerdict(rev.Verdict, rev.Body)
+		verdictInput := rev.Verdict
+		if strings.TrimSpace(verdictInput) == "" {
+			verdictInput = rev.State
+		}
+		verdict := normalizeVerdict(verdictInput, rev.Body)
 		if verdict == "" {
 			continue
 		}
@@ -238,13 +242,12 @@ func normalizeVerdict(verdict, body string) string {
 		return "REQUEST_CHANGES"
 	case "APPROVE", "APPROVED":
 		return "APPROVE"
+	case "PENDING", "DISMISSED":
+		return ""
 	}
-	upper := strings.ToUpper(body)
-	if strings.Contains(upper, "REQUEST_CHANGES") || strings.Contains(upper, "CHANGES_REQUESTED") {
-		return "REQUEST_CHANGES"
-	}
-	if strings.Contains(upper, "APPROVE") {
-		return "APPROVE"
+	meta := ParseOpeningReviewMetadata(body)
+	if meta.VerdictCount == 1 {
+		return meta.Verdict
 	}
 	return ""
 }
