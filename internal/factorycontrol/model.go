@@ -5,11 +5,50 @@ import "time"
 // Snapshot captures the repository state needed to make a deterministic
 // factory scheduling and circuit-breaker decision.
 type Snapshot struct {
-	Repository   string        `json:"repository"`
-	GeneratedAt  time.Time     `json:"generated_at,omitempty"`
-	MainRuns     []WorkflowRun `json:"main_runs"`
-	Issues       []Issue       `json:"issues"`
-	PullRequests []PullRequest `json:"pull_requests"`
+	Repository              string                           `json:"repository"`
+	GeneratedAt             time.Time                        `json:"generated_at,omitempty"`
+	ObservationSource       string                           `json:"observation_source,omitempty"`
+	ObservedAt              *time.Time                       `json:"observed_at,omitempty"`
+	ObservationCompleteness *SnapshotObservationCompleteness `json:"observation_completeness,omitempty"`
+	ControllerExport        *ControllerObservationExport     `json:"controller_export,omitempty"`
+	MainRuns                []WorkflowRun                    `json:"main_runs"`
+	Issues                  []Issue                          `json:"issues"`
+	PullRequests            []PullRequest                    `json:"pull_requests"`
+}
+
+// CollectionObservationCompleteness records presence-aware pagination and fetch
+// completeness metadata for a snapshot collection or target sub-collection.
+type CollectionObservationCompleteness struct {
+	Complete       *bool    `json:"complete,omitempty"`
+	Truncated      *bool    `json:"truncated,omitempty"`
+	PageCount      int      `json:"page_count,omitempty"`
+	TotalCount     *int     `json:"total_count,omitempty"`
+	Error          string   `json:"error,omitempty"`
+	MissingSources []string `json:"missing_sources,omitempty"`
+}
+
+// SnapshotObservationCompleteness records top-level collection completeness for
+// a Snapshot so evaluators distinguish an observed empty history from an
+// incomplete or truncated fetch.
+type SnapshotObservationCompleteness struct {
+	Issues             *CollectionObservationCompleteness `json:"issues,omitempty"`
+	PullRequests       *CollectionObservationCompleteness `json:"pull_requests,omitempty"`
+	OpenPullRequests   *CollectionObservationCompleteness `json:"open_pull_requests,omitempty"`
+	ClosedPullRequests *CollectionObservationCompleteness `json:"closed_pull_requests,omitempty"`
+	ControllerExport   *CollectionObservationCompleteness `json:"controller_export,omitempty"`
+	MissingSources     []string                           `json:"missing_sources,omitempty"`
+}
+
+// TargetObservationCompleteness records per-issue or per-PR sub-collection
+// observation completeness (reviews, check runs, comments, timeline, closing refs).
+type TargetObservationCompleteness struct {
+	Complete       *bool                              `json:"complete,omitempty"`
+	Timeline       *CollectionObservationCompleteness `json:"timeline,omitempty"`
+	Comments       *CollectionObservationCompleteness `json:"comments,omitempty"`
+	Reviews        *CollectionObservationCompleteness `json:"reviews,omitempty"`
+	CheckRuns      *CollectionObservationCompleteness `json:"check_runs,omitempty"`
+	ClosingRefs    *CollectionObservationCompleteness `json:"closing_refs,omitempty"`
+	MissingSources []string                           `json:"missing_sources,omitempty"`
 }
 
 // WorkflowRun describes a GitHub Actions run on the default branch.
@@ -26,29 +65,31 @@ type WorkflowRun struct {
 
 // Issue describes a factory-tracked GitHub issue.
 type Issue struct {
-	Number                int                  `json:"number"`
-	Title                 string               `json:"title"`
-	Body                  string               `json:"body,omitempty"`
-	State                 string               `json:"state"`
-	Author                string               `json:"author,omitempty"`
-	AuthorAssociation     string               `json:"author_association,omitempty"`
-	Labels                []string             `json:"labels"`
-	Domains               []string             `json:"domains,omitempty"`
-	Attempts              int                  `json:"attempts,omitempty"`
-	ParentIssue           int                  `json:"parent_issue,omitempty"`
-	SubIssues             []int                `json:"sub_issues,omitempty"`
-	Capability            *CapabilityMeta      `json:"capability,omitempty"`
-	Slice                 *SliceMeta           `json:"slice,omitempty"`
-	ScopeAssessment       *ScopeAssessment     `json:"scope_assessment,omitempty"`
-	Decomposition         *DecompositionPlan   `json:"decomposition,omitempty"`
-	CompletenessReports   []CompletenessReport `json:"completeness_reports,omitempty"`
-	WorkerTokens          int                  `json:"worker_tokens,omitempty"`
-	WorkerDurationSeconds int                  `json:"worker_duration_seconds,omitempty"`
-	CreatedAt             time.Time            `json:"created_at,omitempty"`
-	UpdatedAt             time.Time            `json:"updated_at,omitempty"`
-	ClosedAt              *time.Time           `json:"closed_at,omitempty"`
-	Comments              []Comment            `json:"comments,omitempty"`
-	Events                []IssueEvent         `json:"events,omitempty"`
+	Number                int                            `json:"number"`
+	Repository            string                         `json:"repository,omitempty"`
+	Title                 string                         `json:"title"`
+	Body                  string                         `json:"body,omitempty"`
+	State                 string                         `json:"state"`
+	Author                string                         `json:"author,omitempty"`
+	AuthorAssociation     string                         `json:"author_association,omitempty"`
+	Labels                []string                       `json:"labels"`
+	Domains               []string                       `json:"domains,omitempty"`
+	Attempts              int                            `json:"attempts,omitempty"`
+	ParentIssue           int                            `json:"parent_issue,omitempty"`
+	SubIssues             []int                          `json:"sub_issues,omitempty"`
+	Capability            *CapabilityMeta                `json:"capability,omitempty"`
+	Slice                 *SliceMeta                     `json:"slice,omitempty"`
+	ScopeAssessment       *ScopeAssessment               `json:"scope_assessment,omitempty"`
+	Decomposition         *DecompositionPlan             `json:"decomposition,omitempty"`
+	CompletenessReports   []CompletenessReport           `json:"completeness_reports,omitempty"`
+	WorkerTokens          int                            `json:"worker_tokens,omitempty"`
+	WorkerDurationSeconds int                            `json:"worker_duration_seconds,omitempty"`
+	CreatedAt             time.Time                      `json:"created_at,omitempty"`
+	UpdatedAt             time.Time                      `json:"updated_at,omitempty"`
+	ClosedAt              *time.Time                     `json:"closed_at,omitempty"`
+	Comments              []Comment                      `json:"comments,omitempty"`
+	Events                []IssueEvent                   `json:"events,omitempty"`
+	Observation           *TargetObservationCompleteness `json:"observation,omitempty"`
 }
 
 // Comment describes an issue comment.
@@ -62,46 +103,58 @@ type Comment struct {
 
 // IssueEvent describes a label transition on an issue.
 type IssueEvent struct {
-	Event     string    `json:"event"`
-	Label     string    `json:"label,omitempty"`
-	CreatedAt time.Time `json:"created_at,omitempty"`
+	ID               int64     `json:"id,omitempty"`
+	Event            string    `json:"event"`
+	Label            string    `json:"label,omitempty"`
+	Actor            string    `json:"actor,omitempty"`
+	ActorAssociation string    `json:"actor_association,omitempty"`
+	CreatedAt        time.Time `json:"created_at,omitempty"`
 }
 
 // PullRequest describes an open or recently closed pull request.
 type PullRequest struct {
-	Number            int             `json:"number"`
-	Title             string          `json:"title"`
-	Body              string          `json:"body,omitempty"`
-	State             string          `json:"state"`
-	Merged            bool            `json:"merged,omitempty"`
-	Author            string          `json:"author,omitempty"`
-	AuthorAssociation string          `json:"author_association,omitempty"`
-	HeadRef           string          `json:"head_ref,omitempty"`
-	HeadSHA           string          `json:"head_sha,omitempty"`
-	HeadRepoFullName  string          `json:"head_repo_full_name,omitempty"`
-	BaseRef           string          `json:"base_ref,omitempty"`
-	BaseRepoFullName  string          `json:"base_repo_full_name,omitempty"`
-	HTMLURL           string          `json:"html_url,omitempty"`
-	LinkedIssues      []int           `json:"linked_issues,omitempty"`
-	ChangedFiles      []string        `json:"changed_files,omitempty"`
-	FirstPassCI       *bool           `json:"first_pass_ci,omitempty"`
-	Retries           int             `json:"retries,omitempty"`
-	FailureCause      string          `json:"failure_cause,omitempty"`
-	CheckRuns         []CheckRun      `json:"check_runs,omitempty"`
-	Reviews           []ReviewComment `json:"reviews,omitempty"`
-	CreatedAt         time.Time       `json:"created_at,omitempty"`
-	MergedAt          *time.Time      `json:"merged_at,omitempty"`
-	ClosedAt          *time.Time      `json:"closed_at,omitempty"`
+	Number            int                            `json:"number"`
+	Repository        string                         `json:"repository,omitempty"`
+	Title             string                         `json:"title"`
+	Body              string                         `json:"body,omitempty"`
+	State             string                         `json:"state"`
+	Draft             *bool                          `json:"draft,omitempty"`
+	Merged            bool                           `json:"merged,omitempty"`
+	Author            string                         `json:"author,omitempty"`
+	AuthorAssociation string                         `json:"author_association,omitempty"`
+	HeadRef           string                         `json:"head_ref,omitempty"`
+	HeadSHA           string                         `json:"head_sha,omitempty"`
+	HeadRepoFullName  string                         `json:"head_repo_full_name,omitempty"`
+	BaseRef           string                         `json:"base_ref,omitempty"`
+	BaseRepoFullName  string                         `json:"base_repo_full_name,omitempty"`
+	HTMLURL           string                         `json:"html_url,omitempty"`
+	LinkedIssues      []int                          `json:"linked_issues,omitempty"`
+	ChangedFiles      []string                       `json:"changed_files,omitempty"`
+	FirstPassCI       *bool                          `json:"first_pass_ci,omitempty"`
+	Retries           int                            `json:"retries,omitempty"`
+	FailureCause      string                         `json:"failure_cause,omitempty"`
+	CheckRuns         []CheckRun                     `json:"check_runs,omitempty"`
+	Reviews           []ReviewComment                `json:"reviews,omitempty"`
+	CreatedAt         time.Time                      `json:"created_at,omitempty"`
+	MergedAt          *time.Time                     `json:"merged_at,omitempty"`
+	ClosedAt          *time.Time                     `json:"closed_at,omitempty"`
+	Observation       *TargetObservationCompleteness `json:"observation,omitempty"`
 }
 
 // CheckRun describes a GitHub Actions check run or job result on a PR commit.
 type CheckRun struct {
-	Name       string   `json:"name"`
-	Step       string   `json:"step,omitempty"`
-	Conclusion string   `json:"conclusion"`
-	HeadSHA    string   `json:"head_sha,omitempty"`
-	ErrorLines []string `json:"error_lines,omitempty"`
-	RawLog     string   `json:"raw_log,omitempty"`
+	ID            int64      `json:"id,omitempty"`
+	WorkflowRunID int64      `json:"workflow_run_id,omitempty"`
+	RunAttempt    int        `json:"run_attempt,omitempty"`
+	Name          string     `json:"name"`
+	Step          string     `json:"step,omitempty"`
+	Status        string     `json:"status,omitempty"`
+	Conclusion    string     `json:"conclusion"`
+	Required      *bool      `json:"required,omitempty"`
+	HeadSHA       string     `json:"head_sha,omitempty"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	ErrorLines    []string   `json:"error_lines,omitempty"`
+	RawLog        string     `json:"raw_log,omitempty"`
 }
 
 // ReviewComment describes a PR review or structured planfi-pr-reviewer comment.
@@ -109,10 +162,14 @@ type ReviewComment struct {
 	ID                int64             `json:"id,omitempty"`
 	Author            string            `json:"author,omitempty"`
 	AuthorAssociation string            `json:"author_association,omitempty"`
+	State             string            `json:"state,omitempty"`
 	Verdict           string            `json:"verdict,omitempty"`
+	FailureClass      string            `json:"failure_class,omitempty"`
+	CommitID          string            `json:"commit_id,omitempty"`
 	HeadSHA           string            `json:"head_sha,omitempty"`
 	Body              string            `json:"body,omitempty"`
 	Findings          []BlockingFinding `json:"findings,omitempty"`
+	SubmittedAt       *time.Time        `json:"submitted_at,omitempty"`
 	CreatedAt         time.Time         `json:"created_at,omitempty"`
 }
 

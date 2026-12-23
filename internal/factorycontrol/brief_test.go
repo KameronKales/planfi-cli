@@ -255,3 +255,111 @@ func TestFailureBriefGitHubStatesUTF8RedactionAndLongLineDedup(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildFailureBrief(t *testing.T) {
+	base := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+	t.Run("ignores_unanchored_prose_quoted_and_fenced_verdicts", func(t *testing.T) {
+		snap := Snapshot{
+			Repository: "synthetic/planfi-cli",
+			PullRequests: []PullRequest{
+				{
+					Number:    801,
+					State:     "open",
+					HeadRef:   "feat/800-prose",
+					HeadSHA:   "1111111111111111111111111111111111111111",
+					Body:      "Closes #800",
+					CreatedAt: base,
+					Reviews: []ReviewComment{
+						{
+							ID:        301,
+							State:     "COMMENTED",
+							Body:      "Resolved the prior REQUEST_CHANGES finding cleanly and ready to APPROVE.",
+							CreatedAt: base.Add(time.Minute),
+						},
+						{
+							ID:        302,
+							State:     "COMMENTED",
+							Body:      "> Verdict: REQUEST_CHANGES\n\nQuoted example only.",
+							CreatedAt: base.Add(2 * time.Minute),
+						},
+						{
+							ID:        303,
+							State:     "COMMENTED",
+							Body:      "```\nVerdict: REQUEST_CHANGES\n```",
+							CreatedAt: base.Add(3 * time.Minute),
+						},
+						{
+							ID:        304,
+							State:     "COMMENTED",
+							Body:      "Summary prose first.\n\nVerdict: REQUEST_CHANGES",
+							CreatedAt: base.Add(4 * time.Minute),
+						},
+					},
+				},
+			},
+		}
+
+		brief := BuildFailureBrief(snap, 800, BriefOptions{})
+		if len(brief.PriorAttempts) != 1 {
+			t.Fatalf("expected 1 attempt, got %d", len(brief.PriorAttempts))
+		}
+		if brief.PriorAttempts[0].ReviewerVerdict != "" {
+			t.Fatalf("expected unanchored prose/quoted/fenced verdicts ignored, got %q", brief.PriorAttempts[0].ReviewerVerdict)
+		}
+		if len(brief.PriorAttempts[0].BlockingFindings) != 0 {
+			t.Fatalf("expected 0 blocking findings from prose reviews, got %+v", brief.PriorAttempts[0].BlockingFindings)
+		}
+	})
+
+	t.Run("accepts_opening_metadata_verdict_and_preserves_legacy_linked_issues_and_verdict", func(t *testing.T) {
+		snap := Snapshot{
+			Repository: "synthetic/planfi-cli",
+			PullRequests: []PullRequest{
+				{
+					Number:       802,
+					State:        "closed",
+					HeadRef:      "feat/legacy-no-num",
+					HeadSHA:      "2222222222222222222222222222222222222222",
+					LinkedIssues: []int{805},
+					CreatedAt:    base,
+					Reviews: []ReviewComment{
+						{
+							ID:        310,
+							Verdict:   "REQUEST_CHANGES",
+							Body:      "- `internal/x.go:10` legacy explicit verdict finding",
+							CreatedAt: base.Add(time.Minute),
+						},
+					},
+				},
+				{
+					Number:    803,
+					State:     "open",
+					HeadRef:   "feat/issue-805-v2",
+					HeadSHA:   "3333333333333333333333333333333333333333",
+					Body:      "Closes #805",
+					CreatedAt: base.Add(time.Hour),
+					Reviews: []ReviewComment{
+						{
+							ID:        311,
+							State:     "COMMENTED",
+							Body:      "Independent-Reviewer: codex/gpt-5.4\nVerdict: REQUEST_CHANGES\n\n- `internal/x.go:15` anchored opening verdict finding",
+							CreatedAt: base.Add(65 * time.Minute),
+						},
+					},
+				},
+			},
+		}
+
+		brief := BuildFailureBrief(snap, 805, BriefOptions{})
+		if brief.AttemptCount != 2 || len(brief.PriorAttempts) != 2 {
+			t.Fatalf("expected 2 attempts (legacy LinkedIssues + closing ref), got %+v", brief)
+		}
+		if brief.PriorAttempts[0].ReviewerVerdict != "REQUEST_CHANGES" || brief.PriorAttempts[1].ReviewerVerdict != "REQUEST_CHANGES" {
+			t.Fatalf("expected both attempts to resolve REQUEST_CHANGES, got %+v", brief.PriorAttempts)
+		}
+		if len(brief.PriorAttempts[1].BlockingFindings) != 1 || brief.PriorAttempts[1].BlockingFindings[0].File != "internal/x.go" {
+			t.Fatalf("expected finding parsed from anchored COMMENTED review, got %+v", brief.PriorAttempts[1].BlockingFindings)
+		}
+	})
+}

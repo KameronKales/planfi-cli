@@ -1,0 +1,144 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "legacy-incomplete",
+  "description": "Legacy and partially observed snapshots lacking draft status, upstream review IDs, reviewer trust, full commit SHA, or complete review pagination fail closed to indeterminate with JSON null decision counts and separate verified lower bounds.",
+  "contract_versions": {
+    "factory-escalation/v1": "1.0"
+  },
+  "policy": {
+    "policy_version": "adaptive-v3",
+    "max_corrective_retries": 2,
+    "max_adjudication_cycles": 1,
+    "max_pr_lifecycles_per_epoch": 3
+  },
+  "target_issues": [3010, 3011, 3012, 3013],
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "observation_source": "legacy_snapshot_fixture",
+    "issues": [
+      {
+        "number": 3010,
+        "title": "Legacy PR missing draft and trust metadata",
+        "state": "open",
+        "labels": ["stage:review"]
+      },
+      {
+        "number": 3011,
+        "title": "Mixed verified review plus missing review ID",
+        "state": "open",
+        "labels": ["stage:review"]
+      },
+      {
+        "number": 3012,
+        "title": "Abbreviated head header mismatching full commit",
+        "state": "open",
+        "labels": ["stage:review"]
+      },
+      {
+        "number": 3013,
+        "title": "Incomplete review pagination on PR",
+        "state": "open",
+        "labels": ["stage:review"]
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 3020,
+        "title": "legacy PR without draft or repo identity",
+        "body": "Closes #3010",
+        "state": "open",
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-3010",
+        "head_sha": "5555555555555555555555555555555555555555",
+        "reviews": [
+          {
+            "author": "reviewer-a",
+            "state": "CHANGES_REQUESTED",
+            "head_sha": "5555555555555555555555555555555555555555",
+            "body": "Missing trust association and review ID"
+          }
+        ]
+      },
+      {
+        "number": 3021,
+        "title": "one verified review plus one missing ID",
+        "body": "Closes #3011",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-3011",
+        "head_sha": "6666666666666666666666666666666666666666",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "reviews": [
+          {
+            "id": 9301,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "6666666666666666666666666666666666666666",
+            "body": "- `internal/a.go:10` verified finding",
+            "created_at": "2026-12-23T08:00:00Z"
+          },
+          {
+            "id": 0,
+            "author": "reviewer-b",
+            "author_association": "COLLABORATOR",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "6666666666666666666666666666666666666666",
+            "body": "Missing upstream review ID",
+            "created_at": "2026-12-23T08:05:00Z"
+          }
+        ]
+      },
+      {
+        "number": 3022,
+        "title": "abbreviated Head header in COMMENTED review",
+        "body": "Closes #3012",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-3012",
+        "head_sha": "7777777777777777777777777777777777777777",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "reviews": [
+          {
+            "id": 9302,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "COMMENTED",
+            "commit_id": "7777777777777777777777777777777777777777",
+            "body": "Head: 77777777\nVerdict: REQUEST_CHANGES\n\nAbbreviated commit SHA in header.",
+            "created_at": "2026-12-23T08:10:00Z"
+          }
+        ]
+      },
+      {
+        "number": 3023,
+        "title": "truncated review fetch",
+        "body": "Closes #3013",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-3013",
+        "head_sha": "8888888888888888888888888888888888888888",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "observation": {
+          "reviews": {
+            "complete": false,
+            "truncated": true,
+            "page_count": 1,
+            "error": "page 2 returned HTTP 502"
+          }
+        },
+        "reviews": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "incident",
+  "description": "Synthetic reproduction of the 2026-12-23 capability #1034 misattribution topology proving legacy [2,2,2,2] vs canonical [1,1,0,0] plus numeric prefix #104 isolation.",
+  "contract_versions": {
+    "factory-escalation/v1": "1.0",
+    "controller-observation-export/v1": "1.0"
+  },
+  "policy": {
+    "policy_version": "adaptive-v3",
+    "max_corrective_retries": 2,
+    "max_adjudication_cycles": 1,
+    "max_pr_lifecycles_per_epoch": 3
+  },
+  "target_issues": [1040, 1041, 1043, 1044],
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "observation_source": "synthetic_incident_fixture",
+    "observed_at": "2026-12-23T07:21:00Z",
+    "observation_completeness": {
+      "issues": { "complete": true, "truncated": false, "page_count": 1 },
+      "pull_requests": { "complete": true, "truncated": false, "page_count": 1 },
+      "open_pull_requests": { "complete": true, "truncated": false, "page_count": 1 },
+      "closed_pull_requests": { "complete": true, "truncated": false, "page_count": 1 }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-23T07:21:00Z",
+      "policy_version": "adaptive-v3",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true
+    },
+    "main_runs": [
+      {
+        "id": 9001,
+        "name": "Contributor checks",
+        "status": "completed",
+        "conclusion": "success",
+        "head_sha": "b2326eb9a66bb4d62a7283de5aa93a021dc249ed",
+        "created_at": "2026-12-23T06:00:00Z"
+      }
+    ],
+    "issues": [
+      {
+        "number": 104,
+        "repository": "synthetic/planfi-cli",
+        "title": "Unrelated numeric prefix issue",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["stage:ready", "mix:feature"]
+      },
+      {
+        "number": 1034,
+        "repository": "synthetic/planfi-cli",
+        "title": "Parent capability: control-plane hardening",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:capability", "priority:p0", "risk:high", "stage:ready"],
+        "sub_issues": [1040, 1041, 1042, 1043, 1044]
+      },
+      {
+        "number": 1040,
+        "repository": "synthetic/planfi-cli",
+        "title": "Child slice 1: digest descriptors",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:slice", "priority:p0", "risk:high", "stage:ready"],
+        "parent_issue": 1034
+      },
+      {
+        "number": 1041,
+        "repository": "synthetic/planfi-cli",
+        "title": "Child slice 2: MCP access policy",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:slice", "priority:p0", "risk:high", "stage:ready"],
+        "parent_issue": 1034
+      },
+      {
+        "number": 1042,
+        "repository": "synthetic/planfi-cli",
+        "title": "Child slice 3: merged sibling",
+        "state": "closed",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:slice", "priority:p0", "risk:high"],
+        "parent_issue": 1034
+      },
+      {
+        "number": 1043,
+        "repository": "synthetic/planfi-cli",
+        "title": "Child slice 4: not yet started",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:slice", "priority:p0", "risk:high", "stage:ready"],
+        "parent_issue": 1034
+      },
+      {
+        "number": 1044,
+        "repository": "synthetic/planfi-cli",
+        "title": "Child slice 5: not yet started",
+        "state": "open",
+        "author": "maintainer",
+        "author_association": "OWNER",
+        "labels": ["type:slice", "priority:p0", "risk:high", "stage:ready"],
+        "parent_issue": 1034
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 1050,
+        "repository": "synthetic/planfi-cli",
+        "title": "refactor: digest descriptors for #1040",
+        "body": "Closes #1040\n\n## Remaining Parent Capability Requirements (#1034)\n- #1040 (this PR)\n- #1041 (sibling)\n- #1042 (merged)\n- #1043 (pending)\n- #1044 (pending)\n",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "refactor/issue-1040-digest-descriptors",
+        "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T06:05:00Z",
+        "observation": {
+          "complete": true,
+          "reviews": { "complete": true, "truncated": false, "page_count": 1 }
+        },
+        "reviews": [
+          {
+            "id": 6474359845,
+            "author": "factory-reviewer-codex",
+            "author_association": "COLLABORATOR",
+            "state": "COMMENTED",
+            "commit_id": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "head_sha": "c96390745e24f6b73017496007855cdfa0f287b2",
+            "body": "Independent-Reviewer: codex/gpt-5.4\nReviewed commit: c96390745e24f6b73017496007855cdfa0f287b2\nVerdict: REQUEST_CHANGES\n\n- `internal/factorycontrol/digest.go:42` token delta checksum mismatch",
+            "submitted_at": "2026-12-23T06:25:45Z",
+            "created_at": "2026-12-23T06:25:45Z"
+          }
+        ]
+      },
+      {
+        "number": 1051,
+        "repository": "synthetic/planfi-cli",
+        "title": "refactor: MCP access policy for #1041",
+        "body": "Closes #1041\n\n## Remaining Parent Capability Requirements (#1034)\n- #1040 (sibling)\n- #1041 (this PR)\n- #1042 (merged)\n- #1043 (pending)\n- #1044 (pending)\n",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "refactor/issue-1041-mcp-access-policy",
+        "head_sha": "e4966d9d8a4194585379dde1da73e98f26d87bd5",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T06:10:00Z",
+        "observation": {
+          "complete": true,
+          "reviews": { "complete": true, "truncated": false, "page_count": 1 }
+        },
+        "reviews": [
+          {
+            "id": 6474409496,
+            "author": "factory-reviewer-claude",
+            "author_association": "COLLABORATOR",
+            "state": "COMMENTED",
+            "commit_id": "e4966d9d8a4194585379dde1da73e98f26d87bd5",
+            "head_sha": "e4966d9d8a4194585379dde1da73e98f26d87bd5",
+            "body": "Independent-Reviewer: anthropic/claude-opus-4\nReviewed commit: e4966d9d8a4194585379dde1da73e98f26d87bd5\nVerdict: REQUEST_CHANGES\n\n- `sdk/typescript/catalog.test.ts:18` stale SDK catalog expectation",
+            "submitted_at": "2026-12-23T06:30:24Z",
+            "created_at": "2026-12-23T06:30:24Z"
+          }
+        ]
+      },
+      {
+        "number": 1052,
+        "repository": "synthetic/planfi-cli",
+        "title": "feat: merged sibling #1042",
+        "body": "Closes #1042\n",
+        "state": "closed",
+        "draft": false,
+        "merged": true,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-1042-sibling",
+        "head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T05:30:00Z",
+        "merged_at": "2026-12-23T05:55:00Z",
+        "closed_at": "2026-12-23T05:55:00Z"
+      }
+    ]
+  }
+}

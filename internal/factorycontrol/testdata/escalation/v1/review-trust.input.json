@@ -1,0 +1,270 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "review-trust",
+  "description": "Strict review verification: ignored pending/dismissed/untrusted/fork/draft/quoted/prose reviews, deduplicated review IDs, two genuine review IDs on one head, contradictory native+header indeterminate, and stale prior-head rejection on pending new head.",
+  "contract_versions": {
+    "factory-escalation/v1": "1.0",
+    "controller-observation-export/v1": "1.0"
+  },
+  "policy": {
+    "policy_version": "adaptive-v3",
+    "max_corrective_retries": 2,
+    "max_adjudication_cycles": 1,
+    "max_pr_lifecycles_per_epoch": 3
+  },
+  "target_issues": [2010, 2011, 2012, 2013],
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "observation_source": "synthetic_review_trust_fixture",
+    "observed_at": "2026-12-23T09:00:00Z",
+    "observation_completeness": {
+      "issues": { "complete": true, "truncated": false, "page_count": 1 },
+      "pull_requests": { "complete": true, "truncated": false, "page_count": 1 }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-23T09:00:00Z",
+      "policy_version": "adaptive-v3",
+      "complete": true,
+      "receipt_history_complete": true
+    },
+    "issues": [
+      {
+        "number": 2010,
+        "repository": "synthetic/planfi-cli",
+        "title": "Strict trust filtering and review dedup",
+        "state": "open",
+        "labels": ["stage:review", "risk:high"]
+      },
+      {
+        "number": 2011,
+        "repository": "synthetic/planfi-cli",
+        "title": "Fork and draft PRs ignored",
+        "state": "open",
+        "labels": ["stage:ready"]
+      },
+      {
+        "number": 2012,
+        "repository": "synthetic/planfi-cli",
+        "title": "Contradictory native state vs opening header",
+        "state": "open",
+        "labels": ["stage:review"]
+      },
+      {
+        "number": 2013,
+        "repository": "synthetic/planfi-cli",
+        "title": "Stale prior-head rejection on pending new head",
+        "state": "open",
+        "labels": ["stage:review"]
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 2020,
+        "repository": "synthetic/planfi-cli",
+        "title": "fix: trust filtering",
+        "body": "Closes #2010",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-2010-trust",
+        "head_sha": "1111111111111111111111111111111111111111",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T08:00:00Z",
+        "reviews": [
+          {
+            "id": 9101,
+            "author": "reviewer-a",
+            "author_association": "COLLABORATOR",
+            "state": "PENDING",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Verdict: REQUEST_CHANGES",
+            "created_at": "2026-12-23T08:01:00Z"
+          },
+          {
+            "id": 9102,
+            "author": "reviewer-a",
+            "author_association": "COLLABORATOR",
+            "state": "DISMISSED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Verdict: REQUEST_CHANGES",
+            "created_at": "2026-12-23T08:02:00Z"
+          },
+          {
+            "id": 9103,
+            "author": "outside-user",
+            "author_association": "NONE",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Verdict: REQUEST_CHANGES",
+            "created_at": "2026-12-23T08:03:00Z"
+          },
+          {
+            "id": 9104,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "COMMENTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Resolved the prior REQUEST_CHANGES finding cleanly.",
+            "created_at": "2026-12-23T08:04:00Z"
+          },
+          {
+            "id": 9105,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "COMMENTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "> Verdict: REQUEST_CHANGES\n\nQuoting an example should not trigger.",
+            "created_at": "2026-12-23T08:05:00Z"
+          },
+          {
+            "id": 9106,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "COMMENTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "```\nVerdict: REQUEST_CHANGES\n```\nFenced example.",
+            "created_at": "2026-12-23T08:06:00Z"
+          },
+          {
+            "id": 9107,
+            "author": "reviewer-codex",
+            "author_association": "COLLABORATOR",
+            "state": "COMMENTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Independent-Reviewer: codex/gpt-5.4\nHead: 1111111111111111111111111111111111111111\nVerdict: REQUEST_CHANGES\n\n- `internal/x.go:12` validate checksum order before emit",
+            "created_at": "2026-12-23T08:10:00Z"
+          },
+          {
+            "id": 9107,
+            "author": "reviewer-codex",
+            "author_association": "COLLABORATOR",
+            "state": "COMMENTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "Independent-Reviewer: codex/gpt-5.4\nHead: 1111111111111111111111111111111111111111\nVerdict: REQUEST_CHANGES\n\n- `internal/x.go:12` validate checksum order before emit",
+            "created_at": "2026-12-23T08:10:00Z"
+          },
+          {
+            "id": 9108,
+            "author": "reviewer-claude",
+            "author_association": "MEMBER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "1111111111111111111111111111111111111111",
+            "body": "- `internal/x.go:24` missing error return check",
+            "created_at": "2026-12-23T08:12:00Z"
+          }
+        ]
+      },
+      {
+        "number": 2021,
+        "repository": "synthetic/planfi-cli",
+        "title": "fork PR",
+        "body": "Closes #2011",
+        "state": "open",
+        "draft": false,
+        "author": "fork-contributor",
+        "author_association": "CONTRIBUTOR",
+        "head_ref": "feat/issue-2011",
+        "head_sha": "2222222222222222222222222222222222222222",
+        "head_repo_full_name": "fork-contributor/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T08:00:00Z",
+        "reviews": [
+          {
+            "id": 9120,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "2222222222222222222222222222222222222222",
+            "created_at": "2026-12-23T08:05:00Z"
+          }
+        ]
+      },
+      {
+        "number": 2022,
+        "repository": "synthetic/planfi-cli",
+        "title": "draft PR",
+        "body": "Closes #2011",
+        "state": "open",
+        "draft": true,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-2011-draft",
+        "head_sha": "3333333333333333333333333333333333333333",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T08:01:00Z",
+        "reviews": [
+          {
+            "id": 9121,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "3333333333333333333333333333333333333333",
+            "created_at": "2026-12-23T08:06:00Z"
+          }
+        ]
+      },
+      {
+        "number": 2023,
+        "repository": "synthetic/planfi-cli",
+        "title": "contradictory review",
+        "body": "Closes #2012",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-2012",
+        "head_sha": "4444444444444444444444444444444444444444",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T08:00:00Z",
+        "reviews": [
+          {
+            "id": 9130,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "APPROVED",
+            "commit_id": "4444444444444444444444444444444444444444",
+            "body": "Verdict: REQUEST_CHANGES\n\nContradictory header vs native APPROVED state.",
+            "created_at": "2026-12-23T08:15:00Z"
+          }
+        ]
+      },
+      {
+        "number": 2024,
+        "repository": "synthetic/planfi-cli",
+        "title": "stale head then new head pending review",
+        "body": "Closes #2013",
+        "state": "open",
+        "draft": false,
+        "author": "factory-bot",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/issue-2013",
+        "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_ref": "main",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "created_at": "2026-12-23T08:00:00Z",
+        "reviews": [
+          {
+            "id": 9201,
+            "author": "reviewer-a",
+            "author_association": "OWNER",
+            "state": "CHANGES_REQUESTED",
+            "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "body": "- `internal/old.go:5` prior head defect",
+            "created_at": "2026-12-23T08:10:00Z"
+          }
+        ]
+      }
+    ]
+  }
+}

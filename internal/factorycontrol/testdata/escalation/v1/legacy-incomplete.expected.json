@@ -1,0 +1,198 @@
+{
+  "schema": "escalation-golden-corpus/v1",
+  "fixture": "legacy-incomplete",
+  "report": {
+    "schema": "factory-escalation/v1",
+    "dry_run": true,
+    "repository": "synthetic/planfi-cli",
+    "policy_version": "adaptive-v3",
+    "policy": {
+      "policy_version": "adaptive-v3",
+      "max_corrective_retries": 2,
+      "max_adjudication_cycles": 1,
+      "max_pr_lifecycles_per_epoch": 3
+    },
+    "issues": [
+      {
+        "issue": 3010,
+        "title": "Legacy PR missing draft and trust metadata",
+        "stage": "review",
+        "linked_prs": [3020],
+        "linked_open_prs": [3020],
+        "active_pr": 3020,
+        "head_sha": "5555555555555555555555555555555555555555",
+        "epoch": null,
+        "evidence_status": "indeterminate",
+        "missing_evidence": [
+          "pr_draft_status_unknown",
+          "pr_repo_identity_unknown",
+          "review_trust_unknown"
+        ],
+        "current_head_status": "indeterminate",
+        "bounce_count": null,
+        "corrective_retries_used": null,
+        "routing_action": "hold_incomplete",
+        "reason_code": "missing_or_indeterminate_evidence",
+        "review_waived": false,
+        "prs": [
+          {
+            "pr_number": 3020,
+            "state": "open",
+            "draft": null,
+            "head_ref": "feat/issue-3010",
+            "head_sha": "5555555555555555555555555555555555555555",
+            "ownership_source": "closing_ref",
+            "lifecycle_status": "active",
+            "epoch": null,
+            "evidence_status": "indeterminate",
+            "missing_evidence": [
+              "pr_draft_status_unknown",
+              "pr_repo_identity_unknown",
+              "review_trust_unknown"
+            ],
+            "current_head_status": "indeterminate",
+            "bounce_count": null,
+            "corrective_retries_used": null,
+            "current_head_review_ids": [],
+            "verified_review_ids": [],
+            "ci_attempts": [],
+            "routing_action": "hold_incomplete",
+            "reason_code": "missing_or_indeterminate_evidence"
+          }
+        ]
+      },
+      {
+        "issue": 3011,
+        "title": "Mixed verified review plus missing review ID",
+        "stage": "review",
+        "linked_prs": [3021],
+        "linked_open_prs": [3021],
+        "active_pr": 3021,
+        "head_sha": "6666666666666666666666666666666666666666",
+        "epoch": null,
+        "evidence_status": "indeterminate",
+        "missing_evidence": ["review_id_missing"],
+        "current_head_status": "indeterminate",
+        "bounce_count": null,
+        "verified_bounce_lower_bound": 1,
+        "corrective_retries_used": null,
+        "routing_action": "hold_incomplete",
+        "reason_code": "missing_or_indeterminate_evidence",
+        "review_waived": false,
+        "prs": [
+          {
+            "pr_number": 3021,
+            "state": "open",
+            "draft": false,
+            "head_ref": "feat/issue-3011",
+            "head_sha": "6666666666666666666666666666666666666666",
+            "ownership_source": "closing_ref",
+            "lifecycle_status": "active",
+            "epoch": null,
+            "evidence_status": "indeterminate",
+            "missing_evidence": ["review_id_missing"],
+            "current_head_status": "indeterminate",
+            "bounce_count": null,
+            "verified_rejected_heads_lower_bound": 1,
+            "corrective_retries_used": null,
+            "current_head_review_ids": [9301],
+            "verified_review_ids": [9301],
+            "rejected_head_shas": ["6666666666666666666666666666666666666666"],
+            "ci_attempts": [],
+            "actionable_findings": ["`internal/a.go:10` verified finding"],
+            "routing_action": "hold_incomplete",
+            "reason_code": "missing_or_indeterminate_evidence"
+          }
+        ]
+      },
+      {
+        "issue": 3012,
+        "title": "Abbreviated head header mismatching full commit",
+        "stage": "review",
+        "linked_prs": [3022],
+        "linked_open_prs": [3022],
+        "active_pr": 3022,
+        "head_sha": "7777777777777777777777777777777777777777",
+        "epoch": null,
+        "evidence_status": "indeterminate",
+        "missing_evidence": ["review_head_header_mismatch"],
+        "current_head_status": "indeterminate",
+        "bounce_count": null,
+        "corrective_retries_used": null,
+        "routing_action": "hold_incomplete",
+        "reason_code": "missing_or_indeterminate_evidence",
+        "review_waived": false,
+        "prs": [
+          {
+            "pr_number": 3022,
+            "state": "open",
+            "draft": false,
+            "head_ref": "feat/issue-3012",
+            "head_sha": "7777777777777777777777777777777777777777",
+            "ownership_source": "closing_ref",
+            "lifecycle_status": "active",
+            "epoch": null,
+            "evidence_status": "indeterminate",
+            "missing_evidence": ["review_head_header_mismatch"],
+            "current_head_status": "indeterminate",
+            "bounce_count": null,
+            "corrective_retries_used": null,
+            "current_head_review_ids": [],
+            "verified_review_ids": [],
+            "ci_attempts": [],
+            "routing_action": "hold_incomplete",
+            "reason_code": "missing_or_indeterminate_evidence"
+          }
+        ]
+      },
+      {
+        "issue": 3013,
+        "title": "Incomplete review pagination on PR",
+        "stage": "review",
+        "linked_prs": [3023],
+        "linked_open_prs": [3023],
+        "active_pr": 3023,
+        "head_sha": "8888888888888888888888888888888888888888",
+        "epoch": null,
+        "evidence_status": "indeterminate",
+        "missing_evidence": [
+          "pr_reviews_fetch_error",
+          "pr_reviews_incomplete",
+          "pr_reviews_truncated"
+        ],
+        "current_head_status": "indeterminate",
+        "bounce_count": null,
+        "corrective_retries_used": null,
+        "routing_action": "hold_incomplete",
+        "reason_code": "missing_or_indeterminate_evidence",
+        "review_waived": false,
+        "prs": [
+          {
+            "pr_number": 3023,
+            "state": "open",
+            "draft": false,
+            "head_ref": "feat/issue-3013",
+            "head_sha": "8888888888888888888888888888888888888888",
+            "ownership_source": "closing_ref",
+            "lifecycle_status": "active",
+            "epoch": null,
+            "evidence_status": "indeterminate",
+            "missing_evidence": [
+              "pr_reviews_fetch_error",
+              "pr_reviews_incomplete",
+              "pr_reviews_truncated"
+            ],
+            "current_head_status": "indeterminate",
+            "bounce_count": null,
+            "corrective_retries_used": null,
+            "current_head_review_ids": [],
+            "verified_review_ids": [],
+            "ci_attempts": [],
+            "routing_action": "hold_incomplete",
+            "reason_code": "missing_or_indeterminate_evidence"
+          }
+        ]
+      }
+    ]
+  }
+}

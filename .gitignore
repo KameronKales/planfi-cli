@@ -158,3 +158,4 @@ __pycache__/
 !/testdata/upgrade-corpus/*/
 !/testdata/upgrade-corpus/*/*.sqlite
 !/testdata/upgrade-corpus/*/*.json
+!/internal/factorycontrol/testdata/escalation/v1/*.json
