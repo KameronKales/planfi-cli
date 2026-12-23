@@ -26,7 +26,7 @@ import (
 
 var releaseVersion = engine.Version()
 
-var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "data", "mcp", "version"}
+var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "packet", "data", "mcp", "version"}
 
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
 
@@ -37,6 +37,7 @@ const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db 
   invest   Create a financial plan, project investments and test retirement spending.
   budget   Schedule income and bills, track cards and forecast cash.
   review   Review household progress and save or replay a dated snapshot.
+  packet   Export offline HTML, JSON, or SVG household and advisor packets.
   data     Manage local data, backups and optional vendor updates.
   mcp      Run an offline stdio MCP JSON-RPC 2.0 server for AI assistants and local apps.
   version  Print the PlanFi release version.
@@ -156,7 +157,7 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		}
 	} else {
 		code := "command_failed"
-		if (len(args) > 0 && args[0] == "ops") || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
+		if (len(args) > 0 && (args[0] == "ops" || args[0] == "packet")) || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
 			switch {
 			case errors.Is(err, planning.ErrRevisionConflict):
 				code = "revision_conflict"
@@ -165,6 +166,8 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 			case errors.Is(err, planning.ErrIncompatibleReceipt):
 				code = "incompatible_version"
 			case errors.Is(err, planning.ErrScenarioExists):
+				code = "already_exists"
+			case len(args) > 0 && args[0] == "packet" && errors.Is(err, os.ErrExist):
 				code = "already_exists"
 			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 				code = "canceled"
@@ -259,6 +262,8 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			RenderHTML: renderReviewHTML,
 			ForceJSON:  o.mode == cli.JSON,
 		})
+	case "packet":
+		return runPacket(ctx, o, rest, out)
 	case "data":
 		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":
@@ -305,6 +310,11 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 	case "mcp":
 		if len(args) == 1 {
 			_, err := io.WriteString(out, mcpUsage)
+			return err
+		}
+	case "packet":
+		if len(args) == 1 {
+			_, err := io.WriteString(out, packetUsage)
 			return err
 		}
 	case "welcome", "version":
