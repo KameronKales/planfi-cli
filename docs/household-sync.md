@@ -72,7 +72,14 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 
 ### Incremental change polling (`household-changes`) and post-close drift
 
-Pass a previously observed `HouseholdState` digest token to `ops household-changes` (or `(*planning.Household).StateChanges(ctx, req)`) to receive targeted `changedDomains` without re-reading unchanged domains. Legacy pre-A1 C7 state tokens (whose digest covered the 22 domains before `dataSources`, `syncCoverages`, and `sourceRecords`) remain backward-compatible via `preA1OverallDigest` (and earlier C7/C6/C5 tokens via `preC7OverallDigest`/`preC6OverallDigest`/`preC5OverallDigest`) so households with empty A1 collections never trigger spurious `fullResyncRequired`, while saving data sources, sync coverage, or source records emits `"dataSources"`, `"syncCoverages"`, and/or `"sourceRecords"` in `changedDomains` (and records immutable entries across all 21 `audit-log` domains including `"data-source"`, `"source-record"`, and `"sync-coverage"`).
+Pass a previously observed `HouseholdState` digest token to `ops household-changes` (or `(*planning.Household).StateChanges(ctx, req)`) to receive targeted `changedDomains` without re-reading unchanged domains.
+
+Overall digest calculation (`computeHouseholdOverallDigest`), domain diffing (`diffHouseholdDomains`), and token reconciliation (`digestMatchesHouseholdState`) all iterate one canonical ordered 25-domain `householdStateDomains` descriptor table:
+
+- **17 base domains (`optional: false`):** `budget`, `bank`, `envelopes`, `loans`, `scenarios`, `accounts`, `quotes`, `currency`, `reference`, `reviews`, `householdEntities`, `estateInstruments`, `ownershipEdges`, `documents`, `advisors`, `otherAssets`, and `insurancePolicies`. These domains are always included in the overall SHA-256 digest and are never omitted during token reconciliation.
+- **8 post-base optional domains (`optional: true`):** `householdMandate`, `changeProposals`, `decisionRecords`, `exceptionStates`, `monthlyCloses`, `dataSources`, `syncCoverages`, and `sourceRecords`.
+
+When `ops household-changes` checks whether `since.digest` still matches the current household snapshot, it first checks direct equality (`since.digest == now.digest`). If the digests differ, `digestMatchesHouseholdState` computes a projected SHA-256 over `householdStateDomains` in canonical order, skipping only `optional: true` descriptors where the caller's token omitted the domain (`DomainState{}`) and the current household domain is empty (`emptyDomainState`). This single descriptor-driven mechanism preserves backward compatibility for authentic pre-C5, pre-C6, pre-C7, pre-A1, and arbitrary out-of-order capability tokens without triggering spurious `fullResyncRequired`, while failing closed (`fullResyncRequired: true`) on tampered digests or missing base domains and reporting exact incremental `changedDomains` whenever any optional domain becomes populated (and recording immutable entries across all 21 `audit-log` domains including `"data-source"`, `"source-record"`, and `"sync-coverage"`).
 
 Each persisted `MonthlyClose` freezes strictly the 21 canonical financial domain digests at close time—intentionally excluding `monthlyCloses`, `dataSources`, `syncCoverages`, and `sourceRecords`—so `ops monthly-close-status` detects any post-close financial ledger edit (`changedSinceClose: true` and exact `changedDomainsSinceClose`) while subsequent A1 data-source or sync-coverage bookkeeping never triggers spurious drift on an already-closed month.
 
@@ -155,6 +162,8 @@ if errors.Is(err, planning.ErrRevisionConflict) {
 }
 ```
 
-## Cross-backend digest portability
+## Cross-backend digest portability and sequential migration invariant
 
-`StateSummary` canonicalizes JSON payloads before hashing, so identical household records produce byte-for-byte identical overall and per-domain digests across `memory`, SQLite, PostgreSQL, and `storage.Copy` migrations. Reset cached bank cursors and revision snapshots whenever an application switches households or restores a backup with a different write history. See the [storage guide](storage.md) and [operation contracts](operations.md).
+`StateSummary` canonicalizes JSON payloads before hashing, so identical household records produce byte-for-byte identical overall and per-domain digests across `memory`, SQLite, PostgreSQL, and `storage.Copy` migrations. Reset cached bank cursors and revision snapshots whenever an application switches households or restores a backup with a different write history.
+
+SQLite schema migrations under `internal/storage/NNN.sql` (registered in `internal/storage/db.go`) follow a strict sequential numbering invariant: every new persisted domain must claim the next unused integer migration number without colliding with concurrent capability branches and append a single `optional: true` descriptor to `householdStateDomains`. Keeping SQLite migrations strictly sequential and digest compatibility descriptor-driven lets new household domains merge in any order without breaking existing `HouseholdState` tokens or requiring version-specific digest ladders. See the [storage guide](storage.md) and [operation contracts](operations.md).

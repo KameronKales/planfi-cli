@@ -2928,3 +2928,219 @@ func TestHouseholdStateA1DataSourceDomains(t *testing.T) {
 		})
 	}
 }
+
+func b0387deOverallDigest(state planning.HouseholdState) string {
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest,
+		state.DataSources.Digest, state.SyncCoverages.Digest, state.SourceRecords.Digest)
+	return hex.EncodeToString(overall.Sum(nil))
+}
+
+func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
+	const wantEmptyB0387DEDigest = "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e"
+
+	ctx := t.Context()
+	var memEmpty, memPopulated planning.HouseholdState
+
+	// Verify HouseholdState has exactly 25 DomainState fields matching our descriptor coverage.
+	stateType := reflect.TypeFor[planning.HouseholdState]()
+	domainFieldCount := 0
+	for i := 0; i < stateType.NumField(); i++ {
+		if stateType.Field(i).Type == reflect.TypeFor[planning.DomainState]() {
+			domainFieldCount++
+		}
+	}
+	if domainFieldCount != 25 {
+		t.Fatalf("HouseholdState DomainState field count = %d, want 25", domainFieldCount)
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "b0387de-parity.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household digest matches b0387de bit-for-bit.
+			emptyState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if emptyState.Digest != wantEmptyB0387DEDigest {
+				t.Fatalf("empty StateSummary.Digest = %s, want b0387de %s", emptyState.Digest, wantEmptyB0387DEDigest)
+			}
+			if wantRef := b0387deOverallDigest(emptyState); emptyState.Digest != wantRef {
+				t.Fatalf("empty StateSummary.Digest = %s, want ref %s", emptyState.Digest, wantRef)
+			}
+
+			// 2. Populate multiple base and post-base optional domains deterministically.
+			if _, err := h.SetOpeningCash(ctx, "2026-05-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatalf("SetOpeningCash: %v", err)
+			}
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID:          "chk-1",
+				Destination: "checking-1",
+				Date:        "2026-05-15",
+				Amount:      planning.USDFromCents(-10000),
+				Payee:       "Corner Market",
+				Category:    "groceries",
+			}); err != nil {
+				t.Fatalf("SaveManualPosting: %v", err)
+			}
+			openingCash := planning.USDFromCents(100000)
+			bankClose := planning.USDFromCents(90000)
+			if _, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-05-31",
+				Opening:     &planning.DatedCash{Date: "2026-05-01", Amount: openingCash},
+				BankClose:   &bankClose,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(90000), ""); err != nil {
+				t.Fatalf("ReconcileMonth: %v", err)
+			}
+			plan := planning.Plan{
+				Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+				DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+				Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
+			}
+			if _, err := h.CreateScenario(ctx, "base", plan); err != nil {
+				t.Fatalf("CreateScenario: %v", err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: planning.InvestmentAccount{
+				ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-05-31", Balance: planning.KnownBalance(planning.USDFromCents(250000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(250000)}},
+			}}); err != nil {
+				t.Fatalf("SaveInvestmentAccount: %v", err)
+			}
+			price, err := planning.ParseUnitPrice("50.25")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+				Symbol: "VTI", Price: price, AsOf: time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC), Source: "synthetic",
+			}}); err != nil {
+				t.Fatalf("SaveQuotes: %v", err)
+			}
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatalf("SetReportingCurrency: %v", err)
+			}
+			if _, err := h.SaveHouseholdMandate(ctx, planning.SaveHouseholdMandateRequest{
+				EffectiveAt: "2026-05-01",
+				Payload: planning.HouseholdMandate{
+					CashReserveFloor:    planning.USDFromCents(25_000_00),
+					CashReserveTarget:   planning.USDFromCents(40_000_00),
+					MonthlyInvestTarget: planning.USDFromCents(2_500_00),
+					AllocationTargets: []planning.MandateAllocationTarget{
+						{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+						{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+					},
+					MaxSingleStockBps:           1000,
+					MinUmbrellaCoverageRatioBps: 10000,
+					TaxPriorityOrder:            []string{planning.TaxPriorityEmergencyCash},
+					AlertMaterialityUSD:         planning.USDFromCents(500_00),
+					FamilyPriorities:            []string{},
+				},
+			}); err != nil {
+				t.Fatalf("SaveHouseholdMandate: %v", err)
+			}
+			midState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveDecisionRecord(ctx, planning.SaveDecisionRecordRequest{
+				EffectiveAt: "2026-05-15",
+				Payload: planning.DecisionRecord{
+					ID:             "dec-parity-1",
+					Title:          "Hold reserve",
+					Status:         planning.DecisionStatusProposed,
+					Category:       planning.DecisionCategoryCashReserve,
+					SnapshotDigest: midState.Digest,
+					Summary:        "Maintain reserve",
+					Rationale:      "Policy aligned",
+					ApprovedBy:     []string{},
+					Alternatives:   []planning.DecisionAlternative{},
+				},
+			}); err != nil {
+				t.Fatalf("SaveDecisionRecord: %v", err)
+			}
+			if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-01"}); err != nil {
+				t.Fatalf("CloseMonth: %v", err)
+			}
+			if _, err := h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+				EffectiveAt: "2026-06-01",
+				Payload: planning.DataSource{
+					ID:               "agg-checking",
+					Name:             "Checking Aggregator",
+					Kind:             planning.DataSourceKindAggregator,
+					ProviderLabel:    "simplefin",
+					SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+					ValuationPolicy:  planning.ValuationPolicyObserved,
+					Bindings: []planning.AccountSourceBinding{{
+						TargetRef:         "bank:checking-1",
+						ExternalAccountID: "ext-chk-1",
+						BankAccountKind:   planning.BankAccountKindDeposit,
+						BankID:            "BANK-1",
+						SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+						DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 20},
+					}},
+				},
+			}); err != nil {
+				t.Fatalf("SaveDataSource: %v", err)
+			}
+
+			populated, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantRef := b0387deOverallDigest(populated); populated.Digest != wantRef {
+				t.Fatalf("populated StateSummary.Digest = %s, want b0387de ref %s", populated.Digest, wantRef)
+			}
+			if populated.Digest == emptyState.Digest {
+				t.Fatalf("populated digest did not advance from empty digest")
+			}
+
+			if backend == "memory" {
+				memEmpty = emptyState
+				memPopulated = populated
+			} else {
+				if !reflect.DeepEqual(memEmpty, emptyState) {
+					t.Fatalf("empty memory vs sqlite StateSummary mismatch:\nmemory: %+v\nsqlite: %+v", memEmpty, emptyState)
+				}
+				if memPopulated.Digest != b0387deOverallDigest(memPopulated) {
+					t.Fatalf("memory populated digest failed b0387de check")
+				}
+				if populated.Budget.Count != memPopulated.Budget.Count ||
+					populated.Bank.Count != memPopulated.Bank.Count ||
+					populated.Scenarios.Count != memPopulated.Scenarios.Count ||
+					populated.Accounts.Count != memPopulated.Accounts.Count ||
+					populated.Quotes.Count != memPopulated.Quotes.Count ||
+					populated.Currency.Count != memPopulated.Currency.Count ||
+					populated.HouseholdMandate.Count != memPopulated.HouseholdMandate.Count ||
+					populated.DecisionRecords.Count != memPopulated.DecisionRecords.Count ||
+					populated.MonthlyCloses.Count != memPopulated.MonthlyCloses.Count ||
+					populated.DataSources.Count != memPopulated.DataSources.Count {
+					t.Fatalf("memory vs sqlite populated counts diverged:\nmemory: %+v\nsqlite: %+v", memPopulated, populated)
+				}
+			}
+		})
+	}
+}

@@ -61,53 +61,52 @@ type HouseholdState struct {
 
 var emptyDomainState = newDomainHasher().finish()
 
-func preC5OverallDigest(state HouseholdState) string {
-	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\n",
-		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
-		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
-		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
-		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest)
-	return hex.EncodeToString(overall.Sum(nil))
+type householdStateDomainSpec struct {
+	name     string
+	optional bool
+	get      func(HouseholdState) DomainState
 }
 
-func preC6OverallDigest(state HouseholdState) string {
-	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\n",
-		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
-		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
-		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
-		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
-		state.HouseholdMandate.Digest)
-	return hex.EncodeToString(overall.Sum(nil))
+// householdStateDomains is the single canonical ordered registry of all 25
+// HouseholdState domains. Both overall digest computation and incremental
+// change / legacy-token compatibility derive from this table so adding a
+// post-base domain requires one entry with optional: true rather than a
+// linear chain of legacy digest helpers.
+var householdStateDomains = []householdStateDomainSpec{
+	// 17 original base domains (never omitted from overall digest).
+	{name: "budget", optional: false, get: func(s HouseholdState) DomainState { return s.Budget }},
+	{name: "bank", optional: false, get: func(s HouseholdState) DomainState { return s.Bank }},
+	{name: "envelopes", optional: false, get: func(s HouseholdState) DomainState { return s.Envelopes }},
+	{name: "loans", optional: false, get: func(s HouseholdState) DomainState { return s.Loans }},
+	{name: "scenarios", optional: false, get: func(s HouseholdState) DomainState { return s.Scenarios }},
+	{name: "accounts", optional: false, get: func(s HouseholdState) DomainState { return s.Accounts }},
+	{name: "quotes", optional: false, get: func(s HouseholdState) DomainState { return s.Quotes }},
+	{name: "currency", optional: false, get: func(s HouseholdState) DomainState { return s.Currency }},
+	{name: "reference", optional: false, get: func(s HouseholdState) DomainState { return s.Reference }},
+	{name: "reviews", optional: false, get: func(s HouseholdState) DomainState { return s.Reviews }},
+	{name: "householdEntities", optional: false, get: func(s HouseholdState) DomainState { return s.HouseholdEntities }},
+	{name: "estateInstruments", optional: false, get: func(s HouseholdState) DomainState { return s.EstateInstruments }},
+	{name: "ownershipEdges", optional: false, get: func(s HouseholdState) DomainState { return s.OwnershipEdges }},
+	{name: "documents", optional: false, get: func(s HouseholdState) DomainState { return s.Documents }},
+	{name: "advisors", optional: false, get: func(s HouseholdState) DomainState { return s.Advisors }},
+	{name: "otherAssets", optional: false, get: func(s HouseholdState) DomainState { return s.OtherAssets }},
+	{name: "insurancePolicies", optional: false, get: func(s HouseholdState) DomainState { return s.InsurancePolicies }},
+	// 8 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
+	{name: "householdMandate", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdMandate }},
+	{name: "changeProposals", optional: true, get: func(s HouseholdState) DomainState { return s.ChangeProposals }},
+	{name: "decisionRecords", optional: true, get: func(s HouseholdState) DomainState { return s.DecisionRecords }},
+	{name: "exceptionStates", optional: true, get: func(s HouseholdState) DomainState { return s.ExceptionStates }},
+	{name: "monthlyCloses", optional: true, get: func(s HouseholdState) DomainState { return s.MonthlyCloses }},
+	{name: "dataSources", optional: true, get: func(s HouseholdState) DomainState { return s.DataSources }},
+	{name: "syncCoverages", optional: true, get: func(s HouseholdState) DomainState { return s.SyncCoverages }},
+	{name: "sourceRecords", optional: true, get: func(s HouseholdState) DomainState { return s.SourceRecords }},
 }
 
-func preC7OverallDigest(state HouseholdState) string {
+func computeHouseholdOverallDigest(state HouseholdState) string {
 	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\n",
-		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
-		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
-		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
-		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
-		state.HouseholdMandate.Digest,
-		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest)
-	return hex.EncodeToString(overall.Sum(nil))
-}
-
-func preA1OverallDigest(state HouseholdState) string {
-	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\n",
-		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
-		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
-		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
-		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
-		state.HouseholdMandate.Digest,
-		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
-		state.MonthlyCloses.Digest)
+	for _, d := range householdStateDomains {
+		fmt.Fprintf(overall, "%s=%s\n", d.name, d.get(state).Digest)
+	}
 	return hex.EncodeToString(overall.Sum(nil))
 }
 
@@ -394,17 +393,6 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		return HouseholdState{}, err
 	}
 
-	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\n",
-		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
-		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
-		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
-		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
-		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
-		state.HouseholdMandate.Digest,
-		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
-		state.MonthlyCloses.Digest,
-		state.DataSources.Digest, state.SyncCoverages.Digest, state.SourceRecords.Digest)
-	state.Digest = hex.EncodeToString(overall.Sum(nil))
+	state.Digest = computeHouseholdOverallDigest(state)
 	return state, nil
 }
