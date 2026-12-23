@@ -32,6 +32,12 @@ Backward-compatible SQLite/PostgreSQL upgrades, deterministic replayable receipt
 
 Related guides: [Storage and backups](storage.md) · [Data sources](data-sources.md) · [Releases](releases.md)
 
+## Architectural North Star
+
+PlanFi builds agent-first, composable, local-first primitives—not hardcoded role presets or competitor-UI clones. Every new capability must stay discoverable offline, preserve canonical engine ownership, separate policy from mechanism, and enforce explicit trust boundaries without weakening exact-cent financial correctness or data safety.
+
+Read [Agent-First Architectural Principles](architecture-principles.md) (`planfi guide architecture-principles`) for the eight normative principles, concrete repository examples and counterexamples, and ADR alignment.
+
 ## Explicit Anti-Goals
 
 PlanFi explicitly rejects capabilities that pull against its core mission:

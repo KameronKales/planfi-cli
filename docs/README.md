@@ -80,6 +80,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |
 | Product direction, ranked pillars and prioritization | [Product North Star](mission.md) |
+| Agent-first architecture, composability and trust boundaries | [Agent-First Architectural Principles](architecture-principles.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 
