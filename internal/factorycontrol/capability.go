@@ -44,6 +44,7 @@ type AcceptanceCriterion struct {
 type CapabilityMeta struct {
 	DependsOn                   []int                 `json:"depends_on,omitempty"`
 	AcceptanceCriteria          []AcceptanceCriterion `json:"acceptance_criteria,omitempty"`
+	ApprovedADRIDs              []string              `json:"approved_adr_ids,omitempty"`
 	SharedContracts             []string              `json:"shared_contracts,omitempty"`
 	Exclusions                  []string              `json:"exclusions,omitempty"`
 	VerificationAttempts        int                   `json:"verification_attempts,omitempty"`
@@ -61,6 +62,7 @@ type SliceMeta struct {
 	DependsOn            []int    `json:"depends_on,omitempty"`
 	DependsOnKeys        []string `json:"depends_on_keys,omitempty"`
 	SatisfiesCriteria    []string `json:"satisfies_criteria,omitempty"`
+	SatisfiesInvariants  []string `json:"satisfies_invariants,omitempty"`
 	IsCorrective         bool     `json:"is_corrective,omitempty"`
 	RemediationCriterion string   `json:"remediation_criterion,omitempty"`
 	Complexity           string   `json:"complexity,omitempty"`
@@ -107,33 +109,38 @@ type ChildProgress struct {
 
 // CapabilityStatus is the deterministically derived state of a parent capability.
 type CapabilityStatus struct {
-	CapabilityIssue           int             `json:"capability_issue"`
-	Title                     string          `json:"title"`
-	State                     string          `json:"state"`
-	Stage                     string          `json:"stage,omitempty"`
-	BlockedBy                 []int           `json:"blocked_by,omitempty"`
-	DependencyCycle           bool            `json:"dependency_cycle,omitempty"`
-	ChildrenTotal             int             `json:"children_total"`
-	ChildrenMerged            int             `json:"children_merged"`
-	ChildrenInFlight          int             `json:"children_in_flight"`
-	ChildrenRunnable          int             `json:"children_runnable"`
-	ChildrenBlocked           int             `json:"children_blocked"`
-	ChildIssues               []ChildProgress `json:"child_issues,omitempty"`
-	CriteriaTotal             int             `json:"criteria_total"`
-	CriteriaCovered           int             `json:"criteria_covered"`
-	CriteriaVerified          int             `json:"criteria_verified"`
-	VerificationStatus        string          `json:"verification_status"`
-	VerificationSHA           string          `json:"verification_sha,omitempty"`
-	VerificationAttempts      int             `json:"verification_attempts"`
-	CorrectiveSlicesGenerated int             `json:"corrective_slices_generated"`
-	TotalWorkerExecutions     int             `json:"total_worker_executions"`
-	TotalTokens               int             `json:"total_tokens,omitempty"`
-	CumulativeDurationSeconds int             `json:"cumulative_duration_seconds,omitempty"`
-	LeadTimeSeconds           int64           `json:"lead_time_seconds,omitempty"`
-	BlockingGaps              []BlockingGap   `json:"blocking_gaps,omitempty"`
-	RemediationLimitExceeded  bool            `json:"remediation_limit_exceeded,omitempty"`
-	RemediationLimitReason    string          `json:"remediation_limit_reason,omitempty"`
-	SummaryText               string          `json:"summary_text"`
+	CapabilityIssue             int             `json:"capability_issue"`
+	Title                       string          `json:"title"`
+	State                       string          `json:"state"`
+	Stage                       string          `json:"stage,omitempty"`
+	BlockedBy                   []int           `json:"blocked_by,omitempty"`
+	DependencyCycle             bool            `json:"dependency_cycle,omitempty"`
+	ChildrenTotal               int             `json:"children_total"`
+	ChildrenMerged              int             `json:"children_merged"`
+	ChildrenInFlight            int             `json:"children_in_flight"`
+	ChildrenRunnable            int             `json:"children_runnable"`
+	ChildrenBlocked             int             `json:"children_blocked"`
+	ChildIssues                 []ChildProgress `json:"child_issues,omitempty"`
+	CriteriaTotal               int             `json:"criteria_total"`
+	CriteriaCovered             int             `json:"criteria_covered"`
+	CriteriaVerified            int             `json:"criteria_verified"`
+	ADRIDs                      []string        `json:"adr_ids,omitempty"`
+	ADRDigestSHA256             string          `json:"adr_digest_sha256,omitempty"`
+	ArchitecturalChecksTotal    int             `json:"architectural_checks_total,omitempty"`
+	ArchitecturalChecksVerified int             `json:"architectural_checks_verified,omitempty"`
+	VerificationStatus          string          `json:"verification_status"`
+	VerificationSHA             string          `json:"verification_sha,omitempty"`
+	VerificationAttempts        int             `json:"verification_attempts"`
+	CorrectiveSlicesGenerated   int             `json:"corrective_slices_generated"`
+	TotalWorkerExecutions       int             `json:"total_worker_executions"`
+	TotalTokens                 int             `json:"total_tokens,omitempty"`
+	CumulativeDurationSeconds   int             `json:"cumulative_duration_seconds,omitempty"`
+	LeadTimeSeconds             int64           `json:"lead_time_seconds,omitempty"`
+	BlockingGaps                []BlockingGap   `json:"blocking_gaps,omitempty"`
+	RemediationLimitExceeded    bool            `json:"remediation_limit_exceeded,omitempty"`
+	RemediationLimitReason      string          `json:"remediation_limit_reason,omitempty"`
+	EscalationReason            string          `json:"escalation_reason,omitempty"`
+	SummaryText                 string          `json:"summary_text"`
 }
 
 // CapabilityTelemetry aggregates capability-level observability across the factory.
@@ -687,24 +694,49 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 		allChildrenMerged := st.ChildrenTotal > 0 && st.ChildrenMerged == st.ChildrenTotal
 		if len(reports) > 0 {
 			latest := reports[len(reports)-1]
-			val := ValidateCompletenessReport(parent, latest, mainHead)
+			val := ValidateCompletenessReportWithOptions(parent, latest, mainHead, CompletenessValidationOptions{
+				ADRRootDir: cfg.ADRRootDir,
+			})
 			st.VerificationSHA = latest.VerificationSHA
 			st.CriteriaVerified = latest.CriteriaVerified
 			st.BlockingGaps = append([]BlockingGap(nil), latest.BlockingGaps...)
+			if len(latest.ADRIDs) > 0 {
+				st.ADRIDs = CanonicalizeADRIDs(latest.ADRIDs)
+			}
+			st.ADRDigestSHA256 = strings.TrimSpace(latest.ADRDigestSHA256)
+			st.ArchitecturalChecksTotal = len(latest.ArchitecturalChecks)
+			verifiedArch := 0
+			for _, chk := range latest.ArchitecturalChecks {
+				if strings.EqualFold(strings.TrimSpace(chk.Status), ArchCheckVerified) {
+					verifiedArch++
+				}
+			}
+			st.ArchitecturalChecksVerified = verifiedArch
+
+			amendmentReason := adrAmendmentEscalationReason(parent.Number, latest)
 			if val.Valid && strings.EqualFold(latest.Verdict, "complete") && allChildrenMerged {
 				st.VerificationStatus = "verified"
 				if !parent.CreatedAt.IsZero() && !latest.VerifiedAt.IsZero() && !latest.VerifiedAt.Before(parent.CreatedAt) {
 					st.LeadTimeSeconds = int64(latest.VerifiedAt.Sub(parent.CreatedAt).Seconds())
 				}
 			} else if strings.EqualFold(latest.Verdict, "incomplete") {
-				if st.RemediationLimitExceeded || hasLabel(parent.Labels, "needs-human") {
+				if amendmentReason != "" {
 					st.VerificationStatus = "needs_human"
+					st.EscalationReason = amendmentReason
+				} else if st.RemediationLimitExceeded || hasLabel(parent.Labels, "needs-human") {
+					st.VerificationStatus = "needs_human"
+					if st.RemediationLimitExceeded {
+						st.EscalationReason = st.RemediationLimitReason
+					}
 				} else {
 					st.VerificationStatus = "incomplete"
 				}
 			} else if allChildrenMerged {
 				if st.RemediationLimitExceeded || hasLabel(parent.Labels, "needs-human") {
 					st.VerificationStatus = "needs_human"
+					if st.RemediationLimitExceeded {
+						st.EscalationReason = st.RemediationLimitReason
+					}
 				} else {
 					st.VerificationStatus = "eligible"
 				}
@@ -713,6 +745,9 @@ func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *Ca
 			}
 		} else if hasLabel(parent.Labels, "needs-human") || st.RemediationLimitExceeded {
 			st.VerificationStatus = "needs_human"
+			if st.RemediationLimitExceeded {
+				st.EscalationReason = st.RemediationLimitReason
+			}
 		} else if allChildrenMerged {
 			st.VerificationStatus = "eligible"
 		} else {

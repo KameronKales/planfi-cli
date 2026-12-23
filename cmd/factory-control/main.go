@@ -59,7 +59,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	expectedReviewerGroup := fs.String("expected-reviewer-group", "", "Controller-asserted expected reviewer independence group")
 	allowHumanOwnerOverride := fs.Bool("allow-human-owner-override", false, "Allow OWNER human:<login> review to satisfy expected-reviewer-group")
 	maxArchReviewAttempts := fs.Int("max-arch-review-attempts", factorycontrol.DefaultMaxArchReviewAttempts, "Maximum REVISE architecture review cycles before escalating to needs-human")
-	adrIDsCSV := fs.String("adr-ids", "", "Comma-separated ADR IDs (e.g. ADR-0000,ADR-0003) for spec-digest")
+	adrIDsCSV := fs.String("adr-ids", "", "Comma-separated ADR IDs (e.g. ADR-0000,ADR-0003) for spec-digest or validate-completeness")
+	adrDir := fs.String("adr-dir", "", "Explicit directory containing ADR Markdown files for validate-completeness (overrides <--root>/docs/adr)")
+	expectedADRDigest := fs.String("expected-adr-digest", "", "Optional expected canonical planfi-adr-digest/v1 SHA-256 for validate-completeness")
+	requireArchChecks := fs.Bool("require-arch-checks", false, "Require architectural verification checks even when zero ADRs are attached in validate-completeness")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -295,7 +298,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "factory-control: --report FILE is required when issue has no embedded completeness report")
 			return 2
 		}
-		res := factorycontrol.ValidateCompletenessReport(parent, report, *headSHA)
+		var expectedADRIDs []string
+		if strings.TrimSpace(*adrIDsCSV) != "" {
+			expectedADRIDs = strings.Split(*adrIDsCSV, ",")
+		}
+		res := factorycontrol.ValidateCompletenessReportWithOptions(parent, report, *headSHA, factorycontrol.CompletenessValidationOptions{
+			ADRRootDir:                 *rootDir,
+			ADRDir:                     *adrDir,
+			ExpectedADRIDs:             expectedADRIDs,
+			ExpectedADRDigest:          *expectedADRDigest,
+			RequireArchitecturalChecks: *requireArchChecks,
+		})
 		code := 0
 		if !res.Valid {
 			code = 2
@@ -468,7 +481,7 @@ Commands:
   validate-arch-approval  Deterministically validate independent, digest-bound architecture approval for an issue
   spec-digest             Compute canonical SHA-256 spec and ADR digests for an issue
   validate-decomposition  Deterministically validate a capability decomposition plan against parent criteria and architecture approval
-  validate-completeness   Deterministically validate a capability completeness report against parent criteria and head SHA
+  validate-completeness   Deterministically validate a capability completeness report against parent criteria, approved ADR invariants, ADR digest, and head SHA
   migrate                 Run dry-run migration analysis for existing backlog issues
   repo-map                Generate a deterministic operation, handler, migration, and learnings map
 
@@ -486,7 +499,10 @@ Flags:
   --spec-author ID                Spec author identity for independent reviewer validation
   --expected-reviewer-group GRP   Controller-asserted expected reviewer independence group
   --allow-human-owner-override    Allow OWNER human:<login> review to satisfy --expected-reviewer-group
-  --adr-ids CSV                   Comma-separated ADR IDs for spec-digest (e.g. ADR-0000,ADR-0003)
+  --adr-ids CSV                   Comma-separated ADR IDs for spec-digest or validate-completeness (e.g. ADR-0000,ADR-0003)
+  --adr-dir DIR                   Explicit ADR directory override for validate-completeness (overrides <--root>/docs/adr)
+  --expected-adr-digest SHA256    Optional expected planfi-adr-digest/v1 SHA-256 for validate-completeness
+  --require-arch-checks           Require architectural verification checks even when zero ADRs are attached
   --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
