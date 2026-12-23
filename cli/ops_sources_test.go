@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -101,7 +102,7 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 		t.Fatalf("full catalog len = %d, want 211 (204 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
-	// 2. Verify all 7 sources operations in exact alphabetical order with read/write householdAccess.
+	// 2. Verify all 7 sources operations in exact alphabetical order with read/write/action-dependent householdAccess.
 	wantOps := []struct {
 		name   string
 		access string
@@ -109,7 +110,7 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 		{"archive-data-source", "write"},
 		{"assess-source-coverage", "read"},
 		{"get-data-source", "read"},
-		{"ingest-normalized-batch", "write"},
+		{"ingest-normalized-batch", "action-dependent"},
 		{"list-data-sources", "read"},
 		{"record-sync-coverage", "write"},
 		{"save-data-source", "write"},
@@ -425,7 +426,15 @@ func TestSourcesOpsGoCLIParityDryRunRollbackSecretsAndCloseDrift(t *testing.T) {
 	cliCovRaw := mustCommand(t, cfg, cliDB, string(covReqJSON), "ops", "record-sync-coverage")
 	assertParity("record-sync-coverage", goCov, cliCovRaw)
 
-	// 6. ingest-normalized-batch: dryRun parity (zero mutation) -> pending -> promoted + balance + coverageUpdate.
+	// 6. ingest-normalized-batch: dryRun parity (zero mutation under SQLite mode=ro) -> pending -> promoted + balance + coverageUpdate.
+	var stateBeforeDry planning.HouseholdState
+	if err := json.Unmarshal(mustCommand(t, cfg, cliDB, "{}", "ops", "household-state"), &stateBeforeDry); err != nil {
+		t.Fatal(err)
+	}
+	beforeDryBytes, err := os.ReadFile(cliDB)
+	if err != nil {
+		t.Fatalf("read cliDB before dryRun: %v", err)
+	}
 	dryBatchReq := planning.IngestNormalizedBatchRequest{
 		SourceID:       "agg-checking",
 		DryRun:         true,
@@ -454,13 +463,28 @@ func TestSourcesOpsGoCLIParityDryRunRollbackSecretsAndCloseDrift(t *testing.T) {
 	if goDry.Applied || !goDry.DryRun || goDry.AppliedCount != 0 {
 		t.Fatalf("unexpected dryRun result: %+v", goDry)
 	}
-	// Verify dryRun wrote zero SourceRecords.
+	// Verify direct CLI dryRun ran under SQLite mode=ro with zero file mutations and identical digest.
+	afterDryBytes, err := os.ReadFile(cliDB)
+	if err != nil {
+		t.Fatalf("read cliDB after dryRun: %v", err)
+	}
+	if !bytes.Equal(beforeDryBytes, afterDryBytes) {
+		t.Fatal("direct CLI ingest-normalized-batch(dryRun:true) modified SQLite file bytes")
+	}
 	var stateAfterDry planning.HouseholdState
 	if err := json.Unmarshal(mustCommand(t, cfg, cliDB, "{}", "ops", "household-state"), &stateAfterDry); err != nil {
 		t.Fatal(err)
 	}
-	if stateAfterDry.SourceRecords.Count != 0 {
-		t.Fatalf("dryRun mutated SourceRecords: count=%d, want 0", stateAfterDry.SourceRecords.Count)
+	if stateAfterDry.Digest != stateBeforeDry.Digest || stateAfterDry.SourceRecords.Count != 0 {
+		t.Fatalf("dryRun mutated household state: before=%+v after=%+v", stateBeforeDry, stateAfterDry)
+	}
+	// Direct CLI dryRun:true against a non-existent SQLite file must fail under mode=ro without creating it.
+	missingDryDB := filepath.Join(dir, "missing-dryrun.sqlite")
+	if _, dryMissingErr := command(t, cfg, missingDryDB, string(dryBatchJSON), "ops", "ingest-normalized-batch"); dryMissingErr == nil {
+		t.Fatal("expected direct CLI ingest-normalized-batch(dryRun:true) to fail on missing DB under mode=ro")
+	}
+	if _, statErr := os.Stat(missingDryDB); !os.IsNotExist(statErr) {
+		t.Fatalf("direct CLI ingest-normalized-batch(dryRun:true) created missing SQLite file: statErr=%v", statErr)
 	}
 
 	// Commit pending tx, then promote it to posted with exact non-round cents (-$10.07) + bank balance + atomic coverageUpdate.

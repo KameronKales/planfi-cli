@@ -1790,14 +1790,15 @@
       "id": "a1-mcp-sources-write-gating",
       "kind": "household_policy",
       "edition": "PlanFi A1 MCP stdio read-only vs --allow-writes enforcement for domain sources (v1)",
-      "scope": "Verify live planfi mcp stdio sessions enforce read-only vs --allow-writes boundaries on the 7 sources operations: default read-only mode exposes the 3 read ops (assess-source-coverage, get-data-source, list-data-sources) via OpenReadOnly and blocks save-data-source, record-sync-coverage, ingest-normalized-batch, and archive-data-source with write_not_permitted; --allow-writes executes the full lifecycle cleanly.",
+      "scope": "Verify live planfi mcp stdio sessions enforce read-only vs --allow-writes boundaries on the 7 sources operations: default read-only mode exposes 4 ops (3 read ops assess-source-coverage, get-data-source, list-data-sources plus action-dependent ingest-normalized-batch) via OpenReadOnly, executes ingest-normalized-batch with strict boolean dryRun:true via mode=ro (applied:false, appliedCount:0), and blocks save-data-source, record-sync-coverage, archive-data-source, and non-dryRun/non-boolean ingest-normalized-batch calls with write_not_permitted; --allow-writes executes the full lifecycle cleanly.",
       "authority": [
         "PlanFi capability #928 AC-4 and slice #959",
+        "PlanFi capability #1034 AC-2 and slice #1041",
         "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp"
       ],
       "assumptions": "Synthetic SQLite household with one seeded DataSource (chase-agg) bound to bank:checking-1.",
       "units": "MCP JSON-RPC 2.0 protocol frames over stdio and canonical PlanFi v1 sources operation contracts.",
-      "derivation": "Default planfi mcp reports 3 permitted read ops in domain sources when includeWriteOps is omitted and 7 ops (4 write ops permitted=false) when includeWriteOps=true. Read ops succeed via planfi_run_op; write ops return isError=true with code=write_not_permitted. Passing --allow-writes enables save-data-source, record-sync-coverage, ingest-normalized-batch, and archive-data-source.",
+      "derivation": "Default planfi mcp reports 4 permitted ops in domain sources when includeWriteOps is omitted (3 read ops + action-dependent ingest-normalized-batch) and 7 ops (3 write ops permitted=false; ingest-normalized-batch householdAccess=action-dependent permitted=true) when includeWriteOps=true. Read ops and ingest-normalized-batch with strict boolean dryRun=true succeed via planfi_run_op under mode=ro; write ops and omitted/false/non-boolean dryRun ingest-normalized-batch calls return isError=true with code=write_not_permitted. Passing --allow-writes enables save-data-source, record-sync-coverage, ingest-normalized-batch commits, and archive-data-source.",
       "setup": [
         {
           "operation": "save-data-source",
@@ -1914,6 +1915,60 @@
               }
             }
           }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 8,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "ingest-normalized-batch",
+              "request": {
+                "sourceId": "chase-agg",
+                "dryRun": true,
+                "importedAt": "2026-06-15T12:05:00Z",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "mcp-tx-dry",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-15",
+                    "amount": {"currency": "USD", "amount": "-12.50"},
+                    "payee": "DryRun In ReadOnly",
+                    "observedAt": "2026-06-15T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 9,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "ingest-normalized-batch",
+              "request": {
+                "sourceId": "chase-agg",
+                "dryRun": "true",
+                "importedAt": "2026-06-15T12:05:00Z",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "mcp-tx-str",
+                    "targetRef": "bank:checking-1",
+                    "status": "pending",
+                    "effectiveDate": "2026-06-15",
+                    "amount": {"currency": "USD", "amount": "-12.50"},
+                    "payee": "String DryRun Blocked",
+                    "observedAt": "2026-06-15T12:00:00Z"
+                  }
+                ]
+              }
+            }
+          }
         }
       ],
       "cases": [
@@ -1921,12 +1976,13 @@
           "id": "mcp-readonly-permits-sources-reads-blocks-sources-writes",
           "changes": {},
           "expected": {
-            "/1/result/decoded/count": 3,
+            "/1/result/decoded/count": 4,
             "/2/result/decoded/count": 7,
             "/2/result/decoded/operations/0/name": "archive-data-source",
             "/2/result/decoded/operations/0/permitted": false,
             "/2/result/decoded/operations/3/name": "ingest-normalized-batch",
-            "/2/result/decoded/operations/3/permitted": false,
+            "/2/result/decoded/operations/3/householdAccess": "action-dependent",
+            "/2/result/decoded/operations/3/permitted": true,
             "/2/result/decoded/operations/5/name": "record-sync-coverage",
             "/2/result/decoded/operations/5/permitted": false,
             "/2/result/decoded/operations/6/name": "save-data-source",
@@ -1940,7 +1996,15 @@
             "/5/result/decoded/operation": "record-sync-coverage",
             "/6/result/isError": true,
             "/6/result/decoded/code": "write_not_permitted",
-            "/6/result/decoded/operation": "ingest-normalized-batch"
+            "/6/result/decoded/operation": "ingest-normalized-batch",
+            "/7/result/decoded/operation": "ingest-normalized-batch",
+            "/7/result/decoded/result/dryRun": true,
+            "/7/result/decoded/result/applied": false,
+            "/7/result/decoded/result/appliedCount": 0,
+            "/7/result/decoded/result/ready": true,
+            "/8/result/isError": true,
+            "/8/result/decoded/code": "write_not_permitted",
+            "/8/result/decoded/operation": "ingest-normalized-batch"
           }
         },
         {

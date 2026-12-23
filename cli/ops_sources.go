@@ -29,7 +29,7 @@ func init() {
 		"sources",
 		"ingest-normalized-batch",
 		"Validate (dryRun) or atomically ingest a provider-independent normalized batch of bank transactions/balances, card statements, brokerage activities, account valuations, quotes, liability balances, payroll observations, and optional SyncCoverage update with fail-closed conflict rollback.",
-		"write",
+		"action-dependent",
 	))
 	registerOperation(operation[planning.ListDataSourcesRequest, []planning.VersionedEnvelope[planning.DataSource]](
 		"sources",
@@ -87,7 +87,11 @@ func dispatchSourcesOp(ctx context.Context, path, op string, raw []byte) (any, e
 		if err := decodeContractObjectJSON(raw, &q); err != nil {
 			return nil, err, true
 		}
-		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+		opCtx := ctx
+		if q.DryRun {
+			opCtx = withReadOnlyHousehold(ctx)
+		}
+		res, err := withHousehold(opCtx, path, func(h *planning.Household) (any, error) {
 			return h.IngestNormalizedBatch(ctx, q)
 		})
 		return res, err, true
