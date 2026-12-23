@@ -217,3 +217,63 @@ func TestDetectRecurringChargesOperationCatalogSchemaAndE2E(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectRecurringChargesMultiPolicyCLI(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	_, resSchema := loadRecurringChargesContract(t, cfg)
+
+	ctx := t.Context()
+	db := filepath.Join(t.TempDir(), "recurring-multipolicy-cli.sqlite")
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv := strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		"2026-09-06,STATE FARM INSURANCEBLOOMINGTON,sf-a1,-110.49",
+		"2026-09-06,STATE FARM INSURANCEBLOOMINGTON,sf-b1,-206.04",
+		"2026-10-06,STATE FARM INSURANCEBLOOMINGTON,sf-a2,-110.49",
+		"2026-10-06,STATE FARM INSURANCEBLOOMINGTON,sf-b2,-206.04",
+		"2026-11-06,STATE FARM INSURANCEBLOOMINGTON,sf-a3,-110.49",
+		"2026-11-06,STATE FARM INSURANCEBLOOMINGTON,sf-b3,-248.24",
+		"2026-12-08,STATE FARM INSURANCEBLOOMINGTON,sf-a4,-110.49",
+		"2026-12-08,STATE FARM INSURANCEBLOOMINGTON,sf-b4,-248.24",
+	}, "\n") + "\n"
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "card-1005",
+		BankID:      "amex",
+		AccountID:   "1005",
+		Statement:   csv,
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType:     "credit-card",
+			Currency:        "USD",
+			DateFormat:      "YYYY-MM-DD",
+			DateColumn:      "Date",
+			PayeeColumn:     "Payee",
+			ReferenceColumn: "Ref",
+			AmountColumn:    "Amount",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := mustCommand(t, cfg, db, `{"asOf":"2026-12-23"}`, "ops", "detect-recurring-charges")
+	if err := resSchema.Validate(decodeAnyJSON(t, raw)); err != nil {
+		t.Fatalf("CLI response failed resultSchema validation: %v\nraw=%s", err, string(raw))
+	}
+
+	var report planning.DetectRecurringChargesReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if len(report.Candidates) != 2 {
+		t.Fatalf("expected 2 multi-policy candidates, got %d: %+v", len(report.Candidates), report.Candidates)
+	}
+	if report.TotalAnnualizedCost.Cents() != 430476 || report.TotalAnnualizedCreep.Cents() != 50640 {
+		t.Fatalf("unexpected totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+	}
+}
