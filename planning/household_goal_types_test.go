@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -288,10 +289,156 @@ func TestHouseholdGoalTypes(t *testing.T) {
 		}
 
 		var zeroAlloc GoalFundingSource
-		if err := json.Unmarshal([]byte(`{"sourceKind":"budget_cash","sourceRef":"household-cash","allocationBps":0}`), &zeroAlloc); err != nil {
-			t.Fatalf("Unmarshal failed: %v", err)
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"sourceKind":"budget_cash","sourceRef":"household-cash","allocationBps":0}`), &zeroAlloc), "/allocationBps")
+		if zeroAlloc.SourceKind != "" {
+			t.Fatalf("failed Unmarshal mutated receiver: %+v", zeroAlloc)
 		}
-		assertGoalInvalidPointer(t, zeroAlloc.Validate(), "/allocationBps")
+		assertGoalInvalidPointer(t, GoalFundingSource{
+			SourceKind:    GoalFundingSourceBudgetCash,
+			SourceRef:     HouseholdGoalBudgetCashRef,
+			AllocationBps: 0,
+		}.Validate(), "/allocationBps")
+	})
+
+	t.Run("Go-constructed goal with nil slices marshals empty arrays and round-trips without Canonical", func(t *testing.T) {
+		g := HouseholdGoal{
+			ID:           "goal-nil-lists",
+			Name:         "Emergency Reserve",
+			Category:     GoalCategoryEmergencyReserve,
+			Status:       GoalStatusActive,
+			Priority:     GoalPriorityEssential,
+			Cadence:      GoalCadenceOneTime,
+			TargetAmount: KnownBalance(USDFromCents(2_500_000)),
+			Flexibility: GoalFlexibility{
+				AmountFlexibility: GoalAmountFlexibilityFixed,
+				TimingFlexibility: GoalTimingFlexibilityFixed,
+			},
+			// All four list fields intentionally left nil.
+		}
+		if err := g.Validate(); err != nil {
+			t.Fatalf("Validate failed on Go-constructed goal with nil slices: %v", err)
+		}
+		raw, err := json.Marshal(g)
+		if err != nil {
+			t.Fatalf("json.Marshal failed: %v", err)
+		}
+		encoded := string(raw)
+		for _, want := range []string{
+			`"ownerEntityIds":[]`,
+			`"beneficiaryEntityIds":[]`,
+			`"fundingSources":[]`,
+			`"dependsOnGoalIds":[]`,
+		} {
+			if !strings.Contains(encoded, want) {
+				t.Fatalf("expected %s in encoded goal JSON, got %s", want, encoded)
+			}
+		}
+		if strings.Contains(encoded, ":null") {
+			t.Fatalf("encoded valid goal contains null: %s", encoded)
+		}
+		var rt HouseholdGoal
+		if err := json.Unmarshal(raw, &rt); err != nil {
+			t.Fatalf("json.Unmarshal round-trip failed: %v", err)
+		}
+		if rt.OwnerEntityIDs == nil || rt.BeneficiaryEntityIDs == nil || rt.FundingSources == nil || rt.DependsOnGoalIDs == nil {
+			t.Fatalf("expected non-nil empty slices after round-trip: %+v", rt)
+		}
+
+		// Also verify via SaveHouseholdGoalRequest without prior Canonical().
+		req := SaveHouseholdGoalRequest{
+			Payload:     g,
+			EffectiveAt: "2026-06-30",
+		}
+		reqRaw, err := json.Marshal(req)
+		if err != nil {
+			t.Fatalf("json.Marshal SaveHouseholdGoalRequest failed: %v", err)
+		}
+		var rtReq SaveHouseholdGoalRequest
+		if err := json.Unmarshal(reqRaw, &rtReq); err != nil {
+			t.Fatalf("json.Unmarshal SaveHouseholdGoalRequest round-trip failed: %v", err)
+		}
+		if rtReq.Payload.ID != g.ID || rtReq.Payload.FundingSources == nil {
+			t.Fatalf("unexpected SaveHouseholdGoalRequest round-trip: %+v", rtReq)
+		}
+	})
+
+	t.Run("targetAmount $1B ceiling vs plannedMonthlyContribution nonnegative USD adjacent-cent boundaries", func(t *testing.T) {
+		atOneBillion := USDFromCents(HouseholdGoalMaxUSDCents)
+		overOneBillion := USDFromCents(HouseholdGoalMaxUSDCents + 1)
+		maxUSD := USDFromCents(math.MaxInt64)
+		negOneCent := USDFromCents(-1)
+		zeroUSD := USDFromCents(0)
+
+		// targetAmount: $0.00 and $1,000,000,000.00 succeed; -$0.01 and $1,000,000,000.01 fail.
+		gAtCap := sampleHouseholdGoal()
+		gAtCap.TargetAmount = KnownBalance(atOneBillion)
+		if err := gAtCap.Validate(); err != nil {
+			t.Fatalf("targetAmount=$1,000,000,000.00 should pass: %v", err)
+		}
+		gOverCap := sampleHouseholdGoal()
+		gOverCap.TargetAmount = KnownBalance(overOneBillion)
+		assertGoalInvalidPointer(t, gOverCap.Validate(), "/targetAmount")
+		rawOverCap, err := json.Marshal(gOverCap)
+		if err != nil {
+			t.Fatalf("marshal over-cap goal failed: %v", err)
+		}
+		var decodedOverCap HouseholdGoal
+		assertGoalInvalidPointer(t, json.Unmarshal(rawOverCap, &decodedOverCap), "/targetAmount")
+
+		// plannedMonthlyContribution on budget_cash: -$0.01 fails; $0.00, $1B, $1B+$0.01, MaxInt64 succeed.
+		for _, tc := range []struct {
+			name string
+			amt  USD
+		}{
+			{"zero", zeroUSD},
+			{"at_1B", atOneBillion},
+			{"over_1B_by_1c", overOneBillion},
+			{"max_int64", maxUSD},
+		} {
+			t.Run("plannedMonthlyContribution_"+tc.name, func(t *testing.T) {
+				amt := tc.amt
+				g := sampleHouseholdGoal()
+				g.FundingSources = []GoalFundingSource{
+					{
+						SourceKind:                 GoalFundingSourceBudgetCash,
+						SourceRef:                  HouseholdGoalBudgetCashRef,
+						AllocationBps:              10000,
+						PlannedMonthlyContribution: &amt,
+					},
+				}
+				if err := g.Validate(); err != nil {
+					t.Fatalf("Validate failed for plannedMonthlyContribution=%s: %v", amt, err)
+				}
+				raw, err := json.Marshal(g)
+				if err != nil {
+					t.Fatalf("Marshal failed: %v", err)
+				}
+				var rt HouseholdGoal
+				if err := json.Unmarshal(raw, &rt); err != nil {
+					t.Fatalf("Unmarshal failed for plannedMonthlyContribution=%s: %v", amt, err)
+				}
+				if rt.FundingSources[0].PlannedMonthlyContribution.Cents() != amt.Cents() {
+					t.Fatalf("got %d cents, want %d cents", rt.FundingSources[0].PlannedMonthlyContribution.Cents(), amt.Cents())
+				}
+			})
+		}
+
+		gNegContrib := sampleHouseholdGoal()
+		gNegContrib.FundingSources = []GoalFundingSource{
+			{
+				SourceKind:                 GoalFundingSourceBudgetCash,
+				SourceRef:                  HouseholdGoalBudgetCashRef,
+				AllocationBps:              10000,
+				PlannedMonthlyContribution: &negOneCent,
+			},
+		}
+		assertGoalInvalidPointer(t, gNegContrib.Validate(), "/fundingSources/0/plannedMonthlyContribution")
+		rawNegContrib, err := json.Marshal(gNegContrib)
+		if err != nil {
+			t.Fatalf("Marshal neg contrib failed: %v", err)
+		}
+		var rtNegContrib HouseholdGoal
+		assertGoalInvalidPointer(t, json.Unmarshal(rawNegContrib, &rtNegContrib), "/fundingSources/0/plannedMonthlyContribution")
 	})
 
 	t.Run("validation errors and exact RFC 6901 pointers", func(t *testing.T) {
@@ -441,14 +588,108 @@ func TestHouseholdGoalTypes(t *testing.T) {
 				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"targetDate":"  ","flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}`,
 				wantPtr: "/targetDate",
 			},
+			{
+				name:    "self dependency rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"},"dependsOnGoalIds":["g1"]}`,
+				wantPtr: "/dependsOnGoalIds/0",
+			},
+			{
+				name:    "invalid targetDate rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"targetDate":"2026-02-30","flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}`,
+				wantPtr: "/targetDate",
+			},
+			{
+				name:    "invalid category enum rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"yacht","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}`,
+				wantPtr: "/category",
+			},
+			{
+				name:    "secret-bearing notes rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"},"notes":"seed phrase: abandon ability able"}`,
+				wantPtr: "/notes",
+			},
+			{
+				name:    "invalid recurrence rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"recurring","recurrence":{"frequency":"weekly","occurrenceCount":4},"targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}`,
+				wantPtr: "/recurrence/frequency",
+			},
+			{
+				name:    "inverted targetDateRange rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"targetDateRange":{"earliest":"2032-01-01","latest":"2031-01-01"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}`,
+				wantPtr: "/targetDateRange/latest",
+			},
+			{
+				name:    "invalid manualProgressOverride date rejected at decode",
+				raw:     `{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"},"manualProgressOverride":{"amount":{"status":"known","value":{"currency":"USD","amount":"100.00"}},"asOf":"2026-02-30"}}`,
+				wantPtr: "/manualProgressOverride/asOf",
+			},
 		}
 		for _, tc := range badJSON {
 			t.Run(tc.name, func(t *testing.T) {
-				var g HouseholdGoal
+				g := HouseholdGoal{ID: "sentinel-unchanged"}
 				err := json.Unmarshal([]byte(tc.raw), &g)
 				assertGoalInvalidPointer(t, err, tc.wantPtr)
+				if g.ID != "sentinel-unchanged" {
+					t.Fatalf("failed Unmarshal mutated receiver: got ID %q", g.ID)
+				}
 			})
 		}
+	})
+
+	t.Run("SaveHouseholdGoalRequest and sibling request decode validation", func(t *testing.T) {
+		badSaveReqs := []struct {
+			name    string
+			raw     string
+			wantPtr string
+		}{
+			{
+				name:    "nested payload self dependency",
+				raw:     `{"payload":{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"},"dependsOnGoalIds":["g1"]},"effectiveAt":"2026-06-30"}`,
+				wantPtr: "/payload/dependsOnGoalIds/0",
+			},
+			{
+				name:    "nested payload invalid date",
+				raw:     `{"payload":{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"targetDate":"2200-01-01","flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}},"effectiveAt":"2026-06-30"}`,
+				wantPtr: "/payload/targetDate",
+			},
+			{
+				name:    "nested payload invalid enum",
+				raw:     `{"payload":{"id":"g1","name":"Test","category":"retirement","status":"paused","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}},"effectiveAt":"2026-06-30"}`,
+				wantPtr: "/payload/status",
+			},
+			{
+				name:    "nested payload secret notes",
+				raw:     `{"payload":{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"},"notes":"seed phrase: abandon ability able"},"effectiveAt":"2026-06-30"}`,
+				wantPtr: "/payload/notes",
+			},
+			{
+				name:    "invalid effectiveAt on SaveHouseholdGoalRequest",
+				raw:     `{"payload":{"id":"g1","name":"Test","category":"retirement","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"unknown"},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}},"effectiveAt":"2026-02-30"}`,
+				wantPtr: "/effectiveAt",
+			},
+		}
+		for _, tc := range badSaveReqs {
+			t.Run(tc.name, func(t *testing.T) {
+				req := SaveHouseholdGoalRequest{EffectiveAt: "sentinel"}
+				err := json.Unmarshal([]byte(tc.raw), &req)
+				assertGoalInvalidPointer(t, err, tc.wantPtr)
+				if req.EffectiveAt != "sentinel" {
+					t.Fatalf("failed SaveHouseholdGoalRequest Unmarshal mutated receiver: %+v", req)
+				}
+			})
+		}
+
+		var getReq GetHouseholdGoalRequest
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"id":"-bad"}`), &getReq), "/id")
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"id":"g1","asOf":"2026-02-30"}`), &getReq), "/asOf")
+
+		var listReq ListHouseholdGoalsRequest
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"category":"bad"}`), &listReq), "/category")
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"status":"bad"}`), &listReq), "/status")
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"priority":"bad"}`), &listReq), "/priority")
+
+		var archReq ArchiveHouseholdGoalRequest
+		assertGoalInvalidPointer(t, json.Unmarshal([]byte(`{"id":"g1","effectiveAt":"2026-06-30","expectedRevision":"0"}`), &archReq), "/expectedRevision")
 	})
 
 	t.Run("Save, Get, List, Archive request structs strict decoding and validation", func(t *testing.T) {

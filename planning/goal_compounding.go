@@ -3,15 +3,15 @@ package planning
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 const (
-	goalMonthlyRateDenominator  int64 = 120000
-	goalBasisPointsDenominator  int64 = 10000
-	goalMaxIncrementalSearchCap int64 = 1_000_000_000_000 // $10,000,000,000.00/mo ceiling to guard overflow
+	goalMonthlyRateDenominator int64 = 120000
+	goalBasisPointsDenominator int64 = 10000
 )
 
 var bigOne = big.NewInt(1)
@@ -472,6 +472,173 @@ func projectRecurringGoalWithDelta(sources []GoalCompoundingSource, primaryIdx i
 	}, nil
 }
 
+// mulDivHalfToEvenBigInto sets dst = roundHalfToEven(value * num / den) in exact
+// integer arithmetic, assuming den > 0. Callers supply distinct scratch buffers
+// prod, rem, and twiceRem to avoid per-month heap allocations.
+func mulDivHalfToEvenBigInto(dst, value, num, den, prod, rem, twiceRem *big.Int) {
+	if value.Sign() == 0 || num.Sign() == 0 {
+		dst.SetInt64(0)
+		return
+	}
+	prod.Mul(value, num)
+	neg := prod.Sign() < 0
+	if neg {
+		prod.Neg(prod)
+	}
+	dst.QuoRem(prod, den, rem)
+	if rem.Sign() != 0 {
+		twiceRem.Lsh(rem, 1)
+		c := twiceRem.Cmp(den)
+		if c > 0 || (c == 0 && dst.Bit(0) == 1) {
+			dst.Add(dst, bigOne)
+		}
+	}
+	if neg {
+		dst.Neg(dst)
+	}
+}
+
+// compoundGoalSourceEndingBig computes the exact arbitrary-precision integer-cent
+// ending balance of src after months with an added uniform deltaCents/month,
+// matching compoundGoalSourceWithDelta's round-half-to-even semantics without
+// spurious int64 overflow during search trials.
+func compoundGoalSourceEndingBig(src GoalCompoundingSource, months int, deltaCents int64) *big.Int {
+	bal := big.NewInt(src.OpeningBalance.Cents())
+	if months == 0 {
+		return bal
+	}
+	rateBps := int64(src.AnnualReturnBps)
+	var rateBig, denBig, prod, q, rem, twiceRem *big.Int
+	if rateBps != 0 {
+		rateBig = big.NewInt(rateBps)
+		denBig = big.NewInt(goalMonthlyRateDenominator)
+		prod = new(big.Int)
+		q = new(big.Int)
+		rem = new(big.Int)
+		twiceRem = new(big.Int)
+	}
+	uniformContrib := new(big.Int).Add(big.NewInt(src.MonthlyContribution.Cents()), big.NewInt(deltaCents))
+	var stepContrib, deltaBig *big.Int
+	if len(src.MonthlyContributions) > 0 {
+		stepContrib = new(big.Int)
+		deltaBig = big.NewInt(deltaCents)
+	}
+	for t := 1; t <= months; t++ {
+		if rateBps != 0 {
+			mulDivHalfToEvenBigInto(q, bal, rateBig, denBig, prod, rem, twiceRem)
+			bal.Add(bal, q)
+		}
+		if idx := t - 1; idx < len(src.MonthlyContributions) {
+			stepContrib.SetInt64(src.MonthlyContributions[idx].Cents())
+			stepContrib.Add(stepContrib, deltaBig)
+			bal.Add(bal, stepContrib)
+		} else {
+			bal.Add(bal, uniformContrib)
+		}
+	}
+	return bal
+}
+
+// evalRecurringGoalBig simulates a recurring goal's exact-cent debit ledger in
+// arbitrary-precision integer cents so large positive trial balances never cause
+// spurious int64 overflow during incremental contribution bracketing. When
+// stopOnShortfall is true, it returns as soon as any occurrence leaves unpaid
+// shortfall.
+func evalRecurringGoalBig(
+	sources []GoalCompoundingSource,
+	primaryIdx int,
+	deltaCents int64,
+	occByMonth map[int][]GoalOccurrence,
+	lastMonth int,
+	stopOnShortfall bool,
+) (totalShortfall *big.Int, month0Shortfall bool) {
+	bals := make([]*big.Int, len(sources))
+	rateBigs := make([]*big.Int, len(sources))
+	uniformContribs := make([]*big.Int, len(sources))
+	deltaBig := big.NewInt(deltaCents)
+	for i, src := range sources {
+		bals[i] = big.NewInt(src.OpeningBalance.Cents())
+		if src.AnnualReturnBps != 0 {
+			rateBigs[i] = big.NewInt(int64(src.AnnualReturnBps))
+		}
+		uc := big.NewInt(src.MonthlyContribution.Cents())
+		if i == primaryIdx && deltaCents != 0 {
+			uc.Add(uc, deltaBig)
+		}
+		uniformContribs[i] = uc
+	}
+
+	denBig := big.NewInt(goalMonthlyRateDenominator)
+	prod := new(big.Int)
+	q := new(big.Int)
+	rem := new(big.Int)
+	twiceRem := new(big.Int)
+	stepContrib := new(big.Int)
+	remDue := new(big.Int)
+	totalShortfall = new(big.Int)
+
+	debitMonth := func(month int) bool {
+		monthOccs, ok := occByMonth[month]
+		if !ok {
+			return false
+		}
+		for _, occ := range monthOccs {
+			remDue.SetInt64(occ.Amount.Cents())
+			for i := range bals {
+				if remDue.Sign() == 0 {
+					break
+				}
+				if bals[i].Sign() <= 0 {
+					continue
+				}
+				if bals[i].Cmp(remDue) >= 0 {
+					bals[i].Sub(bals[i], remDue)
+					remDue.SetInt64(0)
+				} else {
+					remDue.Sub(remDue, bals[i])
+					bals[i].SetInt64(0)
+				}
+			}
+			if remDue.Sign() > 0 {
+				if month == 0 {
+					month0Shortfall = true
+				}
+				totalShortfall.Add(totalShortfall, remDue)
+				if stopOnShortfall {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	if debitMonth(0) {
+		return totalShortfall, month0Shortfall
+	}
+
+	for t := 1; t <= lastMonth; t++ {
+		for i, src := range sources {
+			if rateBigs[i] != nil {
+				mulDivHalfToEvenBigInto(q, bals[i], rateBigs[i], denBig, prod, rem, twiceRem)
+				bals[i].Add(bals[i], q)
+			}
+			if idx := t - 1; idx < len(src.MonthlyContributions) {
+				stepContrib.SetInt64(src.MonthlyContributions[idx].Cents())
+				if i == primaryIdx && deltaCents != 0 {
+					stepContrib.Add(stepContrib, deltaBig)
+				}
+				bals[i].Add(bals[i], stepContrib)
+			} else {
+				bals[i].Add(bals[i], uniformContribs[i])
+			}
+		}
+		if debitMonth(t) {
+			return totalShortfall, month0Shortfall
+		}
+	}
+	return totalShortfall, month0Shortfall
+}
+
 // MinimalIncrementalMonthlyOneTime finds the exact minimum integer-cent
 // incremental monthly contribution deltaC >= 0 applied uniformly to
 // sources[primaryIdx] across months 1..N such that the total projected balance
@@ -488,40 +655,30 @@ func MinimalIncrementalMonthlyOneTime(sources []GoalCompoundingSource, primaryId
 		return USD{}, contractjson.Invalid(errors.New("nominalTarget must be non-negative"))
 	}
 
-	// Precompute the fixed projected contribution of all non-primary sources once.
-	var otherProjected int64
+	// Precompute the fixed projected contribution of all non-primary sources once
+	// in exact arbitrary-precision cents.
+	otherProjected := new(big.Int)
 	for i, src := range sources {
 		if i == primaryIdx {
 			continue
 		}
-		proj, err := CompoundGoalSource(src, months)
-		if err != nil {
-			return USD{}, err
-		}
-		otherProjected, err = checkedAdd64(otherProjected, proj.EndingBalance.Cents())
-		if err != nil {
-			return USD{}, err
-		}
+		otherProjected.Add(otherProjected, compoundGoalSourceEndingBig(src, months, 0))
 	}
 
+	targetNeeded := new(big.Int).Sub(big.NewInt(nominalTarget.Cents()), otherProjected)
 	primary := sources[primaryIdx]
-	shortfallAt := func(deltaCents int64) (int64, error) {
-		proj, err := compoundGoalSourceWithDelta(primary, months, deltaCents)
-		if err != nil {
-			return 0, err
-		}
-		total, err := checkedAdd64(otherProjected, proj.EndingBalance.Cents())
-		if err != nil {
-			return 0, err
-		}
-		gap := nominalTarget.Cents() - total
-		if gap <= 0 {
-			return 0, nil
-		}
-		return gap, nil
+	baseEnding := compoundGoalSourceEndingBig(primary, months, 0)
+	baseShortfall := new(big.Int).Sub(targetNeeded, baseEnding)
+	if baseShortfall.Sign() <= 0 {
+		return USDFromCents(0), nil
 	}
 
-	delta, err := binarySearchMinDeltaCents(shortfallAt, months)
+	isSufficient := func(deltaCents int64) (bool, error) {
+		ending := compoundGoalSourceEndingBig(primary, months, deltaCents)
+		return ending.Cmp(targetNeeded) >= 0, nil
+	}
+
+	delta, err := binarySearchMinDeltaCents(baseShortfall, isSufficient, months)
 	if err != nil {
 		return USD{}, err
 	}
@@ -541,86 +698,93 @@ func MinimalIncrementalMonthlyRecurring(sources []GoalCompoundingSource, primary
 		return USD{}, contractjson.Invalid(errors.New("occurrences must be nonempty"))
 	}
 	lastMonth := 0
-	for _, occ := range occurrences {
+	occByMonth := make(map[int][]GoalOccurrence, len(occurrences))
+	for i, occ := range occurrences {
+		if occ.Month < 0 {
+			return USD{}, contractjson.Invalid(fmt.Errorf("occurrence %d month must be non-negative", i))
+		}
+		if occ.Amount.Cents() < 0 {
+			return USD{}, contractjson.Invalid(fmt.Errorf("occurrence %d amount must be non-negative", i))
+		}
+		if i > 0 && occ.Month < occurrences[i-1].Month {
+			return USD{}, contractjson.Invalid(errors.New("occurrences must be ordered by non-decreasing month"))
+		}
 		if occ.Month > lastMonth {
 			lastMonth = occ.Month
 		}
+		occByMonth[occ.Month] = append(occByMonth[occ.Month], occ)
 	}
 	if lastMonth <= 0 {
 		return USD{}, contractjson.Invalid(errors.New("recurring goal must have at least one occurrence after month 0"))
 	}
 
-	baseProj, err := projectRecurringGoalWithDelta(sources, primaryIdx, 0, occurrences)
-	if err != nil {
-		return USD{}, err
+	baseShortfall, month0Gap := evalRecurringGoalBig(sources, primaryIdx, 0, occByMonth, lastMonth, false)
+	if month0Gap {
+		return USD{}, contractjson.Invalid(errors.New("month-0 recurring occurrence shortfall cannot be closed by future monthly contributions"))
 	}
-	if baseProj.ExpectedShortfall.Cents() <= 0 {
+	if baseShortfall.Sign() <= 0 {
 		return USDFromCents(0), nil
 	}
-	for _, entry := range baseProj.Occurrences {
-		if entry.Month == 0 && entry.Shortfall.Cents() > 0 {
-			return USD{}, contractjson.Invalid(errors.New("month-0 recurring occurrence shortfall cannot be closed by future monthly contributions"))
-		}
+
+	isSufficient := func(deltaCents int64) (bool, error) {
+		gap, _ := evalRecurringGoalBig(sources, primaryIdx, deltaCents, occByMonth, lastMonth, true)
+		return gap.Sign() == 0, nil
 	}
 
-	shortfallAt := func(deltaCents int64) (int64, error) {
-		proj, err := projectRecurringGoalWithDelta(sources, primaryIdx, deltaCents, occurrences)
-		if err != nil {
-			return 0, err
-		}
-		return proj.ExpectedShortfall.Cents(), nil
-	}
-
-	delta, err := binarySearchMinDeltaCents(shortfallAt, lastMonth)
+	delta, err := binarySearchMinDeltaCents(baseShortfall, isSufficient, lastMonth)
 	if err != nil {
 		return USD{}, err
 	}
 	return USDFromCents(delta), nil
 }
 
-// binarySearchMinDeltaCents finds the exact minimum integer cent deltaC >= 0
-// such that shortfallAt(deltaC) == 0 for a monotonically non-increasing
-// shortfallAt function.
-func binarySearchMinDeltaCents(shortfallAt func(deltaCents int64) (int64, error), horizonMonths int) (int64, error) {
-	baseShortfall, err := shortfallAt(0)
-	if err != nil {
-		return 0, err
-	}
-	if baseShortfall <= 0 {
+// binarySearchMinDeltaCents finds the exact minimum integer cent deltaC in
+// [0, math.MaxInt64] such that isSufficient(deltaC) is true for a monotonically
+// non-decreasing predicate, using overflow-safe bracketing across the full
+// representable int64 cent range.
+func binarySearchMinDeltaCents(baseShortfall *big.Int, isSufficient func(deltaCents int64) (bool, error), horizonMonths int) (int64, error) {
+	if baseShortfall.Sign() <= 0 {
 		return 0, nil
 	}
 
-	// Establish an upper bound hi where shortfallAt(hi) == 0 via exponential doubling.
-	hi := baseShortfall / int64(horizonMonths)
-	if hi < 1 {
+	est := new(big.Int).Quo(baseShortfall, big.NewInt(int64(horizonMonths)))
+	var hi int64
+	switch {
+	case est.Sign() <= 0:
 		hi = 1
-	}
-	for {
-		gap, err := shortfallAt(hi)
-		if err != nil {
-			return 0, err
-		}
-		if gap == 0 {
-			break
-		}
-		if hi >= goalMaxIncrementalSearchCap {
-			return 0, errors.New("required incremental monthly contribution exceeds search bound")
-		}
-		nextHi := hi * 2
-		if nextHi > goalMaxIncrementalSearchCap {
-			nextHi = goalMaxIncrementalSearchCap
-		}
-		hi = nextHi
+	case !est.IsInt64():
+		hi = math.MaxInt64
+	default:
+		hi = est.Int64()
 	}
 
 	lo := int64(0)
-	for lo+1 < hi {
-		mid := lo + (hi-lo)/2
-		gap, err := shortfallAt(mid)
+	for {
+		ok, err := isSufficient(hi)
 		if err != nil {
 			return 0, err
 		}
-		if gap == 0 {
+		if ok {
+			break
+		}
+		if hi == math.MaxInt64 {
+			return 0, errors.New("required incremental monthly contribution overflows int64 cents")
+		}
+		lo = hi
+		if hi > math.MaxInt64/2 {
+			hi = math.MaxInt64
+		} else {
+			hi *= 2
+		}
+	}
+
+	for lo+1 < hi {
+		mid := lo + (hi-lo)/2
+		ok, err := isSufficient(mid)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
 			hi = mid
 		} else {
 			lo = mid

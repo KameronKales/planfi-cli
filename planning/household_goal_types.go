@@ -24,7 +24,7 @@ const (
 	HouseholdGoalSchemaVersion = 1
 
 	// HouseholdGoalMaxUSDCents is the inclusive upper bound ($1,000,000,000.00)
-	// for exact-cent USD fields on HouseholdGoal.
+	// for HouseholdGoal.TargetAmount.
 	HouseholdGoalMaxUSDCents int64 = 100_000_000_000
 
 	// HouseholdGoalMaxNameBytes is the maximum trimmed UTF-8 byte length of HouseholdGoal.Name.
@@ -303,7 +303,7 @@ type GoalRecurrence struct {
 	AnnualInflationBps int    `json:"annualInflationBps,omitempty"`
 }
 
-// UnmarshalJSON strictly decodes a GoalRecurrence JSON object.
+// UnmarshalJSON strictly decodes and validates a GoalRecurrence JSON object.
 func (r *GoalRecurrence) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Frequency          string `json:"frequency"`
@@ -313,11 +313,15 @@ func (r *GoalRecurrence) UnmarshalJSON(raw []byte) error {
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	*r = GoalRecurrence{
+	decoded := GoalRecurrence{
 		Frequency:          wire.Frequency,
 		OccurrenceCount:    wire.OccurrenceCount,
 		AnnualInflationBps: wire.AnnualInflationBps,
 	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*r = decoded
 	return nil
 }
 
@@ -341,10 +345,19 @@ type GoalDateRange struct {
 	Latest   string `json:"latest"`
 }
 
-// UnmarshalJSON strictly decodes a GoalDateRange JSON object.
+// UnmarshalJSON strictly decodes and validates a GoalDateRange JSON object.
 func (r *GoalDateRange) UnmarshalJSON(raw []byte) error {
 	type wire GoalDateRange
-	return contractjson.Object(raw, (*wire)(r))
+	var decoded wire
+	if err := contractjson.Object(raw, &decoded); err != nil {
+		return err
+	}
+	out := GoalDateRange(decoded)
+	if err := out.Validate(); err != nil {
+		return err
+	}
+	*r = out
+	return nil
 }
 
 // Validate checks earliest/latest civil dates and earliest <= latest.
@@ -369,7 +382,7 @@ type GoalFlexibility struct {
 	MaxDelayMonths      int    `json:"maxDelayMonths,omitempty"`
 }
 
-// UnmarshalJSON strictly decodes a GoalFlexibility JSON object.
+// UnmarshalJSON strictly decodes and validates a GoalFlexibility JSON object.
 func (f *GoalFlexibility) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		AmountFlexibility   string `json:"amountFlexibility"`
@@ -380,12 +393,17 @@ func (f *GoalFlexibility) UnmarshalJSON(raw []byte) error {
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	*f = GoalFlexibility{
+	decoded := GoalFlexibility{
 		AmountFlexibility:   wire.AmountFlexibility,
 		MinAcceptableAmount: wire.MinAcceptableAmount,
 		TimingFlexibility:   wire.TimingFlexibility,
 		MaxDelayMonths:      wire.MaxDelayMonths,
 	}
+	canon, err := decoded.canonical(Balance{})
+	if err != nil {
+		return err
+	}
+	*f = canon
 	return nil
 }
 
@@ -400,7 +418,7 @@ func (f GoalFlexibility) canonical(targetAmount Balance) (GoalFlexibility, error
 		return GoalFlexibility{}, contractjson.At("amountFlexibility", errors.New("amountFlexibility must be fixed, flexible, or discretionary"))
 	}
 	if f.MinAcceptableAmount != nil {
-		if err := validateGoalUSD("minAcceptableAmount", *f.MinAcceptableAmount); err != nil {
+		if err := validateGoalNonNegativeUSD("minAcceptableAmount", *f.MinAcceptableAmount); err != nil {
 			return GoalFlexibility{}, err
 		}
 		if target, ok := targetAmount.Value(); ok && f.MinAcceptableAmount.Cents() > target.Cents() {
@@ -435,8 +453,8 @@ type GoalFundingSource struct {
 	OverrideBalance            *USD   `json:"overrideBalance,omitempty"`
 }
 
-// UnmarshalJSON strictly decodes a GoalFundingSource JSON object. When
-// allocationBps is omitted, it defaults to 10000 (100.00%).
+// UnmarshalJSON strictly decodes and validates a GoalFundingSource JSON object.
+// When allocationBps is omitted, it defaults to 10000 (100.00%).
 func (s *GoalFundingSource) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		SourceKind                 string `json:"sourceKind"`
@@ -453,7 +471,7 @@ func (s *GoalFundingSource) UnmarshalJSON(raw []byte) error {
 	if wire.AllocationBps != nil {
 		allocBps = *wire.AllocationBps
 	}
-	*s = GoalFundingSource{
+	decoded := GoalFundingSource{
 		SourceKind:                 wire.SourceKind,
 		SourceRef:                  wire.SourceRef,
 		AllocationBps:              allocBps,
@@ -461,6 +479,11 @@ func (s *GoalFundingSource) UnmarshalJSON(raw []byte) error {
 		ExpectedAnnualReturnBps:    wire.ExpectedAnnualReturnBps,
 		OverrideBalance:            wire.OverrideBalance,
 	}
+	canon, err := decoded.Canonical()
+	if err != nil {
+		return err
+	}
+	*s = canon
 	return nil
 }
 
@@ -482,7 +505,7 @@ func (s GoalFundingSource) Canonical() (GoalFundingSource, error) {
 		return GoalFundingSource{}, contractjson.At("allocationBps", fmt.Errorf("allocationBps must be an integer between %d and %d", HouseholdGoalMinAllocationBps, HouseholdGoalMaxAllocationBps))
 	}
 	if s.PlannedMonthlyContribution != nil {
-		if err := validateGoalUSD("plannedMonthlyContribution", *s.PlannedMonthlyContribution); err != nil {
+		if err := validateGoalNonNegativeUSD("plannedMonthlyContribution", *s.PlannedMonthlyContribution); err != nil {
 			return GoalFundingSource{}, err
 		}
 	}
@@ -497,7 +520,7 @@ func (s GoalFundingSource) Canonical() (GoalFundingSource, error) {
 	case s.SourceKind != GoalFundingSourceDedicatedCashOverride && s.OverrideBalance != nil:
 		return GoalFundingSource{}, contractjson.At("overrideBalance", errors.New("overrideBalance is only permitted when sourceKind is dedicated_cash_override"))
 	case s.OverrideBalance != nil:
-		if err := validateGoalUSD("overrideBalance", *s.OverrideBalance); err != nil {
+		if err := validateGoalNonNegativeUSD("overrideBalance", *s.OverrideBalance); err != nil {
 			return GoalFundingSource{}, err
 		}
 	}
@@ -523,16 +546,25 @@ type GoalManualProgress struct {
 	AsOf   string  `json:"asOf"`
 }
 
-// UnmarshalJSON strictly decodes a GoalManualProgress JSON object.
+// UnmarshalJSON strictly decodes and validates a GoalManualProgress JSON object.
 func (p *GoalManualProgress) UnmarshalJSON(raw []byte) error {
 	type wire GoalManualProgress
-	return contractjson.Object(raw, (*wire)(p))
+	var decoded wire
+	if err := contractjson.Object(raw, &decoded); err != nil {
+		return err
+	}
+	out := GoalManualProgress(decoded)
+	if err := out.Validate(); err != nil {
+		return err
+	}
+	*p = out
+	return nil
 }
 
 // Validate checks GoalManualProgress invariants.
 func (p GoalManualProgress) Validate() error {
 	if amt, ok := p.Amount.Value(); ok {
-		if err := validateGoalUSD("amount", amt); err != nil {
+		if err := validateGoalNonNegativeUSD("amount", amt); err != nil {
 			return err
 		}
 	}
@@ -570,9 +602,32 @@ type HouseholdGoal struct {
 	Notes                   string                `json:"notes,omitempty"`
 }
 
-// UnmarshalJSON strictly decodes a HouseholdGoal JSON object, rejecting unknown
-// fields, duplicate keys, nulls (including null slice elements), and explicit
-// blank optional strings with RFC 6901 JSON Pointer errors.
+// MarshalJSON encodes HouseholdGoal as JSON, normalizing nil list fields
+// (ownerEntityIds, beneficiaryEntityIds, fundingSources, dependsOnGoalIds) to
+// empty JSON arrays ([]) so valid Go-constructed goals round-trip through
+// strict JSON decoding without requiring a prior Canonical() call.
+func (g HouseholdGoal) MarshalJSON() ([]byte, error) {
+	type wire HouseholdGoal
+	w := wire(g)
+	if w.OwnerEntityIDs == nil {
+		w.OwnerEntityIDs = []string{}
+	}
+	if w.BeneficiaryEntityIDs == nil {
+		w.BeneficiaryEntityIDs = []string{}
+	}
+	if w.FundingSources == nil {
+		w.FundingSources = []GoalFundingSource{}
+	}
+	if w.DependsOnGoalIDs == nil {
+		w.DependsOnGoalIDs = []string{}
+	}
+	return json.Marshal(w)
+}
+
+// UnmarshalJSON strictly decodes and validates a HouseholdGoal JSON object,
+// rejecting unknown fields, duplicate keys, nulls (including null slice
+// elements), explicit blank optional strings, domain invariant violations, and
+// secret material with RFC 6901 JSON Pointer errors without mutating g on error.
 func (g *HouseholdGoal) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		ID                      string                `json:"id"`
@@ -646,7 +701,7 @@ func (g *HouseholdGoal) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	*g = HouseholdGoal{
+	decoded := HouseholdGoal{
 		ID:                      wire.ID,
 		Name:                    wire.Name,
 		Category:                wire.Category,
@@ -671,6 +726,11 @@ func (g *HouseholdGoal) UnmarshalJSON(raw []byte) error {
 		LinkedSinkingFundBillID: linkedSinkingBillID,
 		Notes:                   wire.Notes,
 	}
+	canon, err := decoded.Canonical()
+	if err != nil {
+		return err
+	}
+	*g = canon
 	return nil
 }
 
@@ -752,7 +812,7 @@ func (g HouseholdGoal) Canonical() (HouseholdGoal, error) {
 	}
 
 	if target, ok := g.TargetAmount.Value(); ok {
-		if err := validateGoalUSD("targetAmount", target); err != nil {
+		if err := validateGoalTargetUSD("targetAmount", target); err != nil {
 			return HouseholdGoal{}, err
 		}
 	}
@@ -1057,7 +1117,7 @@ func (r *SaveHouseholdGoalRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	*r = SaveHouseholdGoalRequest{
+	decoded := SaveHouseholdGoalRequest{
 		Payload:          wire.Payload,
 		EffectiveAt:      wire.EffectiveAt,
 		ExpectedRevision: expectedRev,
@@ -1065,6 +1125,11 @@ func (r *SaveHouseholdGoalRequest) UnmarshalJSON(raw []byte) error {
 		SourceDocID:      sourceDocID,
 		ProposalID:       proposalID,
 	}
+	canon, err := decoded.Canonical()
+	if err != nil {
+		return err
+	}
+	*r = canon
 	return nil
 }
 
@@ -1122,10 +1187,14 @@ func (r *GetHouseholdGoalRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	*r = GetHouseholdGoalRequest{
+	decoded := GetHouseholdGoalRequest{
 		ID:   wire.ID,
 		AsOf: asOf,
 	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*r = decoded
 	return nil
 }
 
@@ -1199,7 +1268,7 @@ func (r *ListHouseholdGoalsRequest) UnmarshalJSON(raw []byte) error {
 	if wire.IncludeArchived != nil {
 		includeArchived = *wire.IncludeArchived
 	}
-	*r = ListHouseholdGoalsRequest{
+	decoded := ListHouseholdGoalsRequest{
 		AsOf:            asOf,
 		Category:        category,
 		Status:          status,
@@ -1207,6 +1276,10 @@ func (r *ListHouseholdGoalsRequest) UnmarshalJSON(raw []byte) error {
 		EntityID:        entityID,
 		IncludeArchived: includeArchived,
 	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*r = decoded
 	return nil
 }
 
@@ -1268,7 +1341,7 @@ func (r *ArchiveHouseholdGoalRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	*r = ArchiveHouseholdGoalRequest{
+	decoded := ArchiveHouseholdGoalRequest{
 		ID:               wire.ID,
 		EffectiveAt:      wire.EffectiveAt,
 		ExpectedRevision: wire.ExpectedRevision,
@@ -1276,6 +1349,10 @@ func (r *ArchiveHouseholdGoalRequest) UnmarshalJSON(raw []byte) error {
 		SourceDocID:      sourceDocID,
 		ProposalID:       proposalID,
 	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*r = decoded
 	return nil
 }
 
@@ -1302,10 +1379,17 @@ func (r ArchiveHouseholdGoalRequest) Validate() error {
 	return nil
 }
 
-func validateGoalUSD(field string, amount USD) error {
+func validateGoalTargetUSD(field string, amount USD) error {
 	cents := amount.Cents()
 	if cents < 0 || cents > HouseholdGoalMaxUSDCents {
 		return contractjson.At(field, fmt.Errorf("%s must be between $0.00 and $1,000,000,000.00", field))
+	}
+	return nil
+}
+
+func validateGoalNonNegativeUSD(field string, amount USD) error {
+	if amount.Cents() < 0 {
+		return contractjson.At(field, fmt.Errorf("%s must be >= $0.00", field))
 	}
 	return nil
 }

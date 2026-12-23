@@ -2,6 +2,7 @@ package planning
 
 import (
 	"errors"
+	"math"
 	"math/big"
 	"testing"
 )
@@ -352,6 +353,111 @@ func TestGoalCompounding(t *testing.T) {
 		}
 		if pMinus1.EndingBalance.Cents() >= negTarget.Cents() || pExact.EndingBalance.Cents() < negTarget.Cents() {
 			t.Fatalf("binary search minimality violated: minus1=%s exact=%s target=%s", pMinus1.EndingBalance, pExact.EndingBalance, negTarget)
+		}
+	})
+
+	t.Run("overflowing trial contribution does not hide representable minimum", func(t *testing.T) {
+		// One source: $0 opening, $0 planned, 3,000 bps annual return, 1,200 months, $1,000,000 target.
+		// At 0c/mo -> $0; at 1c/mo -> 271,476,568,530,724c; initial naive trial 83,333c overflows int64.
+		sources := []GoalCompoundingSource{
+			{OpeningBalance: USDFromCents(0), MonthlyContribution: USDFromCents(0), AnnualReturnBps: 3000},
+		}
+		proj0, err := CompoundGoalSource(sources[0], 1200)
+		if err != nil || proj0.EndingBalance.Cents() != 0 {
+			t.Fatalf("0c projection = (%v, %v), want 0", proj0.EndingBalance, err)
+		}
+		proj1, err := compoundGoalSourceWithDelta(sources[0], 1200, 1)
+		if err != nil || proj1.EndingBalance.Cents() != 271_476_568_530_724 {
+			t.Fatalf("1c projection = (%d, %v), want 271476568530724", proj1.EndingBalance.Cents(), err)
+		}
+		if _, err := compoundGoalSourceWithDelta(sources[0], 1200, 83_333); err == nil {
+			t.Fatal("expected trial 83,333c/mo to overflow int64 in CompoundGoalSource")
+		}
+
+		delta, err := MinimalIncrementalMonthlyOneTime(sources, 0, 1200, USDFromCents(100_000_000))
+		if err != nil {
+			t.Fatalf("MinimalIncrementalMonthlyOneTime failed: %v", err)
+		}
+		if delta.Cents() != 1 {
+			t.Fatalf("MinimalIncrementalMonthlyOneTime = %s (%d cents), want $0.01 (1 cent)", delta, delta.Cents())
+		}
+
+		// Recurring schedule with high return where initial trial overflows int64 while minimum is representable.
+		highRetOccs := []GoalOccurrence{
+			{Index: 0, Month: 1200, Amount: USDFromCents(100_000_000)},
+		}
+		recDelta, err := MinimalIncrementalMonthlyRecurring(sources, 0, highRetOccs)
+		if err != nil {
+			t.Fatalf("MinimalIncrementalMonthlyRecurring high-return failed: %v", err)
+		}
+		if recDelta.Cents() != 1 {
+			t.Fatalf("MinimalIncrementalMonthlyRecurring high-return = %d cents, want 1 cent", recDelta.Cents())
+		}
+	})
+
+	t.Run("full representable int64 search range for recurring schedule and adjacent-cent verification", func(t *testing.T) {
+		// One zero-balance, zero-return source; first payment $100,000 at month 12;
+		// 100 annual payments; 2,000 bps annual inflation.
+		// Final payment at month 1200 binds at 3,450,748,944,887 cents/month; 1 cent less leaves 387 cents unpaid.
+		occs, totalDue, err := GenerateGoalOccurrences(USDFromCents(10_000_000), 12, GoalRecurrence{
+			Frequency:          GoalRecurrenceAnnual,
+			OccurrenceCount:    100,
+			AnnualInflationBps: 2000,
+		})
+		if err != nil {
+			t.Fatalf("GenerateGoalOccurrences failed: %v", err)
+		}
+		if totalDue.Cents() <= 0 {
+			t.Fatalf("unexpected totalDue: %s", totalDue)
+		}
+		sources := []GoalCompoundingSource{
+			{OpeningBalance: USDFromCents(0), MonthlyContribution: USDFromCents(0), AnnualReturnBps: 0},
+		}
+		const wantDelta int64 = 3_450_748_944_887
+		delta, err := MinimalIncrementalMonthlyRecurring(sources, 0, occs)
+		if err != nil {
+			t.Fatalf("MinimalIncrementalMonthlyRecurring failed: %v", err)
+		}
+		if delta.Cents() != wantDelta {
+			t.Fatalf("MinimalIncrementalMonthlyRecurring = %d cents, want %d cents", delta.Cents(), wantDelta)
+		}
+
+		minus1, err := projectRecurringGoalWithDelta(sources, 0, wantDelta-1, occs)
+		if err != nil {
+			t.Fatalf("projectRecurringGoalWithDelta(delta-1) failed: %v", err)
+		}
+		if minus1.ExpectedShortfall.Cents() != 387 {
+			t.Fatalf("shortfall at delta-1 = %d cents, want 387 cents", minus1.ExpectedShortfall.Cents())
+		}
+		exact, err := projectRecurringGoalWithDelta(sources, 0, wantDelta, occs)
+		if err != nil {
+			t.Fatalf("projectRecurringGoalWithDelta(delta) failed: %v", err)
+		}
+		if exact.ExpectedShortfall.Cents() != 0 {
+			t.Fatalf("shortfall at delta = %d cents, want 0 cents", exact.ExpectedShortfall.Cents())
+		}
+	})
+
+	t.Run("genuine result overflow vs exact MaxInt64 representable boundary", func(t *testing.T) {
+		// One-time: MaxInt64 fits cleanly when opening balance is 0; -1c opening requires MaxInt64+1 (overflow).
+		zeroSrc := []GoalCompoundingSource{{OpeningBalance: USDFromCents(0), AnnualReturnBps: 0}}
+		gotMax, err := MinimalIncrementalMonthlyOneTime(zeroSrc, 0, 1, USDFromCents(math.MaxInt64))
+		if err != nil || gotMax.Cents() != math.MaxInt64 {
+			t.Fatalf("one-time MaxInt64 boundary = (%d, %v), want (%d, nil)", gotMax.Cents(), err, int64(math.MaxInt64))
+		}
+		negSrc := []GoalCompoundingSource{{OpeningBalance: USDFromCents(-1), AnnualReturnBps: 0}}
+		if _, err := MinimalIncrementalMonthlyOneTime(negSrc, 0, 1, USDFromCents(math.MaxInt64)); err == nil {
+			t.Fatal("expected genuine result overflow error when required one-time deltaC exceeds MaxInt64")
+		}
+
+		// Recurring: MaxInt64 fits cleanly when opening balance is 0; -1c opening requires MaxInt64+1 (overflow).
+		maxOcc := []GoalOccurrence{{Index: 0, Month: 1, Amount: USDFromCents(math.MaxInt64)}}
+		gotRecMax, err := MinimalIncrementalMonthlyRecurring(zeroSrc, 0, maxOcc)
+		if err != nil || gotRecMax.Cents() != math.MaxInt64 {
+			t.Fatalf("recurring MaxInt64 boundary = (%d, %v), want (%d, nil)", gotRecMax.Cents(), err, int64(math.MaxInt64))
+		}
+		if _, err := MinimalIncrementalMonthlyRecurring(negSrc, 0, maxOcc); err == nil {
+			t.Fatal("expected genuine result overflow error when required recurring deltaC exceeds MaxInt64")
 		}
 	})
 
