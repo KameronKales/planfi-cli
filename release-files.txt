@@ -235,6 +235,7 @@ docs/adr/0000-adr-process.md
 docs/adr/0001-bind-factory-retries-to-evidence.md
 docs/adr/README.md
 docs/adr/TEMPLATE.md
+docs/architecture-cohesion.md
 docs/architecture-map.md
 docs/architecture-principles.md
 docs/assets/first-forecast.png
