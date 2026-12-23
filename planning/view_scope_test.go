@@ -1047,3 +1047,364 @@ func TestSanitizeErrorForScope(t *testing.T) {
 		t.Fatalf("unexpected metaOnly receipt: %+v", metaOnly)
 	}
 }
+
+func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
+	covered := planning.AuditLogCoveredDomains()
+	dispositions := planning.AuditDomainScopeDispositionTableForTest()
+
+	// (a) Bidirectional 1:1 key equality between AuditLogCoveredDomains() and
+	// auditDomainScopeDispositions.
+	if !slices.IsSorted(covered) {
+		t.Fatalf("AuditLogCoveredDomains() is not sorted ascending: %v", covered)
+	}
+	coveredSet := make(map[string]struct{}, len(covered))
+	for _, domain := range covered {
+		if _, dup := coveredSet[domain]; dup {
+			t.Fatalf("AuditLogCoveredDomains() contains duplicate domain %q", domain)
+		}
+		coveredSet[domain] = struct{}{}
+		if _, ok := dispositions[domain]; !ok {
+			t.Errorf("registered AuditLog domain %q is missing from auditDomainScopeDispositions", domain)
+		}
+	}
+	tableKeys := make([]string, 0, len(dispositions))
+	for domain := range dispositions {
+		tableKeys = append(tableKeys, domain)
+		if _, ok := coveredSet[domain]; !ok {
+			t.Errorf("auditDomainScopeDispositions contains unregistered domain %q not in AuditLogCoveredDomains()", domain)
+		}
+	}
+	slices.Sort(tableKeys)
+	if !reflect.DeepEqual(tableKeys, covered) {
+		t.Fatalf("auditDomainScopeDispositions keys = %v, want exact 1:1 equality with AuditLogCoveredDomains() = %v", tableKeys, covered)
+	}
+
+	// (b) 100% bit-for-bit behavioral parity with b0387de across all 21
+	// registered domains x 6 AllViewScopes() for ScopeAllowsAuditDomain,
+	// AuditLogCoveredDomainsForScope, ScopePolicyOmittedDomains, and
+	// NewScopeProjectionMeta.
+	wantAllDomains := []string{
+		"advisor-contact",
+		"change-proposal",
+		"data-source",
+		"decision-record",
+		"document-ref",
+		"equity-grant",
+		"estate-instrument",
+		"exception-state",
+		"household-currency-record",
+		"household-entity",
+		"household-mandate",
+		"hsa-receipt",
+		"insurance-policy",
+		"monthly-close",
+		"other-asset",
+		"ownership-edge",
+		"quote",
+		"real-estate-property",
+		"scenario",
+		"source-record",
+		"sync-coverage",
+	}
+	if !reflect.DeepEqual(covered, wantAllDomains) {
+		t.Fatalf("AuditLogCoveredDomains() = %v (len=%d), want b0387de baseline %v (len=%d)", covered, len(covered), wantAllDomains, len(wantAllDomains))
+	}
+
+	wantAllowedByScope := map[planning.ViewScope][]string{
+		planning.ViewScopeFull: wantAllDomains,
+		planning.ViewScopeSpouse: {
+			"advisor-contact",
+			"change-proposal",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"exception-state",
+			"household-entity",
+			"household-mandate",
+			"hsa-receipt",
+			"insurance-policy",
+			"monthly-close",
+			"other-asset",
+			"ownership-edge",
+			"quote",
+			"real-estate-property",
+			"scenario",
+		},
+		planning.ViewScopeExecutor: {
+			"advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"ownership-edge",
+			"real-estate-property",
+		},
+		planning.ViewScopeEstateAttorney: {
+			"advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"ownership-edge",
+			"real-estate-property",
+		},
+		planning.ViewScopeCPA: {
+			"advisor-contact",
+			"decision-record",
+			"document-ref",
+			"equity-grant",
+			"estate-instrument",
+			"household-entity",
+			"hsa-receipt",
+			"other-asset",
+			"real-estate-property",
+		},
+		planning.ViewScopeInsuranceBroker: {
+			"advisor-contact",
+			"decision-record",
+			"document-ref",
+			"household-entity",
+			"insurance-policy",
+			"other-asset",
+			"real-estate-property",
+		},
+	}
+
+	wantOmittedByScope := map[planning.ViewScope][]string{
+		planning.ViewScopeFull: {},
+		planning.ViewScopeSpouse: {
+			"bank-register",
+			"data-source",
+			"document-uri",
+			"household-currency-record",
+			"source-record",
+			"sync-coverage",
+		},
+		planning.ViewScopeExecutor: {
+			"advisor-notes",
+			"bank-register",
+			"brokerage-trades",
+			"change-proposal",
+			"data-source",
+			"document-uri",
+			"exception-state",
+			"household-currency-record",
+			"household-mandate",
+			"hsa-receipt",
+			"monthly-close",
+			"quote",
+			"scenario",
+			"source-record",
+			"sync-coverage",
+		},
+		planning.ViewScopeEstateAttorney: {
+			"advisor-notes",
+			"bank-register",
+			"brokerage-lots",
+			"change-proposal",
+			"data-source",
+			"document-uri",
+			"exception-state",
+			"household-currency-record",
+			"household-mandate",
+			"hsa-receipt",
+			"monthly-close",
+			"other-asset-custody-note",
+			"policy-number",
+			"property-cost-basis",
+			"property-utilities",
+			"quote",
+			"scenario",
+			"source-record",
+			"sync-coverage",
+			"tax-documents",
+		},
+		planning.ViewScopeCPA: {
+			"advisor-notes",
+			"bank-register",
+			"change-proposal",
+			"data-source",
+			"document-uri",
+			"estate-appointments",
+			"estate-will-and-poa",
+			"exception-state",
+			"household-currency-record",
+			"household-mandate",
+			"insurance-policy",
+			"monthly-close",
+			"other-asset-custody-note",
+			"ownership-beneficiaries",
+			"property-utilities",
+			"quote",
+			"scenario",
+			"source-record",
+			"sync-coverage",
+		},
+		planning.ViewScopeInsuranceBroker: {
+			"advisor-notes",
+			"bank-register",
+			"brokerage-lots",
+			"change-proposal",
+			"data-source",
+			"document-uri",
+			"equity-grant",
+			"estate-instrument",
+			"exception-state",
+			"household-currency-record",
+			"household-mandate",
+			"hsa-receipt",
+			"investment-account",
+			"lender-loan",
+			"monthly-close",
+			"non-insurable-other-assets",
+			"other-asset-custody-note",
+			"ownership-edge",
+			"policy-number",
+			"property-cost-basis",
+			"property-utilities",
+			"quote",
+			"scenario",
+			"source-record",
+			"sync-coverage",
+			"tax-documents",
+		},
+	}
+
+	allScopes := planning.AllViewScopes()
+	if len(allScopes) != 6 {
+		t.Fatalf("AllViewScopes() len = %d, want 6", len(allScopes))
+	}
+
+	for _, scope := range allScopes {
+		wantAllowed, ok := wantAllowedByScope[scope]
+		if !ok {
+			t.Fatalf("missing parity expectation for scope %q", scope)
+		}
+		allowedSet := make(map[string]bool, len(wantAllowed))
+		for _, d := range wantAllowed {
+			allowedSet[d] = true
+		}
+
+		gotCoveredForScope := planning.AuditLogCoveredDomainsForScope(scope)
+		if !reflect.DeepEqual(gotCoveredForScope, wantAllowed) {
+			t.Errorf("AuditLogCoveredDomainsForScope(%q) = %v, want %v", scope, gotCoveredForScope, wantAllowed)
+		}
+
+		gotOmitted := planning.ScopePolicyOmittedDomains(scope)
+		wantOmitted := wantOmittedByScope[scope]
+		if !reflect.DeepEqual(gotOmitted, wantOmitted) {
+			t.Errorf("ScopePolicyOmittedDomains(%q) = %v, want %v", scope, gotOmitted, wantOmitted)
+		}
+
+		meta, err := planning.NewScopeProjectionMeta(scope)
+		if err != nil {
+			t.Fatalf("NewScopeProjectionMeta(%q) unexpected error: %v", scope, err)
+		}
+		if err := meta.Validate(); err != nil {
+			t.Fatalf("NewScopeProjectionMeta(%q).Validate() unexpected error: %v", scope, err)
+		}
+		if meta.ViewScope != scope ||
+			!reflect.DeepEqual(meta.PolicyOmittedDomains, wantOmitted) ||
+			meta.AuthorizationBoundaryNotice != planning.ViewScopeAuthorizationBoundaryNotice {
+			t.Errorf("NewScopeProjectionMeta(%q) = %+v, want viewScope=%q omitted=%v notice=%q",
+				scope, meta, scope, wantOmitted, planning.ViewScopeAuthorizationBoundaryNotice)
+		}
+
+		omittedSet := make(map[string]bool, len(gotOmitted))
+		for _, tok := range gotOmitted {
+			omittedSet[tok] = true
+		}
+
+		for _, domain := range covered {
+			gotAllow := planning.ScopeAllowsAuditDomain(scope, domain)
+			if gotAllow != allowedSet[domain] {
+				t.Errorf("ScopeAllowsAuditDomain(%q, %q) = %v, want %v", scope, domain, gotAllow, allowedSet[domain])
+			}
+
+			if scope == planning.ViewScopeFull {
+				// (d) Allowed domain under full scope must not appear omitted.
+				if omittedSet[domain] {
+					t.Errorf("full scope lists allowed domain %q in ScopePolicyOmittedDomains", domain)
+				}
+				continue
+			}
+
+			disp, ok := dispositions[domain][scope]
+			if !ok {
+				t.Fatalf("auditDomainScopeDispositions[%q] missing entry for restricted scope %q", domain, scope)
+			}
+			if !disp.Defined {
+				t.Errorf("auditDomainScopeDispositions[%q][%q] is not explicitly defined", domain, scope)
+			}
+			if disp.Allow != gotAllow {
+				t.Errorf("disposition table mismatch for (%q, %q): table.Allow=%v, ScopeAllowsAuditDomain=%v", scope, domain, disp.Allow, gotAllow)
+			}
+
+			if disp.Allow {
+				// (d) Zero allowed (scope, domain) pairs appear as omitted or
+				// declare a contradictory omission token.
+				if disp.OmittedToken != "" {
+					t.Errorf("allowed pair (%q, %q) declares non-empty omittedToken %q", scope, domain, disp.OmittedToken)
+				}
+				if omittedSet[domain] {
+					t.Errorf("allowed pair (%q, %q) contradicts ScopePolicyOmittedDomains(%q): domain appears omitted", scope, domain, scope)
+				}
+			} else {
+				// (c) Every denied (scope, domain) pair has its declared omission
+				// token present in ScopePolicyOmittedDomains(scope).
+				if disp.EffectiveOmittedToken == "" {
+					t.Errorf("denied pair (%q, %q) has empty effective omitted token", scope, domain)
+				}
+				if !omittedSet[disp.EffectiveOmittedToken] {
+					t.Errorf("denied pair (%q, %q) omission token %q missing from ScopePolicyOmittedDomains(%q) = %v",
+						scope, domain, disp.EffectiveOmittedToken, scope, gotOmitted)
+				}
+			}
+		}
+	}
+
+	// Verify explicit alias mapping for cpa / ownership-edge.
+	cpaOwnership := dispositions["ownership-edge"][planning.ViewScopeCPA]
+	if !cpaOwnership.Defined || cpaOwnership.Allow || cpaOwnership.OmittedToken != "ownership-beneficiaries" || cpaOwnership.EffectiveOmittedToken != "ownership-beneficiaries" {
+		t.Fatalf("cpa/ownership-edge disposition = %+v, want explicit deny with alias 'ownership-beneficiaries'", cpaOwnership)
+	}
+
+	// (e) Fail-closed behavior on unknown scopes ('', 'bogus') and unknown
+	// domains ('not-a-domain') even under ViewScopeFull.
+	unknownScopes := []planning.ViewScope{"", "bogus", "FULL", " cpa"}
+	unknownDomains := []string{"not-a-domain", "", "bank-register", "ownership-beneficiaries"}
+
+	for _, badScope := range unknownScopes {
+		for _, domain := range append(slices.Clone(covered), unknownDomains...) {
+			if planning.ScopeAllowsAuditDomain(badScope, domain) {
+				t.Errorf("ScopeAllowsAuditDomain(%q, %q) = true, want false (fail closed)", badScope, domain)
+			}
+		}
+		if got := planning.AuditLogCoveredDomainsForScope(badScope); got == nil || len(got) != 0 {
+			t.Errorf("AuditLogCoveredDomainsForScope(%q) = %#v, want non-nil empty slice", badScope, got)
+		}
+		if got := planning.ScopePolicyOmittedDomains(badScope); !reflect.DeepEqual(got, []string{"all"}) {
+			t.Errorf("ScopePolicyOmittedDomains(%q) = %v, want [all]", badScope, got)
+		}
+		if _, err := planning.NewScopeProjectionMeta(badScope); err == nil {
+			t.Errorf("NewScopeProjectionMeta(%q) succeeded, want ErrInvalidInput", badScope)
+		} else {
+			assertViewScopeInvalidPointer(t, err, "/viewScope")
+		}
+	}
+
+	for _, scope := range allScopes {
+		for _, badDomain := range unknownDomains {
+			if planning.ScopeAllowsAuditDomain(scope, badDomain) {
+				t.Errorf("ScopeAllowsAuditDomain(%q, %q) = true, want false (fail closed)", scope, badDomain)
+			}
+		}
+	}
+}
