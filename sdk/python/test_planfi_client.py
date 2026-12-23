@@ -68,6 +68,7 @@ def main() -> None:
             ("none", "forecast"),
             ("write", "save-entry"),
             ("action-dependent", "use-budget-cash"),
+            ("action-dependent", "ingest-normalized-batch"),
         ]
         for mode, landmark in access_landmarks:
             filtered = client.catalog(access=mode)
@@ -1505,7 +1506,7 @@ def main() -> None:
             ("archive-data-source", "write"),
             ("assess-source-coverage", "read"),
             ("get-data-source", "read"),
-            ("ingest-normalized-batch", "write"),
+            ("ingest-normalized-batch", "action-dependent"),
             ("list-data-sources", "read"),
             ("record-sync-coverage", "write"),
             ("save-data-source", "write"),

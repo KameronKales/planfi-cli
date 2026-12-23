@@ -180,6 +180,7 @@ async function main(): Promise<void> {
       ["none", "forecast"],
       ["write", "save-entry"],
       ["action-dependent", "use-budget-cash"],
+      ["action-dependent", "ingest-normalized-batch"],
     ];
     for (const [mode, landmark] of accessLandmarks) {
       const filter: CatalogFilter = { access: mode };
@@ -2089,7 +2090,7 @@ async function main(): Promise<void> {
         ["archive-data-source", "write"],
         ["assess-source-coverage", "read"],
         ["get-data-source", "read"],
-        ["ingest-normalized-batch", "write"],
+        ["ingest-normalized-batch", "action-dependent"],
         ["list-data-sources", "read"],
         ["record-sync-coverage", "write"],
         ["save-data-source", "write"],
