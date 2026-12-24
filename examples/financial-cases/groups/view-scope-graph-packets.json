@@ -1,0 +1,1740 @@
+{
+  "groups": [
+    {
+      "id": "c8-cpa-tax-year-worked-case-1",
+      "kind": "household_policy",
+      "edition": "PlanFi C8 CPA tax-year organizer exact-cent realized lots (IRC §1001/§1222/§1223(9)), dividends, HSA shoebox carryforward (IRC §223(d)(2)), and strict AsOf cutoff boundaries (v1)",
+      "scope": "Verify ops export-packet (kind=cpa, taxYear=2026, formats json and html) across Worked Case 1: 3 specific realized lots (VTI LT +$2,990.00 after $10.00 commission, VXUS ST -$200.00, inherited BND IRC §1223(9) LT +$500.00 -> $41,390.00 net proceeds / $38,100.00 basis / -$200.00 ST / +$3,490.00 LT / +$3,290.00 total), out-of-window exclusion of 2025-12-31 and 2026-06-16 trades, dividends ($412.55 qualified + $87.45 ordinary = $500.00), HSA shoebox ($400.00 reimbursed, $850.25 incurred, $1,650.25 cumulative unreimbursed excluding future 2026-06-20 receipt), adjacent 2026-06-16 boundary (+$777.00 IVV trade included while HSA/dividends/2025-12-31 stay invariant), CSP-hardened HTML parity, and fail-closed /taxYear and /format rejection.",
+      "authority": [
+        "PlanFi capability #779 AC-3/AC-4 (Worked Case 1) and slice #969",
+        "IRC §1001, §1222, §1223(9) (inherited long-term holding period), §223(d)(2) (HSA QME carryforward)",
+        "docs/operations.md#packets"
+      ],
+      "assumptions": "Synthetic taxable brokerage acct-taxable holding VOO (lot-prior acquired 2024-01-10, sold 2025-12-31 for +$1,000.00), VTI (lot-vti acquired 2025-01-10, 100 sh, basis $25,000.00, sold 2026-06-15 @ $280.00 with $10.00 commission), VXUS (bought 2026-02-01, 50 sh @ $62.00 = $3,100.00 basis, sold 2026-06-15 @ $58.00), IVV (lot-next acquired 2025-05-01, 10 sh, basis $4,000.00, sold 2026-06-16 @ $477.70), plus inherited brokerage acct-inherited holding BND (lot-bnd acquired 2026-03-01 inherited, 100 sh, §1014 basis $10,000.00, sold 2026-06-15 @ $105.00), 2026-03-20 dividends ($412.55 qualified, $87.45 ordinary), and Family HSA receipts hsa-1 (2024-05-01, $1,200.00, reimbursed $400.00 on 2026-03-01), hsa-2 (2026-04-10, $850.25 unreimbursed), and hsa-future (2026-06-20, $300.00).",
+      "units": "Exact integer USD cents formatted as decimal strings, whole share quantities, civil YYYY-MM-DD dates over closed window [2026-01-01, min(asOf, 2026-12-31)].",
+      "derivation": "As of 2026-06-15: Lot A net proceeds = 100*$280.00 - $10.00 = $27,990.00, gain = +$2,990.00 (long); Lot B net proceeds = 50*$58.00 = $2,900.00, gain = -$200.00 (short); Lot C (inherited, IRC §1223(9)) net proceeds = 100*$105.00 = $10,500.00, gain = +$500.00 (long). Totals: netProceeds = $27,990.00 + $2,900.00 + $10,500.00 = $41,390.00; allocatedBasis = $25,000.00 + $3,100.00 + $10,000.00 = $38,100.00; shortTermNetGain = -$200.00; longTermNetGain = +$3,490.00; totalNetRealizedGain = +$3,290.00 == $41,390.00 - $38,100.00. Dividends: $412.55 qualified + $87.45 ordinary = $500.00 (2025-12-31 $150.00 excluded). HSA: taxYearReimbursed = $400.00, taxYearIncurred = $850.25, cumulativeUnreimbursedAsOf = ($1,200.00 - $400.00) + $850.25 = $1,650.25 (hsa-future 2026-06-20 excluded). Adjacent boundary asOf 2026-06-16 adds IVV ($4,777.00 net proceeds, $4,000.00 basis, +$777.00 long) -> netProceeds = $46,167.00, allocatedBasis = $42,100.00, longTermNetGain = +$4,267.00, totalNetRealizedGain = +$4,067.00 while HSA, dividends, and 2025-12-31 exclusion remain fixed.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-taxable",
+              "name": "Joint Taxable Brokerage",
+              "owners": ["Alice", "Bob"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2025-12-30",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "35000.00"}},
+              "holdings": [
+                {"name": "Settlement Cash", "assetClass": "cash", "value": {"currency": "USD", "amount": "4000.00"}},
+                {
+                  "name": "VOO",
+                  "symbol": "VOO",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "2000.00"},
+                  "costBasis": {"currency": "USD", "amount": "2000.00"},
+                  "lot": {"id": "lot-prior", "acquired": "2024-01-10", "acquisitionType": "purchase", "shares": 10}
+                },
+                {
+                  "name": "VTI",
+                  "symbol": "VTI",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "25000.00"},
+                  "costBasis": {"currency": "USD", "amount": "25000.00"},
+                  "lot": {"id": "lot-vti", "acquired": "2025-01-10", "acquisitionType": "purchase", "shares": 100}
+                },
+                {
+                  "name": "IVV",
+                  "symbol": "IVV",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "4000.00"},
+                  "costBasis": {"currency": "USD", "amount": "4000.00"},
+                  "lot": {"id": "lot-next", "acquired": "2025-05-01", "acquisitionType": "purchase", "shares": 10}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "trade": {
+              "id": "sell-2025-12-31",
+              "date": "2025-12-31",
+              "side": "sell",
+              "symbol": "VOO",
+              "lotId": "lot-prior",
+              "shares": 10,
+              "price": {"currency": "USD", "amount": "300.00"},
+              "commission": {"currency": "USD", "amount": "0.00"}
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-dividend",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "dividend": {
+              "id": "div-2025-12-31",
+              "date": "2025-12-31",
+              "symbol": "VTI",
+              "amount": {"currency": "USD", "amount": "150.00"},
+              "taxCharacter": "qualified"
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "trade": {
+              "id": "lot-vxus",
+              "date": "2026-02-01",
+              "side": "buy",
+              "symbol": "VXUS",
+              "shares": 50,
+              "price": {"currency": "USD", "amount": "62.00"},
+              "commission": {"currency": "USD", "amount": "0.00"}
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-dividend",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "dividend": {
+              "id": "div-2026-qual",
+              "date": "2026-03-20",
+              "symbol": "VTI",
+              "amount": {"currency": "USD", "amount": "412.55"},
+              "taxCharacter": "qualified"
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-dividend",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "dividend": {
+              "id": "div-2026-ord",
+              "date": "2026-03-20",
+              "symbol": "VXUS",
+              "amount": {"currency": "USD", "amount": "87.45"},
+              "taxCharacter": "ordinary"
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "trade": {
+              "id": "sell-vti-2026-06-15",
+              "date": "2026-06-15",
+              "side": "sell",
+              "symbol": "VTI",
+              "lotId": "lot-vti",
+              "shares": 100,
+              "price": {"currency": "USD", "amount": "280.00"},
+              "commission": {"currency": "USD", "amount": "10.00"}
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "trade": {
+              "id": "sell-vxus-2026-06-15",
+              "date": "2026-06-15",
+              "side": "sell",
+              "symbol": "VXUS",
+              "lotId": "lot-vxus",
+              "shares": 50,
+              "price": {"currency": "USD", "amount": "58.00"},
+              "commission": {"currency": "USD", "amount": "0.00"}
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-taxable",
+            "trade": {
+              "id": "sell-ivv-2026-06-16",
+              "date": "2026-06-16",
+              "side": "sell",
+              "symbol": "IVV",
+              "lotId": "lot-next",
+              "shares": 10,
+              "price": {"currency": "USD", "amount": "477.70"},
+              "commission": {"currency": "USD", "amount": "0.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-inherited",
+              "name": "Inherited Taxable Brokerage",
+              "owners": ["Alice"],
+              "institution": "Example Custody",
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+              "holdings": [
+                {"name": "Settlement Cash", "assetClass": "cash", "value": {"currency": "USD", "amount": "0.00"}},
+                {
+                  "name": "BND",
+                  "symbol": "BND",
+                  "assetClass": "us_equity",
+                  "value": {"currency": "USD", "amount": "10000.00"},
+                  "costBasis": {"currency": "USD", "amount": "10000.00"},
+                  "lot": {"id": "lot-bnd", "acquired": "2026-03-01", "acquisitionType": "inherited", "shares": 100}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": "acct-inherited",
+            "trade": {
+              "id": "sell-bnd-2026-06-15",
+              "date": "2026-06-15",
+              "side": "sell",
+              "symbol": "BND",
+              "lotId": "lot-bnd",
+              "shares": 100,
+              "price": {"currency": "USD", "amount": "105.00"},
+              "commission": {"currency": "USD", "amount": "0.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-hsa",
+              "name": "Family HSA",
+              "owners": ["Alice"],
+              "institution": "Example HSA",
+              "kind": "hsa",
+              "openedOn": "2020-01-01",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "18500.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-hsa-receipt",
+          "input": {
+            "receipt": {
+              "id": "hsa-1",
+              "hsaAccountId": "acct-hsa",
+              "serviceDate": "2024-05-01",
+              "provider": "Cascade Dental",
+              "description": "Prior-year dental work",
+              "amount": {"currency": "USD", "amount": "1200.00"},
+              "reimbursedAmount": {"currency": "USD", "amount": "400.00"},
+              "reimbursedOn": "2026-03-01"
+            }
+          }
+        },
+        {
+          "operation": "save-hsa-receipt",
+          "input": {
+            "receipt": {
+              "id": "hsa-2",
+              "hsaAccountId": "acct-hsa",
+              "serviceDate": "2026-04-10",
+              "provider": "Pacific Vision",
+              "description": "Optical exam",
+              "amount": {"currency": "USD", "amount": "850.25"}
+            }
+          }
+        },
+        {
+          "operation": "save-hsa-receipt",
+          "input": {
+            "receipt": {
+              "id": "hsa-future",
+              "hsaAccountId": "acct-hsa",
+              "serviceDate": "2026-06-20",
+              "provider": "Future Clinic",
+              "description": "Post-cutoff visit",
+              "amount": {"currency": "USD", "amount": "300.00"}
+            }
+          }
+        }
+      ],
+      "command": ["ops", "export-packet"],
+      "input": {
+        "kind": "cpa",
+        "asOf": "2026-06-15",
+        "taxYear": 2026,
+        "format": "json"
+      },
+      "cases": [
+        {
+          "id": "case1a-asof-2026-06-15-exact-cent-realized-lots-dividends-hsa",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/kind": "cpa",
+            "/format": "json",
+            "/asOf": "2026-06-15",
+            "/scopeMeta/viewScope": "cpa",
+            "/scopeMeta/authorizationBoundaryNotice": "ViewScope is a deterministic read-only output redaction projection, not caller authentication, household isolation, or write authorization.",
+            "/cpa/taxYear": 2026,
+            "/cpa/windowStart": "2026-01-01",
+            "/cpa/windowEnd": "2026-06-15",
+            "/cpa/realizedLots/annotation": "before wash-sale adjustments",
+            "/cpa/realizedLots/totalNetProceeds": {"currency": "USD", "amount": "41390.00"},
+            "/cpa/realizedLots/totalAllocatedBasis": {"currency": "USD", "amount": "38100.00"},
+            "/cpa/realizedLots/shortTermNetGain": {"currency": "USD", "amount": "-200.00"},
+            "/cpa/realizedLots/longTermNetGain": {"currency": "USD", "amount": "3490.00"},
+            "/cpa/realizedLots/totalNetRealizedGain": {"currency": "USD", "amount": "3290.00"},
+            "/cpa/dividendsAndInterest/qualifiedDividends": {"currency": "USD", "amount": "412.55"},
+            "/cpa/dividendsAndInterest/ordinaryDividends": {"currency": "USD", "amount": "87.45"},
+            "/cpa/dividendsAndInterest/totalDividends": {"currency": "USD", "amount": "500.00"},
+            "/cpa/hsaShoebox/taxYearReimbursed": {"currency": "USD", "amount": "400.00"},
+            "/cpa/hsaShoebox/taxYearIncurred": {"currency": "USD", "amount": "850.25"},
+            "/cpa/hsaShoebox/cumulativeUnreimbursedAsOf": {"currency": "USD", "amount": "1650.25"}
+          },
+          "not_contains": {
+            "": ["sell-2025-12-31", "sell-ivv-2026-06-16", "div-2025-12-31", "hsa-future"]
+          },
+          "absent": [
+            "/html",
+            "/svg",
+            "/cpa/realizedLots/lots/3"
+          ]
+        },
+        {
+          "id": "case1b-adjacent-2026-06-16-boundary-includes-next-day-trade",
+          "changes": {
+            "/asOf": "2026-06-16"
+          },
+          "expected": {
+            "/asOf": "2026-06-16",
+            "/cpa/windowEnd": "2026-06-16",
+            "/cpa/realizedLots/totalNetProceeds": {"currency": "USD", "amount": "46167.00"},
+            "/cpa/realizedLots/totalAllocatedBasis": {"currency": "USD", "amount": "42100.00"},
+            "/cpa/realizedLots/shortTermNetGain": {"currency": "USD", "amount": "-200.00"},
+            "/cpa/realizedLots/longTermNetGain": {"currency": "USD", "amount": "4267.00"},
+            "/cpa/realizedLots/totalNetRealizedGain": {"currency": "USD", "amount": "4067.00"},
+            "/cpa/dividendsAndInterest/qualifiedDividends": {"currency": "USD", "amount": "412.55"},
+            "/cpa/dividendsAndInterest/ordinaryDividends": {"currency": "USD", "amount": "87.45"},
+            "/cpa/dividendsAndInterest/totalDividends": {"currency": "USD", "amount": "500.00"},
+            "/cpa/hsaShoebox/taxYearReimbursed": {"currency": "USD", "amount": "400.00"},
+            "/cpa/hsaShoebox/taxYearIncurred": {"currency": "USD", "amount": "850.25"},
+            "/cpa/hsaShoebox/cumulativeUnreimbursedAsOf": {"currency": "USD", "amount": "1650.25"}
+          },
+          "contains": {
+            "": ["sell-ivv-2026-06-16"]
+          },
+          "not_contains": {
+            "": ["sell-2025-12-31", "div-2025-12-31", "hsa-future"]
+          }
+        },
+        {
+          "id": "case1c-cpa-html-csp-and-exact-cent-figures",
+          "changes": {
+            "/format": "html"
+          },
+          "expected": {
+            "/kind": "cpa",
+            "/format": "html",
+            "/scopeMeta/viewScope": "cpa"
+          },
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "$41,390.00",
+              "$38,100.00",
+              "$3,290.00",
+              "$1,650.25",
+              "before wash-sale adjustments"
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "<iframe", "<img", "<link", "@import", "http://", "https://", "sell-2025-12-31", "hsa-future"]
+          }
+        },
+        {
+          "id": "case1d-invalid-tax-year-after-asof-and-cpa-svg-rejected",
+          "setup": [
+            {
+              "operation": "export-packet",
+              "input": {"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2027},
+              "expect_error": {"/code": "invalid_input", "/pointer": "/taxYear"}
+            }
+          ],
+          "changes": {
+            "/format": "svg"
+          },
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/format"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c8-spouse-known-zero-vs-unvalued-worked-case-2",
+      "kind": "household_policy",
+      "edition": "PlanFi C8 Spouse 1-page briefing known $0.00 vehicle vs unvalued home Unavailable and exact-cent NetWorthBridge parity (v1)",
+      "scope": "Verify ops export-packet (kind=spouse, formats json and html) across Worked Case 2A and 2B: unvalued primary residence renders Known=false / Unavailable without substituting $400,000.00 purchasePrice while $0.00 OtherAsset vehicle renders literally $0.00 and completeness.missingInputs names property:home; supplying realEstateMarketValues={'home':'450000.00'} yields completeness.complete=true and Net Worth $362,500.00 matching NetWorthBridge to the exact cent.",
+      "authority": [
+        "PlanFi capability #779 AC-3/AC-4 (Worked Cases 2A and 2B) and slice #969",
+        "docs/operations.md#packets"
+      ],
+      "assumptions": "Synthetic household asOf 2026-06-15 with Budget opening cash $12,500.00 on 2026-05-01, brokerage acct-brokerage $100,000.00 (2026-05-01 and 2026-06-15), mortgage home-mortgage $200,000.00, primary residence home (purchasePrice $400,000.00, lenderLoanId home-mortgage), OtherAsset vehicle car explicitly valued at $0.00, and no configured HouseholdMandate.",
+      "units": "Exact integer USD cents formatted as decimal strings; Balance known/unknown observability.",
+      "derivation": "Case 2A (home market value omitted): vehicle car is Known $0.00, home is Unknown (never $400,000.00 purchasePrice or $0.00), completeness.complete = false with missingInputs = ['property:home'], balanceSheet.netWorth = unknown, mandate.status = not_configured. Case 2B (home market value $450,000.00): Net Worth = $12,500.00 + $100,000.00 - $200,000.00 + $450,000.00 + $0.00 = $362,500.00, completeness.complete = true, matching NetWorthBridge closingNetWorth = $362,500.00 with reconciledToCent = true while vehicle stays fixed at $0.00.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "12500.00"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-brokerage",
+              "name": "Joint Taxable Brokerage",
+              "owners": ["Alice", "Bob"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-05-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "fromPrevious": {"revision": "/revision"},
+          "input": {
+            "account": {
+              "id": "acct-brokerage",
+              "name": "Joint Taxable Brokerage",
+              "owners": ["Alice", "Bob"],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "home-mortgage",
+            "date": "2020-05-01",
+            "principal": {"currency": "USD", "amount": "200000.00"},
+            "defaultApr": 0.06,
+            "originalTermMonths": 360,
+            "monthlyPI": {"currency": "USD", "amount": "1199.10"}
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "home",
+              "name": "Primary Residence",
+              "kind": "primary_residence",
+              "owner": "Alice",
+              "purchaseDate": "2020-05-01",
+              "purchasePrice": {"currency": "USD", "amount": "400000.00"},
+              "primaryResidenceStartDate": "2020-05-01",
+              "primaryResidenceEndDate": "2030-05-01",
+              "lenderLoanId": "home-mortgage"
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2025-01-01",
+            "payload": {
+              "id": "car",
+              "kind": "vehicle",
+              "name": "Family Sedan",
+              "valuationUsd": {"currency": "USD", "amount": "0.00"},
+              "valuedAsOf": "2026-05-01"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "export-packet"],
+      "input": {
+        "kind": "spouse",
+        "asOf": "2026-06-15",
+        "format": "json"
+      },
+      "cases": [
+        {
+          "id": "case2a-unvalued-home-unavailable-and-known-zero-vehicle-json",
+          "changes": {},
+          "expected": {
+            "/kind": "spouse",
+            "/format": "json",
+            "/scopeMeta/viewScope": "spouse",
+            "/completeness/complete": false,
+            "/completeness/missingInputs": ["property:home"],
+            "/spouse/balanceSheet/complete": false,
+            "/spouse/balanceSheet/netWorth/status": "unknown",
+            "/spouse/balanceSheet/realEstate/complete": false,
+            "/spouse/balanceSheet/realEstate/total/status": "unknown",
+            "/spouse/balanceSheet/otherAssets/complete": true,
+            "/spouse/balanceSheet/otherAssets/total": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/spouse/balanceSheet/knownNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "-87500.00"}},
+            "/spouse/mandate/status": "not_configured"
+          },
+          "not_contains": {
+            "": ["400000.00"]
+          }
+        },
+        {
+          "id": "case2a-unvalued-home-html-renders-unavailable-and-literal-zero",
+          "changes": {
+            "/format": "html"
+          },
+          "expected": {
+            "/kind": "spouse",
+            "/format": "html",
+            "/completeness/complete": false
+          },
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "Unavailable",
+              "$0.00",
+              "Not configured"
+            ]
+          },
+          "not_contains": {
+            "/html": ["$400,000.00", "400000.00"]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "<iframe", "<img", "<link", "@import", "http://", "https://"]
+          }
+        },
+        {
+          "id": "case2b-valued-home-450k-exact-cent-362500-and-net-worth-bridge-parity",
+          "setup": [
+            {
+              "operation": "net-worth-bridge",
+              "saveAs": "direct_bridge",
+              "input": {
+                "fromDate": "2026-05-31",
+                "toDate": "2026-06-15",
+                "toRealEstateMarketValues": {"home": {"currency": "USD", "amount": "450000.00"}}
+              }
+            }
+          ],
+          "input": {
+            "kind": "spouse",
+            "asOf": "2026-06-15",
+            "fromDate": "2026-05-31",
+            "format": "json",
+            "realEstateMarketValues": {
+              "home": {"currency": "USD", "amount": "450000.00"}
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/kind": "spouse",
+            "/completeness/complete": true,
+            "/completeness/missingInputs": [],
+            "/spouse/balanceSheet/complete": true,
+            "/spouse/balanceSheet/netWorth": {"status": "known", "value": {"currency": "USD", "amount": "362500.00"}},
+            "/spouse/balanceSheet/otherAssets/total": {"status": "known", "value": {"currency": "USD", "amount": "0.00"}},
+            "/spouse/netWorthBridge/available": true,
+            "/spouse/netWorthBridge/result/reconciledToCent": true,
+            "/spouse/netWorthBridge/result/closingNetWorth": {"status": "known", "value": {"currency": "USD", "amount": "362500.00"}}
+          },
+          "equals_saved": {
+            "direct_bridge": {
+              "/spouse/netWorthBridge/result/closingNetWorth": "/closingNetWorth",
+              "/spouse/netWorthBridge/result/unexplainedResidual": "/unexplainedResidual"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "c8-view-scope-zero-leakage-and-oracle-worked-case-3",
+      "kind": "household_policy",
+      "edition": "PlanFi C8 6-role ViewScope least-privilege redaction, secondary-surface zero-leakage, zero-existence-oracle byte-identity, and cross-scope audit-log cursor rejection (v1)",
+      "scope": "Verify Worked Case 3 across all 6 ViewScope roles (full, spouse, cpa, estate_attorney, insurance_broker, executor) and secondary output surfaces (household-graph, export-packet, audit-log): canary sentinel zero-leakage per role, zero-existence-oracle byte-identity (adding 2 extra med_poa instruments and 2 medical POA docs yields byte-identical cpa household-graph, export-packet HTML, and audit-log outputs), strict /viewScope rejection, and cross-scope audit-log pagination cursor rejection at /after.",
+      "authority": [
+        "PlanFi capability #779 AC-1/AC-2/AC-3/AC-4 (Worked Case 3 & Capability Amendment) and slice #969",
+        "docs/operations.md#packets",
+        "docs/integration.md#viewscope-redaction-and-offline-advisor-packets"
+      ],
+      "assumptions": "Synthetic household populated with C1 entities/trust/med-poa-canary/ownership edge, C2 documents (deed, 1040, policy_dec, CANARY_MED_POA_DIRECTIVE with synthetic file:///vault/CANARY_LOCAL_URI_*.pdf paths), advisor contacts (cpa, estate_attorney, insurance with CANARY_ADVISOR_PRIVATE_NOTE), checking posting (CANARY_CARD_SWIPE_PHARMACY, CANARY_FITID_999, CANARY_ACCT_8842), property utility bill (last4 7391, https://canary-util.example/pay, CANARY_BILL_NOTE), insurance policy (CANARY_POL_44210), and OtherAsset vehicle (CANARY_CUSTODY_SAFE_LOCATION).",
+      "units": "Canonical JSON projections, SHA-256 hex digests, and exact byte-identity comparisons across post-redaction payloads.",
+      "derivation": "Under full: policyOmittedDomains is [] and all domains including local URIs are visible. Under spouse: local URIs and daily bank/card registers are omitted. Under cpa: 0 bytes of medical POA, local URIs, bank swipes/FITID/account, utility last4/portal/notes, policyNumber, advisor notes, or custodyNote appear across household-graph, export-packet (JSON+HTML), or audit-log; adding 2 extra med_poa instruments and 2 extra medical POA docs leaves cpa household-graph (including graphDigest), cpa HTML packet (including packetDigest), and cpa audit-log byte-identical. Under estate_attorney: med_poa and ownership edges stay visible while bank swipes, utility metadata, policyNumber, local URIs, advisor notes, and custodyNote are stripped. Under insurance_broker: policies and insurable assets stay visible while policyNumber, investment accounts, estate instruments, local URIs, swipes, advisor notes, and custodyNote are stripped. Under executor continuity HTML: policyNumber, custodyNote, last4, and escaped <code> portalUrl stay visible while swipes, FITIDs, local URIs, bill notes, advisor notes, and <a href links are absent. Replaying a full-scope audit-log cursor under viewScope=cpa fails closed with invalid_input at /after.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-01-01", "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-01-01", "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-01-01", "payload": {"id": "rivera-trust", "kind": "trust", "displayName": "Rivera Living Trust"}}
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "trust-1",
+              "kind": "revocable_trust",
+              "subjectRefs": ["entity:rivera-trust"],
+              "appointments": [
+                {"role": "grantor", "priority": 1, "entityRef": "entity:alex"},
+                {"role": "trustee", "priority": 1, "entityRef": "entity:alex"},
+                {"role": "successor_trustee", "priority": 2, "entityRef": "entity:ren"}
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "med-poa-canary",
+              "kind": "med_poa",
+              "subjectRefs": ["entity:alex"],
+              "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:ren"}]
+            }
+          }
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "home",
+              "name": "Elm Street Home",
+              "kind": "primary_residence",
+              "owner": "Alex & Ren",
+              "purchaseDate": "2021-05-01",
+              "purchasePrice": {"currency": "USD", "amount": "400000.00"},
+              "primaryResidenceStartDate": "2021-05-01",
+              "primaryResidenceEndDate": "2026-06-15"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {"date": "2026-01-01", "amount": {"currency": "USD", "amount": "12500.00"}}
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "home-water",
+              "kind": "expense",
+              "name": "City Water",
+              "amount": {"currency": "USD", "amount": "95.00"},
+              "frequency": "monthly",
+              "startDate": "2026-01-10",
+              "obligationMeta": {
+                "linkedPropertyId": "home",
+                "provider": "City Water Utility",
+                "accountNumberLast4": "7391",
+                "autopay": true,
+                "paymentMethodRef": "account:checking-1",
+                "portalUrl": "https://canary-util.example/pay",
+                "notes": "CANARY_BILL_NOTE"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "canary-fitid-999",
+            "destination": "canary-acct-8842",
+            "date": "2026-03-12",
+            "payee": "CANARY_CARD_SWIPE_PHARMACY",
+            "amount": {"currency": "USD", "amount": "-48.50"},
+            "category": "pharmacy"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "acct-taxable",
+              "name": "Joint Taxable Brokerage",
+              "kind": "brokerage",
+              "institution": "Example Brokerage",
+              "owners": ["alex", "ren"],
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "100000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-other-asset",
+          "input": {
+            "effectiveAt": "2026-06-15",
+            "payload": {
+              "id": "vehicle-1",
+              "kind": "vehicle",
+              "name": "Family Sedan",
+              "valuationUsd": {"currency": "USD", "amount": "18000.00"},
+              "valuedAsOf": "2026-06-15",
+              "custodyNote": "CANARY_CUSTODY_SAFE_LOCATION"
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "life-alex",
+              "kind": "term_life",
+              "carrier": "Synthetic Life",
+              "policyNumber": "CANARY_POL_44210",
+              "employerSponsored": true,
+              "insuredEntityId": "alex",
+              "ownerEntityId": "alex",
+              "coverageAmount": {"currency": "USD", "amount": "1000000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "900.00"},
+              "renewalDate": "2026-12-01",
+              "termEndDate": "2036-12-01",
+              "beneficiaries": {"primary": [{"entityId": "ren", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-ownership-edge",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "assetRef": "property:home",
+              "currentTitling": {"kind": "joint", "holderRefs": ["entity:alex", "entity:ren"]},
+              "targetTitling": {"kind": "trust", "holderRefs": ["entity:rivera-trust"]},
+              "fundingStatus": "pending",
+              "owners": [
+                {"entityRef": "entity:alex", "bps": 5000},
+                {"entityRef": "entity:ren", "bps": 5000}
+              ],
+              "beneficiaries": {"applicability": "not_applicable"},
+              "transferEvidence": "none"
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "doc-deed",
+              "kind": "deed",
+              "title": "Elm Street Deed",
+              "uri": "file:///vault/CANARY_LOCAL_URI_deed.pdf",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "effectiveDate": "2021-05-01",
+              "verifiedAt": "2026-05-01T12:00:00Z",
+              "linkedRefs": ["property:home"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "doc-1040",
+              "kind": "1040",
+              "title": "2025 Form 1040",
+              "uri": "file:///vault/CANARY_LOCAL_URI_1040.pdf",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "effectiveDate": "2026-04-15",
+              "taxYear": 2025,
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "doc-med-poa",
+              "kind": "poa",
+              "poaType": "medical",
+              "title": "CANARY_MED_POA_DIRECTIVE",
+              "uri": "file:///vault/CANARY_LOCAL_URI_medpoa.pdf",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "effectiveDate": "2026-01-15",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "doc-pol-dec",
+              "kind": "policy_dec",
+              "title": "Term Life Declarations",
+              "uri": "file:///vault/CANARY_LOCAL_URI_poldec.pdf",
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "effectiveDate": "2026-01-15",
+              "linkedRefs": ["policy:life-alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "cpa-1",
+              "role": "cpa",
+              "name": "Jordan Lee CPA",
+              "firm": "Rivera Tax Advisory",
+              "email": "cpa@example.test",
+              "phone": "555-0101",
+              "notes": "CANARY_ADVISOR_PRIVATE_NOTE",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "attorney-1",
+              "role": "estate_attorney",
+              "name": "Morgan Patel Esq",
+              "firm": "Patel Estate Law",
+              "email": "estate@example.test",
+              "phone": "555-0102",
+              "notes": "CANARY_ADVISOR_PRIVATE_NOTE",
+              "linkedRefs": ["entity:rivera-trust"]
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "broker-1",
+              "role": "insurance",
+              "name": "Casey Kim",
+              "firm": "Harbor Insurance Group",
+              "email": "broker@example.test",
+              "phone": "555-0103",
+              "notes": "CANARY_ADVISOR_PRIVATE_NOTE",
+              "linkedRefs": ["policy:life-alex"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-graph"],
+      "input": {
+        "asOf": "2026-06-15",
+        "viewScope": "full"
+      },
+      "cases": [
+        {
+          "id": "case3a-full-scope-retains-all-domains-and-empty-policy-omitted",
+          "changes": {},
+          "expected": {
+            "/schemaVersion": 1,
+            "/asOf": "2026-06-15",
+            "/scopeMeta/viewScope": "full",
+            "/scopeMeta/policyOmittedDomains": [],
+            "/scopeMeta/authorizationBoundaryNotice": "ViewScope is a deterministic read-only output redaction projection, not caller authentication, household isolation, or write authorization."
+          },
+          "contains": {
+            "": ["med-poa-canary", "CANARY_MED_POA_DIRECTIVE", "CANARY_LOCAL_URI_medpoa.pdf", "CANARY_POL_44210", "CANARY_CUSTODY_SAFE_LOCATION"]
+          }
+        },
+        {
+          "id": "case3b-spouse-scope-strips-local-uris-and-bank-register",
+          "changes": {
+            "/viewScope": "spouse"
+          },
+          "expected": {
+            "/scopeMeta/viewScope": "spouse"
+          },
+          "contains": {
+            "": ["med-poa-canary", "CANARY_POL_44210", "CANARY_CUSTODY_SAFE_LOCATION"]
+          },
+          "not_contains": {
+            "": ["CANARY_LOCAL_URI", "CANARY_CARD_SWIPE", "canary-fitid-999", "canary-acct-8842"]
+          }
+        },
+        {
+          "id": "case3c-cpa-household-graph-zero-leakage-and-oracle-byte-identity",
+          "setup": [
+            {
+              "operation": "household-graph",
+              "saveAs": "cpa_graph_before",
+              "input": {"asOf": "2026-06-15", "viewScope": "cpa"}
+            },
+            {
+              "operation": "save-estate-instrument",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "med-poa-extra-1",
+                  "kind": "med_poa",
+                  "subjectRefs": ["entity:alex"],
+                  "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:ren"}]
+                }
+              }
+            },
+            {
+              "operation": "save-estate-instrument",
+              "input": {
+                "effectiveAt": "2026-02-02",
+                "payload": {
+                  "id": "med-poa-extra-2",
+                  "kind": "med_poa",
+                  "subjectRefs": ["entity:ren"],
+                  "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:alex"}]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "doc-med-poa-extra-1",
+                  "kind": "poa",
+                  "poaType": "medical",
+                  "title": "CANARY_MED_POA_EXTRA_1",
+                  "uri": "file:///vault/CANARY_LOCAL_URI_extra1.pdf",
+                  "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "effectiveDate": "2026-02-01",
+                  "linkedRefs": ["entity:alex"]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-02-02",
+                "payload": {
+                  "id": "doc-med-poa-extra-2",
+                  "kind": "poa",
+                  "poaType": "medical",
+                  "title": "CANARY_MED_POA_EXTRA_2",
+                  "uri": "file:///vault/CANARY_LOCAL_URI_extra2.pdf",
+                  "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                  "effectiveDate": "2026-02-02",
+                  "linkedRefs": ["entity:ren"]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/viewScope": "cpa"
+          },
+          "expected": {
+            "/scopeMeta/viewScope": "cpa"
+          },
+          "contains": {
+            "": ["doc-1040", "acct-taxable", "cpa-1"]
+          },
+          "not_contains": {
+            "": [
+              "CANARY_MED_POA",
+              "med-poa-canary",
+              "med-poa-extra",
+              "CANARY_LOCAL_URI",
+              "CANARY_CARD_SWIPE",
+              "canary-fitid-999",
+              "canary-acct-8842",
+              "7391",
+              "canary-util.example",
+              "CANARY_BILL_NOTE",
+              "CANARY_POL_44210",
+              "CANARY_ADVISOR_PRIVATE_NOTE",
+              "CANARY_CUSTODY"
+            ]
+          },
+          "equals_saved": {
+            "cpa_graph_before": {"": ""}
+          }
+        },
+        {
+          "id": "case3d-cpa-packet-html-and-audit-log-zero-existence-oracle",
+          "setup": [
+            {
+              "operation": "export-packet",
+              "saveAs": "cpa_html_before",
+              "input": {"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2026, "format": "html"}
+            },
+            {
+              "operation": "audit-log",
+              "saveAs": "cpa_audit_before",
+              "input": {"viewScope": "cpa", "limit": 100}
+            },
+            {
+              "operation": "save-estate-instrument",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "med-poa-extra-1",
+                  "kind": "med_poa",
+                  "subjectRefs": ["entity:alex"],
+                  "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:ren"}]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "doc-med-poa-extra-1",
+                  "kind": "poa",
+                  "poaType": "medical",
+                  "title": "CANARY_MED_POA_EXTRA_1",
+                  "uri": "file:///vault/CANARY_LOCAL_URI_extra1.pdf",
+                  "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "effectiveDate": "2026-02-01",
+                  "linkedRefs": ["entity:alex"]
+                }
+              }
+            },
+            {
+              "operation": "audit-log",
+              "saveAs": "cpa_audit_after",
+              "input": {"viewScope": "cpa", "limit": 100}
+            }
+          ],
+          "command": ["ops", "export-packet"],
+          "input": {
+            "kind": "cpa",
+            "asOf": "2026-06-15",
+            "taxYear": 2026,
+            "format": "html"
+          },
+          "changes": {},
+          "expected": {
+            "/kind": "cpa",
+            "/format": "html",
+            "/scopeMeta/viewScope": "cpa"
+          },
+          "not_contains": {
+            "": [
+              "CANARY_MED_POA",
+              "med-poa-canary",
+              "CANARY_LOCAL_URI",
+              "CANARY_CARD_SWIPE",
+              "canary-fitid-999",
+              "canary-acct-8842",
+              "7391",
+              "canary-util.example",
+              "CANARY_BILL_NOTE",
+              "CANARY_POL_44210",
+              "CANARY_ADVISOR_PRIVATE_NOTE",
+              "CANARY_CUSTODY"
+            ]
+          },
+          "equals_saved": {
+            "cpa_html_before": {"": ""}
+          }
+        },
+        {
+          "id": "case3e-cpa-audit-log-zero-leakage-and-oracle-byte-identity",
+          "setup": [
+            {
+              "operation": "audit-log",
+              "saveAs": "cpa_audit_before",
+              "input": {"viewScope": "cpa", "limit": 100}
+            },
+            {
+              "operation": "save-estate-instrument",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "med-poa-extra-1",
+                  "kind": "med_poa",
+                  "subjectRefs": ["entity:alex"],
+                  "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:ren"}]
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2026-02-01",
+                "payload": {
+                  "id": "doc-med-poa-extra-1",
+                  "kind": "poa",
+                  "poaType": "medical",
+                  "title": "CANARY_MED_POA_EXTRA_1",
+                  "uri": "file:///vault/CANARY_LOCAL_URI_extra1.pdf",
+                  "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "effectiveDate": "2026-02-01",
+                  "linkedRefs": ["entity:alex"]
+                }
+              }
+            }
+          ],
+          "command": ["ops", "audit-log"],
+          "input": {
+            "viewScope": "cpa",
+            "limit": 100
+          },
+          "changes": {},
+          "expected": {
+            "/coveredDomains/0": "advisor-contact"
+          },
+          "not_contains": {
+            "": ["med-poa-canary", "med-poa-extra-1", "doc-med-poa", "life-alex", "attorney-1", "broker-1"]
+          },
+          "equals_saved": {
+            "cpa_audit_before": {"": ""}
+          }
+        },
+        {
+          "id": "case3f-estate-attorney-retains-med-poa-strips-swipes-utils-policy-num",
+          "changes": {
+            "/viewScope": "estate_attorney"
+          },
+          "expected": {
+            "/scopeMeta/viewScope": "estate_attorney"
+          },
+          "contains": {
+            "": ["med-poa-canary", "CANARY_MED_POA_DIRECTIVE", "property:home", "attorney-1"]
+          },
+          "not_contains": {
+            "": [
+              "CANARY_CARD_SWIPE",
+              "canary-fitid-999",
+              "canary-acct-8842",
+              "7391",
+              "canary-util.example",
+              "CANARY_BILL_NOTE",
+              "CANARY_POL_44210",
+              "CANARY_LOCAL_URI",
+              "CANARY_ADVISOR_PRIVATE_NOTE",
+              "CANARY_CUSTODY",
+              "doc-1040"
+            ]
+          }
+        },
+        {
+          "id": "case3g-insurance-broker-strips-policy-num-accounts-estates-tax",
+          "changes": {
+            "/viewScope": "insurance_broker"
+          },
+          "expected": {
+            "/scopeMeta/viewScope": "insurance_broker"
+          },
+          "contains": {
+            "": ["policy:life-alex", "property:home", "other:vehicle-1", "doc-pol-dec", "broker-1"]
+          },
+          "not_contains": {
+            "": [
+              "CANARY_POL_44210",
+              "7391",
+              "canary-acct-8842",
+              "canary-fitid-999",
+              "canary-util.example",
+              "CANARY_BILL_NOTE",
+              "CANARY_LOCAL_URI",
+              "CANARY_MED_POA",
+              "med-poa-canary",
+              "CANARY_CARD_SWIPE",
+              "CANARY_ADVISOR_PRIVATE_NOTE",
+              "CANARY_CUSTODY",
+              "acct-taxable",
+              "doc-1040"
+            ]
+          }
+        },
+        {
+          "id": "case3h-executor-continuity-html-retains-operational-strips-swipes-uri-notes",
+          "command": ["ops", "export-packet"],
+          "input": {
+            "kind": "continuity",
+            "asOf": "2026-06-15",
+            "format": "html"
+          },
+          "changes": {},
+          "expected": {
+            "/kind": "continuity",
+            "/format": "html",
+            "/scopeMeta/viewScope": "executor"
+          },
+          "contains": {
+            "/html": [
+              "CANARY_POL_44210",
+              "CANARY_CUSTODY_SAFE_LOCATION",
+              "7391",
+              "<code>https://canary-util.example/pay</code>"
+            ]
+          },
+          "not_contains": {
+            "": [
+              "CANARY_CARD_SWIPE",
+              "canary-fitid-999",
+              "CANARY_LOCAL_URI",
+              "CANARY_ADVISOR_PRIVATE_NOTE",
+              "CANARY_BILL_NOTE"
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<a ", "href=", "<script"]
+          }
+        },
+        {
+          "id": "case3i-invalid-view-scope-and-cross-scope-audit-cursor-rejected",
+          "setup": [
+            {
+              "operation": "household-graph",
+              "input": {"asOf": "2026-06-15", "viewScope": "admin"},
+              "expect_error": {"/code": "invalid_input", "/pointer": "/viewScope"}
+            },
+            {
+              "operation": "household-graph",
+              "input": {"asOf": "2026-06-15", "viewScope": ""},
+              "expect_error": {"/code": "invalid_input", "/pointer": "/viewScope"}
+            },
+            {
+              "operation": "audit-log",
+              "saveAs": "full_page1",
+              "input": {"viewScope": "full", "limit": 1}
+            }
+          ],
+          "command": ["ops", "audit-log"],
+          "input": {
+            "viewScope": "cpa",
+            "limit": 1
+          },
+          "fromSaved": {
+            "after": ["full_page1", "/nextCursor"]
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/after"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c8-csp-and-xss-negative-controls-worked-case-4",
+      "kind": "household_policy",
+      "edition": "PlanFi C8 strict CSP header and XSS escaping negative controls across all 5 offline HTML packets and standalone SVG exports (v1)",
+      "scope": "Verify Worked Case 4 end-to-end across all 5 HTML packets (spouse, continuity, ownership, cpa, estate) and standalone SVG exports (ownership, estate): exact strict Content-Security-Policy <meta> header (script-src 'none', zero external URLs), complete HTML/XML escaping of <script>alert(1)</script>, \" onmouseover=\"x, </svg><script>alert(2)</script>, and javascript:alert(3) injected into household fields, and explicit unsupported boundaries for caller auth and C9 encrypted bundles.",
+      "authority": [
+        "PlanFi capability #779 AC-2/AC-3/AC-4 (Worked Case 4) and slice #969",
+        "cli/review_assets/digest.html",
+        "docs/operations.md#packets"
+      ],
+      "assumptions": "Synthetic household with XSS payloads injected into HouseholdEntity displayName, RealEstateProperty name, recurring utility provider, InsurancePolicy carrier, DocumentRef title, AdvisorContact name/firm, and DecisionRecord title/summary.",
+      "units": "Rendered UTF-8 HTML5 and standalone XML <svg> strings inside PacketExport/v1 envelopes.",
+      "derivation": "Every HTML packet emits the exact strict CSP meta tag from cli/review_assets/digest.html, escapes injected payloads to HTML entities (&lt;script&gt;alert(1)&lt;/script&gt;, &#34; onmouseover=&#34;x, &lt;/svg&gt;&lt;script&gt;alert(2)&lt;/script&gt;), and contains zero <script tags, zero inline on*= event attributes, zero <foreignObject>, zero <iframe/<img/<link/@import/url(http external loads, and zero href=\"javascript: links. Standalone SVG exports for ownership and estate emit valid <svg xmlns=\"http://www.w3.org/2000/svg\" with strict XML escaping and zero script/event/external-href vectors.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "xss-alice",
+              "kind": "person",
+              "displayName": "Alice <script>alert(1)</script> \" onmouseover=\"x"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "xss-trust",
+              "kind": "trust",
+              "displayName": "Trust </svg><script>alert(2)</script> javascript:alert(3)"
+            }
+          }
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "xss-rev-trust",
+              "kind": "revocable_trust",
+              "subjectRefs": ["entity:xss-trust"],
+              "appointments": [{"role": "trustee", "priority": 1, "entityRef": "entity:xss-alice"}]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {"date": "2026-01-01", "amount": {"currency": "USD", "amount": "5000.00"}}
+        },
+        {
+          "operation": "save-real-estate-property",
+          "input": {
+            "property": {
+              "id": "xss-home",
+              "name": "Home <script>alert(1)</script> \" onmouseover=\"x",
+              "kind": "primary_residence",
+              "owner": "Alice",
+              "purchaseDate": "2022-01-01",
+              "purchasePrice": {"currency": "USD", "amount": "300000.00"},
+              "primaryResidenceStartDate": "2022-01-01",
+              "primaryResidenceEndDate": "2026-12-31"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "xss-util",
+              "kind": "expense",
+              "name": "Electric <script>alert(1)</script>",
+              "amount": {"currency": "USD", "amount": "120.00"},
+              "frequency": "monthly",
+              "startDate": "2026-01-05",
+              "obligationMeta": {
+                "linkedPropertyId": "xss-home",
+                "provider": "PowerCo <script>alert(1)</script> \" onmouseover=\"x",
+                "accountNumberLast4": "1234",
+                "autopay": true,
+                "portalUrl": "https://util.example/pay"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-insurance-policy",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "xss-pol",
+              "kind": "term_life",
+              "carrier": "Carrier <script>alert(1)</script> \" onmouseover=\"x",
+              "policyNumber": "POL-999",
+              "employerSponsored": false,
+              "insuredEntityId": "xss-alice",
+              "ownerEntityId": "xss-alice",
+              "coverageAmount": {"currency": "USD", "amount": "500000.00"},
+              "deductible": {"currency": "USD", "amount": "0.00"},
+              "annualPremium": {"currency": "USD", "amount": "600.00"},
+              "renewalDate": "2026-12-31",
+              "termEndDate": "2035-12-31",
+              "beneficiaries": {"primary": [{"entityId": "xss-trust", "bps": 10000}]}
+            }
+          }
+        },
+        {
+          "operation": "save-ownership-edge",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "assetRef": "property:xss-home",
+              "currentTitling": {"kind": "individual", "holderRefs": ["entity:xss-alice"]},
+              "targetTitling": {"kind": "trust", "holderRefs": ["entity:xss-trust"]},
+              "fundingStatus": "pending",
+              "owners": [{"entityRef": "entity:xss-alice", "bps": 10000}],
+              "beneficiaries": {"applicability": "not_applicable"},
+              "transferEvidence": "none"
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "xss-doc-1040",
+              "kind": "1040",
+              "title": "1040 <script>alert(1)</script> </svg><script>alert(2)</script> javascript:alert(3)",
+              "uri": "file:///vault/xss-1040.pdf",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "effectiveDate": "2026-04-15",
+              "taxYear": 2025,
+              "linkedRefs": ["entity:xss-alice"]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "xss-doc-deed",
+              "kind": "deed",
+              "title": "Deed <script>alert(1)</script> \" onmouseover=\"x",
+              "uri": "file:///vault/xss-deed.pdf",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "effectiveDate": "2022-01-01",
+              "linkedRefs": ["property:xss-home"]
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "xss-cpa",
+              "role": "cpa",
+              "name": "CPA <script>alert(1)</script>",
+              "firm": "Firm \" onmouseover=\"x",
+              "email": "cpa@example.test",
+              "phone": "555-0199",
+              "linkedRefs": ["entity:xss-alice"]
+            }
+          }
+        },
+        {
+          "operation": "save-advisor-contact",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "xss-attorney",
+              "role": "estate_attorney",
+              "name": "Counsel </svg><script>alert(2)</script>",
+              "firm": "Law javascript:alert(3)",
+              "email": "law@example.test",
+              "phone": "555-0198",
+              "linkedRefs": ["entity:xss-trust"]
+            }
+          }
+        },
+        {
+          "operation": "save-decision-record",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "xss-dec",
+              "title": "Decision <script>alert(1)</script> \" onmouseover=\"x",
+              "category": "tax",
+              "status": "proposed",
+              "summary": "Review </svg><script>alert(2)</script> javascript:alert(3)",
+              "rationale": "Annual check",
+              "alternatives": [],
+              "approvedBy": [],
+              "snapshotDigest": "3333333333333333333333333333333333333333333333333333333333333333"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "export-packet"],
+      "input": {
+        "kind": "spouse",
+        "asOf": "2026-06-15",
+        "format": "html"
+      },
+      "cases": [
+        {
+          "id": "case4a-spouse-html-strict-csp-and-xss-escaped",
+          "changes": {},
+          "expected": {"/kind": "spouse", "/format": "html"},
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x"
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "<iframe", "<img", "<link", "@import", "url(http", "href=", "src=", "http://", "https://"]
+          }
+        },
+        {
+          "id": "case4b-continuity-html-strict-csp-and-xss-escaped",
+          "changes": {"/kind": "continuity"},
+          "expected": {"/kind": "continuity", "/format": "html"},
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x",
+              "<code>https://util.example/pay</code>"
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "<iframe", "<img", "<link", "@import", "url(http", "href=", "src=", "<a "]
+          }
+        },
+        {
+          "id": "case4c-ownership-html-strict-csp-and-xss-escaped",
+          "changes": {"/kind": "ownership"},
+          "expected": {"/kind": "ownership", "/format": "html"},
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x",
+              "<svg "
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "<iframe", "<img", "<link", "@import", "url(http", "href=", "src=", "xlink:href", "https://"]
+          }
+        },
+        {
+          "id": "case4d-cpa-html-strict-csp-and-xss-escaped",
+          "input": {"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2026, "format": "html"},
+          "changes": {},
+          "expected": {"/kind": "cpa", "/format": "html"},
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x"
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "<iframe", "<img", "<link", "@import", "url(http", "href=", "src=", "http://", "https://"]
+          }
+        },
+        {
+          "id": "case4e-estate-html-strict-csp-and-xss-escaped",
+          "changes": {"/kind": "estate"},
+          "expected": {"/kind": "estate", "/format": "html"},
+          "contains": {
+            "/html": [
+              "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x",
+              "<svg "
+            ]
+          },
+          "not_contains_ci": {
+            "/html": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "<iframe", "<img", "<link", "@import", "url(http", "href=", "src=", "xlink:href", "https://"]
+          }
+        },
+        {
+          "id": "case4f-ownership-standalone-svg-xss-escaped",
+          "changes": {"/kind": "ownership", "/format": "svg"},
+          "expected": {"/kind": "ownership", "/format": "svg"},
+          "contains": {
+            "/svg": [
+              "<svg xmlns=\"http://www.w3.org/2000/svg\"",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x"
+            ]
+          },
+          "not_contains_ci": {
+            "/svg": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "xlink:href", "href=", "src=", "https://"]
+          }
+        },
+        {
+          "id": "case4g-estate-standalone-svg-xss-escaped",
+          "changes": {"/kind": "estate", "/format": "svg"},
+          "expected": {"/kind": "estate", "/format": "svg"},
+          "contains": {
+            "/svg": [
+              "<svg xmlns=\"http://www.w3.org/2000/svg\"",
+              "&lt;script&gt;alert(1)&lt;/script&gt;",
+              "&#34; onmouseover=&#34;x"
+            ]
+          },
+          "not_contains_ci": {
+            "/svg": ["<script", "\" onmouseover=\"x", "</svg><script", "<foreignobject", "xlink:href", "href=", "src=", "https://"]
+          }
+        },
+        {
+          "id": "case4h-unsupported-caller-auth-and-encrypted-continuity-bundle",
+          "unsupported": "Caller authentication, autonomous write authorization (A3 StandingAuthorization #930), and encrypted continuity bundle packaging (C9 #804) are explicitly excluded from C8.",
+          "expected_behavior": "ViewScope performs deterministic read-only output redaction only and embeds authorizationBoundaryNotice on every scoped projection; write gating remains enforced by process flags (--allow-writes) and storage fences."
+        }
+      ]
+    },
+    {
+      "id": "c8-packets-mcp-readonly-and-boundary-controls",
+      "kind": "household_policy",
+      "edition": "PlanFi C8 MCP default read-only enforcement for packets domain (household-graph, export-packet), scoped audit-log, and non-authorization boundary (v1)",
+      "scope": "Verify live stdio planfi mcp sessions over C8 operations: initialize instructions declare the ViewScope redaction-vs-authorization boundary, tools/list preserves the exact 7 curated tools with readOnlyHint=true, planfi_ops_catalog exposes packets/export-packet and packets/household-graph as read + permitted=true, planfi_run_op executes household-graph, export-packet (HTML and SVG), and scoped audit-log without medical POA leakage, and write ops remain rejected with write_not_permitted even when viewScope=full is supplied.",
+      "authority": [
+        "PlanFi capability #779 AC-1/AC-4 and slices #968, #969",
+        "docs/integration.md#connect-an-ai-assistant-over-mcp-planfi-mcp"
+      ],
+      "assumptions": "Synthetic household with entities alex and ren, revocable trust, med-poa-canary instrument, medical POA document CANARY_MED_POA_DIRECTIVE, and opening cash $12,500.00.",
+      "units": "MCP JSON-RPC 2.0 responses decoded from tool result text envelopes.",
+      "derivation": "Default read-only planfi mcp opens SQLite read-only, exposes both packets ops as householdAccess=read and permitted=true, returns scoped household-graph/export-packet/audit-log results with zero medical POA leakage under cpa, and rejects save-household-entity with write_not_permitted regardless of any viewScope field.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-01-01", "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}}
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {"effectiveAt": "2026-01-01", "payload": {"id": "ren", "kind": "person", "displayName": "Ren Rivera"}}
+        },
+        {
+          "operation": "save-estate-instrument",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "med-poa-canary",
+              "kind": "med_poa",
+              "subjectRefs": ["entity:alex"],
+              "appointments": [{"role": "agent", "priority": 1, "entityRef": "entity:ren"}]
+            }
+          }
+        },
+        {
+          "operation": "save-document-ref",
+          "input": {
+            "effectiveAt": "2026-01-15",
+            "payload": {
+              "id": "doc-med-poa",
+              "kind": "poa",
+              "poaType": "medical",
+              "title": "CANARY_MED_POA_DIRECTIVE",
+              "uri": "file:///vault/CANARY_LOCAL_URI_medpoa.pdf",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "effectiveDate": "2026-01-15",
+              "linkedRefs": ["entity:alex"]
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {"date": "2026-01-01", "amount": {"currency": "USD", "amount": "12500.00"}}
+        }
+      ],
+      "command": ["mcp"],
+      "input": [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "method": "tools/call",
+          "params": {"name": "planfi_ops_catalog", "arguments": {"domain": "packets"}}
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 3,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {"operation": "household-graph", "request": {"asOf": "2026-06-15", "viewScope": "cpa"}}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 4,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {"operation": "export-packet", "request": {"kind": "spouse", "asOf": "2026-06-15", "format": "html"}}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 5,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {"operation": "export-packet", "request": {"kind": "ownership", "asOf": "2026-06-15", "format": "svg"}}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 6,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {"operation": "audit-log", "request": {"viewScope": "cpa", "limit": 50}}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "method": "tools/call",
+          "params": {
+            "name": "planfi_run_op",
+            "arguments": {
+              "operation": "save-household-entity",
+              "request": {
+                "viewScope": "full",
+                "effectiveAt": "2026-06-15",
+                "payload": {"id": "blocked", "kind": "person", "displayName": "Blocked"}
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "case5a-readonly-mcp-packets-scoped-audit-and-write-rejection",
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/count": 2,
+            "/1/result/decoded/operations/0/name": "export-packet",
+            "/1/result/decoded/operations/0/householdAccess": "read",
+            "/1/result/decoded/operations/0/permitted": true,
+            "/1/result/decoded/operations/1/name": "household-graph",
+            "/1/result/decoded/operations/1/householdAccess": "read",
+            "/1/result/decoded/operations/1/permitted": true,
+            "/2/result/decoded/operation": "household-graph",
+            "/2/result/decoded/result/scopeMeta/viewScope": "cpa",
+            "/3/result/decoded/operation": "export-packet",
+            "/3/result/decoded/result/kind": "spouse",
+            "/3/result/decoded/result/format": "html",
+            "/4/result/decoded/operation": "export-packet",
+            "/4/result/decoded/result/kind": "ownership",
+            "/4/result/decoded/result/format": "svg",
+            "/5/result/decoded/operation": "audit-log",
+            "/6/result/isError": true,
+            "/6/result/decoded/code": "write_not_permitted",
+            "/6/result/decoded/operation": "save-household-entity"
+          },
+          "contains": {
+            "/0/result/instructions": ["viewScope", "redaction", "authentication", "write authorization"],
+            "/3/result/decoded/result/html": ["<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'\">"],
+            "/4/result/decoded/result/svg": ["<svg xmlns=\"http://www.w3.org/2000/svg\""]
+          },
+          "not_contains": {
+            "/2/result/decoded": ["med-poa-canary", "CANARY_MED_POA_DIRECTIVE", "CANARY_LOCAL_URI"],
+            "/5/result/decoded": ["med-poa-canary", "doc-med-poa"]
+          }
+        }
+      ]
+    }
+  ]
+}

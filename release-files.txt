@@ -1005,6 +1005,7 @@ docs/walkthroughs/household-mandate.md
 docs/walkthroughs/governance-proposals-decisions.md
 docs/walkthroughs/monthly-close-net-worth-bridge.md
 docs/walkthroughs/data-source-ingestion.md
+docs/walkthroughs/view-scope-graph-packets.md
 docs/walkthroughs/upcoming-card-statements.md
 docs/walkthroughs/workplace-hsa.md
 docs/walkthroughs/workplace-roth-payouts.md
@@ -1452,3 +1453,4 @@ cli/ops_capital_loss_carryforward_schema.go
 cmd/planfi/capital_loss_carryforward_test.go
 examples/project-capital-loss-carryforward.json
 examples/financial-cases/groups/capital-loss-carryforward-schedule.json
+examples/financial-cases/groups/view-scope-graph-packets.json
