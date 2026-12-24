@@ -61,6 +61,7 @@ var collections = []collection{
 	{"householdlifeevent", "household_life_event", 22}, {"householdlifeeventrev", "household_life_event_revision", 22},
 	{"baselineplan", "baseline_plan", 22}, {"baselineplanrev", "baseline_plan_revision", 22},
 	{"taxyearposition", "tax_year_position", 23}, {"taxyearpositionrev", "tax_year_position_revision", 23},
+	{"privatebusinessk1", "private_business_k1", 24}, {"privatebusinessk1rev", "private_business_k1_revision", 24},
 }
 
 type revisionCollectionSpec struct {
@@ -96,6 +97,7 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"householdlifeeventrev": {parentName: "householdlifeevent", parentReceipt: "household_life_event", entityPartCount: 1, strictCurrentHistory: true},
 	"baselineplanrev":       {parentName: "baselineplan", parentReceipt: "baseline_plan", entityPartCount: 1, strictCurrentHistory: true},
 	"taxyearpositionrev":    {parentName: "taxyearposition", parentReceipt: "tax_year_position", entityPartCount: 1, strictCurrentHistory: true},
+	"privatebusinessk1rev":  {parentName: "privatebusinessk1", parentReceipt: "private_business_k1", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -172,6 +174,8 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"baselineplanrev":       {{field: "envelope_json"}},
 	"taxyearposition":       {{field: "envelope_json"}},
 	"taxyearpositionrev":    {{field: "envelope_json"}},
+	"privatebusinessk1":     {{field: "envelope_json"}},
+	"privatebusinessk1rev":  {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -210,6 +214,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"householdlifeevent": {},
 		"baselineplan":       {},
 		"taxyearposition":    {},
+		"privatebusinessk1":  {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":    {},
@@ -231,6 +236,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 		"householdlifeevent": {},
 		"baselineplan":       {},
 		"taxyearposition":    {},
+		"privatebusinessk1":  {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -284,7 +290,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -509,6 +515,18 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateTaxYearPositionPayload(receipt, parts, revInfo.rawPayload)...)
 							}
+						case "privatebusinessk1rev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validatePrivateBusinessK1Payload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -516,7 +534,7 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -1022,6 +1040,14 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			Message:    fmt.Sprintf("%s %s has invalid YYYY tax year key %q", receipt, formatRecordKey(parts), parts[0]),
 		}}
 	}
+	if name == "privatebusinessk1rev" && !isValidTaxYearSlug(parts[0]) {
+		return []IntegrityIssue{{
+			Code:       "invalid_key",
+			Collection: receipt,
+			Key:        parts,
+			Message:    fmt.Sprintf("%s %s has invalid id key %q", receipt, formatRecordKey(parts), parts[0]),
+		}}
+	}
 	return nil
 }
 
@@ -1118,6 +1144,13 @@ func validateC1CurrentRow(
 				Key:        parts,
 				Message:    fmt.Sprintf("%s %s has invalid YYYY tax year key %q", receipt, formatRecordKey(parts), parts[0]),
 			})
+		} else if name == "privatebusinessk1" && !isValidTaxYearSlug(parts[0]) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_key",
+				Collection: receipt,
+				Key:        parts,
+				Message:    fmt.Sprintf("%s %s has invalid id key %q", receipt, formatRecordKey(parts), parts[0]),
+			})
 		}
 	}
 
@@ -1181,7 +1214,7 @@ func validateC1CurrentRow(
 		return state, issues
 	}
 	state.schemaVersion = hdr.SchemaVersion
-	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord" || name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan" || name == "taxyearposition") && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord" || name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan" || name == "taxyearposition" || name == "privatebusinessk1") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -1289,6 +1322,8 @@ func validateC1CurrentRow(
 			issues = append(issues, validateBaselinePlanPayload(receipt, parts, trimmedPayload)...)
 		case "taxyearposition":
 			issues = append(issues, validateTaxYearPositionPayload(receipt, parts, trimmedPayload)...)
+		case "privatebusinessk1":
+			issues = append(issues, validatePrivateBusinessK1Payload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues

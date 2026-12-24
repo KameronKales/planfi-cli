@@ -3151,6 +3151,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"household_life_event", "household_life_event_revision",
 		"baseline_plan", "baseline_plan_revision",
 		"tax_year_position", "tax_year_position_revision",
+		"private_business_k1", "private_business_k1_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3913,10 +3914,35 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/taxyearposition", "v1/taxyearpositionrev", "2025", 1, "2025-12-31", ts1, typ2025Old); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/taxyearposition",
 					RevisionCollection: "v1/taxyearpositionrev",
 					EntityParts:        []string{"2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed PrivateBusinessK1 collections (migration 24): active (v1 -> v2) and tombstoned (v1 -> tombstone v2).
+				k1CedarV1 := `{"id":"cedar-lp-2026","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"estimated","activityType":"non_passive","ownershipPctBps":2500,"items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"45000.00"},"guaranteedPayments":{"currency":"USD","amount":"12000.00"},"distributions":{"currency":"USD","amount":"30000.00"},"federalTaxWithheld":{"currency":"USD","amount":"1500.00"}},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"125000.00"},"contributions":{"currency":"USD","amount":"10000.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"45000.00"},"otherIncreaseDecrease":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"30000.00"},"endingCapital":{"currency":"USD","amount":"150000.00"}},"notes":"Estimated 2026 Cedar LP K-1."}`
+				k1CedarV2 := `{"id":"cedar-lp-2026","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","ownershipPctBps":2500,"items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"48250.50"},"guaranteedPayments":{"currency":"USD","amount":"12000.00"},"interestIncome":{"currency":"USD","amount":"410.25"},"ordinaryDividends":{"currency":"USD","amount":"1200.00"},"qualifiedDividends":{"currency":"USD","amount":"950.00"},"netLongTermCapitalGain":{"currency":"USD","amount":"6340.00"},"distributions":{"currency":"USD","amount":"35000.00"},"federalTaxWithheld":{"currency":"USD","amount":"1500.00"},"stateTaxWithheld":{"currency":"USD","amount":"800.00"},"stateCode":"CA"},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"125000.00"},"contributions":{"currency":"USD","amount":"10000.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"56200.75"},"otherIncreaseDecrease":{"currency":"USD","amount":"-450.75"},"distributions":{"currency":"USD","amount":"35000.00"},"endingCapital":{"currency":"USD","amount":"155750.00"}},"notes":"Final 2026 Cedar LP K-1."}`
+				k1Old := `{"id":"maple-scorp-2025","assetId":"maple-scorp","taxYear":2025,"entityForm":"s_corp_1120s","status":"final","activityType":"passive","items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"-10000.00"},"distributions":{"currency":"USD","amount":"0.00"}},"capitalAccount":{"method":"scorp_stock_basis","beginningCapital":{"currency":"USD","amount":"10000.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"-10000.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}}}`
+				if err := writeC1("v1/privatebusinessk1", "v1/privatebusinessk1rev", "cedar-lp-2026", 1, "2026-03-15", ts1, k1CedarV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/privatebusinessk1", "v1/privatebusinessk1rev", "cedar-lp-2026", 2, "2026-09-15", ts2, k1CedarV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/privatebusinessk1", "v1/privatebusinessk1rev", "maple-scorp-2025", 1, "2025-12-31", ts1, k1Old); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/privatebusinessk1",
+					RevisionCollection: "v1/privatebusinessk1rev",
+					EntityParts:        []string{"maple-scorp-2025"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3930,7 +3956,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 65 logical collections are populated (count > 0).
+			// Confirm ALL 67 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

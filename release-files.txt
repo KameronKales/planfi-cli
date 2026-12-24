@@ -574,6 +574,7 @@ internal/storage/020.sql
 internal/storage/021.sql
 internal/storage/022.sql
 internal/storage/023.sql
+internal/storage/024.sql
 internal/storage/a1_verify.go
 internal/storage/architecture_test.go
 internal/storage/as_of.go
@@ -585,6 +586,7 @@ internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/envelope.go
 internal/storage/envelope_test.go
+internal/storage/private_business_k1_verify.go
 internal/storage/private_unix.go
 internal/storage/private_windows.go
 internal/storage/readonly.go

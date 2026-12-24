@@ -2,10 +2,10 @@
   "snapshotId": "legacy-pre-v1",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 0,
-  "expectedUpgradedSchemaVersion": 23,
+  "expectedUpgradedSchemaVersion": 24,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 23,
+    "schemaVersion": 24,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -56,6 +56,8 @@
       "ownership_edge_revision": 0,
       "plan": 3,
       "plan_history": 1,
+      "private_business_k1": 0,
+      "private_business_k1_revision": 0,
       "quote": 0,
       "quote_observation": 0,
       "real_estate_property": 0,

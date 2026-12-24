@@ -1281,3 +1281,145 @@ func TestStagingTaxYearPositionWriteDenial(t *testing.T) {
 		})
 	}
 }
+
+func TestStagingPrivateBusinessK1WriteDenial(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v24",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v24-k1.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-k1-rb","status":"pending"}`))
+			row1 := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"cedar-lp-2026","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"estimated","activityType":"non_passive","items":{}}`))
+			row2 := stagingEnvelopeRow(t, 2, json.RawMessage(`{"id":"cedar-lp-2026","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{}}`))
+
+			// Seed canonical current + revision rows via the full store.
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("privatebusinessk1", "cedar-lp-2026"), row1); err != nil {
+					return err
+				}
+				return tx.Put(K("privatebusinessk1rev", "cedar-lp-2026", FormatRevisionKey(1)), row1)
+			}); err != nil {
+				t.Fatalf("seed privatebusinessk1: %v", err)
+			}
+
+			// 1. View permits reads of both current and revision collections.
+			var beforeCur, beforeRev []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				var err error
+				beforeCur, err = r.Get(K("privatebusinessk1", "cedar-lp-2026"))
+				if err != nil {
+					return fmt.Errorf("Get(privatebusinessk1): %w", err)
+				}
+				beforeRev, err = r.Get(K("privatebusinessk1rev", "cedar-lp-2026", FormatRevisionKey(1)))
+				if err != nil {
+					return fmt.Errorf("Get(privatebusinessk1rev): %w", err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View privatebusinessk1 failed: %v", err)
+			}
+
+			// 2. Direct Put and Delete fail closed with ErrWriteNotPermitted on both collections.
+			for _, target := range []Key{
+				K("privatebusinessk1", "cedar-lp-2026"),
+				K("privatebusinessk1", "maple-scorp-2026"),
+				K("privatebusinessk1rev", "cedar-lp-2026", FormatRevisionKey(2)),
+				K("privatebusinessk1rev", "maple-scorp-2026", FormatRevisionKey(1)),
+			} {
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(target, row2)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%v) err = %v, want ErrWriteNotPermitted", target, err)
+				}
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Delete(target)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", target, err)
+				}
+			}
+
+			// 3. Mixed allowed changeproposal Put + forbidden privatebusinessk1 Put/Delete (including swallowed error) rolls back atomically.
+			for _, tc := range []struct {
+				label string
+				op    func(tx Writer) error
+			}{
+				{"put_cur", func(tx Writer) error { return tx.Put(K("privatebusinessk1", "maple-scorp-2026"), row1) }},
+				{"put_rev", func(tx Writer) error {
+					return tx.Put(K("privatebusinessk1rev", "maple-scorp-2026", FormatRevisionKey(1)), row1)
+				}},
+				{"delete_cur", func(tx Writer) error { return tx.Delete(K("privatebusinessk1", "cedar-lp-2026")) }},
+				{"delete_rev", func(tx Writer) error {
+					return tx.Delete(K("privatebusinessk1rev", "cedar-lp-2026", FormatRevisionKey(1)))
+				}},
+			} {
+				propID := "prop-k1-" + tc.label
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+						return err
+					}
+					if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+						return err
+					}
+					_ = tc.op(tx) // intentionally swallow error; wrapper must still fail closed and roll back
+					return nil
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("%s swallowed err = %v, want ErrWriteNotPermitted", tc.label, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked changeproposal %s: err=%v", tc.label, propID, err)
+					}
+					if _, err := r.Get(K("privatebusinessk1", "maple-scorp-2026")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked privatebusinessk1 maple-scorp-2026: err=%v", tc.label, err)
+					}
+					gotCur, err := r.Get(K("privatebusinessk1", "cedar-lp-2026"))
+					if err != nil || string(gotCur) != string(beforeCur) {
+						return fmt.Errorf("%s mutated privatebusinessk1 cedar-lp-2026: err=%v", tc.label, err)
+					}
+					gotRev, err := r.Get(K("privatebusinessk1rev", "cedar-lp-2026", FormatRevisionKey(1)))
+					if err != nil || string(gotRev) != string(beforeRev) {
+						return fmt.Errorf("%s mutated privatebusinessk1rev cedar-lp-2026: err=%v", tc.label, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after %s: %v", tc.label, err)
+				}
+			}
+		})
+	}
+}
