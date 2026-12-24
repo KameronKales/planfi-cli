@@ -158,6 +158,9 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 		DocumentKindPaystub,
 		DocumentKindStatement,
 		DocumentKindCapitalImprovement,
+		DocumentKindK1,
+		DocumentKind1099,
+		DocumentKindEstimatedTaxReceipt,
 	}
 	for _, kind := range allKinds {
 		if !kind.IsValid() {
@@ -166,7 +169,8 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 		doc := validDeedDocument()
 		doc.ID = "doc-" + string(kind)
 		doc.Kind = kind
-		if kind == DocumentKind1040 {
+		switch kind {
+		case DocumentKind1040, DocumentKindK1, DocumentKind1099, DocumentKindEstimatedTaxReceipt:
 			doc.TaxYear = 2025
 		}
 		if kind == DocumentKindPOA {
@@ -185,6 +189,21 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 		}
 	}
 
+	// IsCoreCheckKind stays unchanged (exactly the 6 core kinds).
+	wantCore := map[DocumentKind]bool{
+		DocumentKindTrust:     true,
+		DocumentKindWill:      true,
+		DocumentKindPOA:       true,
+		DocumentKindDeed:      true,
+		DocumentKindPolicyDec: true,
+		DocumentKind1040:      true,
+	}
+	for _, kind := range allKinds {
+		if got := kind.IsCoreCheckKind(); got != wantCore[kind] {
+			t.Fatalf("DocumentKind(%q).IsCoreCheckKind() = %v, want %v", kind, got, wantCore[kind])
+		}
+	}
+
 	// POA supports both financial and medical.
 	for _, pt := range []POAType{POATypeFinancial, POATypeMedical} {
 		doc := validDeedDocument()
@@ -195,21 +214,50 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 		}
 	}
 
-	// Missing taxYear on 1040.
-	doc1040 := validDeedDocument()
-	doc1040.Kind = DocumentKind1040
-	assertInvalidPointer(t, doc1040.Validate(), "/taxYear")
+	// Required 4-digit taxYear on 1040, k1, 1099, and estimated_tax_receipt.
+	for _, kind := range []DocumentKind{DocumentKind1040, DocumentKindK1, DocumentKind1099, DocumentKindEstimatedTaxReceipt} {
+		missing := validDeedDocument()
+		missing.Kind = kind
+		assertInvalidPointer(t, missing.Validate(), "/taxYear")
 
-	// Non-4-digit or negative taxYear on 1040.
-	for _, yr := range []int{-2025, 0, 99, 999, 10000} {
-		d := validDeedDocument()
-		d.Kind = DocumentKind1040
-		d.TaxYear = yr
-		assertInvalidPointer(t, d.Validate(), "/taxYear")
+		for _, yr := range []int{-2025, 0, 99, 999, 10000} {
+			d := validDeedDocument()
+			d.Kind = kind
+			d.TaxYear = yr
+			assertInvalidPointer(t, d.Validate(), "/taxYear")
+		}
 	}
 
-	// taxYear forbidden on non-1040 kinds (including capital_improvement, deed, poa).
-	for _, kind := range []DocumentKind{DocumentKindDeed, DocumentKindTrust, DocumentKindPOA, DocumentKindCapitalImprovement} {
+	// Optional 4-digit taxYear on w2, paystub, statement, and capital_improvement.
+	for _, kind := range []DocumentKind{DocumentKindW2, DocumentKindPaystub, DocumentKindStatement, DocumentKindCapitalImprovement} {
+		withYear := validDeedDocument()
+		withYear.Kind = kind
+		withYear.TaxYear = 2026
+		if err := withYear.Validate(); err != nil {
+			t.Fatalf("kind %q with valid taxYear failed: %v", kind, err)
+		}
+		rawWithYear, err := json.Marshal(withYear)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rt DocumentRef
+		if err := json.Unmarshal(rawWithYear, &rt); err != nil || rt.TaxYear != 2026 {
+			t.Fatalf("kind %q taxYear round-trip = (%+v, %v)", kind, rt, err)
+		}
+
+		badYear := validDeedDocument()
+		badYear.Kind = kind
+		badYear.TaxYear = 999
+		assertInvalidPointer(t, badYear.Validate(), "/taxYear")
+
+		// Explicit JSON taxYear: 0 is rejected at /taxYear even on optional kinds.
+		zeroJSON := fmt.Sprintf(`{"id":"doc-z","kind":%q,"title":"Zero Year","uri":"file:///demo/a.pdf","sha256":%q,"effectiveDate":"2026-05-01","taxYear":0,"linkedRefs":[]}`, kind, testDocSHA256)
+		var decoded DocumentRef
+		assertInvalidPointer(t, json.Unmarshal([]byte(zeroJSON), &decoded), "/taxYear")
+	}
+
+	// taxYear forbidden on non-tax kinds (trust, will, poa, deed, policy_dec).
+	for _, kind := range []DocumentKind{DocumentKindTrust, DocumentKindWill, DocumentKindPOA, DocumentKindDeed, DocumentKindPolicyDec} {
 		d := validDeedDocument()
 		d.Kind = kind
 		if kind == DocumentKindPOA {
@@ -217,6 +265,10 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 		}
 		d.TaxYear = 2025
 		assertInvalidPointer(t, d.Validate(), "/taxYear")
+
+		rawBad := fmt.Sprintf(`{"id":"doc-nt","kind":%q,"title":"Non Tax","uri":"file:///demo/a.pdf","sha256":%q,"effectiveDate":"2026-05-01","taxYear":2025,"linkedRefs":[]}`, kind, testDocSHA256)
+		var decoded DocumentRef
+		assertInvalidPointer(t, json.Unmarshal([]byte(rawBad), &decoded), "/taxYear")
 	}
 
 	// Missing or invalid poaType on poa.
@@ -227,10 +279,10 @@ func TestDocumentRefAllKindsAndKindSpecificRules(t *testing.T) {
 	assertInvalidPointer(t, docPOA.Validate(), "/poaType")
 
 	// poaType forbidden on non-poa kinds.
-	for _, kind := range []DocumentKind{DocumentKindWill, DocumentKind1040, DocumentKindDeed, DocumentKindCapitalImprovement} {
+	for _, kind := range []DocumentKind{DocumentKindWill, DocumentKind1040, DocumentKindK1, DocumentKind1099, DocumentKindEstimatedTaxReceipt, DocumentKindDeed, DocumentKindCapitalImprovement} {
 		d := validDeedDocument()
 		d.Kind = kind
-		if kind == DocumentKind1040 {
+		if kind.requiresTaxYear() {
 			d.TaxYear = 2025
 		}
 		d.POAType = POATypeFinancial
@@ -556,7 +608,7 @@ func TestDocumentAndAdvisorCRUDRequests(t *testing.T) {
 		t.Fatalf("validate ArchiveDocumentRefRequest: %v", err)
 	}
 
-	// ListDocumentRefsRequest allows {} or canonical linkedRef.
+	// ListDocumentRefsRequest allows {}, canonical linkedRef, 4-digit taxYear, or both.
 	var listDocs ListDocumentRefsRequest
 	if err := json.Unmarshal([]byte(`{}`), &listDocs); err != nil || listDocs.Validate() != nil {
 		t.Fatalf("empty ListDocumentRefsRequest should be valid: %v", err)
@@ -564,8 +616,21 @@ func TestDocumentAndAdvisorCRUDRequests(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"linkedRef":"property:home"}`), &listDocs); err != nil || listDocs.Validate() != nil {
 		t.Fatalf("filtered ListDocumentRefsRequest should be valid: %v", err)
 	}
+	if err := json.Unmarshal([]byte(`{"taxYear":2026}`), &listDocs); err != nil || listDocs.Validate() != nil || listDocs.TaxYear != 2026 {
+		t.Fatalf("taxYear-filtered ListDocumentRefsRequest should be valid: (%+v, %v)", listDocs, err)
+	}
+	if err := json.Unmarshal([]byte(`{"linkedRef":"property:home","taxYear":2026}`), &listDocs); err != nil || listDocs.Validate() != nil {
+		t.Fatalf("conjunctive ListDocumentRefsRequest should be valid: %v", err)
+	}
 	err = json.Unmarshal([]byte(`{"linkedRef":"bad"}`), &listDocs)
 	assertInvalidPointer(t, err, "/linkedRef")
+	err = json.Unmarshal([]byte(`{"taxYear":0}`), &listDocs)
+	assertInvalidPointer(t, err, "/taxYear")
+	err = json.Unmarshal([]byte(`{"taxYear":999}`), &listDocs)
+	assertInvalidPointer(t, err, "/taxYear")
+	err = json.Unmarshal([]byte(`{"taxYear":null}`), &listDocs)
+	assertInvalidPointer(t, err, "/taxYear")
+	assertInvalidPointer(t, (ListDocumentRefsRequest{TaxYear: 10000}).Validate(), "/taxYear")
 
 	// SaveAdvisorContactRequest, GetAdvisorContactRequest, ListAdvisorContactsRequest, ArchiveAdvisorContactRequest.
 	saveAdv := SaveAdvisorContactRequest{
@@ -638,8 +703,8 @@ func TestCheckDocumentsRequestValidation(t *testing.T) {
 	overHundred := append(slices.Clone(hundred), CheckDocumentRequirement{Kind: DocumentKindDeed, LinkedRef: "property:overflow"})
 	assertInvalidPointer(t, (CheckDocumentsRequest{AsOf: "2026-06-30", Requirements: overHundred}).Validate(), "/requirements")
 
-	// Reject non-core kinds (w2, paystub, statement, capital_improvement, unknown).
-	for _, kind := range []DocumentKind{DocumentKindW2, DocumentKindPaystub, DocumentKindStatement, DocumentKindCapitalImprovement, "other"} {
+	// Reject non-core kinds (w2, paystub, statement, capital_improvement, k1, 1099, estimated_tax_receipt, unknown).
+	for _, kind := range []DocumentKind{DocumentKindW2, DocumentKindPaystub, DocumentKindStatement, DocumentKindCapitalImprovement, DocumentKindK1, DocumentKind1099, DocumentKindEstimatedTaxReceipt, "other"} {
 		bad := CheckDocumentsRequest{
 			AsOf:         "2026-06-30",
 			Requirements: []CheckDocumentRequirement{{Kind: kind, LinkedRef: "property:home"}},

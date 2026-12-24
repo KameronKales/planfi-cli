@@ -14,16 +14,19 @@ import (
 type DocumentKind string
 
 const (
-	DocumentKindTrust              DocumentKind = "trust"
-	DocumentKindWill               DocumentKind = "will"
-	DocumentKindPOA                DocumentKind = "poa"
-	DocumentKindDeed               DocumentKind = "deed"
-	DocumentKindPolicyDec          DocumentKind = "policy_dec"
-	DocumentKind1040               DocumentKind = "1040"
-	DocumentKindW2                 DocumentKind = "w2"
-	DocumentKindPaystub            DocumentKind = "paystub"
-	DocumentKindStatement          DocumentKind = "statement"
-	DocumentKindCapitalImprovement DocumentKind = "capital_improvement"
+	DocumentKindTrust               DocumentKind = "trust"
+	DocumentKindWill                DocumentKind = "will"
+	DocumentKindPOA                 DocumentKind = "poa"
+	DocumentKindDeed                DocumentKind = "deed"
+	DocumentKindPolicyDec           DocumentKind = "policy_dec"
+	DocumentKind1040                DocumentKind = "1040"
+	DocumentKindW2                  DocumentKind = "w2"
+	DocumentKindPaystub             DocumentKind = "paystub"
+	DocumentKindStatement           DocumentKind = "statement"
+	DocumentKindCapitalImprovement  DocumentKind = "capital_improvement"
+	DocumentKindK1                  DocumentKind = "k1"
+	DocumentKind1099                DocumentKind = "1099"
+	DocumentKindEstimatedTaxReceipt DocumentKind = "estimated_tax_receipt"
 )
 
 // IsValid reports whether k is a supported DocumentKind.
@@ -36,6 +39,36 @@ func (k DocumentKind) IsValid() bool {
 		DocumentKindPolicyDec,
 		DocumentKind1040,
 		DocumentKindW2,
+		DocumentKindPaystub,
+		DocumentKindStatement,
+		DocumentKindCapitalImprovement,
+		DocumentKindK1,
+		DocumentKind1099,
+		DocumentKindEstimatedTaxReceipt:
+		return true
+	default:
+		return false
+	}
+}
+
+func (k DocumentKind) requiresTaxYear() bool {
+	switch k {
+	case DocumentKind1040,
+		DocumentKindK1,
+		DocumentKind1099,
+		DocumentKindEstimatedTaxReceipt:
+		return true
+	default:
+		return false
+	}
+}
+
+func (k DocumentKind) allowsTaxYear() bool {
+	if k.requiresTaxYear() {
+		return true
+	}
+	switch k {
+	case DocumentKindW2,
 		DocumentKindPaystub,
 		DocumentKindStatement,
 		DocumentKindCapitalImprovement:
@@ -133,8 +166,8 @@ func (d *DocumentRef) UnmarshalJSON(raw []byte) error {
 	}
 	taxYear := 0
 	if wire.TaxYear != nil {
-		if wire.Kind != DocumentKind1040 {
-			return contractjson.At("taxYear", errors.New("taxYear is only allowed for 1040 documents"))
+		if !wire.Kind.allowsTaxYear() {
+			return contractjson.At("taxYear", errors.New("taxYear is only allowed for 1040, k1, 1099, estimated_tax_receipt, w2, paystub, statement, and capital_improvement documents"))
 		}
 		if err := validateTaxYearValue(*wire.TaxYear); err != nil {
 			return contractjson.At("taxYear", err)
@@ -188,7 +221,7 @@ func (d DocumentRef) Canonical() (DocumentRef, error) {
 		return DocumentRef{}, contractjson.At("id", err)
 	}
 	if !d.Kind.IsValid() {
-		return DocumentRef{}, contractjson.At("kind", errors.New("kind must be trust, will, poa, deed, policy_dec, 1040, w2, paystub, statement, or capital_improvement"))
+		return DocumentRef{}, contractjson.At("kind", errors.New("kind must be trust, will, poa, deed, policy_dec, 1040, w2, paystub, statement, capital_improvement, k1, 1099, or estimated_tax_receipt"))
 	}
 	if err := validateDocumentText("title", d.Title, true, MaxDocumentTextBytes, false); err != nil {
 		return DocumentRef{}, err
@@ -215,15 +248,24 @@ func (d DocumentRef) Canonical() (DocumentRef, error) {
 			return DocumentRef{}, contractjson.At("verifiedAt", err)
 		}
 	}
-	if d.Kind == DocumentKind1040 {
+	switch {
+	case d.Kind.requiresTaxYear():
 		if d.TaxYear == 0 {
-			return DocumentRef{}, contractjson.At("taxYear", errors.New("taxYear is required for 1040 documents"))
+			return DocumentRef{}, contractjson.At("taxYear", fmt.Errorf("taxYear is required for %s documents", d.Kind))
 		}
 		if err := validateTaxYearValue(d.TaxYear); err != nil {
 			return DocumentRef{}, contractjson.At("taxYear", err)
 		}
-	} else if d.TaxYear != 0 {
-		return DocumentRef{}, contractjson.At("taxYear", errors.New("taxYear is only allowed for 1040 documents"))
+	case d.Kind.allowsTaxYear():
+		if d.TaxYear != 0 {
+			if err := validateTaxYearValue(d.TaxYear); err != nil {
+				return DocumentRef{}, contractjson.At("taxYear", err)
+			}
+		}
+	default:
+		if d.TaxYear != 0 {
+			return DocumentRef{}, contractjson.At("taxYear", fmt.Errorf("taxYear is not allowed for %s documents", d.Kind))
+		}
 	}
 	if d.Kind == DocumentKindPOA {
 		if !d.POAType.IsValid() {
@@ -484,15 +526,18 @@ func (r GetDocumentRefRequest) Validate() error {
 	return nil
 }
 
-// ListDocumentRefsRequest lists active DocumentRef envelopes optionally
-// filtered by an exact canonical C1 AssetRef link.
+// ListDocumentRefsRequest lists active DocumentRef envelopes filtered
+// conjunctively by optional exact canonical C1 AssetRef link and optional
+// 4-digit taxYear.
 type ListDocumentRefsRequest struct {
 	LinkedRef AssetRef `json:"linkedRef,omitempty"`
+	TaxYear   int      `json:"taxYear,omitempty"`
 }
 
 func (r *ListDocumentRefsRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		LinkedRef *AssetRef `json:"linkedRef,omitempty"`
+		TaxYear   *int      `json:"taxYear,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -501,7 +546,17 @@ func (r *ListDocumentRefsRequest) UnmarshalJSON(raw []byte) error {
 	if wire.LinkedRef != nil {
 		linkedRef = *wire.LinkedRef
 	}
-	*r = ListDocumentRefsRequest{LinkedRef: linkedRef}
+	taxYear := 0
+	if wire.TaxYear != nil {
+		if err := validateTaxYearValue(*wire.TaxYear); err != nil {
+			return contractjson.At("taxYear", err)
+		}
+		taxYear = *wire.TaxYear
+	}
+	*r = ListDocumentRefsRequest{
+		LinkedRef: linkedRef,
+		TaxYear:   taxYear,
+	}
 	return nil
 }
 
@@ -509,6 +564,11 @@ func (r ListDocumentRefsRequest) Validate() error {
 	if r.LinkedRef != "" {
 		if _, err := ParseAssetRef(string(r.LinkedRef)); err != nil {
 			return contractjson.At("linkedRef", err)
+		}
+	}
+	if r.TaxYear != 0 {
+		if err := validateTaxYearValue(r.TaxYear); err != nil {
+			return contractjson.At("taxYear", err)
 		}
 	}
 	return nil

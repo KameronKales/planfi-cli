@@ -139,7 +139,7 @@ func readActiveDocumentRef(tx household.Reader, id string) (int64, VersionedEnve
 	return rev, env, nil
 }
 
-func listActiveDocumentRefsTx(tx household.Reader, linkedRef AssetRef) ([]VersionedEnvelope[DocumentRef], error) {
+func listActiveDocumentRefsTx(tx household.Reader, linkedRef AssetRef, taxYear int) ([]VersionedEnvelope[DocumentRef], error) {
 	rows, err := storage.Scan(tx, documentRefCollection)
 	if err != nil {
 		return nil, err
@@ -158,6 +158,9 @@ func listActiveDocumentRefsTx(tx household.Reader, linkedRef AssetRef) ([]Versio
 		}
 		env.Payload = cloneNormalizedDocumentRef(env.Payload)
 		if linkedRef != "" && !slices.Contains(env.Payload.LinkedRefs, linkedRef) {
+			continue
+		}
+		if taxYear != 0 && env.Payload.TaxYear != taxYear {
 			continue
 		}
 		out = append(out, env)
@@ -302,14 +305,15 @@ func (h *Household) GetDocumentRef(ctx context.Context, req GetDocumentRefReques
 }
 
 // ListDocumentRefs returns active DocumentRef envelopes ordered by ascending
-// ID, optionally filtered by exact canonical C1 AssetRef link, hiding
-// tombstoned records. Returns an empty non-nil slice on zero matches.
+// ID, filtered conjunctively by optional exact canonical C1 AssetRef link and
+// optional 4-digit taxYear, hiding tombstoned records. Returns an empty
+// non-nil slice on zero matches.
 func (h *Household) ListDocumentRefs(ctx context.Context, req ListDocumentRefsRequest) ([]VersionedEnvelope[DocumentRef], error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) ([]VersionedEnvelope[DocumentRef], error) {
-		return listActiveDocumentRefsTx(tx, req.LinkedRef)
+		return listActiveDocumentRefsTx(tx, req.LinkedRef, req.TaxYear)
 	})
 }
 
