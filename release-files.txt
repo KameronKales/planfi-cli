@@ -1450,6 +1450,9 @@ planning/life_event_types.go
 planning/baseline_plan.go
 planning/baseline_plan_test.go
 planning/baseline_plan_types.go
+planning/goal_feasibility.go
+planning/goal_feasibility_test.go
+planning/goal_feasibility_types.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json

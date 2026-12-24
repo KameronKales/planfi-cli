@@ -36,12 +36,20 @@ func (s GoalCompoundingSource) contributionAt(month int) int64 {
 }
 
 // GoalSourceProjection holds the exact-cent result of compounding one funding
-// source over a fixed number of months.
+// source over a fixed number of months, along with optional funding-source
+// provenance and effective allocation metadata populated by goal feasibility
+// evaluations.
 type GoalSourceProjection struct {
-	OpeningBalance     USD
-	TotalContributions USD
-	TotalInterest      USD
-	EndingBalance      USD
+	SourceKind                 string `json:"sourceKind,omitempty"`
+	SourceRef                  string `json:"sourceRef,omitempty"`
+	RequestedAllocationBps     int    `json:"requestedAllocationBps,omitempty"`
+	EffectiveAllocationBps     int    `json:"effectiveAllocationBps"`
+	PlannedMonthlyContribution *USD   `json:"plannedMonthlyContribution,omitempty"`
+	AnnualReturnBps            *int   `json:"annualReturnBps,omitempty"`
+	OpeningBalance             USD    `json:"openingBalance"`
+	TotalContributions         USD    `json:"totalContributions"`
+	TotalInterest              USD    `json:"totalInterest"`
+	EndingBalance              USD    `json:"endingBalance"`
 }
 
 // GoalOneTimeProjection holds the exact-cent multi-source projection for a
@@ -63,12 +71,12 @@ type GoalOccurrence struct {
 // GoalRecurringLedgerEntry records the exact-cent debit outcome for one
 // recurring occurrence.
 type GoalRecurringLedgerEntry struct {
-	Index            int
-	Month            int
-	Due              USD
-	Paid             USD
-	Shortfall        USD
-	RemainingBalance USD
+	Index            int `json:"index"`
+	Month            int `json:"month"`
+	Due              USD `json:"due"`
+	Paid             USD `json:"paid"`
+	Shortfall        USD `json:"shortfall"`
+	RemainingBalance USD `json:"remainingBalance"`
 }
 
 // GoalRecurringProjection holds the exact-cent debit ledger across all
@@ -284,22 +292,41 @@ func ProjectOneTimeGoal(sources []GoalCompoundingSource, months int) (GoalOneTim
 // annual, (40,000 + annualInflationBps) / 40,000 for quarterly, and
 // (120,000 + annualInflationBps) / 120,000 for monthly).
 func GenerateGoalOccurrences(firstOccurrenceAmount USD, startMonth int, recurrence GoalRecurrence) ([]GoalOccurrence, USD, error) {
+	if err := recurrence.Validate(); err != nil {
+		return nil, USD{}, err
+	}
+	return generateGoalOccurrencesWithInflation(firstOccurrenceAmount, startMonth, recurrence.Frequency, recurrence.OccurrenceCount, recurrence.AnnualInflationBps)
+}
+
+func generateGoalOccurrencesWithInflation(
+	firstOccurrenceAmount USD,
+	startMonth int,
+	frequency string,
+	occurrenceCount int,
+	annualInflationBps int,
+) ([]GoalOccurrence, USD, error) {
 	if firstOccurrenceAmount.Cents() < 0 {
 		return nil, USD{}, contractjson.Invalid(errors.New("firstOccurrenceAmount must be non-negative"))
 	}
 	if startMonth < 0 {
 		return nil, USD{}, contractjson.Invalid(errors.New("startMonth must be non-negative"))
 	}
-	if err := recurrence.Validate(); err != nil {
-		return nil, USD{}, err
+	step := GoalRecurrenceStepMonths(frequency)
+	if step <= 0 {
+		return nil, USD{}, contractjson.Invalid(errors.New("frequency must be one of monthly, quarterly, annual"))
 	}
-	step := GoalRecurrenceStepMonths(recurrence.Frequency)
-	periodFactorNum := goalMonthlyRateDenominator + int64(step)*int64(recurrence.AnnualInflationBps)
+	if occurrenceCount < 1 || occurrenceCount > HouseholdGoalMaxOccurrenceCount {
+		return nil, USD{}, contractjson.Invalid(fmt.Errorf("occurrenceCount must be between 1 and %d", HouseholdGoalMaxOccurrenceCount))
+	}
+	periodFactorNum := goalMonthlyRateDenominator + int64(step)*int64(annualInflationBps)
+	if periodFactorNum < 0 {
+		return nil, USD{}, contractjson.Invalid(errors.New("effective recurrence inflation factor cannot be negative"))
+	}
 
-	occurrences := make([]GoalOccurrence, recurrence.OccurrenceCount)
+	occurrences := make([]GoalOccurrence, occurrenceCount)
 	amt := firstOccurrenceAmount.Cents()
 	var totalTarget int64
-	for k := 0; k < recurrence.OccurrenceCount; k++ {
+	for k := 0; k < occurrenceCount; k++ {
 		if k > 0 {
 			nextAmt, err := mulDivHalfToEven(amt, periodFactorNum, goalMonthlyRateDenominator)
 			if err != nil {
