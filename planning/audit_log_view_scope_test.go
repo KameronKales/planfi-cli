@@ -890,3 +890,177 @@ func TestAuditLogViewScopeTombstonedMixedSensitivityRevisions(t *testing.T) {
 		t.Fatalf("full entries = %d, want 5", len(fullRes.Entries))
 	}
 }
+
+func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T) {
+	ctx := t.Context()
+	c10Domains := []string{"baseline-plan", "household-goal", "household-life-event"}
+	deniedScopes := []struct {
+		scope          planning.ViewScope
+		wantCoveredLen int
+	}{
+		{planning.ViewScopeExecutor, 10},
+		{planning.ViewScopeEstateAttorney, 10},
+		{planning.ViewScopeCPA, 9},
+		{planning.ViewScopeInsuranceBroker, 7},
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+
+			// Capture baseline JSON under all denied scopes when 0 C10 rows exist.
+			unfilteredBefore := make(map[planning.ViewScope][]byte, len(deniedScopes))
+			probeBefore := make(map[string][]byte, len(deniedScopes)*len(c10Domains))
+			for _, ds := range deniedScopes {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q empty): %v", ds.scope, err)
+				}
+				if len(res.CoveredDomains) != ds.wantCoveredLen {
+					t.Fatalf("scope %q CoveredDomains len = %d, want %d: %v", ds.scope, len(res.CoveredDomains), ds.wantCoveredLen, res.CoveredDomains)
+				}
+				raw, _ := json.Marshal(res)
+				unfilteredBefore[ds.scope] = raw
+				for _, dom := range c10Domains {
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: ds.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{"goal-1"}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q empty): %v", ds.scope, dom, err)
+					}
+					if len(pRes.Entries) != 0 {
+						t.Fatalf("probe(%q, %q empty) returned %d entries", ds.scope, dom, len(pRes.Entries))
+					}
+					pRaw, _ := json.Marshal(pRes)
+					probeBefore[string(ds.scope)+"/"+dom] = pRaw
+				}
+			}
+
+			// Populate 5 C10 revisions across all 3 C10 revision collections with sensitive sentinel strings.
+			seedRawAuditRevision(t, st, "v1/householdgoalrev", []string{"goal-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T10:00:00Z",
+				"alice", "", "prop-c10-1",
+				json.RawMessage(`{"id":"goal-1","title":"College","notes":"SECRET_GOAL_NOTE","uri":"file:///private/plan.pdf"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/householdgoalrev", []string{"goal-1"}, 2,
+				storage.EnvelopeStatusActive, "2026-07-02", "2026-07-02T10:00:00Z",
+				"alice", "", "prop-c10-2",
+				json.RawMessage(`{"id":"goal-1","title":"College v2","notes":"SECRET_GOAL_NOTE"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/householdlifeeventrev", []string{"goal-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T11:00:00Z",
+				"alice", "", "prop-c10-1",
+				json.RawMessage(`{"id":"goal-1","title":"Separation Contingency","notes":"SECRET_EVENT_NOTE"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/baselineplanrev", []string{"goal-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T12:00:00Z",
+				"alice", "", "prop-c10-1",
+				json.RawMessage(`{"id":"goal-1","title":"Baseline","notes":"SECRET_PLAN_NOTE"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/baselineplanrev", []string{"default"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-03", "2026-07-03T12:00:00Z",
+				"alice", "", "prop-c10-3",
+				json.RawMessage(`{"id":"default","title":"Baseline Default","notes":"SECRET_PLAN_NOTE"}`),
+			)
+
+			// 1. full (24) and spouse (20) see all 5 C10 entries metadata-only with zero sentinel leakage.
+			for _, tc := range []struct {
+				scope          planning.ViewScope
+				wantCoveredLen int
+			}{
+				{planning.ViewScopeFull, 24},
+				{planning.ViewScopeSpouse, 20},
+			} {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q): %v", tc.scope, err)
+				}
+				if len(res.CoveredDomains) != tc.wantCoveredLen {
+					t.Fatalf("scope %q CoveredDomains len = %d, want %d: %v", tc.scope, len(res.CoveredDomains), tc.wantCoveredLen, res.CoveredDomains)
+				}
+				for _, dom := range c10Domains {
+					if !slices.Contains(res.CoveredDomains, dom) {
+						t.Fatalf("scope %q CoveredDomains missing %q: %v", tc.scope, dom, res.CoveredDomains)
+					}
+				}
+				if len(res.Entries) != 5 {
+					t.Fatalf("scope %q entries = %d, want 5: %+v", tc.scope, len(res.Entries), res.Entries)
+				}
+				raw, _ := json.Marshal(res)
+				for _, secret := range []string{"SECRET_GOAL_NOTE", "SECRET_EVENT_NOTE", "SECRET_PLAN_NOTE", "file:///private/plan.pdf"} {
+					if strings.Contains(string(raw), secret) {
+						t.Fatalf("scope %q leaked %q: %s", tc.scope, secret, raw)
+					}
+				}
+			}
+
+			// 2. Denied scopes return byte-identical JSON (both unfiltered and targeted TargetRef probes)
+			// compared to the 0-row baseline, and statically disclose all 3 C10 tokens in PolicyOmittedDomains.
+			for _, ds := range deniedScopes {
+				omitted := planning.ScopePolicyOmittedDomains(ds.scope)
+				for _, dom := range c10Domains {
+					if !slices.Contains(omitted, dom) {
+						t.Fatalf("ScopePolicyOmittedDomains(%q) missing %q: %v", ds.scope, dom, omitted)
+					}
+				}
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q populated): %v", ds.scope, err)
+				}
+				if len(res.Entries) != 0 {
+					t.Fatalf("scope %q leaked C10 entries: %+v", ds.scope, res.Entries)
+				}
+				for _, dom := range c10Domains {
+					if slices.Contains(res.CoveredDomains, dom) {
+						t.Fatalf("scope %q CoveredDomains unexpectedly includes %q", ds.scope, dom)
+					}
+				}
+				raw, _ := json.Marshal(res)
+				if !bytes.Equal(unfilteredBefore[ds.scope], raw) {
+					t.Fatalf("zero-existence-oracle violated for %q unfiltered AuditLog:\nbefore: %s\nafter:  %s", ds.scope, unfilteredBefore[ds.scope], raw)
+				}
+				for _, dom := range c10Domains {
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: ds.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{"goal-1"}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q populated): %v", ds.scope, dom, err)
+					}
+					pRaw, _ := json.Marshal(pRes)
+					if !bytes.Equal(probeBefore[string(ds.scope)+"/"+dom], pRaw) {
+						t.Fatalf("zero-existence-oracle violated for probe(%q, %q):\nbefore: %s\nafter:  %s", ds.scope, dom, probeBefore[string(ds.scope)+"/"+dom], pRaw)
+					}
+				}
+			}
+
+			// 3. Corrupt/unsupported row in an excluded C10 collection proves denied scopes NEVER scan C10 revision tables.
+			corruptRec, err := json.Marshal(storage.RevisionRecord{
+				Revision: 1,
+				Envelope: `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-07-03","recordedAt":"2026-07-03T10:00:00Z","payload":{}}`,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(
+					household.Key{Collection: "v1/householdgoalrev", Parts: []string{"goal-corrupt", storage.FormatRevisionKey(1)}},
+					corruptRec,
+				)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, ds := range deniedScopes {
+				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope}); err != nil {
+					t.Fatalf("denied scope %q scanned excluded corrupt v1/householdgoalrev: %v", ds.scope, err)
+				}
+			}
+			for _, allowedScope := range []planning.ViewScope{planning.ViewScopeFull, planning.ViewScopeSpouse} {
+				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: allowedScope}); err == nil {
+					t.Fatalf("allowed scope %q expected error on corrupt v1/householdgoalrev", allowedScope)
+				}
+			}
+		})
+	}
+}

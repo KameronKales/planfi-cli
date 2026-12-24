@@ -39,15 +39,21 @@ type auditLogSource struct {
 
 // auditLogSources is the authoritative static registry of every C0-format
 // revision collection landed across C0 (#771), C1 (#772), C2 (#773), C3
-// (#774), C4 (#775), C5 (#776), C6 (#777), C7 (#778), and A1 (#928), ordered
-// canonically by public domain ID. Non-envelope collections are intentionally
-// excluded without fabricating history.
+// (#774), C4 (#775), C5 (#776), C6 (#777), C7 (#778), A1 (#928), and C10
+// (#936), ordered canonically by public domain ID. Non-envelope collections
+// are intentionally excluded without fabricating history.
 var auditLogSources = []auditLogSource{
 	{
 		domain:             "advisor-contact",
 		revisionCollection: advisorContactRevisionCollection,
 		keyPartNames:       []string{"id"},
 		targetVersion:      documentSchemaVersion,
+	},
+	{
+		domain:             "baseline-plan",
+		revisionCollection: "v1/baselineplanrev",
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
 	},
 	{
 		domain:             "change-proposal",
@@ -102,6 +108,18 @@ var auditLogSources = []auditLogSource{
 		revisionCollection: householdEntityRevisionCollection,
 		keyPartNames:       []string{"id"},
 		targetVersion:      ownershipSchemaVersion,
+	},
+	{
+		domain:             "household-goal",
+		revisionCollection: "v1/householdgoalrev",
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
+	},
+	{
+		domain:             "household-life-event",
+		revisionCollection: "v1/householdlifeeventrev",
+		keyPartNames:       []string{"id"},
+		targetVersion:      1,
 	},
 	{
 		domain:             "household-mandate",
@@ -690,8 +708,8 @@ func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Tim
 }
 
 // AuditLog deterministically queries immutable C0 revision envelopes across
-// every registered C0, C1, C2, C3, C4, C5, C6, C7, and A1 household domain
-// inside one read-only snapshot transaction.
+// every registered C0, C1, C2, C3, C4, C5, C6, C7, A1, and C10 household
+// domain inside one read-only snapshot transaction.
 //
 // Results apply all supplied filters conjunctively (verbatim targetRef,
 // actorEntityId, sourceDocId, proposalId, and half-open recordedAt in

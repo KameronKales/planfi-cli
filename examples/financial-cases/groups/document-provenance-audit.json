@@ -666,6 +666,7 @@
           "expected": {
             "/coveredDomains": [
               "advisor-contact",
+              "baseline-plan",
               "change-proposal",
               "data-source",
               "decision-record",
@@ -675,6 +676,8 @@
               "exception-state",
               "household-currency-record",
               "household-entity",
+              "household-goal",
+              "household-life-event",
               "household-mandate",
               "hsa-receipt",
               "insurance-policy",

@@ -44,31 +44,34 @@ func registerMemoryStoreTarget(t *testing.T, st household.Store) string {
 
 func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 	return map[string]planning.DomainState{
-		"budget":            s.Budget,
-		"bank":              s.Bank,
-		"envelopes":         s.Envelopes,
-		"loans":             s.Loans,
-		"scenarios":         s.Scenarios,
-		"accounts":          s.Accounts,
-		"quotes":            s.Quotes,
-		"currency":          s.Currency,
-		"reference":         s.Reference,
-		"reviews":           s.Reviews,
-		"householdEntities": s.HouseholdEntities,
-		"estateInstruments": s.EstateInstruments,
-		"ownershipEdges":    s.OwnershipEdges,
-		"documents":         s.Documents,
-		"advisors":          s.Advisors,
-		"otherAssets":       s.OtherAssets,
-		"insurancePolicies": s.InsurancePolicies,
-		"householdMandate":  s.HouseholdMandate,
-		"changeProposals":   s.ChangeProposals,
-		"decisionRecords":   s.DecisionRecords,
-		"exceptionStates":   s.ExceptionStates,
-		"monthlyCloses":     s.MonthlyCloses,
-		"dataSources":       s.DataSources,
-		"syncCoverages":     s.SyncCoverages,
-		"sourceRecords":     s.SourceRecords,
+		"budget":              s.Budget,
+		"bank":                s.Bank,
+		"envelopes":           s.Envelopes,
+		"loans":               s.Loans,
+		"scenarios":           s.Scenarios,
+		"accounts":            s.Accounts,
+		"quotes":              s.Quotes,
+		"currency":            s.Currency,
+		"reference":           s.Reference,
+		"reviews":             s.Reviews,
+		"householdEntities":   s.HouseholdEntities,
+		"estateInstruments":   s.EstateInstruments,
+		"ownershipEdges":      s.OwnershipEdges,
+		"documents":           s.Documents,
+		"advisors":            s.Advisors,
+		"otherAssets":         s.OtherAssets,
+		"insurancePolicies":   s.InsurancePolicies,
+		"householdMandate":    s.HouseholdMandate,
+		"changeProposals":     s.ChangeProposals,
+		"decisionRecords":     s.DecisionRecords,
+		"exceptionStates":     s.ExceptionStates,
+		"monthlyCloses":       s.MonthlyCloses,
+		"dataSources":         s.DataSources,
+		"syncCoverages":       s.SyncCoverages,
+		"sourceRecords":       s.SourceRecords,
+		"householdGoals":      s.HouseholdGoals,
+		"householdLifeEvents": s.HouseholdLifeEvents,
+		"baselinePlans":       s.BaselinePlans,
 	}
 }
 
@@ -1895,6 +1898,9 @@ func makePreC5LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "dataSources")
 	delete(m, "syncCoverages")
 	delete(m, "sourceRecords")
+	delete(m, "householdGoals")
+	delete(m, "householdLifeEvents")
+	delete(m, "baselinePlans")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2143,6 +2149,9 @@ func makePreC6LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "dataSources")
 	delete(m, "syncCoverages")
 	delete(m, "sourceRecords")
+	delete(m, "householdGoals")
+	delete(m, "householdLifeEvents")
+	delete(m, "baselinePlans")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2452,6 +2461,9 @@ func makePreC7LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "dataSources")
 	delete(m, "syncCoverages")
 	delete(m, "sourceRecords")
+	delete(m, "householdGoals")
+	delete(m, "householdLifeEvents")
+	delete(m, "baselinePlans")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2691,6 +2703,9 @@ func makePreA1LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "dataSources")
 	delete(m, "syncCoverages")
 	delete(m, "sourceRecords")
+	delete(m, "householdGoals")
+	delete(m, "householdLifeEvents")
+	delete(m, "baselinePlans")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2959,6 +2974,332 @@ func TestHouseholdStateA1DataSourceDomains(t *testing.T) {
 	}
 }
 
+func makePreC10LegacyStateToken(t *testing.T, state planning.HouseholdState) planning.HouseholdState {
+	t.Helper()
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "householdGoals")
+	delete(m, "householdLifeEvents")
+	delete(m, "baselinePlans")
+	m["digest"] = b0387deOverallDigest(state)
+	legacyRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy planning.HouseholdState
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func c10OverallDigest(state planning.HouseholdState) string {
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\nhouseholdGoals=%s\nhouseholdLifeEvents=%s\nbaselinePlans=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest,
+		state.DataSources.Digest, state.SyncCoverages.Digest, state.SourceRecords.Digest,
+		state.HouseholdGoals.Digest, state.HouseholdLifeEvents.Digest, state.BaselinePlans.Digest)
+	return hex.EncodeToString(overall.Sum(nil))
+}
+
+func TestHouseholdStateC10PlanningDomains(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
+	const wantEmptyDomainDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	const wantEmpty28Digest = "f810bbdf8bb6c0e7343f8d1503c88a2c60d27cbf040d790e121a710905b8903c"
+
+	writeC10 := func(t *testing.T, st household.Store, curCol, revCol, key string, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
+		t.Helper()
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       json.RawMessage(rawPayload),
+		})
+		if err != nil {
+			return err
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			return err
+		}
+		return st.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            json.RawMessage(rawPayload),
+			})
+		})
+	}
+
+	goalPayload1 := `{"id":"goal-college","title":"College Fund","category":"education","priority":"important","status":"active","targetAmount":{"currency":"USD","amount":"120000.00"},"targetDate":"2036-08-01","notes":"Initial college savings target"}`
+	goalPayload2 := `{"id":"goal-college","title":"College Fund Updated","category":"education","priority":"important","status":"active","targetAmount":{"currency":"USD","amount":"135000.00"},"targetDate":"2036-08-01","notes":"Updated college savings target"}`
+	eventPayload1 := `{"id":"ev-sabbatical","title":"Six-Month Sabbatical","category":"sabbatical","status":"planned","startDate":"2028-01-01","endDate":"2028-06-30","notes":"Planned mid-career sabbatical"}`
+	eventPayload2 := `{"id":"ev-sabbatical","title":"Six-Month Sabbatical Updated","category":"sabbatical","status":"planned","startDate":"2028-02-01","endDate":"2028-07-31","notes":"Shifted one month"}`
+	planPayload1 := `{"id":"default","title":"Household Baseline Plan","status":"active","asOf":"2026-07-01","notes":"Initial baseline assumptions"}`
+	planPayload2 := `{"id":"default","title":"Household Baseline Plan v2","status":"active","asOf":"2026-07-02","notes":"Updated baseline assumptions"}`
+
+	var memFinal planning.HouseholdState
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c10-state.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Empty household reports Count=0 and deterministic SHA-256 across all 3 C10 domains and overall 28-domain digest.
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Digest != wantEmpty28Digest {
+				t.Fatalf("empty 28-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty28Digest)
+			}
+			for name, ds := range map[string]planning.DomainState{
+				"householdGoals":      state.HouseholdGoals,
+				"householdLifeEvents": state.HouseholdLifeEvents,
+				"baselinePlans":       state.BaselinePlans,
+			} {
+				if ds.Count != 0 || ds.Digest != wantEmptyDomainDigest {
+					t.Fatalf("unexpected empty C10 domain %s: %+v", name, ds)
+				}
+			}
+
+			// 2. Authentic pre-C10 legacy token (25-domain b0387de digest, missing C10 fields)
+			// reconciles cleanly with ZERO false diff when C10 collections are empty.
+			legacyToken := makePreC10LegacyStateToken(t, state)
+			if legacyToken.Digest != "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e" {
+				t.Fatalf("pre-C10 empty token digest = %s, want b0387de 3b29b72e...", legacyToken.Digest)
+			}
+			legacyDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if legacyDelta.FullResyncRequired || len(legacyDelta.ChangedDomains) != 0 {
+				t.Fatalf("authentic pre-C10 token when empty = (resync=%v, domains=%v), want (false, [])",
+					legacyDelta.FullResyncRequired, legacyDelta.ChangedDomains)
+			}
+			if !reflect.DeepEqual(legacyDelta.State, state) {
+				t.Fatalf("pre-C10 token returned mismatched current state")
+			}
+
+			// Tampered 1-char flipped pre-C10 digest fails closed to fullResyncRequired=true.
+			badLegacy := legacyToken
+			badLegacy.Digest = "0" + legacyToken.Digest[1:]
+			badLegacyRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &badLegacy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !badLegacyRes.FullResyncRequired || len(badLegacyRes.ChangedDomains) != 0 {
+				t.Fatalf("corrupted pre-C10 digest = (resync=%v, domains=%v), want (true, [])",
+					badLegacyRes.FullResyncRequired, badLegacyRes.ChangedDomains)
+			}
+
+			// 3. Mutating each C10 collection (rev 1 -> rev 2 + conflict) advances ONLY its own DomainState.
+			for _, tc := range []struct {
+				domain   string
+				curCol   string
+				revCol   string
+				key      string
+				payload1 string
+				payload2 string
+				get      func(planning.HouseholdState) planning.DomainState
+			}{
+				{"householdGoals", "v1/householdgoal", "v1/householdgoalrev", "goal-college", goalPayload1, goalPayload2, func(s planning.HouseholdState) planning.DomainState { return s.HouseholdGoals }},
+				{"householdLifeEvents", "v1/householdlifeevent", "v1/householdlifeeventrev", "ev-sabbatical", eventPayload1, eventPayload2, func(s planning.HouseholdState) planning.DomainState { return s.HouseholdLifeEvents }},
+				{"baselinePlans", "v1/baselineplan", "v1/baselineplanrev", "default", planPayload1, planPayload2, func(s planning.HouseholdState) planning.DomainState { return s.BaselinePlans }},
+			} {
+				if err := writeC10(t, rawStore, tc.curCol, tc.revCol, tc.key, 1, "2026-07-01", t1, tc.payload1); err != nil {
+					t.Fatalf("%s rev 1: %v", tc.domain, err)
+				}
+				next, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, tc.domain, state, next)
+				if got := tc.get(next).Count; got != 1 {
+					t.Fatalf("%s count after rev 1 = %d, want 1", tc.domain, got)
+				}
+
+				if err := writeC10(t, rawStore, tc.curCol, tc.revCol, tc.key, 2, "2026-07-02", t2, tc.payload2); err != nil {
+					t.Fatalf("%s rev 2: %v", tc.domain, err)
+				}
+				next2, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, tc.domain, next, next2)
+				if got := tc.get(next2).Count; got != 1 {
+					t.Fatalf("%s count after rev 2 = %d, want 1", tc.domain, got)
+				}
+
+				// Duplicate rev 2 fails with ErrRevisionConflict and leaves HouseholdState bit-identical.
+				if err := writeC10(t, rawStore, tc.curCol, tc.revCol, tc.key, 2, "2026-07-03", t3, tc.payload2); !errors.Is(err, storage.ErrRevisionConflict) {
+					t.Fatalf("%s duplicate rev 2 err = %v, want ErrRevisionConflict", tc.domain, err)
+				}
+				afterConflict, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(next2, afterConflict) {
+					t.Fatalf("%s failed write mutated HouseholdState", tc.domain)
+				}
+				state = next2
+			}
+
+			// Pre-C10 legacy token emits all 3 C10 domains in sorted order once populated.
+			legacyPopulated, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantC10Domains := []string{"baselinePlans", "householdGoals", "householdLifeEvents"}
+			if legacyPopulated.FullResyncRequired || !slices.Equal(legacyPopulated.ChangedDomains, wantC10Domains) {
+				t.Fatalf("pre-C10 token after C10 writes = (resync=%v, domains=%v), want (false, %v)",
+					legacyPopulated.FullResyncRequired, legacyPopulated.ChangedDomains, wantC10Domains)
+			}
+
+			// Tampered token: pre-C10 digest paired with non-empty C10 fields fails closed.
+			tamperedPreC10 := state
+			tamperedPreC10.Digest = b0387deOverallDigest(state)
+			tamperedRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tamperedPreC10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tamperedRes.FullResyncRequired || len(tamperedRes.ChangedDomains) != 0 {
+				t.Fatalf("tampered pre-C10 digest with non-empty C10 fields = (resync=%v, domains=%v), want (true, [])",
+					tamperedRes.FullResyncRequired, tamperedRes.ChangedDomains)
+			}
+
+			// 4. Tombstoning each C10 record returns Count to 0 and Digest to empty while retaining all 3 revisions in *rev.
+			for _, tc := range []struct {
+				domain string
+				curCol string
+				revCol string
+				key    string
+			}{
+				{"householdGoals", "v1/householdgoal", "v1/householdgoalrev", "goal-college"},
+				{"householdLifeEvents", "v1/householdlifeevent", "v1/householdlifeeventrev", "ev-sabbatical"},
+				{"baselinePlans", "v1/baselineplan", "v1/baselineplanrev", "default"},
+			} {
+				if err := rawStore.Update(ctx, func(w household.Writer) error {
+					return storage.TombstoneDual(w, storage.DualWriteRequest{
+						CurrentCollection:  tc.curCol,
+						RevisionCollection: tc.revCol,
+						EntityParts:        []string{tc.key},
+						SchemaVersion:      1,
+						Revision:           3,
+						EffectiveAt:        "2026-07-03",
+						RecordedAt:         t3,
+					})
+				}); err != nil {
+					t.Fatal(err)
+				}
+				afterTomb, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, tc.domain, state, afterTomb)
+				state = afterTomb
+			}
+			for name, ds := range map[string]planning.DomainState{
+				"householdGoals":      state.HouseholdGoals,
+				"householdLifeEvents": state.HouseholdLifeEvents,
+				"baselinePlans":       state.BaselinePlans,
+			} {
+				if ds.Count != 0 || ds.Digest != wantEmptyDomainDigest {
+					t.Fatalf("expected empty C10 domain %s after tombstone, got %+v", name, ds)
+				}
+			}
+
+			// 5. Pre-C10 token combined with a budget mutation emits ONLY ["budget"] when C10 domains are empty.
+			if _, err := h.SetOpeningCash(ctx, "2026-07-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatal(err)
+			}
+			combinedDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacyToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedDelta.FullResyncRequired ||
+				!slices.Equal(combinedDelta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(combinedDelta.ChangedBudgetKeys, []string{"@cash"}) {
+				t.Fatalf("combined pre-C10 delta = (resync=%v, domains=%v, budgetKeys=%v), want (false, [budget], [@cash])",
+					combinedDelta.FullResyncRequired, combinedDelta.ChangedDomains, combinedDelta.ChangedBudgetKeys)
+			}
+
+			// 6. Prove current-state reads NEVER scan any C10 revision collection.
+			for _, revCol := range []string{"v1/householdgoalrev", "v1/householdlifeeventrev", "v1/baselineplanrev"} {
+				if n := spy.count(revCol); n != 0 {
+					t.Fatalf("StateSummary/StateChanges scanned %s %d times, want 0", revCol, n)
+				}
+			}
+			for _, curCol := range []string{"v1/householdgoal", "v1/householdlifeevent", "v1/baselineplan"} {
+				if spy.count(curCol) == 0 {
+					t.Fatalf("expected current-state %s scans to run, got 0", curCol)
+				}
+			}
+
+			// Verify all 3 revisions remain persisted in each C10 revision collection.
+			if err := rawStore.View(ctx, func(r household.Reader) error {
+				for _, revCol := range []string{"v1/householdgoalrev", "v1/householdlifeeventrev", "v1/baselineplanrev"} {
+					rows, err := r.Scan(revCol, household.ScanOptions{})
+					if err != nil {
+						return err
+					}
+					if len(rows) != 3 {
+						t.Fatalf("%s revision count = %d, want 3", revCol, len(rows))
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if backend == "memory" {
+				memFinal = state
+			} else if !reflect.DeepEqual(memFinal, state) {
+				t.Fatalf("memory vs sqlite C10 HouseholdState mismatch:\nmemory: %+v\nsqlite: %+v", memFinal, state)
+			}
+		})
+	}
+}
+
 func b0387deOverallDigest(state planning.HouseholdState) string {
 	overall := sha256.New()
 	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\n",
@@ -2977,17 +3318,21 @@ func b0387deOverallDigest(state planning.HouseholdState) string {
 func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planning.Household) (emptyState, populated planning.HouseholdState) {
 	t.Helper()
 	const wantEmptyB0387DEDigest = "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e"
+	const wantEmpty28DomainDigest = "f810bbdf8bb6c0e7343f8d1503c88a2c60d27cbf040d790e121a710905b8903c"
 
 	var err error
 	emptyState, err = h.StateSummary(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if emptyState.Digest != wantEmptyB0387DEDigest {
-		t.Fatalf("empty StateSummary.Digest = %s, want b0387de %s", emptyState.Digest, wantEmptyB0387DEDigest)
+	if emptyState.Digest != wantEmpty28DomainDigest {
+		t.Fatalf("empty StateSummary.Digest = %s, want 28-domain %s", emptyState.Digest, wantEmpty28DomainDigest)
 	}
-	if wantRef := b0387deOverallDigest(emptyState); emptyState.Digest != wantRef {
+	if wantRef := c10OverallDigest(emptyState); emptyState.Digest != wantRef {
 		t.Fatalf("empty StateSummary.Digest = %s, want ref %s", emptyState.Digest, wantRef)
+	}
+	if gotPreC10 := b0387deOverallDigest(emptyState); gotPreC10 != wantEmptyB0387DEDigest {
+		t.Fatalf("pre-C10 empty digest = %s, want b0387de %s", gotPreC10, wantEmptyB0387DEDigest)
 	}
 
 	// Populate multiple base and post-base optional domains deterministically.
@@ -3112,8 +3457,8 @@ func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planni
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantRef := b0387deOverallDigest(populated); populated.Digest != wantRef {
-		t.Fatalf("populated StateSummary.Digest = %s, want b0387de ref %s", populated.Digest, wantRef)
+	if wantRef := c10OverallDigest(populated); populated.Digest != wantRef {
+		t.Fatalf("populated StateSummary.Digest = %s, want 28-domain ref %s", populated.Digest, wantRef)
 	}
 	if populated.Digest == emptyState.Digest {
 		t.Fatalf("populated digest did not advance from empty digest")
@@ -3122,7 +3467,7 @@ func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planni
 }
 
 func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
-	// Verify HouseholdState has exactly 25 DomainState fields matching our descriptor coverage.
+	// Verify HouseholdState has exactly 28 DomainState fields matching our descriptor coverage.
 	stateType := reflect.TypeFor[planning.HouseholdState]()
 	domainFieldCount := 0
 	for i := 0; i < stateType.NumField(); i++ {
@@ -3130,8 +3475,8 @@ func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
 			domainFieldCount++
 		}
 	}
-	if domainFieldCount != 25 {
-		t.Fatalf("HouseholdState DomainState field count = %d, want 25", domainFieldCount)
+	if domainFieldCount != 28 {
+		t.Fatalf("HouseholdState DomainState field count = %d, want 28", domainFieldCount)
 	}
 
 	for _, backend := range []string{"memory", "sqlite"} {

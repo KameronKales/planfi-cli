@@ -190,6 +190,9 @@ func TestOperationTypescript(t *testing.T) {
 				`"dataSources":`,
 				`"syncCoverages":`,
 				`"sourceRecords":`,
+				`"householdGoals":`,
+				`"householdLifeEvents":`,
+				`"baselinePlans":`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q\n%s", want, text)
@@ -208,6 +211,9 @@ func TestOperationTypescript(t *testing.T) {
 				`"data-source"`,
 				`"source-record"`,
 				`"sync-coverage"`,
+				`"baseline-plan"`,
+				`"household-goal"`,
+				`"household-life-event"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)
