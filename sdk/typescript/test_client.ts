@@ -1685,7 +1685,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 205, `expected 205 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 207, `expected 207 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2249,6 +2249,61 @@ async function main(): Promise<void> {
     assert.equal(archivedSource.revision, "2");
     assert.equal(archivedSource.status, "tombstoned");
     await expectPlanFiError(() => a1.call("get-data-source", { id: "synth-checking-feed" }), "not_found");
+
+    // C8 Packets domain end-to-end integration (household-graph, export-packet, scoped audit-log + TS codegen).
+    const packetsDb = path.join(work, "c8_packets.sqlite");
+    const c8 = new PlanFiClient({ binary, db: packetsDb });
+    const packetsCatalog = await c8.catalog({ domain: "packets" });
+    assert.deepEqual(
+      packetsCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["export-packet", "read"],
+        ["household-graph", "read"],
+      ],
+    );
+    const packetsDts = execFileSync(binary, ["ops", "typescript", "-domain", "packets"], {
+      encoding: "utf8",
+    });
+    for (const op of packetsCatalog) {
+      assert(packetsDts.includes(`"${op.name}"`), `TypeScript packets declarations missing ${op.name}`);
+    }
+    assert(packetsDts.includes("export type ViewScope ="), "TypeScript packets declarations missing shared ViewScope");
+    assert(
+      packetsDts.includes("export type ScopeProjectionMeta ="),
+      "TypeScript packets declarations missing shared ScopeProjectionMeta",
+    );
+
+    await c8.call("save-household-entity", {
+      effectiveAt: "2026-05-01",
+      payload: { id: "sdk-alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    const graphRes = await c8.call<
+      Record<string, unknown>,
+      { schemaVersion: number; scopeMeta: { viewScope: string }; nodes: unknown[] }
+    >("household-graph", { asOf: "2026-06-15", viewScope: "cpa" });
+    assert.equal(graphRes.schemaVersion, 1);
+    assert.equal(graphRes.scopeMeta.viewScope, "cpa");
+    assert.ok(graphRes.nodes.length >= 1);
+
+    const htmlPkt = await c8.call<
+      Record<string, unknown>,
+      { kind: string; format: string; html?: string; packetDigest: string }
+    >("export-packet", { kind: "spouse", asOf: "2026-06-15", format: "html" });
+    assert.equal(htmlPkt.kind, "spouse");
+    assert.equal(htmlPkt.format, "html");
+    assert.ok(typeof htmlPkt.html === "string" && htmlPkt.html.includes("Content-Security-Policy"));
+    assert.equal(htmlPkt.packetDigest.length, 64);
+
+    const scopedAudit = await c8.call<Record<string, unknown>, { entries: unknown[] }>("audit-log", {
+      viewScope: "cpa",
+      limit: 50,
+    });
+    assert.ok(Array.isArray(scopedAudit.entries));
+    await expectPlanFiError(
+      () => c8.call("export-packet", { kind: "spouse", asOf: "2026-06-15", format: "svg" }),
+      "invalid_input",
+      "/format",
+    );
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

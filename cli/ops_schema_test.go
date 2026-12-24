@@ -404,12 +404,12 @@ func TestCatalogDiscovery(t *testing.T) {
 			t.Fatal("unordered catalog", e)
 		}
 	}
-	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes forecast governance loans mandate ownership quotes risk scenarios sources") {
+	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes forecast governance loans mandate ownership packets quotes risk scenarios sources") {
 		if !domains[d] {
 			t.Fatal(d)
 		}
 	}
-	if len(domains) != 16 {
+	if len(domains) != 17 {
 		t.Fatal(domains)
 	}
 	quotes := catalog("-domain", "quotes")

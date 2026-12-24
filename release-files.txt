@@ -118,6 +118,9 @@ cli/ops_other_assets_test.go
 cli/ops_ownership.go
 cli/ops_ownership_schema.go
 cli/ops_ownership_test.go
+cli/ops_packets.go
+cli/ops_packets_schema.go
+cli/ops_packets_test.go
 cli/ops_property_summary.go
 cli/ops_property_summary_test.go
 cli/ops_python.go

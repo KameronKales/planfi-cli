@@ -70,7 +70,8 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	requireSQLite(t)
 	cfg := cli.Config{}
 
-	// 1. Verify exact catalog counts: 205 canonical ops (-exclude-deprecated) and 212 total (+7 deprecated aliases) across 16 domains.
+	// 1. Verify catalog counts include sources operations (at least 205 canonical ops via -exclude-deprecated,
+	//    and +7 deprecated aliases in full catalog across at least 16 domains).
 	var canonicalCatalog []struct {
 		Name            string `json:"name"`
 		Domain          string `json:"domain"`
@@ -79,15 +80,15 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 205 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 205", len(canonicalCatalog))
+	if len(canonicalCatalog) < 205 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want >= 205", len(canonicalCatalog))
 	}
 	domainSet := map[string]bool{}
 	for _, op := range canonicalCatalog {
 		domainSet[op.Domain] = true
 	}
-	if len(domainSet) != 16 {
-		t.Fatalf("canonical catalog domains = %d (%v), want 16", len(domainSet), domainSet)
+	if len(domainSet) < 16 || !domainSet["sources"] {
+		t.Fatalf("canonical catalog domains = %d (%v), want >= 16 including sources", len(domainSet), domainSet)
 	}
 
 	var fullCatalog []struct {
@@ -98,8 +99,8 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 212 {
-		t.Fatalf("full catalog len = %d, want 212 (205 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != len(canonicalCatalog)+7 {
+		t.Fatalf("full catalog len = %d, want %d (%d canonical + 7 deprecated aliases)", len(fullCatalog), len(canonicalCatalog)+7, len(canonicalCatalog))
 	}
 
 	// 2. Verify all 7 sources operations in exact alphabetical order with read/write/action-dependent householdAccess.

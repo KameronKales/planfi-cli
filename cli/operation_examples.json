@@ -2780,5 +2780,16 @@
     "id": "synth-checking-feed",
     "effectiveAt": "2026-06-30",
     "expectedRevision": "1"
+  },
+  "household-graph": {
+    "asOf": "2026-06-15",
+    "viewScope": "full",
+    "includeHealthFlags": true
+  },
+  "export-packet": {
+    "kind": "spouse",
+    "asOf": "2026-06-15",
+    "format": "json",
+    "viewScope": "spouse"
   }
 }

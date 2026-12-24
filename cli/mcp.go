@@ -118,10 +118,11 @@ func newMCPServer(opts mcpOptions) *mcp.Server {
 	if opts.allowWrites {
 		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
 	}
+	viewScopeNote := "Read-only operations that accept viewScope (household-graph, export-packet, and audit-log) apply deterministic fail-closed output redaction only; ViewScope is never caller authentication, household isolation, or write authorization and never weakens read-only defaults or --allow-writes enforcement."
 	server := mcp.NewServer(mcp.ServerConfig{
 		Name:         "planfi",
 		Version:      opts.version,
-		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Use curated read-only family-advisor tools planfi_household_review and planfi_opportunity_brief, discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, fetch canonical synthetic request JSON with planfi_ops_sample, run typed operations with planfi_run_op, and list or read embedded offline Markdown guides and walkthroughs with planfi_guide. " + modeNote,
+		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Use curated read-only family-advisor tools planfi_household_review and planfi_opportunity_brief, discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, fetch canonical synthetic request JSON with planfi_ops_sample, run typed operations with planfi_run_op, and list or read embedded offline Markdown guides and walkthroughs with planfi_guide. " + viewScopeNote + " " + modeNote,
 	})
 	registerMCPAdvisorTools(server, opts)
 	registerMCPOpsTools(server, opts)

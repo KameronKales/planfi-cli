@@ -198,6 +198,9 @@ func TestOperationTypescript(t *testing.T) {
 		case "audit-log":
 			for _, want := range []string{
 				`"proposalId"?: string`,
+				`"viewScope"?: RequestViewScope`,
+				`"estate_attorney"`,
+				`"insurance_broker"`,
 				`"change-proposal"`,
 				`"decision-record"`,
 				`"exception-state"`,
@@ -208,6 +211,32 @@ func TestOperationTypescript(t *testing.T) {
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)
+				}
+			}
+		case "household-graph":
+			for _, want := range []string{
+				`type RequestViewScope = ("full" | "spouse" | "cpa" | "estate_attorney" | "insurance_broker" | "executor")`,
+				`type ResultScopeProjectionMeta =`,
+				`"graphDigest": string`,
+				`"scopeMeta": ResultScopeProjectionMeta`,
+				`"healthFlags":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-graph: missing %q\n%s", want, text)
+				}
+			}
+		case "export-packet":
+			for _, want := range []string{
+				`type RequestViewScope = ("full" | "spouse" | "cpa" | "estate_attorney" | "insurance_broker" | "executor")`,
+				`type ResultScopeProjectionMeta =`,
+				`"packetDigest": string`,
+				`"kind": "spouse"`,
+				`"kind": "cpa"`,
+				`"taxYear"?: never`,
+				`"scenario"?: never`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("export-packet: missing %q\n%s", want, text)
 				}
 			}
 		case "household-opportunity-brief":
@@ -314,6 +343,8 @@ func TestOperationTypescript(t *testing.T) {
 			"export type PlanFiErrorResponse =",
 			"export type OperationResponse<TResult> =",
 			"export type Plan = ",
+			"export type ViewScope = ",
+			"export type ScopeProjectionMeta = ",
 			"export interface OperationMap {",
 			"export type OperationName = keyof OperationMap;",
 		} {

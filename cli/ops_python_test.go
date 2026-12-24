@@ -337,6 +337,8 @@ func TestOperationPython(t *testing.T) {
 		case "audit-log":
 			for _, want := range []string{
 				"proposalId: NotRequired[str]",
+				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				"viewScope: NotRequired[RequestViewScope]",
 				`"change-proposal"`,
 				`"decision-record"`,
 				`"exception-state"`,
@@ -454,6 +456,31 @@ func TestOperationPython(t *testing.T) {
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
+				}
+			}
+		case "household-graph":
+			for _, want := range []string{
+				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`class ResultScopeProjectionMeta(TypedDict):`,
+				"graphDigest: str",
+				"scopeMeta: ResultScopeProjectionMeta",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-graph: missing %q\n%s", want, text)
+				}
+			}
+		case "export-packet":
+			for _, want := range []string{
+				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`class ResultScopeProjectionMeta(TypedDict):`,
+				"packetDigest: str",
+				`kind: Literal["spouse"]`,
+				`kind: Literal["cpa"]`,
+				"taxYear: NotRequired[Never]",
+				"scenario: NotRequired[Never]",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("export-packet: missing %q\n%s", want, text)
 				}
 			}
 		}
