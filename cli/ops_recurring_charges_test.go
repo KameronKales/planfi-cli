@@ -201,7 +201,7 @@ func TestDetectRecurringChargesOperationCatalogSchemaAndE2E(t *testing.T) {
 	if err := cfg.Run(ctx, []string{"ops", "typescript", "detect-recurring-charges"}, strings.NewReader(""), &tsOut); err != nil {
 		t.Fatalf("ops typescript detect-recurring-charges: %v", err)
 	}
-	for _, want := range []string{"export type Request =", "export type Result =", "priceDeltaBps", "estimatedAnnualCost", `"biweekly"`} {
+	for _, want := range []string{"export type Request =", "export type Result =", "priceDeltaBps", "estimatedAnnualCost", `"biweekly"`, "activityStatus"} {
 		if !strings.Contains(tsOut.String(), want) {
 			t.Errorf("TypeScript output missing %q", want)
 		}
@@ -211,7 +211,7 @@ func TestDetectRecurringChargesOperationCatalogSchemaAndE2E(t *testing.T) {
 	if err := cfg.Run(ctx, []string{"ops", "python", "detect-recurring-charges"}, strings.NewReader(""), &pyOut); err != nil {
 		t.Fatalf("ops python detect-recurring-charges: %v", err)
 	}
-	for _, want := range []string{"class USD(TypedDict):", "priceDeltaBps", "estimatedAnnualCost"} {
+	for _, want := range []string{"class USD(TypedDict):", "priceDeltaBps", "estimatedAnnualCost", "activityStatus"} {
 		if !strings.Contains(pyOut.String(), want) {
 			t.Errorf("Python output missing %q", want)
 		}
@@ -275,5 +275,77 @@ func TestDetectRecurringChargesMultiPolicyCLI(t *testing.T) {
 	}
 	if report.TotalAnnualizedCost.Cents() != 430476 || report.TotalAnnualizedCreep.Cents() != 50640 {
 		t.Fatalf("unexpected totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+	}
+}
+
+func TestDetectRecurringChargesActivityStatusAndPunctuationCLI(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	_, resSchema := loadRecurringChargesContract(t, cfg)
+
+	ctx := t.Context()
+	db := filepath.Join(t.TempDir(), "recurring-activity-cli.sqlite")
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv := strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		"2026-01-29,GOOGLE YOUTUBE TV,yt-1,-89.00",
+		"2026-02-28,GOOGLE YOUTUBE TV,yt-2,-89.00",
+		"2026-10-05,GOOGLE YOUTUBETV SP,ytsp-1,-70.35",
+		"2026-11-05,GOOGLE YOUTUBETV SP,ytsp-2,-70.35",
+		"2026-12-05,GOOGLE YOUTUBETV SP,ytsp-3,-70.35",
+		"2026-11-10,CLASSPASS MONTHLY MISSOULA MT,cp-1,-35.00",
+		"2026-12-10,CLASSPASS* MONTHLY MISSOULA MT,cp-2,-35.00",
+	}, "\n") + "\n"
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "card-1005",
+		BankID:      "amex",
+		AccountID:   "1005",
+		Statement:   csv,
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType:     "credit-card",
+			Currency:        "USD",
+			DateFormat:      "YYYY-MM-DD",
+			DateColumn:      "Date",
+			PayeeColumn:     "Payee",
+			ReferenceColumn: "Ref",
+			AmountColumn:    "Amount",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := mustCommand(t, cfg, db, `{"asOf":"2026-12-23"}`, "ops", "detect-recurring-charges")
+	if err := resSchema.Validate(decodeAnyJSON(t, raw)); err != nil {
+		t.Fatalf("CLI response failed resultSchema validation: %v\nraw=%s", err, string(raw))
+	}
+
+	var report planning.DetectRecurringChargesReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if len(report.Candidates) != 3 {
+		t.Fatalf("expected 3 candidates (2 active + 1 stale_or_canceled), got %d: %+v", len(report.Candidates), report.Candidates)
+	}
+	if report.Candidates[0].ActivityStatus != "active" ||
+		report.Candidates[1].ActivityStatus != "active" ||
+		report.Candidates[2].ActivityStatus != "stale_or_canceled" {
+		t.Fatalf("expected [active, active, stale_or_canceled] ordering, got %+v", report.Candidates)
+	}
+	if report.Candidates[0].EstimatedAnnualCost.Cents() != 84420 ||
+		report.Candidates[1].EstimatedAnnualCost.Cents() != 42000 ||
+		report.Candidates[2].EstimatedAnnualCost.Cents() != 106800 {
+		t.Fatalf("unexpected candidate annualized costs: %+v", report.Candidates)
+	}
+	if report.TotalAnnualizedCost.Cents() != 126420 {
+		t.Fatalf("expected active-only totalAnnualizedCost=$1264.20 (126420 cents), got %s", report.TotalAnnualizedCost.String())
+	}
+	if report.TotalAnnualizedCreep.Cents() != 0 {
+		t.Fatalf("expected totalAnnualizedCreep=$0.00, got %s", report.TotalAnnualizedCreep.String())
 	}
 }
