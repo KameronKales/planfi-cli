@@ -1435,6 +1435,8 @@ planning/packet_spouse.go
 planning/packet_spouse_test.go
 planning/packet_export.go
 planning/packet_export_test.go
+planning/household_goal.go
+planning/household_goal_test.go
 planning/household_goal_types.go
 planning/household_goal_types_test.go
 planning/goal_compounding.go

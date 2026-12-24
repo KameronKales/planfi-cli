@@ -1,0 +1,9 @@
+---
+"planfi-cli": minor
+---
+
+Implement C0 `VersionedEnvelope[HouseholdGoal]` CRUD, bi-temporal `asOf` queries, filter listing, and cross-goal dependency DAG enforcement in public package `planning` (`#972`, Wave 2 slice of `#936`):
+- `planning/household_goal.go`: adds `(*Household).SaveHouseholdGoal`, `GetHouseholdGoal` (supporting bi-temporal `asOf`), `ListHouseholdGoals` (filters: `asOf`, `category`, `status`, `priority`, `entityId`, `includeArchived`; default ascending sort by `id`), `ArchiveHouseholdGoal`, and reusable package-internal transactional helpers (`saveHouseholdGoalTx`, `getHouseholdGoalTx`, `listHouseholdGoalsTx`, `archiveHouseholdGoalTx`) over `v1/householdgoal` and `v1/householdgoalrev` with optimistic revision control (`ErrRevisionConflict` / `ErrAlreadyExists`), guarded idempotent no-op saves, monotonic re-adoption after tombstone archive, fail-closed `ErrUnsupportedSchemaVersion` handling, and cross-goal dependency cycle rejection across active stored goals (`ErrInvalidInput`).
+- `planning/household_goal_test.go`: verifies full CRUD lifecycle, optimistic locking, idempotent saves, bi-temporal `asOf` replay, all list filters, `Balance{Known:false}`, recurring and `real_today` goals, 2-node and 3-node cross-goal cycle rejection, archive/re-adoption, `Household.Verify` integrity, future schema version rejection, and transactional helpers across both memory and SQLite stores.
+
+Calculation impact: None. Additive C0 `VersionedEnvelope[HouseholdGoal]` storage CRUD and DAG acyclicity enforcement in `planning/household_goal.go` with zero changes to any existing financial calculation, tax/RMD rule, storage schema, or CLI operation; equivalence confirmed by all 978 existing decision conformance cases (0 failed, 23 unsupported, 40 insufficient input), negative control, and peer benchmarks passing unchanged.
