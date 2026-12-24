@@ -1456,6 +1456,9 @@ planning/life_event_types.go
 planning/baseline_plan.go
 planning/baseline_plan_test.go
 planning/baseline_plan_types.go
+planning/private_business_k1.go
+planning/private_business_k1_test.go
+planning/private_business_k1_types.go
 planning/goal_feasibility.go
 planning/goal_feasibility_test.go
 planning/goal_feasibility_types.go
