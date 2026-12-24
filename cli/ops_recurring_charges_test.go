@@ -201,7 +201,7 @@ func TestDetectRecurringChargesOperationCatalogSchemaAndE2E(t *testing.T) {
 	if err := cfg.Run(ctx, []string{"ops", "typescript", "detect-recurring-charges"}, strings.NewReader(""), &tsOut); err != nil {
 		t.Fatalf("ops typescript detect-recurring-charges: %v", err)
 	}
-	for _, want := range []string{"export type Request =", "export type Result =", "priceDeltaBps", "estimatedAnnualCost", `"biweekly"`} {
+	for _, want := range []string{"export type Request =", "export type Result =", "priceDeltaBps", "estimatedAnnualCost", `"biweekly"`, "activityStatus"} {
 		if !strings.Contains(tsOut.String(), want) {
 			t.Errorf("TypeScript output missing %q", want)
 		}

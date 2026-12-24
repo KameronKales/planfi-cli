@@ -150,23 +150,25 @@ func classifyRecurringCadence(median int) (recurringCadenceSpec, bool) {
 
 // normalizeRecurringMerchantKey collapses separator punctuation (*, #, -, /)
 // into spaces so statement variants such as "CLASSPASS* MONTHLY MISSOULA MT"
-// and "CLASSPASS MONTHLY MISSOULA MT" group into a single recurring stream.
+// and "CLASSPASS MONTHLY MISSOULA MT" group into a single recurring stream,
+// while preserving non-ASCII characters and other punctuation (e.g. "&", "'", ".").
 func normalizeRecurringMerchantKey(raw string) (key, display string) {
 	baseKey, display := normalizeBillMerchant(raw)
 	if baseKey == "" {
 		return "", ""
 	}
-	var b strings.Builder
-	b.Grow(len(baseKey))
-	for i := 0; i < len(baseKey); i++ {
-		c := baseKey[i]
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
-			b.WriteByte(c)
-		} else {
-			b.WriteByte(' ')
+	mapped := strings.Map(func(r rune) rune {
+		switch r {
+		case '*', '#', '-', '/':
+			return ' '
+		default:
+			return r
 		}
+	}, baseKey)
+	if norm := strings.Join(strings.Fields(mapped), " "); norm != "" {
+		return norm, display
 	}
-	return strings.Join(strings.Fields(b.String()), " "), display
+	return baseKey, display
 }
 
 func nextExpectedRecurringDate(latest time.Time, cadence string) string {
@@ -652,8 +654,6 @@ func detectRecurringChargesWithPlan(
 		// Both asOf and latest.posting.Date are validated YYYY-MM-DD dates; if
 		// billDateDiffDays ever fails defensively, default to "active".
 		activityStatus := "active"
-		// Defensive fallback: asOf and posting dates are validated YYYY-MM-DD earlier;
-		// if billDateDiffDays ever returns !ok, default to "active".
 		if ageDays, ok := billDateDiffDays(asOf, latest.posting.Date); ok && ageDays > spec.staleThresholdDays {
 			activityStatus = "stale_or_canceled"
 		}

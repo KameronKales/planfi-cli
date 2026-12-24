@@ -336,8 +336,7 @@ In this example, `StreamBox` is detected as a `monthly` recurring charge (`activ
 
 - **Active vs. stale/canceled classification (`activityStatus`):** Each candidate is classified relative to `asOf` using cadence-based staleness thresholds (`biweekly` >35 days, `monthly` >65 days, `quarterly` >130 days, `annual` >400 days since `latestDate`). Candidates within threshold are `"active"`; older streams are `"stale_or_canceled"`.
 - **Active-only run-rate totals & ordering:** `totalAnnualizedCost` and `totalAnnualizedCreep` aggregate only `"active"` candidates so historical or canceled subscriptions do not inflate current run-rates. Candidates are sorted deterministically with `"active"` before `"stale_or_canceled"`, then by `estimatedAnnualCost` descending, `abs(annualizedPriceDelta)` descending, `merchant` ascending, and `destination` ascending.
-- **Merchant separator normalization:** Separator punctuation (`*`, `#`, `-`, `/`) is normalized during candidate grouping so statement variants such as `CLASSPASS* MONTHLY` and `CLASSPASS MONTHLY` merge into a single recurring stream.
-
+- **Merchant separator normalization:** Separator punctuation (`*`, `#`, `-`, `/`) is normalized during candidate grouping so statement variants such as `CLASSPASS* MONTHLY` and `CLASSPASS MONTHLY` merge into a single recurring stream while preserving non-ASCII characters and other punctuation.
 - **Same-day multi-policy streams:** When a merchant bills multiple recurring policies or subscriptions on the same day (for example, two separate insurance policies charged under the same merchant name each month), `detect-recurring-charges` deterministically partitions close (`< 7`-day) charges into amount-clustered sub-streams and applies the standard cadence-regularity and amount-consistency gates to each sub-stream independently. Variable-amount merchants with occasional same-day visits remain suppressed.
 
 ## Track non-monthly bill sinking-fund targets

@@ -902,12 +902,14 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 	}
 
 	t.Run("exact_staleness_threshold_boundaries", func(t *testing.T) {
+		lookback30 := 30
 		cases := []struct {
-			name       string
-			rows       []string
-			activeAsOf string // exact threshold days after latest -> active
-			staleAsOf  string // threshold + 1 days after latest -> stale_or_canceled
-			wantCad    string
+			name           string
+			rows           []string
+			activeAsOf     string // exact threshold days after latest -> active
+			staleAsOf      string // threshold + 1 days after latest -> stale_or_canceled
+			lookbackMonths *int
+			wantCad        string
 		}{
 			{
 				name: "monthly_65d_vs_66d",
@@ -940,6 +942,17 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 				staleAsOf:  "2026-08-14", // 2026-04-05 + 131d = 2026-08-14
 				wantCad:    "quarterly",
 			},
+			{
+				name: "annual_400d_vs_401d",
+				rows: []string{
+					"2024-03-01,DomainRegistrar,dr-1,-120.00",
+					"2025-03-01,DomainRegistrar,dr-2,-120.00",
+				},
+				activeAsOf:     "2026-04-05", // 2025-03-01 + 400d = 2026-04-05
+				staleAsOf:      "2026-04-06", // 2025-03-01 + 401d = 2026-04-06
+				lookbackMonths: &lookback30,
+				wantCad:        "annual",
+			},
 		}
 
 		for _, tc := range cases {
@@ -953,7 +966,10 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 				csv := "Date,Payee,Ref,Amount\n" + strings.Join(tc.rows, "\n") + "\n"
 				importRecurringCSV(t, bh, "checking", "bank-b", "acct-b", "deposit", csv, nil, nil)
 
-				activeRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: tc.activeAsOf})
+				activeRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+					AsOf:           tc.activeAsOf,
+					LookbackMonths: tc.lookbackMonths,
+				})
 				if err != nil {
 					t.Fatalf("activeAsOf=%s: %v", tc.activeAsOf, err)
 				}
@@ -964,7 +980,10 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 					t.Fatalf("expected active candidate included in TotalAnnualizedCost, got %s", activeRep.TotalAnnualizedCost.String())
 				}
 
-				staleRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: tc.staleAsOf})
+				staleRep, err := bh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+					AsOf:           tc.staleAsOf,
+					LookbackMonths: tc.lookbackMonths,
+				})
 				if err != nil {
 					t.Fatalf("staleAsOf=%s: %v", tc.staleAsOf, err)
 				}
@@ -975,6 +994,95 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 					t.Fatalf("expected stale candidate excluded from TotalAnnualizedCost, got %s", staleRep.TotalAnnualizedCost.String())
 				}
 			})
+		}
+	})
+
+	t.Run("non_ascii_and_distinct_punctuation_merchants_preserved", func(t *testing.T) {
+		uh, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer uh.Close()
+
+		importRecurringCSV(t, uh, "checking", "bank-u", "acct-u", "deposit", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			// Non-ASCII-only merchant (Japanese) MUST be preserved and detected ($20.00/mo = $240.00/yr).
+			"2026-10-05,株式会社クラウド,jp-1,-20.00",
+			"2026-11-05,株式会社クラウド,jp-2,-20.00",
+			"2026-12-05,株式会社クラウド,jp-3,-20.00",
+			// Accented vs unaccented names ("Café Rio" vs "Caf Rio") MUST stay distinct streams.
+			"2026-10-10,Café Rio,cafe-1,-15.00",
+			"2026-11-10,Café Rio,cafe-2,-15.00",
+			"2026-12-10,Café Rio,cafe-3,-15.00",
+			"2026-10-12,Caf Rio,caf-1,-16.00",
+			"2026-11-12,Caf Rio,caf-2,-16.00",
+			"2026-12-12,Caf Rio,caf-3,-16.00",
+			// Undocumented punctuation ("&") MUST NOT collapse distinct merchants ("AT&T" vs "AT T").
+			"2026-10-15,AT&T Wireless,att-1,-60.00",
+			"2026-11-15,AT&T Wireless,att-2,-60.00",
+			"2026-12-15,AT&T Wireless,att-3,-60.00",
+			"2026-10-16,AT T Wireless,at-1,-65.00",
+			"2026-11-16,AT T Wireless,at-2,-65.00",
+			"2026-12-16,AT T Wireless,at-3,-65.00",
+			// Documented separators (-, /, #) merge with spaces ($10.00/mo = $120.00/yr).
+			"2026-10-20,ACME-CLOUD/PRO #VIP,acme-1,-10.00",
+			"2026-11-20,ACME CLOUD PRO VIP,acme-2,-10.00",
+			"2026-12-20,ACME*CLOUD-PRO/VIP,acme-3,-10.00",
+		}, "\n")+"\n", nil, nil)
+
+		rep, err := uh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-12-23"})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(rep.Candidates) != 6 {
+			t.Fatalf("expected 6 distinct active candidates (non-ASCII + Café Rio + Caf Rio + AT&T + AT T + ACME), got %d: %+v", len(rep.Candidates), rep.Candidates)
+		}
+		// Total annualized cost: ($20 + $15 + $16 + $60 + $65 + $10) * 12 = $186 * 12 = $2,232.00 (223200 cents).
+		if rep.TotalAnnualizedCost.Cents() != 223200 {
+			t.Fatalf("expected TotalAnnualizedCost=$2232.00 (223200 cents), got %s", rep.TotalAnnualizedCost.String())
+		}
+	})
+
+	t.Run("stale_price_creep_and_multi_policy_stale_substream_excluded_from_totals", func(t *testing.T) {
+		sh, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sh.Close()
+
+		importRecurringCSV(t, sh, "checking", "bank-s", "acct-s", "deposit", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			// Stale subscription that had a price hike (+$10/mo = +$120/yr creep) before canceling in Feb.
+			"2026-01-10,OldStream,os-1,-40.00",
+			"2026-02-10,OldStream,os-2,-50.00",
+			// Multi-policy merchant: Policy A ($100/mo) active through Dec; Policy B ($200 -> $220/mo) canceled after Oct 05 (>65d before Dec 23).
+			"2026-09-05,DualPolicy Ins,dp-a1,-100.00",
+			"2026-09-05,DualPolicy Ins,dp-b1,-200.00",
+			"2026-10-05,DualPolicy Ins,dp-a2,-100.00",
+			"2026-10-05,DualPolicy Ins,dp-b2,-220.00",
+			"2026-11-05,DualPolicy Ins,dp-a3,-100.00",
+			"2026-12-05,DualPolicy Ins,dp-a4,-100.00",
+		}, "\n")+"\n", nil, nil)
+
+		rep, err := sh.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{AsOf: "2026-12-23"})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(rep.Candidates) != 3 {
+			t.Fatalf("expected 3 candidates (1 active + 2 stale_or_canceled), got %d: %+v", len(rep.Candidates), rep.Candidates)
+		}
+		if rep.Candidates[0].ActivityStatus != "active" || rep.Candidates[0].EstimatedAnnualCost.Cents() != 120000 {
+			t.Fatalf("expected active $1,200/yr DualPolicy A first, got %+v", rep.Candidates[0])
+		}
+		if rep.Candidates[1].ActivityStatus != "stale_or_canceled" || rep.Candidates[2].ActivityStatus != "stale_or_canceled" {
+			t.Fatalf("expected remaining 2 candidates stale_or_canceled, got %+v", rep.Candidates)
+		}
+		// Only active Policy A ($1,200/yr, $0 creep) should count toward totals; stale hikes must not inflate TotalAnnualizedCreep.
+		if rep.TotalAnnualizedCost.Cents() != 120000 {
+			t.Fatalf("expected active-only TotalAnnualizedCost=$1200.00 (120000 cents), got %s", rep.TotalAnnualizedCost.String())
+		}
+		if rep.TotalAnnualizedCreep.Cents() != 0 {
+			t.Fatalf("expected active-only TotalAnnualizedCreep=$0.00, got %s", rep.TotalAnnualizedCreep.String())
 		}
 	})
 }
