@@ -370,6 +370,15 @@ func TestOperationPython(t *testing.T) {
 				"sourceDocumentRefId: NotRequired[str]",
 				`"save-household-entity"`,
 				`"archive-household-mandate"`,
+				`"save-household-goal"`,
+				`"archive-household-goal"`,
+				`"save-life-event"`,
+				`"archive-life-event"`,
+				`"save-baseline-plan"`,
+				`"archive-baseline-plan"`,
+				`"household-goal"`,
+				`"household-life-event"`,
+				`"baseline-plan"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("stage-change-proposal: missing %q\n%s", want, text)

@@ -402,6 +402,24 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 				},
 			},
 		},
+		{
+			"stage with all 6 C10 save and archive ops",
+			reqSchemas["stage-change-proposal"],
+			object{
+				"id":          "prop-c10-schema-1",
+				"title":       "Stage all 6 C10 target verbs",
+				"proposedBy":  "cfo-agent",
+				"effectiveAt": "2026-06-15",
+				"operations": []any{
+					object{"op": "save-household-goal", "targetRef": object{"domain": "household-goal", "keyParts": []any{"goal-retire"}}, "payload": object{"id": "goal-retire"}},
+					object{"op": "archive-household-goal", "targetRef": object{"domain": "household-goal", "keyParts": []any{"goal-old"}}, "expectedRevision": "1"},
+					object{"op": "save-life-event", "targetRef": object{"domain": "household-life-event", "keyParts": []any{"ev-leave"}}, "payload": object{"id": "ev-leave"}},
+					object{"op": "archive-life-event", "targetRef": object{"domain": "household-life-event", "keyParts": []any{"ev-old"}}, "expectedRevision": "1"},
+					object{"op": "save-baseline-plan", "targetRef": object{"domain": "baseline-plan", "keyParts": []any{"default"}}, "payload": object{"id": "default"}},
+					object{"op": "archive-baseline-plan", "targetRef": object{"domain": "baseline-plan", "keyParts": []any{"legacy"}}, "expectedRevision": "1"},
+				},
+			},
+		},
 	}
 	for _, tc := range validCases {
 		if err := tc.schema.Validate(tc.doc); err != nil {
@@ -422,6 +440,10 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 		{"stage save missing payload", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "save-household-entity", "targetRef": object{"domain": "household-entity", "keyParts": []any{"alex"}}}}}},
 		{"stage archive with payload", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "archive-household-entity", "targetRef": object{"domain": "household-entity", "keyParts": []any{"alex"}}, "expectedRevision": "1", "payload": object{}}}}},
 		{"stage archive missing expectedRevision", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "archive-household-entity", "targetRef": object{"domain": "household-entity", "keyParts": []any{"alex"}}}}}},
+		{"stage c10 save-household-goal missing payload", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "save-household-goal", "targetRef": object{"domain": "household-goal", "keyParts": []any{"goal-1"}}}}}},
+		{"stage c10 archive-household-goal with payload", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "archive-household-goal", "targetRef": object{"domain": "household-goal", "keyParts": []any{"goal-1"}}, "expectedRevision": "1", "payload": object{}}}}},
+		{"stage c10 archive-life-event missing expectedRevision", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "archive-life-event", "targetRef": object{"domain": "household-life-event", "keyParts": []any{"ev-1"}}}}}},
+		{"stage c10 archive-baseline-plan with payload", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{object{"op": "archive-baseline-plan", "targetRef": object{"domain": "baseline-plan", "keyParts": []any{"default"}}, "expectedRevision": "1", "payload": object{}}}}},
 		{"stage malformed id", reqSchemas["stage-change-proposal"], object{"id": "-bad-id", "title": "T", "proposedBy": "a", "effectiveAt": "2026-06-01", "operations": []any{validOp}}},
 		{"stage malformed effectiveAt", reqSchemas["stage-change-proposal"], object{"id": "p1", "title": "T", "proposedBy": "a", "effectiveAt": "2026-13-01", "operations": []any{validOp}}},
 		{"preview empty object", reqSchemas["preview-change-proposal"], object{}},
@@ -782,4 +804,238 @@ func TestGovernanceEndToEndWorkflowAndGoCLIParity(t *testing.T) {
 	}
 	quietBriefGo, err := h.OpportunityBrief(t.Context(), quietBriefReq)
 	assertParity("household-opportunity-brief(quietMode)", quietBriefRaw, quietBriefGo, err)
+}
+
+func TestGovernanceC10ChangeProposalLifecycleAndParity(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "governance-c10.sqlite")
+
+	// Seed prerequisite entity and source document.
+	mustCommand(t, cfg, db, `{
+		"effectiveAt": "2026-06-01",
+		"payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"}
+	}`, "ops", "save-household-entity")
+	mustCommand(t, cfg, db, `{
+		"effectiveAt": "2026-06-01",
+		"payload": {
+			"id": "doc-c10-ips",
+			"kind": "statement",
+			"title": "Synthetic C10 Planning Brief",
+			"uri": "file:///demo/c10-brief.pdf",
+			"sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"effectiveDate": "2026-06-01",
+			"linkedRefs": ["entity:alex"]
+		}
+	}`, "ops", "save-document-ref")
+
+	// 1. Stage C10 save-* proposal across HouseholdGoal, HouseholdLifeEvent, and BaselineFinancialPlan.
+	stageC10Req := `{
+		"id": "prop-c10-cli-01",
+		"title": "Adopt C10 goal, life event, and baseline plan",
+		"sourceDocumentRefId": "doc-c10-ips",
+		"proposedBy": "cfo-agent",
+		"effectiveAt": "2026-06-15",
+		"operations": [
+			{
+				"op": "save-household-goal",
+				"targetRef": {"domain": "household-goal", "keyParts": ["goal-retire"]},
+				"payload": {
+					"id": "goal-retire",
+					"name": "Retirement Target",
+					"category": "retirement",
+					"status": "active",
+					"priority": "essential",
+					"priorityRank": 1,
+					"cadence": "one_time",
+					"targetAmount": {"status": "known", "value": {"currency": "USD", "amount": "600000.00"}},
+					"targetAmountBasis": "nominal",
+					"targetDate": "2036-06-30",
+					"flexibility": {
+						"amountFlexibility": "flexible",
+						"timingFlexibility": "flexible_years",
+						"maxDelayMonths": 24
+					},
+					"ownerEntityIds": ["alex"],
+					"beneficiaryEntityIds": ["alex"],
+					"fundingSources": [],
+					"dependsOnGoalIds": []
+				}
+			},
+			{
+				"op": "save-life-event",
+				"targetRef": {"domain": "household-life-event", "keyParts": ["ev-leave"]},
+				"payload": {
+					"id": "ev-leave",
+					"name": "Parental Leave",
+					"kind": "parental_leave",
+					"status": "hypothetical",
+					"eventDate": "2026-07-01",
+					"endDate": "2026-12-31",
+					"affectedEntityIds": ["alex"],
+					"affectedGoalIds": ["goal-retire"],
+					"impacts": {
+						"monthlyIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "-3000.00"}},
+						"monthlyExpenseDelta": {"status": "known", "value": {"currency": "USD", "amount": "500.00"}},
+						"taxTreatment": "not_applicable"
+					}
+				}
+			},
+			{
+				"op": "save-baseline-plan",
+				"targetRef": {"domain": "baseline-plan", "keyParts": ["default"]},
+				"payload": {
+					"id": "default",
+					"name": "Primary Baseline Plan",
+					"status": "active",
+					"bindings": {
+						"budgetCashMode": "live_budget_cash",
+						"bindAllActiveGoals": true,
+						"bindAllPlannedLifeEvents": true,
+						"incomeSource": "assumption_only",
+						"expenseSource": "assumption_only"
+					},
+					"assumptions": {
+						"assumptionsReviewedAt": "2026-06-01",
+						"maxAssumptionAgeDays": 180,
+						"maxObservationAgeDays": 45,
+						"horizonMonths": 120,
+						"inflationBps": 250,
+						"assumedMonthlyIncome": {"currency": "USD", "amount": "14000.00"},
+						"assumedMonthlyExpenses": {"currency": "USD", "amount": "9000.00"}
+					}
+				}
+			}
+		]
+	}`
+
+	stageRaw := mustCommand(t, cfg, db, stageC10Req, "ops", "stage-change-proposal")
+	var stageRes planning.StageChangeProposalResult
+	if err := json.Unmarshal(stageRaw, &stageRes); err != nil {
+		t.Fatalf("unmarshal stage-change-proposal(c10): %v", err)
+	}
+	if !stageRes.DiffPreview.Valid || len(stageRes.DiffPreview.Operations) != 3 {
+		t.Fatalf("unexpected c10 stage result: %+v", stageRes)
+	}
+
+	// Preview must remain read-only and valid.
+	previewRaw := mustCommand(t, cfg, db, `{"proposalId":"prop-c10-cli-01"}`, "ops", "preview-change-proposal")
+	var previewRes planning.ChangeProposalDiffPreview
+	if err := json.Unmarshal(previewRaw, &previewRes); err != nil {
+		t.Fatalf("unmarshal preview-change-proposal(c10): %v", err)
+	}
+	if !previewRes.Valid || previewRes.OperationCount != 3 {
+		t.Fatalf("unexpected c10 preview result: %+v", previewRes)
+	}
+
+	// Commit atomically.
+	commitRaw := mustCommand(t, cfg, db, `{
+		"id": "prop-c10-cli-01",
+		"expectedRevision": "1",
+		"approvedBy": ["alex"],
+		"actorEntityId": "alex",
+		"effectiveAt": "2026-06-15"
+	}`, "ops", "commit-change-proposal")
+	var commitRes planning.CommitChangeProposalResult
+	if err := json.Unmarshal(commitRaw, &commitRes); err != nil {
+		t.Fatalf("unmarshal commit-change-proposal(c10): %v", err)
+	}
+	if commitRes.Proposal.Payload.Status != planning.ChangeProposalStatusCommitted || len(commitRes.CommittedRevisions) != 3 {
+		t.Fatalf("unexpected c10 commit result: %+v", commitRes)
+	}
+
+	// Audit-log filtered by proposalId traces all 3 C10 domains with stamped provenance.
+	auditRaw := mustCommand(t, cfg, db, `{"proposalId":"prop-c10-cli-01"}`, "ops", "audit-log")
+	var auditRes planning.AuditLogResult
+	if err := json.Unmarshal(auditRaw, &auditRes); err != nil {
+		t.Fatalf("unmarshal audit-log(c10): %v", err)
+	}
+	if len(auditRes.Entries) != 3 {
+		t.Fatalf("audit-log(proposalId=prop-c10-cli-01) len = %d, want 3: %+v", len(auditRes.Entries), auditRes.Entries)
+	}
+	gotDomains := []string{
+		auditRes.Entries[0].TargetRef.Domain,
+		auditRes.Entries[1].TargetRef.Domain,
+		auditRes.Entries[2].TargetRef.Domain,
+	}
+	slices.Sort(gotDomains)
+	if !slices.Equal(gotDomains, []string{"baseline-plan", "household-goal", "household-life-event"}) {
+		t.Fatalf("c10 audit-log domains = %v, want [baseline-plan household-goal household-life-event]", gotDomains)
+	}
+
+	// 2. Stage & reject a C10 archive proposal without mutating canonical records.
+	archiveStageReq := `{
+		"id": "prop-c10-cli-reject",
+		"title": "Draft archive to be rejected",
+		"proposedBy": "cfo-agent",
+		"effectiveAt": "2026-06-16",
+		"operations": [
+			{"op": "archive-household-goal", "targetRef": {"domain": "household-goal", "keyParts": ["goal-retire"]}, "expectedRevision": "1"},
+			{"op": "archive-life-event", "targetRef": {"domain": "household-life-event", "keyParts": ["ev-leave"]}, "expectedRevision": "1"},
+			{"op": "archive-baseline-plan", "targetRef": {"domain": "baseline-plan", "keyParts": ["default"]}, "expectedRevision": "1"}
+		]
+	}`
+	mustCommand(t, cfg, db, archiveStageReq, "ops", "stage-change-proposal")
+	rejRaw := mustCommand(t, cfg, db, `{
+		"id": "prop-c10-cli-reject",
+		"expectedRevision": "1",
+		"rejectedBy": "alex",
+		"rejectionReason": "Keep active C10 plan"
+	}`, "ops", "reject-change-proposal")
+	var rejEnv planning.VersionedEnvelope[planning.ChangeProposal]
+	if err := json.Unmarshal(rejRaw, &rejEnv); err != nil {
+		t.Fatalf("unmarshal reject-change-proposal(c10): %v", err)
+	}
+	if rejEnv.Payload.Status != planning.ChangeProposalStatusRejected {
+		t.Fatalf("expected rejected status, got %q", rejEnv.Payload.Status)
+	}
+
+	// 3. Stage & commit all 3 C10 archive-* verbs and verify household integrity.
+	archiveCommitStageReq := strings.Replace(archiveStageReq, `"prop-c10-cli-reject"`, `"prop-c10-cli-archive"`, 1)
+	mustCommand(t, cfg, db, archiveCommitStageReq, "ops", "stage-change-proposal")
+	archiveCommitRaw := mustCommand(t, cfg, db, `{
+		"id": "prop-c10-cli-archive",
+		"expectedRevision": "1",
+		"approvedBy": ["alex"]
+	}`, "ops", "commit-change-proposal")
+	var archiveCommitRes planning.CommitChangeProposalResult
+	if err := json.Unmarshal(archiveCommitRaw, &archiveCommitRes); err != nil {
+		t.Fatalf("unmarshal commit-change-proposal(c10 archive): %v", err)
+	}
+	if len(archiveCommitRes.CommittedRevisions) != 3 {
+		t.Fatalf("expected 3 archived revisions, got %+v", archiveCommitRes.CommittedRevisions)
+	}
+	for i, rev := range archiveCommitRes.CommittedRevisions {
+		if rev.Status != planning.EnvelopeStatusTombstoned {
+			t.Fatalf("archive rev[%d] status = %q, want tombstoned", i, rev.Status)
+		}
+	}
+
+	// Verify household passes integrity checks and Go vs CLI parity on get-change-proposal.
+	verifyRaw := mustCommand(t, cfg, db, `{}`, "ops", "verify-household")
+	var verifyRes planning.HouseholdVerification
+	if err := json.Unmarshal(verifyRaw, &verifyRes); err != nil {
+		t.Fatalf("unmarshal verify-household: %v", err)
+	}
+	if !verifyRes.Valid {
+		t.Fatalf("verify-household after C10 proposals invalid: %+v", verifyRes)
+	}
+
+	h, err := planning.OpenReadOnly(t.Context(), db)
+	if err != nil {
+		t.Fatalf("planning.OpenReadOnly: %v", err)
+	}
+	defer h.Close()
+	gotGo, err := h.GetChangeProposal(t.Context(), planning.GetChangeProposalRequest{ID: "prop-c10-cli-archive"})
+	if err != nil {
+		t.Fatalf("GetChangeProposal(Go): %v", err)
+	}
+	goBytes, err := json.Marshal(gotGo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliBytes := bytes.TrimSpace(mustCommand(t, cfg, db, `{"id":"prop-c10-cli-archive"}`, "ops", "get-change-proposal"))
+	if !bytes.Equal(cliBytes, goBytes) {
+		t.Fatalf("get-change-proposal(c10) CLI/Go mismatch:\nCLI: %s\nGo:  %s", cliBytes, goBytes)
+	}
 }

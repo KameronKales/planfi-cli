@@ -88,7 +88,7 @@ func init() {
 	registerOperation(operation[planning.StageChangeProposalRequest, planning.StageChangeProposalResult](
 		"governance",
 		"stage-change-proposal",
-		"Validate a multi-record C1-C5 ChangeProposal batch via dry-run overlay simulation and persist a pending proposal envelope with its deterministic diffPreview.",
+		"Validate a multi-record C1-C5 and C10 ChangeProposal batch via dry-run overlay simulation and persist a pending proposal envelope with its deterministic diffPreview.",
 		"write",
 	))
 	registerOperation(operation[planning.VerifyDecisionExecutionRequest, planning.VerifyDecisionExecutionResult](

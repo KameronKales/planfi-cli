@@ -3762,6 +3762,12 @@ var c6ChangeProposalOpDomains = map[string]string{
 	"archive-insurance-policy":  "insurance-policy",
 	"save-household-mandate":    "household-mandate",
 	"archive-household-mandate": "household-mandate",
+	"save-household-goal":       "household-goal",
+	"archive-household-goal":    "household-goal",
+	"save-life-event":           "household-life-event",
+	"archive-life-event":        "household-life-event",
+	"save-baseline-plan":        "baseline-plan",
+	"archive-baseline-plan":     "baseline-plan",
 }
 
 var (
@@ -3901,6 +3907,8 @@ func validateC6TargetRef(
 					validKP = err == nil && isCanonicalAssetKind(kind)
 				case "household-entity", "estate-instrument":
 					validKP = isStoredInventoryLabel(kp)
+				case "household-goal", "household-life-event", "baseline-plan":
+					validKP = isValidC6RecordID(kp)
 				default:
 					validKP = isValidC6DocumentID(kp)
 				}

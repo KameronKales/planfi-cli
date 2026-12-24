@@ -3009,6 +3009,66 @@ func TestVerifyReaderC6GovernanceIntegrity(t *testing.T) {
 		}
 	})
 
+	t.Run("accepts all 6 C10 ChangeProposal target verbs and rejects malformed C10 targetRefs", func(t *testing.T) {
+		mem := memory.New()
+		defer mem.Close()
+		validC10Committed := `{"id":"prop-c10","status":"committed","title":"C10 batch","proposedBy":"cfo-agent","proposedAt":"2026-06-01T12:00:00Z","effectiveAt":"2026-06-01","operations":[` +
+			`{"op":"save-household-goal","targetRef":{"domain":"household-goal","keyParts":["goal-retire"]},"payload":{"id":"goal-retire"}},` +
+			`{"op":"archive-household-goal","targetRef":{"domain":"household-goal","keyParts":["goal-old"]},"expectedRevision":"1"},` +
+			`{"op":"save-life-event","targetRef":{"domain":"household-life-event","keyParts":["ev-leave"]},"payload":{"id":"ev-leave"}},` +
+			`{"op":"archive-life-event","targetRef":{"domain":"household-life-event","keyParts":["ev-old"]},"expectedRevision":"2"},` +
+			`{"op":"save-baseline-plan","targetRef":{"domain":"baseline-plan","keyParts":["default"]},"payload":{"id":"default"}},` +
+			`{"op":"archive-baseline-plan","targetRef":{"domain":"baseline-plan","keyParts":["legacy"]},"expectedRevision":"1"}` +
+			`],"approvedBy":["alex"],"committedAt":"2026-06-02T12:00:00Z","committedRevisions":[` +
+			`{"index":0,"op":"save-household-goal","targetRef":{"domain":"household-goal","keyParts":["goal-retire"]},"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"},` +
+			`{"index":1,"op":"archive-household-goal","targetRef":{"domain":"household-goal","keyParts":["goal-old"]},"revision":"2","status":"tombstoned","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"},` +
+			`{"index":2,"op":"save-life-event","targetRef":{"domain":"household-life-event","keyParts":["ev-leave"]},"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"},` +
+			`{"index":3,"op":"archive-life-event","targetRef":{"domain":"household-life-event","keyParts":["ev-old"]},"revision":"3","status":"tombstoned","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"},` +
+			`{"index":4,"op":"save-baseline-plan","targetRef":{"domain":"baseline-plan","keyParts":["default"]},"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"},` +
+			`{"index":5,"op":"archive-baseline-plan","targetRef":{"domain":"baseline-plan","keyParts":["legacy"]},"revision":"2","status":"tombstoned","effectiveAt":"2026-06-01","recordedAt":"2026-06-02T12:00:00Z"}` +
+			`]}`
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			return writeC1Dual(t, w, "v1/changeproposal", "v1/changeproposalrev", "prop-c10", 1, "2026-06-01", t1, validC10Committed)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mem.View(ctx, func(r household.Reader) error {
+			_, issues, err := VerifyReader(r, Version)
+			if err != nil {
+				return err
+			}
+			if len(issues) != 0 {
+				t.Fatalf("unexpected issues on valid C10 ChangeProposal: %+v", issues)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Invalid C10 keyPart syntax and domain mismatch must be flagged by VerifyReader.
+		badC10 := `{"id":"prop-c10-bad","status":"pending","title":"Bad C10","proposedBy":"cfo-agent","proposedAt":"2026-06-01T12:00:00Z","effectiveAt":"2026-06-01","operations":[` +
+			`{"op":"save-household-goal","targetRef":{"domain":"household-goal","keyParts":["-bad-id"]},"payload":{"id":"-bad-id"}},` +
+			`{"op":"save-baseline-plan","targetRef":{"domain":"household-goal","keyParts":["default"]},"payload":{"id":"default"}}` +
+			`]}`
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			return writeC1Dual(t, w, "v1/changeproposal", "v1/changeproposalrev", "prop-c10-bad", 1, "2026-06-01", t1, badC10)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mem.View(ctx, func(r household.Reader) error {
+			_, issues, err := VerifyReader(r, Version)
+			if err != nil {
+				return err
+			}
+			if len(issues) < 2 {
+				t.Fatalf("expected >= 2 issues for malformed C10 targetRefs, got %+v", issues)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("detects schemaVersion > 1, key/payload mismatches, orphans, zombies, and invalid C6 payloads", func(t *testing.T) {
 		memTarget, mem := registerMemoryStore(t)
 		if err := mem.Update(ctx, func(w household.Writer) error {

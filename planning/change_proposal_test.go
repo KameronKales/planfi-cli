@@ -1334,3 +1334,551 @@ func TestChangeProposalRejectBiTemporalAsOfFiltersAndSchemaVersionFailClosed(t *
 		})
 	}
 }
+
+func TestChangeProposalC10OperationsLifecycleRollbackAndCycleRejection(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			h := openChangeProposalTestHousehold(t, backend)
+
+			// Seed prerequisite entity and source document for provenance & commit approval.
+			if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+				Payload:     HouseholdEntity{ID: "alex", Kind: HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+				EffectiveAt: "2026-01-01",
+			}); err != nil {
+				t.Fatalf("SaveHouseholdEntity(alex): %v", err)
+			}
+			if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+				Payload:     sampleDocRefPayload("doc-c10-plan"),
+				EffectiveAt: "2026-06-01",
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef(doc-c10-plan): %v", err)
+			}
+
+			goalRetire := sampleCRUDHouseholdGoal("goal-retire")
+			goalEdu := sampleCRUDHouseholdGoal("goal-edu")
+			goalEdu.Name = "College 529 Fund"
+			goalEdu.Category = GoalCategoryEducation
+			goalEdu.PriorityRank = 2
+			goalEdu.TargetAmount = KnownBalance(USDFromCents(200000_00))
+			goalEdu.TargetDate = "2034-08-15"
+			goalEdu.DependsOnGoalIDs = []string{"goal-retire"}
+			goalEdu.Flexibility.MinAcceptableAmount = nil
+
+			lifeEvent := sampleWorkedCase2ParentalLeave()
+			baselinePlan := sampleBaselinePlanPayload(BaselinePlanDefaultID)
+
+			// 1. Stage + inline/persisted preview for all 3 C10 save-* verbs (4 operations).
+			createReq := StageChangeProposalRequest{
+				ID:                  "prop-c10-create",
+				Title:               "Stage C10 goals, life event, and baseline plan",
+				Summary:             "Create retirement and education goals, parental leave event, and baseline financial plan.",
+				SourceDocumentRefID: "doc-c10-plan",
+				ProposedBy:          "cfo-agent",
+				EffectiveAt:         "2026-06-15",
+				Operations: []ChangeProposalOperation{
+					{
+						Op:        ChangeProposalOpSaveHouseholdGoal,
+						TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-retire"}},
+						Payload:   mustRawProposalJSON(t, goalRetire),
+					},
+					{
+						Op:        ChangeProposalOpSaveHouseholdGoal,
+						TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-edu"}},
+						Payload:   mustRawProposalJSON(t, goalEdu),
+					},
+					{
+						Op:        ChangeProposalOpSaveLifeEvent,
+						TargetRef: AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}},
+						Payload:   mustRawProposalJSON(t, lifeEvent),
+					},
+					{
+						Op:          ChangeProposalOpSaveBaselinePlan,
+						TargetRef:   AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}},
+						EffectiveAt: "2026-06-16",
+						Payload:     mustRawProposalJSON(t, baselinePlan),
+					},
+				},
+			}
+
+			draftPreview, err := h.PreviewChangeProposal(ctx, PreviewChangeProposalRequest{Draft: &createReq})
+			if err != nil {
+				t.Fatalf("PreviewChangeProposal(c10 draft): %v", err)
+			}
+			if !draftPreview.Valid || draftPreview.OperationCount != 4 || len(draftPreview.Operations) != 4 {
+				t.Fatalf("unexpected draftPreview: %+v", draftPreview)
+			}
+			if cur, revs := countChangeProposalRows(t, h); cur != 0 || revs != 0 {
+				t.Fatalf("PreviewChangeProposal(c10 draft) wrote rows: cur=%d revs=%d", cur, revs)
+			}
+
+			stageRes, err := h.StageChangeProposal(ctx, createReq)
+			if err != nil {
+				t.Fatalf("StageChangeProposal(c10 create): %v", err)
+			}
+			for i, opDiff := range stageRes.DiffPreview.Operations {
+				if opDiff.Action != ChangeProposalActionCreate || len(opDiff.FieldChanges) == 0 {
+					t.Fatalf("c10 create op %d diff = %+v, want create with non-empty fieldChanges", i, opDiff)
+				}
+			}
+			if stageRes.DiffPreview.Operations[3].EffectiveAt != "2026-06-16" {
+				t.Fatalf("baseline plan op effectiveAt = %q, want 2026-06-16", stageRes.DiffPreview.Operations[3].EffectiveAt)
+			}
+
+			persistedPreview, err := h.PreviewChangeProposal(ctx, PreviewChangeProposalRequest{ProposalID: "prop-c10-create"})
+			if err != nil {
+				t.Fatalf("PreviewChangeProposal(prop-c10-create): %v", err)
+			}
+			if string(mustRawProposalJSON(t, draftPreview)) != string(mustRawProposalJSON(t, persistedPreview)) ||
+				string(mustRawProposalJSON(t, stageRes.DiffPreview)) != string(mustRawProposalJSON(t, persistedPreview)) {
+				t.Fatalf("C10 diffPreview non-deterministic across draft/stage/persisted")
+			}
+
+			// Canonical C10 tables must remain untouched while proposal is pending.
+			if _, err := h.GetHouseholdGoal(ctx, GetHouseholdGoalRequest{ID: "goal-retire"}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("pending proposal leaked goal-retire: err=%v", err)
+			}
+			if _, err := h.GetLifeEvent(ctx, GetLifeEventRequest{ID: "ev-parental-leave"}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("pending proposal leaked ev-parental-leave: err=%v", err)
+			}
+			if _, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("pending proposal leaked default baseline plan: err=%v", err)
+			}
+
+			// 2. Atomic Commit + DecisionRecord provenance + AuditLog + Verify.
+			commitRes, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+				ID:               "prop-c10-create",
+				ExpectedRevision: RevisionFromInt64(1),
+				ApprovedBy:       []string{"alex"},
+				ActorEntityID:    "alex",
+			})
+			if err != nil {
+				t.Fatalf("CommitChangeProposal(prop-c10-create): %v", err)
+			}
+			if len(commitRes.CommittedRevisions) != 4 || commitRes.Proposal.Payload.Status != ChangeProposalStatusCommitted {
+				t.Fatalf("unexpected c10 commitRes: %+v", commitRes)
+			}
+
+			// Record a linked DecisionRecord referencing the committed proposalId.
+			if _, err := h.SaveDecisionRecord(ctx, SaveDecisionRecordRequest{
+				EffectiveAt:   "2026-06-15",
+				ActorEntityID: "alex",
+				SourceDocID:   "doc-c10-plan",
+				ProposalID:    "prop-c10-create",
+				Payload: DecisionRecord{
+					ID:             "dec-c10-baseline-approve",
+					Title:          "Approve 2026 goals, parental leave shock, and baseline plan",
+					Status:         DecisionStatusApproved,
+					Category:       DecisionCategoryRetirement,
+					SnapshotDigest: strings.Repeat("c", 64),
+					Summary:        "Adopt canonical retirement/education goals and baseline plan via ChangeProposal.",
+					Rationale:      "Maintains exact-cent tracking across goals and forward assumptions.",
+					Alternatives:   []DecisionAlternative{},
+					ApprovedBy:     []string{"alex"},
+					DecidedAt:      "2026-06-15",
+				},
+			}); err != nil {
+				t.Fatalf("SaveDecisionRecord(linked to prop-c10-create): %v", err)
+			}
+
+			// Verify canonical C10 records and stamped provenance.
+			gotGoal, err := h.GetHouseholdGoal(ctx, GetHouseholdGoalRequest{ID: "goal-retire"})
+			if err != nil || gotGoal.Revision != RevisionFromInt64(1) || gotGoal.ProposalID != "prop-c10-create" || gotGoal.SourceDocID != "doc-c10-plan" || gotGoal.ActorEntityID != "alex" {
+				t.Fatalf("unexpected committed goal-retire: %+v err=%v", gotGoal, err)
+			}
+			gotEvent, err := h.GetLifeEvent(ctx, GetLifeEventRequest{ID: "ev-parental-leave"})
+			if err != nil || gotEvent.Revision != RevisionFromInt64(1) || gotEvent.ProposalID != "prop-c10-create" || gotEvent.SourceDocID != "doc-c10-plan" || gotEvent.ActorEntityID != "alex" {
+				t.Fatalf("unexpected committed ev-parental-leave: %+v err=%v", gotEvent, err)
+			}
+			gotPlan, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID})
+			if err != nil || gotPlan.Revision != RevisionFromInt64(1) || gotPlan.EffectiveAt != "2026-06-16" || gotPlan.ProposalID != "prop-c10-create" || gotPlan.SourceDocID != "doc-c10-plan" || gotPlan.ActorEntityID != "alex" {
+				t.Fatalf("unexpected committed default baseline plan: %+v err=%v", gotPlan, err)
+			}
+
+			auditRes, err := h.AuditLog(ctx, AuditLogRequest{ProposalID: "prop-c10-create", Limit: MaxAuditLogLimit})
+			if err != nil {
+				t.Fatalf("AuditLog(proposalId=prop-c10-create): %v", err)
+			}
+			if len(auditRes.Entries) != 5 {
+				t.Fatalf("audit-log entries for prop-c10-create = %d (%+v), want 5 (4 C10 + 1 decision-record)", len(auditRes.Entries), auditRes.Entries)
+			}
+			if verifyRes, err := h.Verify(ctx); err != nil || !verifyRes.Valid {
+				t.Fatalf("Verify() after C10 commit = (%+v, %v), want Valid", verifyRes, err)
+			}
+
+			// 3. Update + Noop across C10 save-* verbs, verifying exact RFC 6901 fieldChanges.
+			goalRetireUpdated := goalRetire
+			goalRetireUpdated.TargetAmount = KnownBalance(USDFromCents(650000_00))
+			lifeEventUpdated := lifeEvent
+			lifeEventUpdated.Impacts.MonthlyExpenseDelta = knownBalPtr(750_00)
+			baselineUpdated := baselinePlan
+			baselineUpdated.Assumptions.HorizonMonths = 180
+
+			updateStage, err := h.StageChangeProposal(ctx, StageChangeProposalRequest{
+				ID:          "prop-c10-update-noop",
+				Title:       "Update C10 records and verify noop",
+				ProposedBy:  "cfo-agent",
+				EffectiveAt: "2026-06-20",
+				Operations: []ChangeProposalOperation{
+					{
+						Op:               ChangeProposalOpSaveHouseholdGoal,
+						TargetRef:        AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-retire"}},
+						ExpectedRevision: RevisionFromInt64(1),
+						Payload:          mustRawProposalJSON(t, goalRetireUpdated),
+					},
+					{
+						Op:               ChangeProposalOpSaveHouseholdGoal,
+						TargetRef:        AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-edu"}},
+						ExpectedRevision: RevisionFromInt64(1),
+						Payload:          mustRawProposalJSON(t, goalEdu),
+					},
+					{
+						Op:               ChangeProposalOpSaveLifeEvent,
+						TargetRef:        AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}},
+						ExpectedRevision: RevisionFromInt64(1),
+						Payload:          mustRawProposalJSON(t, lifeEventUpdated),
+					},
+					{
+						Op:               ChangeProposalOpSaveBaselinePlan,
+						TargetRef:        AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}},
+						ExpectedRevision: RevisionFromInt64(1),
+						Payload:          mustRawProposalJSON(t, baselineUpdated),
+					},
+				},
+			})
+			if err != nil {
+				t.Fatalf("StageChangeProposal(c10 update+noop): %v", err)
+			}
+			if updateStage.DiffPreview.Operations[0].Action != ChangeProposalActionUpdate {
+				t.Fatalf("goal-retire op action = %q, want update", updateStage.DiffPreview.Operations[0].Action)
+			}
+			if len(updateStage.DiffPreview.Operations[0].FieldChanges) != 1 ||
+				updateStage.DiffPreview.Operations[0].FieldChanges[0].Pointer != "/targetAmount/value/amount" ||
+				string(updateStage.DiffPreview.Operations[0].FieldChanges[0].Before) != `"600000.00"` ||
+				string(updateStage.DiffPreview.Operations[0].FieldChanges[0].After) != `"650000.00"` {
+				t.Fatalf("unexpected goal-retire fieldChanges: %+v", updateStage.DiffPreview.Operations[0].FieldChanges)
+			}
+			if updateStage.DiffPreview.Operations[1].Action != ChangeProposalActionNoop || len(updateStage.DiffPreview.Operations[1].FieldChanges) != 0 {
+				t.Fatalf("goal-edu op = %+v, want noop with 0 fieldChanges", updateStage.DiffPreview.Operations[1])
+			}
+			if updateStage.DiffPreview.Operations[2].Action != ChangeProposalActionUpdate ||
+				len(updateStage.DiffPreview.Operations[2].FieldChanges) != 1 ||
+				updateStage.DiffPreview.Operations[2].FieldChanges[0].Pointer != "/impacts/monthlyExpenseDelta/value/amount" {
+				t.Fatalf("unexpected life-event fieldChanges: %+v", updateStage.DiffPreview.Operations[2].FieldChanges)
+			}
+			if updateStage.DiffPreview.Operations[3].Action != ChangeProposalActionUpdate ||
+				len(updateStage.DiffPreview.Operations[3].FieldChanges) != 1 ||
+				updateStage.DiffPreview.Operations[3].FieldChanges[0].Pointer != "/assumptions/horizonMonths" ||
+				string(updateStage.DiffPreview.Operations[3].FieldChanges[0].Before) != `120` ||
+				string(updateStage.DiffPreview.Operations[3].FieldChanges[0].After) != `180` {
+				t.Fatalf("unexpected baseline-plan fieldChanges: %+v", updateStage.DiffPreview.Operations[3].FieldChanges)
+			}
+			if _, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+				ID:               "prop-c10-update-noop",
+				ExpectedRevision: RevisionFromInt64(1),
+				ApprovedBy:       []string{"alex"},
+			}); err != nil {
+				t.Fatalf("CommitChangeProposal(prop-c10-update-noop): %v", err)
+			}
+
+			// 4. Strict payload validation on stage (unknown field, payload.id mismatch, secret, intra-batch cycle).
+			malformedCases := []struct {
+				name    string
+				op      ChangeProposalOperation
+				wantPtr string
+			}{
+				{
+					name: "goal unknown field",
+					op: ChangeProposalOperation{
+						Op:        ChangeProposalOpSaveHouseholdGoal,
+						TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-bad"}},
+						Payload:   json.RawMessage(`{"id":"goal-bad","bogus":1}`),
+					},
+					wantPtr: "/operations/0/payload/bogus",
+				},
+				{
+					name: "goal id mismatch",
+					op: ChangeProposalOperation{
+						Op:        ChangeProposalOpSaveHouseholdGoal,
+						TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-a"}},
+						Payload:   mustRawProposalJSON(t, sampleCRUDHouseholdGoal("goal-b")),
+					},
+					wantPtr: "/operations/0/payload/id",
+				},
+				{
+					name: "life event id mismatch",
+					op: ChangeProposalOperation{
+						Op:        ChangeProposalOpSaveLifeEvent,
+						TargetRef: AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-other"}},
+						Payload:   mustRawProposalJSON(t, lifeEvent),
+					},
+					wantPtr: "/operations/0/payload/id",
+				},
+				{
+					name: "baseline plan id mismatch",
+					op: ChangeProposalOperation{
+						Op:        ChangeProposalOpSaveBaselinePlan,
+						TargetRef: AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{"plan-other"}},
+						Payload:   mustRawProposalJSON(t, baselinePlan),
+					},
+					wantPtr: "/operations/0/payload/id",
+				},
+				{
+					name: "baseline plan secret material",
+					op: ChangeProposalOperation{
+						Op:        ChangeProposalOpSaveBaselinePlan,
+						TargetRef: AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{"plan-secret"}},
+						Payload: func() json.RawMessage {
+							p := sampleBaselinePlanPayload("plan-secret")
+							p.Notes = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+							return mustRawProposalJSON(t, p)
+						}(),
+					},
+					wantPtr: "/operations/0/payload/notes",
+				},
+			}
+			for i, tc := range malformedCases {
+				draft := StageChangeProposalRequest{
+					ID:          "prop-c10-bad-" + string(rune('a'+i)),
+					Title:       tc.name,
+					ProposedBy:  "cfo-agent",
+					EffectiveAt: "2026-06-21",
+					Operations:  []ChangeProposalOperation{tc.op},
+				}
+				prev, err := h.PreviewChangeProposal(ctx, PreviewChangeProposalRequest{Draft: &draft})
+				if err != nil {
+					t.Fatalf("%s preview err = %v", tc.name, err)
+				}
+				if prev.Valid || len(prev.ValidationErrors) != 1 || prev.ValidationErrors[0].Pointer != tc.wantPtr {
+					t.Fatalf("%s preview = %+v, want invalid at %s", tc.name, prev, tc.wantPtr)
+				}
+				if _, err := h.StageChangeProposal(ctx, draft); !errors.Is(err, ErrInvalidInput) {
+					t.Fatalf("%s stage err = %v, want ErrInvalidInput", tc.name, err)
+				} else if ptr, _ := contractjson.Pointer(err); ptr != tc.wantPtr {
+					t.Fatalf("%s stage pointer = %q, want %q", tc.name, ptr, tc.wantPtr)
+				}
+			}
+
+			// Intra-batch goal dependency cycle rejected at preview and stage with zero writes.
+			cycA := sampleCRUDHouseholdGoal("goal-cyc-a")
+			cycA.DependsOnGoalIDs = []string{"goal-cyc-b"}
+			cycB := sampleCRUDHouseholdGoal("goal-cyc-b")
+			cycB.DependsOnGoalIDs = []string{"goal-cyc-a"}
+			cycDraft := StageChangeProposalRequest{
+				ID:          "prop-c10-intra-cycle",
+				Title:       "Intra-batch goal cycle",
+				ProposedBy:  "cfo-agent",
+				EffectiveAt: "2026-06-21",
+				Operations: []ChangeProposalOperation{
+					{Op: ChangeProposalOpSaveHouseholdGoal, TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-cyc-a"}}, Payload: mustRawProposalJSON(t, cycA)},
+					{Op: ChangeProposalOpSaveHouseholdGoal, TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-cyc-b"}}, Payload: mustRawProposalJSON(t, cycB)},
+				},
+			}
+			cycPreview, err := h.PreviewChangeProposal(ctx, PreviewChangeProposalRequest{Draft: &cycDraft})
+			if err != nil {
+				t.Fatalf("PreviewChangeProposal(intra cycle): %v", err)
+			}
+			if cycPreview.Valid || len(cycPreview.ValidationErrors) != 1 || cycPreview.ValidationErrors[0].Pointer != "/operations/1/payload/dependsOnGoalIds" {
+				t.Fatalf("unexpected intra-cycle preview: %+v", cycPreview)
+			}
+			if _, err := h.StageChangeProposal(ctx, cycDraft); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("StageChangeProposal(intra cycle) err = %v, want ErrInvalidInput", err)
+			}
+			if _, err := h.GetHouseholdGoal(ctx, GetHouseholdGoalRequest{ID: "goal-cyc-a"}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("failed intra-cycle stage leaked goal-cyc-a: err=%v", err)
+			}
+
+			// 5. Commit atomicity rollback on stale expectedRevision across C10 ops.
+			baselineStaleAttempt := baselineUpdated
+			baselineStaleAttempt.Assumptions.HorizonMonths = 240
+			lifeStaleAttempt := lifeEventUpdated
+			lifeStaleAttempt.Notes = "Stale commit attempt"
+			if _, err := h.StageChangeProposal(ctx, StageChangeProposalRequest{
+				ID:          "prop-c10-rollback-rev",
+				Title:       "Rollback C10 batch on stale life-event revision",
+				ProposedBy:  "cfo-agent",
+				EffectiveAt: "2026-06-22",
+				Operations: []ChangeProposalOperation{
+					{
+						Op:               ChangeProposalOpSaveBaselinePlan,
+						TargetRef:        AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}},
+						ExpectedRevision: RevisionFromInt64(2),
+						Payload:          mustRawProposalJSON(t, baselineStaleAttempt),
+					},
+					{
+						Op:               ChangeProposalOpSaveLifeEvent,
+						TargetRef:        AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}},
+						ExpectedRevision: RevisionFromInt64(2),
+						Payload:          mustRawProposalJSON(t, lifeStaleAttempt),
+					},
+				},
+			}); err != nil {
+				t.Fatalf("StageChangeProposal(prop-c10-rollback-rev): %v", err)
+			}
+
+			// Mutate ev-parental-leave out of band to revision 3.
+			lifeOOB := lifeEventUpdated
+			lifeOOB.Notes = "Out-of-band edit"
+			if _, err := h.SaveLifeEvent(ctx, SaveLifeEventRequest{
+				Payload:          lifeOOB,
+				EffectiveAt:      "2026-06-22",
+				ExpectedRevision: RevisionFromInt64(2),
+			}); err != nil {
+				t.Fatalf("SaveLifeEvent(out-of-band rev 3): %v", err)
+			}
+
+			if _, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+				ID:               "prop-c10-rollback-rev",
+				ExpectedRevision: RevisionFromInt64(1),
+				ApprovedBy:       []string{"alex"},
+			}); !errors.Is(err, ErrRevisionConflict) {
+				t.Fatalf("CommitChangeProposal(stale C10 op 1) err = %v, want ErrRevisionConflict", err)
+			}
+			// Op 0 (baseline plan) MUST be rolled back to rev 2 (horizon 180).
+			planAfterRevRollback, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID})
+			if err != nil || planAfterRevRollback.Revision != RevisionFromInt64(2) || planAfterRevRollback.Payload.Assumptions.HorizonMonths != 180 {
+				t.Fatalf("baseline plan not rolled back on stale rev: %+v err=%v", planAfterRevRollback, err)
+			}
+
+			// 6. Commit atomicity rollback on out-of-band goal dependency cycle introduced between stage and commit!
+			// Currently goal-edu depends on goal-retire (rev 2); goal-retire has no dependencies.
+			// Stage a valid proposal: op 0 updates baseline plan, op 1 makes goal-retire depend on goal-new (acyclic at stage time).
+			// Wait: even simpler, seed goal-alpha and goal-beta cleanly, stage op 0 (baseline plan update) + op 1 (goal-alpha depends on goal-beta),
+			// then out-of-band make goal-beta depend on goal-alpha -> commit MUST fail with ErrInvalidInput and roll back op 0!
+			goalAlpha := sampleCRUDHouseholdGoal("goal-alpha")
+			goalBeta := sampleCRUDHouseholdGoal("goal-beta")
+			if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{Payload: goalAlpha, EffectiveAt: "2026-06-20"}); err != nil {
+				t.Fatalf("SaveHouseholdGoal(goal-alpha): %v", err)
+			}
+			if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{Payload: goalBeta, EffectiveAt: "2026-06-20"}); err != nil {
+				t.Fatalf("SaveHouseholdGoal(goal-beta): %v", err)
+			}
+			goalAlphaDepsBeta := goalAlpha
+			goalAlphaDepsBeta.DependsOnGoalIDs = []string{"goal-beta"}
+			if _, err := h.StageChangeProposal(ctx, StageChangeProposalRequest{
+				ID:          "prop-c10-rollback-cycle",
+				Title:       "Rollback C10 batch on commit-time cycle violation",
+				ProposedBy:  "cfo-agent",
+				EffectiveAt: "2026-06-23",
+				Operations: []ChangeProposalOperation{
+					{
+						Op:               ChangeProposalOpSaveBaselinePlan,
+						TargetRef:        AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}},
+						ExpectedRevision: RevisionFromInt64(2),
+						Payload:          mustRawProposalJSON(t, baselineStaleAttempt),
+					},
+					{
+						Op:               ChangeProposalOpSaveHouseholdGoal,
+						TargetRef:        AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-alpha"}},
+						ExpectedRevision: RevisionFromInt64(1),
+						Payload:          mustRawProposalJSON(t, goalAlphaDepsBeta),
+					},
+				},
+			}); err != nil {
+				t.Fatalf("StageChangeProposal(prop-c10-rollback-cycle): %v", err)
+			}
+			// Introduce out-of-band reverse edge goal-beta -> goal-alpha.
+			goalBetaDepsAlpha := goalBeta
+			goalBetaDepsAlpha.DependsOnGoalIDs = []string{"goal-alpha"}
+			if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{
+				Payload:          goalBetaDepsAlpha,
+				EffectiveAt:      "2026-06-23",
+				ExpectedRevision: RevisionFromInt64(1),
+			}); err != nil {
+				t.Fatalf("SaveHouseholdGoal(goal-beta reverse edge): %v", err)
+			}
+
+			cycleCommitPreview, err := h.PreviewChangeProposal(ctx, PreviewChangeProposalRequest{ProposalID: "prop-c10-rollback-cycle"})
+			if err != nil {
+				t.Fatalf("PreviewChangeProposal(commit-time cycle): %v", err)
+			}
+			if cycleCommitPreview.Valid || len(cycleCommitPreview.ValidationErrors) != 1 || cycleCommitPreview.ValidationErrors[0].Pointer != "/operations/1/payload/dependsOnGoalIds" {
+				t.Fatalf("unexpected cycleCommitPreview: %+v", cycleCommitPreview)
+			}
+			if _, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+				ID:               "prop-c10-rollback-cycle",
+				ExpectedRevision: RevisionFromInt64(1),
+				ApprovedBy:       []string{"alex"},
+			}); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("CommitChangeProposal(commit-time cycle) err = %v, want ErrInvalidInput", err)
+			}
+			// Op 0 (baseline plan) MUST be rolled back to rev 2 (horizon 180) and proposal still pending rev 1.
+			planAfterCycleRollback, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID})
+			if err != nil || planAfterCycleRollback.Revision != RevisionFromInt64(2) || planAfterCycleRollback.Payload.Assumptions.HorizonMonths != 180 {
+				t.Fatalf("baseline plan not rolled back on cycle violation: %+v err=%v", planAfterCycleRollback, err)
+			}
+			propCycleCheck, err := h.GetChangeProposal(ctx, GetChangeProposalRequest{ID: "prop-c10-rollback-cycle"})
+			if err != nil || propCycleCheck.Revision != RevisionFromInt64(1) || propCycleCheck.Payload.Status != ChangeProposalStatusPending {
+				t.Fatalf("cycle proposal mutated after rollback: %+v err=%v", propCycleCheck, err)
+			}
+
+			// 7. Reject a staged C10 proposal without mutating any canonical C10 tables.
+			rejEnv, err := h.RejectChangeProposal(ctx, RejectChangeProposalRequest{
+				ID:               "prop-c10-rollback-cycle",
+				ExpectedRevision: RevisionFromInt64(1),
+				RejectedBy:       "alex",
+				RejectionReason:  "Goal dependency cycle resolved manually",
+				EffectiveAt:      "2026-06-24",
+			})
+			if err != nil || rejEnv.Payload.Status != ChangeProposalStatusRejected || rejEnv.Revision != RevisionFromInt64(2) {
+				t.Fatalf("RejectChangeProposal(c10) = (%+v, %v)", rejEnv, err)
+			}
+			if planCheck, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID}); err != nil || planCheck.Revision != RevisionFromInt64(2) {
+				t.Fatalf("reject mutated baseline plan: %+v err=%v", planCheck, err)
+			}
+
+			// 8. Archive all 3 C10 domains via ChangeProposal (archive-household-goal, archive-life-event, archive-baseline-plan).
+			archiveStage, err := h.StageChangeProposal(ctx, StageChangeProposalRequest{
+				ID:          "prop-c10-archive",
+				Title:       "Archive C10 goal, life event, and baseline plan",
+				ProposedBy:  "cfo-agent",
+				EffectiveAt: "2026-06-25",
+				Operations: []ChangeProposalOperation{
+					{Op: ChangeProposalOpArchiveHouseholdGoal, TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-retire"}}, ExpectedRevision: RevisionFromInt64(2)},
+					{Op: ChangeProposalOpArchiveLifeEvent, TargetRef: AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}}, ExpectedRevision: RevisionFromInt64(3)},
+					{Op: ChangeProposalOpArchiveBaselinePlan, TargetRef: AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}}, ExpectedRevision: RevisionFromInt64(2)},
+				},
+			})
+			if err != nil {
+				t.Fatalf("StageChangeProposal(c10 archive): %v", err)
+			}
+			for i, d := range archiveStage.DiffPreview.Operations {
+				if d.Action != ChangeProposalActionArchive || len(d.FieldChanges) == 0 {
+					t.Fatalf("c10 archive op %d = %+v, want action=archive with remove fieldChanges", i, d)
+				}
+				for _, fc := range d.FieldChanges {
+					if fc.Kind != ChangeProposalFieldRemove {
+						t.Fatalf("c10 archive op %d expected remove fieldChange, got %+v", i, fc)
+					}
+				}
+			}
+
+			archiveCommit, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+				ID:               "prop-c10-archive",
+				ExpectedRevision: RevisionFromInt64(1),
+				ApprovedBy:       []string{"alex"},
+			})
+			if err != nil {
+				t.Fatalf("CommitChangeProposal(c10 archive): %v", err)
+			}
+			for i, rev := range archiveCommit.CommittedRevisions {
+				if rev.Status != EnvelopeStatusTombstoned {
+					t.Fatalf("c10 archive committed rev %d status = %q, want tombstoned", i, rev.Status)
+				}
+			}
+			if _, err := h.GetHouseholdGoal(ctx, GetHouseholdGoalRequest{ID: "goal-retire"}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("archived goal-retire err = %v, want ErrNotFound", err)
+			}
+			if _, err := h.GetLifeEvent(ctx, GetLifeEventRequest{ID: "ev-parental-leave"}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("archived ev-parental-leave err = %v, want ErrNotFound", err)
+			}
+			if _, err := h.GetBaselinePlan(ctx, GetBaselinePlanRequest{PlanID: BaselinePlanDefaultID}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("archived default baseline plan err = %v, want ErrNotFound", err)
+			}
+
+			if verifyRes, err := h.Verify(ctx); err != nil || !verifyRes.Valid {
+				t.Fatalf("Verify() after C10 archive = (%+v, %v), want Valid", verifyRes, err)
+			}
+		})
+	}
+}
