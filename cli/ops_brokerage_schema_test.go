@@ -268,6 +268,42 @@ func runBrokerageOperationContracts(h *contractHarness) {
 		}
 	}
 	h.run("evaluate-tax-loss-harvesting", h.examples["evaluate-tax-loss-harvesting"])
+	cfComplete := h.run("project-capital-loss-carryforward", h.examples["project-capital-loss-carryforward"]).(object)
+	cfMFS := h.run("project-capital-loss-carryforward", object{
+		"startTaxYear":         2026,
+		"years":                6,
+		"filingStatus":         "married_separate",
+		"openingShortTermLoss": object{"currency": "USD", "amount": "4000.00"},
+		"openingLongTermLoss":  object{"currency": "USD", "amount": "5000.00"},
+	}).(object)
+	cfUnsupported := h.run("project-capital-loss-carryforward", object{
+		"startTaxYear":          2026,
+		"years":                 3,
+		"filingStatus":          "single",
+		"requiredTaxTreatments": []string{"state_tax"},
+	}).(object)
+	if cfComplete["status"] != "complete" || cfMFS["status"] != "complete" || cfUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected project-capital-loss-carryforward statuses: %v / %v / %v", cfComplete["status"], cfMFS["status"], cfUnsupported["status"])
+	}
+	cfComplete["issues"] = []any{object{"code": "state_tax", "pointer": "/requiredTaxTreatments/0", "message": "excluded"}}
+	if err := h.validateResult("project-capital-loss-carryforward", cfComplete); err == nil {
+		t.Fatal("schema accepted complete project-capital-loss-carryforward result with issues")
+	}
+	cfUnsupported["issues"] = []any{}
+	if err := h.validateResult("project-capital-loss-carryforward", cfUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported project-capital-loss-carryforward result without issues")
+	}
+	for _, badCF := range []object{
+		{"startTaxYear": 2026, "years": 0, "filingStatus": "single"},
+		{"startTaxYear": 2026, "years": 41, "filingStatus": "single"},
+		{"startTaxYear": 2026, "years": 3, "filingStatus": "trust"},
+		{"startTaxYear": 2026, "years": 3, "filingStatus": "single", "openingShortTermLoss": object{"currency": "USD", "amount": "-1.00"}},
+		{"startTaxYear": 2026, "years": 3, "filingStatus": "single", "extra": true},
+	} {
+		if err := h.validateRequest("project-capital-loss-carryforward", badCF); err == nil {
+			t.Fatalf("schema accepted invalid project-capital-loss-carryforward request: %+v", badCF)
+		}
+	}
 
 	h.run("archive-investment-account", object{"id": "finch-former", "revision": former["revision"]})
 	archived := h.run("get-investment-account", object{"account": "finch-former"}).(object)

@@ -70,7 +70,7 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	requireSQLite(t)
 	cfg := cli.Config{}
 
-	// 1. Verify exact catalog counts: 204 canonical ops (-exclude-deprecated) and 211 total (+7 deprecated aliases) across 16 domains.
+	// 1. Verify exact catalog counts: 205 canonical ops (-exclude-deprecated) and 212 total (+7 deprecated aliases) across 16 domains.
 	var canonicalCatalog []struct {
 		Name            string `json:"name"`
 		Domain          string `json:"domain"`
@@ -79,8 +79,8 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 204 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 204", len(canonicalCatalog))
+	if len(canonicalCatalog) != 205 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 205", len(canonicalCatalog))
 	}
 	domainSet := map[string]bool{}
 	for _, op := range canonicalCatalog {
@@ -98,8 +98,8 @@ func TestSourcesOpsCatalogSchemaAndErrors(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 211 {
-		t.Fatalf("full catalog len = %d, want 211 (204 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != 212 {
+		t.Fatalf("full catalog len = %d, want 212 (205 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
 	// 2. Verify all 7 sources operations in exact alphabetical order with read/write/action-dependent householdAccess.
