@@ -69,9 +69,9 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `dataSources` | Active versioned `DataSource` registry records (current state only; revision history is not scanned on current-state reads) | Reload bound external data sources and per-domain authority precedence |
 | `syncCoverages` | Active versioned `SyncCoverage` watermarks (current state only; revision history is not scanned on current-state reads) | Reload per-source/per-domain sync coverage and freshness status |
 | `sourceRecords` | Active versioned `SourceRecord` ingestion lifecycle rows (current state only; revision history is not scanned on current-state reads) | Reload pending/posted/expired source provenance records |
-| `householdGoals` | Active versioned `HouseholdGoal` planning records (current state only; revision history is not scanned on current-state reads) | Reload household goals and goal feasibility views |
-| `householdLifeEvents` | Active versioned `HouseholdLifeEvent` planning records (current state only; revision history is not scanned on current-state reads) | Reload life events and scenario overlays |
-| `baselinePlans` | Active versioned `BaselineFinancialPlan` planning records (current state only; revision history is not scanned on current-state reads) | Reload baseline financial plans and projection assumptions |
+| `householdGoals` | Active versioned `HouseholdGoal` planning records (current state only; revision history is not scanned on current-state reads) | `ops list-household-goals`, `ops get-household-goal`, or `ops evaluate-goal-feasibility` |
+| `householdLifeEvents` | Active versioned `HouseholdLifeEvent` planning records (current state only; revision history is not scanned on current-state reads) | `ops list-life-events`, `ops get-life-event`, or `ops compose-life-events` |
+| `baselinePlans` | Active versioned `BaselineFinancialPlan` planning records (current state only; revision history is not scanned on current-state reads) | `ops get-baseline-plan`, `ops list-baseline-plan-revisions`, or `ops evaluate-baseline-plan` |
 
 ### Incremental change polling (`household-changes`) and post-close drift
 

@@ -1,0 +1,5257 @@
+{
+  "groups": [
+    {
+      "id": "c10-competing-goals-worked-cases-1-1a",
+      "kind": "household_policy",
+      "edition": "PlanFi C10 competing household goals exact-cent rational compounding, shared-source 10000-bps priority cap, and 1-cent boundary (v1)",
+      "scope": "Verify ops evaluate-goal-feasibility on Worked Case 1 (competing emergency, retirement, education, and home-purchase goals with shared-source overallocation cap on brok-joint: 4000 + 8000 = 12000 bps capped to 6000 bps on home purchase) and adjacent 1-cent Boundary 1A ($29,999.99 shortfall $0.01 vs $30,000.00 funded).",
+      "authority": [
+        "PlanFi capability #936 AC-1/AC-3/AC-4 (Worked Cases 1 & 1A) and slice #981",
+        "docs/operations.md#goals"
+      ],
+      "assumptions": "Synthetic household (pat, sam, child-maya) on asOf 2026-06-30 with observed cash $25,000.00, brok-joint $100,000.00, edu-529-maya $30,000.00, 401k-pat $200,000.00; baseline plan reviewed 2026-05-01 ($14,000 income - $9,000 expenses - $1,000 debt = $4,000.00/mo capacity; 600 bps investment returns, 300 bps cash, 250 bps inflation); end-of-month contributions, exact rational monthly compounding r_bps/120000 rounded half-to-even to the cent each month.",
+      "units": "Exact integer USD cents formatted as decimal strings, basis points (10000 bps = 100%), whole calendar months.",
+      "derivation": "Case 1 (asOf 2026-06-30): goal-emergency (N=0) funded $25,000.00 vs $30,000.00 -> shortfall $5,000.00, immediate lump sum $5,000.00, incremental monthly unknown, status shortfall. goal-retirement (N=120, $200k + $1,500/mo @ 600 bps) -> $609,698.39, shortfall $0.00, on_track. goal-education (N=60, 529 $30k+$200/mo = $54,419.54 + 40% brok-joint $40k = $53,954.02) -> $108,373.56, shortfall $6,626.44, minimal incremental $94.98 ($94.97 -> $114,999.59; $94.98 -> $115,000.34), at_risk. goal-home-down-payment (N=24, brok-joint requested 8000 bps capped to 6000 bps = $60k + $1,800/mo @ 600 bps) -> $113,407.08, shortfall $6,592.92, minimal incremental $259.24 ($259.23 -> $119,999.82; $259.24 -> $120,000.08), minDelayMonthsToFund=3, at_risk. Capacity: planned $3,500.00, required $3,854.22 <= $4,000.00, shortfall $0.00, single overallocated_funding_source conflict on investment_account:brok-joint (12000 bps, excess 2000 bps). Case 1A: observed cash $29,999.99 -> shortfall $0.01 (shortfall); $30,000.00 -> shortfall $0.00 (funded).",
+      "command": [
+        "ops",
+        "evaluate-goal-feasibility"
+      ],
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "pat",
+              "kind": "person",
+              "displayName": "Pat"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "sam",
+              "kind": "person",
+              "displayName": "Sam"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "child-maya",
+              "kind": "person",
+              "displayName": "Maya"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "saveAs": "opening_cash",
+          "input": {
+            "date": "2026-06-30",
+            "amount": {
+              "currency": "USD",
+              "amount": "25000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-joint",
+              "name": "Joint Brokerage",
+              "owners": [
+                "pat",
+                "sam"
+              ],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "edu-529-maya",
+              "name": "Maya 529 Plan",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example 529",
+              "kind": "529",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "saveAs": "acct_401k",
+          "input": {
+            "account": {
+              "id": "401k-pat",
+              "name": "Pat 401(k)",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example Workplace",
+              "kind": "401k",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "200000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-emergency",
+              "name": "Emergency Reserve",
+              "category": "emergency_reserve",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "budget_cash",
+                  "sourceRef": "household-cash",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-retirement",
+              "name": "Core Retirement Nest Egg",
+              "category": "retirement",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "600000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2036-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_years",
+                "maxDelayMonths": 24
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "401k-pat",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1500.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-education",
+              "name": "Maya College Fund",
+              "category": "education",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "115000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2031-06-30",
+              "flexibility": {
+                "amountFlexibility": "flexible",
+                "minAcceptableAmount": {
+                  "currency": "USD",
+                  "amount": "105000.00"
+                },
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "beneficiaryEntityIds": [
+                "child-maya"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "edu-529-maya",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "200.00"
+                  }
+                },
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 4000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-home-down-payment",
+              "name": "Home Down Payment",
+              "category": "home_purchase",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2028-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_months",
+                "maxDelayMonths": 12
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 8000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1800.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-baseline-plan",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "default",
+              "name": "Household Primary Baseline Plan",
+              "status": "active",
+              "bindings": {
+                "budgetCashMode": "live_budget_cash",
+                "bindAllActiveInvestmentAccounts": true,
+                "bindAllActiveLoans": true,
+                "bindAllActiveProperties": true,
+                "bindAllActiveOtherAssets": true,
+                "bindAllActiveGoals": true,
+                "bindAllPlannedLifeEvents": true,
+                "incomeSource": "assumption_only",
+                "expenseSource": "assumption_only"
+              },
+              "assumptions": {
+                "assumptionsReviewedAt": "2026-05-01",
+                "maxAssumptionAgeDays": 180,
+                "maxObservationAgeDays": 45,
+                "horizonMonths": 120,
+                "inflationBps": 250,
+                "expectedReturnsBps": {
+                  "cashBps": 300,
+                  "taxableBrokerageBps": 600,
+                  "taxDeferredBps": 600,
+                  "education529Bps": 600
+                },
+                "assumedMonthlyIncome": {
+                  "currency": "USD",
+                  "amount": "14000.00"
+                },
+                "assumedMonthlyExpenses": {
+                  "currency": "USD",
+                  "amount": "9000.00"
+                },
+                "assumedMonthlyDebtService": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "effectiveTaxRateBps": 2200,
+                "filingStatus": "married_joint"
+              },
+              "notes": "Synthetic baseline plan for C10 conformance verification."
+            }
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-06-30"
+      },
+      "cases": [
+        {
+          "id": "worked-case-1-competing-goals-and-shared-source-cap",
+          "changes": {},
+          "expected": {
+            "/planId": "default",
+            "/planRevision": "1",
+            "/completeness": "complete",
+            "/missingInputs": [],
+            "/baselineSummary/availableMonthlySavingsCapacity": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "4000.00"
+              }
+            },
+            "/baselineSummary/totalPlannedMonthly": {
+              "currency": "USD",
+              "amount": "3500.00"
+            },
+            "/baselineSummary/totalRequiredMonthly": {
+              "currency": "USD",
+              "amount": "3854.22"
+            },
+            "/baselineSummary/monthlyCapacityShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/baselineSummary/assumptionsStale": false,
+            "/goals/0/goalId": "goal-emergency",
+            "/goals/0/status": "shortfall",
+            "/goals/0/monthsToTarget": 0,
+            "/goals/0/nominalTarget": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/goals/0/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "25000.00"
+              }
+            },
+            "/goals/0/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "25000.00"
+              }
+            },
+            "/goals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "5000.00"
+              }
+            },
+            "/goals/0/requiredImmediateLumpSum": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "5000.00"
+              }
+            },
+            "/goals/0/requiredIncrementalMonthly/status": "unknown",
+            "/goals/1/goalId": "goal-retirement",
+            "/goals/1/status": "on_track",
+            "/goals/1/monthsToTarget": 120,
+            "/goals/1/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "200000.00"
+              }
+            },
+            "/goals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "609698.39"
+              }
+            },
+            "/goals/1/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/goals/1/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/goals/2/goalId": "goal-education",
+            "/goals/2/status": "at_risk",
+            "/goals/2/monthsToTarget": 60,
+            "/goals/2/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "70000.00"
+              }
+            },
+            "/goals/2/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "108373.56"
+              }
+            },
+            "/goals/2/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "6626.44"
+              }
+            },
+            "/goals/2/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "94.98"
+              }
+            },
+            "/goals/2/sourceProjections/0/sourceRef": "brok-joint",
+            "/goals/2/sourceProjections/0/endingBalance": {
+              "currency": "USD",
+              "amount": "53954.02"
+            },
+            "/goals/2/sourceProjections/1/sourceRef": "edu-529-maya",
+            "/goals/2/sourceProjections/1/endingBalance": {
+              "currency": "USD",
+              "amount": "54419.54"
+            },
+            "/goals/2/resolutionOptions/meetsMinAcceptableAmount": true,
+            "/goals/2/resolutionOptions/canCloseWithSpareCapacity": true,
+            "/goals/2/resolutionOptions/allocatedSpareCapacityMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "94.98"
+              }
+            },
+            "/goals/3/goalId": "goal-home-down-payment",
+            "/goals/3/status": "at_risk",
+            "/goals/3/monthsToTarget": 24,
+            "/goals/3/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "60000.00"
+              }
+            },
+            "/goals/3/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "113407.08"
+              }
+            },
+            "/goals/3/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "6592.92"
+              }
+            },
+            "/goals/3/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "259.24"
+              }
+            },
+            "/goals/3/sourceProjections/0/requestedAllocationBps": 8000,
+            "/goals/3/sourceProjections/0/effectiveAllocationBps": 6000,
+            "/goals/3/resolutionOptions/minDelayMonthsToFund": 3,
+            "/goals/3/resolutionOptions/canCloseWithSpareCapacity": true,
+            "/conflicts/0/kind": "overallocated_funding_source",
+            "/conflicts/0/resourceKey": "investment_account:brok-joint",
+            "/conflicts/0/allocatedBps": 12000,
+            "/conflicts/0/excessBps": 2000,
+            "/conflicts/0/goalIds": [
+              "goal-education",
+              "goal-home-down-payment"
+            ]
+          },
+          "absent": [
+            "/conflicts/1",
+            "/lifeEventImpact",
+            "/sensitivity"
+          ]
+        },
+        {
+          "id": "worked-case-1a-boundary-one-cent-shortfall",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "fromSaved": {
+                "revision": [
+                  "opening_cash",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "29999.99"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/goals/0/goalId": "goal-emergency",
+            "/goals/0/status": "shortfall",
+            "/goals/0/nominalTarget": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/goals/0/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "29999.99"
+              }
+            },
+            "/goals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.01"
+              }
+            },
+            "/goals/0/requiredImmediateLumpSum": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.01"
+              }
+            }
+          }
+        },
+        {
+          "id": "worked-case-1a-boundary-exact-funded",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "fromSaved": {
+                "revision": [
+                  "opening_cash",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/goals/0/goalId": "goal-emergency",
+            "/goals/0/status": "funded",
+            "/goals/0/nominalTarget": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/goals/0/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/goals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/goals/0/requiredImmediateLumpSum": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "c10-life-event-shock-and-tax-non-fabrication",
+      "kind": "household_policy",
+      "edition": "PlanFi C10 hypothetical parental_leave capacity shock, compose-life-events deterministic adapter, and property_sale tax non-fabrication (v1)",
+      "scope": "Verify Worked Case 2 (hypothetical 6-month parental_leave shock dropping capacity $4,000 -> $500/mo with priority-ordered contribution rationing, exact-cent post-shock balances/deltas, and compose-life-events monthly impacts) and Boundary 2B (property_sale capital_gain without explicit oneTimeTaxImpact emitting completeness=partial and missingInputs life_event_tax_impact:ev-prop-sale with zero fabricated tax).",
+      "authority": [
+        "PlanFi capability #936 AC-2/AC-4 (Worked Case 2 & Boundary 2B) and slice #981",
+        "docs/operations.md#goals"
+      ],
+      "assumptions": "Base Case 1 household plus hypothetical ev-parental-leave (2026-07-01..2026-12-31, income -$3,000.00/mo, expense +$500.00/mo, taxTreatment=not_applicable) and hypothetical ev-prop-sale (2027-06-30, oneTimeCashFlow +$80,000.00, taxTreatment=capital_gain, omitted oneTimeTaxImpact).",
+      "units": "Exact integer USD cents formatted as decimal strings, monthly capacity deltas over months 1..6.",
+      "derivation": "During months 1..6 capacity drops $4,000.00 -> $500.00 (-$3,500.00/mo, deficit $3,000.00/mo vs $3,500.00 planned). Priority rationing allocates $500.00/mo to goal-retirement (-$1,000/mo), $0.00 to goal-education (-$200/mo), and $0.00 to goal-home-down-payment (-$1,800/mo): goal-emergency invariant ($5,000.00 shortfall); goal-retirement $598,970.48 (shortfall $1,029.52, deltaC $6.29, on_track -> at_risk, +1m delay); goal-education $106,782.84 (529 $52,828.82 + brok $53,954.02, shortfall $8,217.16 / +$1,590.72, deltaC $117.78 / +$22.80); goal-home-down-payment $101,444.00 (shortfall $18,556.00 / +$11,963.08, deltaC $729.64 / +$470.40, +8m delay). Boundary 2B: ev-prop-sale omits oneTimeTaxImpact -> completeness=partial, missingInputs includes life_event_tax_impact:ev-prop-sale.",
+      "command": [
+        "ops",
+        "evaluate-goal-feasibility"
+      ],
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "pat",
+              "kind": "person",
+              "displayName": "Pat"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "sam",
+              "kind": "person",
+              "displayName": "Sam"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "child-maya",
+              "kind": "person",
+              "displayName": "Maya"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "saveAs": "opening_cash",
+          "input": {
+            "date": "2026-06-30",
+            "amount": {
+              "currency": "USD",
+              "amount": "25000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-joint",
+              "name": "Joint Brokerage",
+              "owners": [
+                "pat",
+                "sam"
+              ],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "edu-529-maya",
+              "name": "Maya 529 Plan",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example 529",
+              "kind": "529",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "saveAs": "acct_401k",
+          "input": {
+            "account": {
+              "id": "401k-pat",
+              "name": "Pat 401(k)",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example Workplace",
+              "kind": "401k",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "200000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-emergency",
+              "name": "Emergency Reserve",
+              "category": "emergency_reserve",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "budget_cash",
+                  "sourceRef": "household-cash",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-retirement",
+              "name": "Core Retirement Nest Egg",
+              "category": "retirement",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "600000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2036-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_years",
+                "maxDelayMonths": 24
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "401k-pat",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1500.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-education",
+              "name": "Maya College Fund",
+              "category": "education",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "115000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2031-06-30",
+              "flexibility": {
+                "amountFlexibility": "flexible",
+                "minAcceptableAmount": {
+                  "currency": "USD",
+                  "amount": "105000.00"
+                },
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "beneficiaryEntityIds": [
+                "child-maya"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "edu-529-maya",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "200.00"
+                  }
+                },
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 4000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-home-down-payment",
+              "name": "Home Down Payment",
+              "category": "home_purchase",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2028-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_months",
+                "maxDelayMonths": 12
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 8000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1800.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-baseline-plan",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "default",
+              "name": "Household Primary Baseline Plan",
+              "status": "active",
+              "bindings": {
+                "budgetCashMode": "live_budget_cash",
+                "bindAllActiveInvestmentAccounts": true,
+                "bindAllActiveLoans": true,
+                "bindAllActiveProperties": true,
+                "bindAllActiveOtherAssets": true,
+                "bindAllActiveGoals": true,
+                "bindAllPlannedLifeEvents": true,
+                "incomeSource": "assumption_only",
+                "expenseSource": "assumption_only"
+              },
+              "assumptions": {
+                "assumptionsReviewedAt": "2026-05-01",
+                "maxAssumptionAgeDays": 180,
+                "maxObservationAgeDays": 45,
+                "horizonMonths": 120,
+                "inflationBps": 250,
+                "expectedReturnsBps": {
+                  "cashBps": 300,
+                  "taxableBrokerageBps": 600,
+                  "taxDeferredBps": 600,
+                  "education529Bps": 600
+                },
+                "assumedMonthlyIncome": {
+                  "currency": "USD",
+                  "amount": "14000.00"
+                },
+                "assumedMonthlyExpenses": {
+                  "currency": "USD",
+                  "amount": "9000.00"
+                },
+                "assumedMonthlyDebtService": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "effectiveTaxRateBps": 2200,
+                "filingStatus": "married_joint"
+              },
+              "notes": "Synthetic baseline plan for C10 conformance verification."
+            }
+          }
+        },
+        {
+          "operation": "save-life-event",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "ev-parental-leave",
+              "name": "Six-Month Parental Leave",
+              "kind": "parental_leave",
+              "status": "hypothetical",
+              "eventDate": "2026-07-01",
+              "endDate": "2026-12-31",
+              "impacts": {
+                "monthlyIncomeDelta": {
+                  "status": "known",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "-3000.00"
+                  }
+                },
+                "monthlyExpenseDelta": {
+                  "status": "known",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  }
+                },
+                "taxTreatment": "not_applicable"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-life-event",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "ev-prop-sale",
+              "name": "Sell Rental Condo",
+              "kind": "property_sale",
+              "status": "hypothetical",
+              "eventDate": "2027-06-30",
+              "impacts": {
+                "oneTimeCashFlow": {
+                  "status": "known",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "80000.00"
+                  }
+                },
+                "taxTreatment": "capital_gain"
+              }
+            }
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-06-30",
+        "hypotheticalLifeEventIds": [
+          "ev-parental-leave"
+        ]
+      },
+      "cases": [
+        {
+          "id": "worked-case-2-parental-leave-shock",
+          "changes": {},
+          "expected": {
+            "/completeness": "complete",
+            "/goals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "609698.39"
+              }
+            },
+            "/goals/1/status": "on_track",
+            "/lifeEventImpact/completeness": "complete",
+            "/lifeEventImpact/missingInputs": [],
+            "/lifeEventImpact/monthlyCapacityBefore": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "4000.00"
+              }
+            },
+            "/lifeEventImpact/monthlyCapacityAfter": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "500.00"
+              }
+            },
+            "/lifeEventImpact/monthlyCapacityDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "-3500.00"
+              }
+            },
+            "/lifeEventImpact/monthlyCapacityShortfallAfter": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "3000.00"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/0/goalId": "goal-emergency",
+            "/lifeEventImpact/postShockGoals/0/status": "shortfall",
+            "/lifeEventImpact/postShockGoals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "5000.00"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/1/goalId": "goal-retirement",
+            "/lifeEventImpact/postShockGoals/1/status": "at_risk",
+            "/lifeEventImpact/postShockGoals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "598970.48"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/1/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "1029.52"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/1/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "6.29"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/1/resolutionOptions/minDelayMonthsToFund": 1,
+            "/lifeEventImpact/postShockGoals/2/goalId": "goal-education",
+            "/lifeEventImpact/postShockGoals/2/status": "at_risk",
+            "/lifeEventImpact/postShockGoals/2/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "106782.84"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/2/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "8217.16"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/2/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "117.78"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/2/sourceProjections/0/endingBalance": {
+              "currency": "USD",
+              "amount": "53954.02"
+            },
+            "/lifeEventImpact/postShockGoals/2/sourceProjections/1/endingBalance": {
+              "currency": "USD",
+              "amount": "52828.82"
+            },
+            "/lifeEventImpact/postShockGoals/3/goalId": "goal-home-down-payment",
+            "/lifeEventImpact/postShockGoals/3/status": "at_risk",
+            "/lifeEventImpact/postShockGoals/3/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "101444.00"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/3/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "18556.00"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/3/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "729.64"
+              }
+            },
+            "/lifeEventImpact/postShockGoals/3/resolutionOptions/minDelayMonthsToFund": 8,
+            "/lifeEventImpact/goalShifts/0/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/lifeEventImpact/goalShifts/1/statusBefore": "on_track",
+            "/lifeEventImpact/goalShifts/1/statusAfter": "at_risk",
+            "/lifeEventImpact/goalShifts/1/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "1029.52"
+              }
+            },
+            "/lifeEventImpact/goalShifts/1/requiredIncrementalMonthlyDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "6.29"
+              }
+            },
+            "/lifeEventImpact/goalShifts/2/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "1590.72"
+              }
+            },
+            "/lifeEventImpact/goalShifts/2/requiredIncrementalMonthlyDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "22.80"
+              }
+            },
+            "/lifeEventImpact/goalShifts/3/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "11963.08"
+              }
+            },
+            "/lifeEventImpact/goalShifts/3/requiredIncrementalMonthlyDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "470.40"
+              }
+            }
+          },
+          "contains": {
+            "/lifeEventImpact/postShockConflicts": [
+              "\"kind\": \"savings_capacity_deficit\"",
+              "\"amount\": \"3000.00\""
+            ]
+          }
+        },
+        {
+          "id": "worked-case-2-compose-life-events-monthly-capacity",
+          "command": [
+            "ops",
+            "compose-life-events"
+          ],
+          "input": {
+            "asOf": "2026-06-30",
+            "eventIds": [
+              "ev-parental-leave"
+            ],
+            "includeStatuses": [
+              "hypothetical"
+            ],
+            "horizonMonths": 12
+          },
+          "changes": {},
+          "expected": {
+            "/completeness": "complete",
+            "/appliedEventIds": [
+              "ev-parental-leave"
+            ],
+            "/monthlyImpacts/0/monthOffset": 1,
+            "/monthlyImpacts/0/month": "2026-07",
+            "/monthlyImpacts/0/incomeDelta": {
+              "currency": "USD",
+              "amount": "-3000.00"
+            },
+            "/monthlyImpacts/0/expenseDelta": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/monthlyImpacts/0/netMonthlyCapacityDelta": {
+              "currency": "USD",
+              "amount": "-3500.00"
+            },
+            "/monthlyImpacts/5/monthOffset": 6,
+            "/monthlyImpacts/5/month": "2026-12",
+            "/monthlyImpacts/5/netMonthlyCapacityDelta": {
+              "currency": "USD",
+              "amount": "-3500.00"
+            },
+            "/unmappedEventDiagnostics/0/eventId": "ev-parental-leave",
+            "/unmappedEventDiagnostics/0/reason": "missing_earner_index"
+          },
+          "absent": [
+            "/monthlyImpacts/6"
+          ]
+        },
+        {
+          "id": "worked-case-2b-property-sale-unknown-tax-non-fabrication",
+          "missing_input": "Hypothetical property_sale life event ev-prop-sale declares taxTreatment=capital_gain without an explicit oneTimeTaxImpact; engine emits completeness=partial and missingInputs life_event_tax_impact:ev-prop-sale with zero fabricated capital-gains tax.",
+          "changes": {
+            "/hypotheticalLifeEventIds": [
+              "ev-prop-sale"
+            ]
+          },
+          "expected": {
+            "/completeness": "partial",
+            "/missingInputs": [
+              "life_event_tax_impact:ev-prop-sale"
+            ],
+            "/lifeEventImpact/completeness": "partial",
+            "/lifeEventImpact/missingInputs": [
+              "life_event_tax_impact:ev-prop-sale"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c10-sensitivity-refresh-staleness-and-missing-inputs",
+      "kind": "household_policy",
+      "edition": "PlanFi C10 -200 bps return sensitivity, observation refresh invariant assumptionsDigest, 180/181-day staleness, real_today inflation, and missing-input non-fabrication (v1)",
+      "scope": "Verify Worked Cases 3A (-200 bps sensitivity with $700.73/mo household capacity deficit and goal status flips), 3B (observation refresh preserving planRevision='1' and byte-identical assumptionsDigest across both evaluate-goal-feasibility and evaluate-baseline-plan receipts), and 3C (exact 180-day fresh vs 181-day stale_assumptions boundary, real_today $100,000.00 -> $113,300.10 nominal inflation, and unassessed missing-input non-fabrication).",
+      "authority": [
+        "PlanFi capability #936 AC-3/AC-4 (Worked Cases 3A, 3B, 3C) and slice #981",
+        "docs/operations.md#goals"
+      ],
+      "assumptions": "Case 1 competing-goals household reviewed 2026-05-01 with maxAssumptionAgeDays=180; Case 3A applies returnDeltaBps=-200 (600 -> 400 bps); Case 3B refreshes 401k-pat $200,000.00 -> $215,000.00 and household-cash $25,000.00 -> $30,000.00 without saving a new BaselineFinancialPlan revision; Case 3C tests asOf 2026-10-28 (180d) vs 2026-10-29 (181d), real_today $100k @ 250 bps over 60m, and omitted targetAmount/targetDate/inflationBps.",
+      "units": "Exact integer USD cents formatted as decimal strings, basis points, civil calendar days and months, SHA-256 hex digests.",
+      "derivation": "Case 3A (-200 bps): goal-emergency invariant; goal-retirement $519,041.25 (shortfall $80,958.75, deltaC $549.81, +24m=$599,610.23 < $600k -> shortfall, minDelayMonthsToFund omitted); goal-education $98,729.54 (529 $49,889.68 + brok $48,839.86, shortfall $16,270.46 / +$9,644.02, deltaC $245.42 / +$150.44 -> shortfall); goal-home-down-payment $109,885.81 (shortfall $10,114.19 / +$3,521.27, deltaC $405.50 / +$146.26, +5m delay -> at_risk); totalRequiredMonthlyAfter $4,700.73 -> savings_capacity_deficit $700.73/mo. Case 3B: refreshed 401k-pat ($215k) projects $636,989.36 and goal-emergency ($30k) flips to funded while planRevision='1' and assumptionsDigest stay identical. Case 3C: 2026-10-28 - 2026-05-01 = 180 days (fresh); 2026-10-29 = 181 days (stale_assumptions); real_today $100,000 * (1 + 250/120000)^60 compounded cent-rounded = $113,300.10.",
+      "command": [
+        "ops",
+        "evaluate-goal-feasibility"
+      ],
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "pat",
+              "kind": "person",
+              "displayName": "Pat"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "sam",
+              "kind": "person",
+              "displayName": "Sam"
+            }
+          }
+        },
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "child-maya",
+              "kind": "person",
+              "displayName": "Maya"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "saveAs": "opening_cash",
+          "input": {
+            "date": "2026-06-30",
+            "amount": {
+              "currency": "USD",
+              "amount": "25000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-joint",
+              "name": "Joint Brokerage",
+              "owners": [
+                "pat",
+                "sam"
+              ],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "edu-529-maya",
+              "name": "Maya 529 Plan",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example 529",
+              "kind": "529",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "saveAs": "acct_401k",
+          "input": {
+            "account": {
+              "id": "401k-pat",
+              "name": "Pat 401(k)",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example Workplace",
+              "kind": "401k",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "200000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-emergency",
+              "name": "Emergency Reserve",
+              "category": "emergency_reserve",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "budget_cash",
+                  "sourceRef": "household-cash",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-retirement",
+              "name": "Core Retirement Nest Egg",
+              "category": "retirement",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "600000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2036-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_years",
+                "maxDelayMonths": 24
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "401k-pat",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1500.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-education",
+              "name": "Maya College Fund",
+              "category": "education",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "115000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2031-06-30",
+              "flexibility": {
+                "amountFlexibility": "flexible",
+                "minAcceptableAmount": {
+                  "currency": "USD",
+                  "amount": "105000.00"
+                },
+                "timingFlexibility": "fixed"
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "beneficiaryEntityIds": [
+                "child-maya"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "edu-529-maya",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "200.00"
+                  }
+                },
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 4000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-home-down-payment",
+              "name": "Home Down Payment",
+              "category": "home_purchase",
+              "status": "active",
+              "priority": "important",
+              "priorityRank": 2,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2028-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "flexible_months",
+                "maxDelayMonths": 12
+              },
+              "ownerEntityIds": [
+                "pat",
+                "sam"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "brok-joint",
+                  "allocationBps": 8000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "1800.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-baseline-plan",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "default",
+              "name": "Household Primary Baseline Plan",
+              "status": "active",
+              "bindings": {
+                "budgetCashMode": "live_budget_cash",
+                "bindAllActiveInvestmentAccounts": true,
+                "bindAllActiveLoans": true,
+                "bindAllActiveProperties": true,
+                "bindAllActiveOtherAssets": true,
+                "bindAllActiveGoals": true,
+                "bindAllPlannedLifeEvents": true,
+                "incomeSource": "assumption_only",
+                "expenseSource": "assumption_only"
+              },
+              "assumptions": {
+                "assumptionsReviewedAt": "2026-05-01",
+                "maxAssumptionAgeDays": 180,
+                "maxObservationAgeDays": 45,
+                "horizonMonths": 120,
+                "inflationBps": 250,
+                "expectedReturnsBps": {
+                  "cashBps": 300,
+                  "taxableBrokerageBps": 600,
+                  "taxDeferredBps": 600,
+                  "education529Bps": 600
+                },
+                "assumedMonthlyIncome": {
+                  "currency": "USD",
+                  "amount": "14000.00"
+                },
+                "assumedMonthlyExpenses": {
+                  "currency": "USD",
+                  "amount": "9000.00"
+                },
+                "assumedMonthlyDebtService": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "effectiveTaxRateBps": 2200,
+                "filingStatus": "married_joint"
+              },
+              "notes": "Synthetic baseline plan for C10 conformance verification."
+            }
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-06-30"
+      },
+      "cases": [
+        {
+          "id": "worked-case-3a-return-sensitivity-minus-200bps",
+          "input": {
+            "asOf": "2026-06-30",
+            "assumptionSensitivity": {
+              "returnDeltaBps": -200
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/sensitivity/totalRequiredMonthlyAfter": {
+              "currency": "USD",
+              "amount": "4700.73"
+            },
+            "/sensitivity/monthlyCapacityShortfallAfter": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "700.73"
+              }
+            },
+            "/sensitivity/revisedGoals/0/goalId": "goal-emergency",
+            "/sensitivity/revisedGoals/0/status": "shortfall",
+            "/sensitivity/revisedGoals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "5000.00"
+              }
+            },
+            "/sensitivity/revisedGoals/1/goalId": "goal-retirement",
+            "/sensitivity/revisedGoals/1/status": "shortfall",
+            "/sensitivity/revisedGoals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "519041.25"
+              }
+            },
+            "/sensitivity/revisedGoals/1/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "80958.75"
+              }
+            },
+            "/sensitivity/revisedGoals/1/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "549.81"
+              }
+            },
+            "/sensitivity/revisedGoals/1/resolutionOptions/canCloseWithSpareCapacity": false,
+            "/sensitivity/revisedGoals/2/goalId": "goal-education",
+            "/sensitivity/revisedGoals/2/status": "shortfall",
+            "/sensitivity/revisedGoals/2/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "98729.54"
+              }
+            },
+            "/sensitivity/revisedGoals/2/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "16270.46"
+              }
+            },
+            "/sensitivity/revisedGoals/2/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "245.42"
+              }
+            },
+            "/sensitivity/revisedGoals/2/sourceProjections/0/endingBalance": {
+              "currency": "USD",
+              "amount": "48839.86"
+            },
+            "/sensitivity/revisedGoals/2/sourceProjections/1/endingBalance": {
+              "currency": "USD",
+              "amount": "49889.68"
+            },
+            "/sensitivity/revisedGoals/3/goalId": "goal-home-down-payment",
+            "/sensitivity/revisedGoals/3/status": "at_risk",
+            "/sensitivity/revisedGoals/3/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "109885.81"
+              }
+            },
+            "/sensitivity/revisedGoals/3/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "10114.19"
+              }
+            },
+            "/sensitivity/revisedGoals/3/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "405.50"
+              }
+            },
+            "/sensitivity/revisedGoals/3/resolutionOptions/minDelayMonthsToFund": 5,
+            "/sensitivity/revisedGoals/3/resolutionOptions/canCloseWithSpareCapacity": false,
+            "/sensitivity/goalShifts/2/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "9644.02"
+              }
+            },
+            "/sensitivity/goalShifts/2/requiredIncrementalMonthlyDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "150.44"
+              }
+            },
+            "/sensitivity/goalShifts/3/shortfallDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "3521.27"
+              }
+            },
+            "/sensitivity/goalShifts/3/requiredIncrementalMonthlyDelta": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "146.26"
+              }
+            }
+          },
+          "absent": [
+            "/sensitivity/revisedGoals/1/resolutionOptions/minDelayMonthsToFund"
+          ],
+          "contains": {
+            "/sensitivity/revisedConflicts": [
+              "\"kind\": \"savings_capacity_deficit\"",
+              "\"amount\": \"700.73\""
+            ]
+          }
+        },
+        {
+          "id": "worked-case-3b-observation-refresh-invariant-assumptions",
+          "setup": [
+            {
+              "operation": "evaluate-goal-feasibility",
+              "saveAs": "feas_before",
+              "input": {
+                "asOf": "2026-06-30"
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "fromSaved": {
+                "revision": [
+                  "opening_cash",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "fromSaved": {
+                "revision": [
+                  "acct_401k",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "215000.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/planId": "default",
+            "/planRevision": "1",
+            "/goals/0/goalId": "goal-emergency",
+            "/goals/0/status": "funded",
+            "/goals/0/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "/goals/1/goalId": "goal-retirement",
+            "/goals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "636989.36"
+              }
+            },
+            "/goals/1/status": "on_track"
+          },
+          "equals_saved": {
+            "feas_before": {
+              "/baselineSummary/assumptionsDigest": "/baselineSummary/assumptionsDigest",
+              "/planRevision": "/planRevision"
+            }
+          }
+        },
+        {
+          "id": "worked-case-3b-baseline-plan-receipt-refresh-invariant",
+          "command": [
+            "ops",
+            "evaluate-baseline-plan"
+          ],
+          "setup": [
+            {
+              "operation": "evaluate-baseline-plan",
+              "saveAs": "bp_before",
+              "input": {
+                "asOf": "2026-06-30"
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "fromSaved": {
+                "revision": [
+                  "opening_cash",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "fromSaved": {
+                "revision": [
+                  "acct_401k",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "215000.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/plan/revision": "1",
+            "/completeness": "complete",
+            "/receipt/planRevision": "1",
+            "/observedBalanceSheet/cash/total": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/observedBalanceSheet/investments/total": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "345000.00"
+              }
+            },
+            "/observedBalanceSheet/knownNetWorth": {
+              "currency": "USD",
+              "amount": "375000.00"
+            }
+          },
+          "equals_saved": {
+            "bp_before": {
+              "/receipt/assumptionsDigest": "/receipt/assumptionsDigest"
+            }
+          }
+        },
+        {
+          "id": "worked-case-3c-staleness-180-days-fresh",
+          "changes": {
+            "/asOf": "2026-10-28"
+          },
+          "expected": {
+            "/baselineSummary/assumptionsStale": false
+          },
+          "not_contains": {
+            "/baselineSummary/diagnostics": [
+              "stale_assumptions"
+            ]
+          }
+        },
+        {
+          "id": "worked-case-3c-staleness-181-days-stale",
+          "changes": {
+            "/asOf": "2026-10-29"
+          },
+          "expected": {
+            "/baselineSummary/assumptionsStale": true
+          },
+          "contains": {
+            "/baselineSummary/diagnostics": [
+              "stale_assumptions",
+              "baseline-plan:default"
+            ]
+          }
+        },
+        {
+          "id": "worked-case-3c-real-today-inflation-113300-10",
+          "setup": [
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-real-today",
+                  "name": "Real Today Sabbatical",
+                  "category": "discretionary",
+                  "status": "active",
+                  "priority": "aspirational",
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  },
+                  "targetAmountBasis": "real_today",
+                  "inflationReferenceDate": "2026-06-30",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "fundingSources": [
+                    {
+                      "sourceKind": "dedicated_cash_override",
+                      "sourceRef": "sabbatical-cash",
+                      "allocationBps": 10000,
+                      "overrideBalance": {
+                        "currency": "USD",
+                        "amount": "50000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-30",
+            "goalIds": [
+              "goal-real-today"
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/completeness": "complete",
+            "/goals/0/goalId": "goal-real-today",
+            "/goals/0/nominalTarget": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "113300.10"
+              }
+            }
+          }
+        },
+        {
+          "id": "worked-case-3c-missing-target-date-and-inflation-non-fabrication",
+          "missing_input": "Goals with unknown targetAmount, omitted targetDate, or real_today target evaluated under a baseline plan omitting inflationBps and cashBps stay unassessed with completeness=partial and explicit missingInputs tokens instead of fabricating amounts, dates, or rates.",
+          "setup": [
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-real-today",
+                  "name": "Real Today Sabbatical",
+                  "category": "discretionary",
+                  "status": "active",
+                  "priority": "aspirational",
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  },
+                  "targetAmountBasis": "real_today",
+                  "inflationReferenceDate": "2026-06-30",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "fundingSources": [
+                    {
+                      "sourceKind": "dedicated_cash_override",
+                      "sourceRef": "sabbatical-cash",
+                      "allocationBps": 10000,
+                      "overrideBalance": {
+                        "currency": "USD",
+                        "amount": "50000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-unknown-target",
+                  "name": "TBD Philanthropy",
+                  "category": "gifts_multigenerational",
+                  "status": "active",
+                  "priority": "aspirational",
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "unknown"
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2032-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-missing-date",
+                  "name": "TBD Cabin Date",
+                  "category": "discretionary",
+                  "status": "active",
+                  "priority": "aspirational",
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "50000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-baseline-plan",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "no-inflation",
+                  "name": "Baseline Plan Without Inflation or Cash Return",
+                  "status": "active",
+                  "bindings": {
+                    "budgetCashMode": "live_budget_cash",
+                    "bindAllActiveInvestmentAccounts": true,
+                    "bindAllActiveLoans": true,
+                    "bindAllActiveProperties": true,
+                    "bindAllActiveOtherAssets": true,
+                    "bindAllActiveGoals": true,
+                    "bindAllPlannedLifeEvents": true,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only"
+                  },
+                  "assumptions": {
+                    "assumptionsReviewedAt": "2026-05-01",
+                    "maxAssumptionAgeDays": 180,
+                    "maxObservationAgeDays": 45,
+                    "horizonMonths": 120,
+                    "expectedReturnsBps": {
+                      "taxableBrokerageBps": 600,
+                      "taxDeferredBps": 600,
+                      "education529Bps": 600
+                    },
+                    "assumedMonthlyIncome": {
+                      "currency": "USD",
+                      "amount": "14000.00"
+                    },
+                    "assumedMonthlyExpenses": {
+                      "currency": "USD",
+                      "amount": "9000.00"
+                    },
+                    "assumedMonthlyDebtService": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-30",
+            "planId": "no-inflation",
+            "goalIds": [
+              "goal-missing-date",
+              "goal-real-today",
+              "goal-unknown-target"
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/completeness": "partial",
+            "/goals/0/goalId": "goal-real-today",
+            "/goals/0/status": "unassessed",
+            "/goals/1/goalId": "goal-unknown-target",
+            "/goals/1/status": "unassessed",
+            "/goals/1/nominalTarget/status": "unknown",
+            "/goals/1/expectedShortfall/status": "unknown",
+            "/goals/1/missingInputs": [
+              "missing_input:goal:goal-unknown-target:targetAmount"
+            ],
+            "/goals/2/goalId": "goal-missing-date",
+            "/goals/2/status": "unassessed",
+            "/goals/2/missingInputs": [
+              "missing_input:goal:goal-missing-date:targetDate"
+            ]
+          },
+          "absent": [
+            "/goals/2/monthsToTarget"
+          ],
+          "contains": {
+            "/goals/0/missingInputs": [
+              "missing_assumption:inflationBps",
+              "missing_assumption:expectedReturnsBps.cashBps"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c10-recurring-tuition-and-goal-dependencies",
+      "kind": "household_policy",
+      "edition": "PlanFi C10 recurring 4-year college tuition compounding ledger (+400 bps/yr) and prerequisite dependency_shortfall gating (v1)",
+      "scope": "Verify Worked Case 4 (opening 529 $50,000.00 + $300.00/mo @ 600 bps against 4 annual draws starting month 48 of $25,000.00 inflating +400 bps/yr -> $106,161.60 total target, $97,349.71 funded, $8,811.89 shortfall, minimal incremental $84.67/mo) plus dependency_shortfall conflict blocking a fully funded dependent goal until its prerequisite goal-emergency is funded.",
+      "authority": [
+        "PlanFi capability #936 AC-1/AC-4 (Worked Case 4) and slice #981",
+        "docs/operations.md#goals"
+      ],
+      "assumptions": "Opening cash $25,000.00 vs goal-emergency $30,000.00; College 529 opening $50,000.00 + $300.00/mo @ 600 bps; 4 annual draws starting 2030-06-30 (month 48) inflating +400 bps/yr ($25,000.00, $26,000.00, $27,040.00, $28,121.60); goal-kitchen-remodel ($20,000.00 dedicated override) dependsOnGoalIds=['goal-emergency'].",
+      "units": "Exact integer USD cents formatted as decimal strings, basis points, whole months.",
+      "derivation": "Month 48 balance after growth+contrib minus $25,000.00 = $54,753.79; month 60 minus $26,000.00 = $35,831.56; month 72 minus $27,040.00 = $14,702.23; month 84 pays $19,309.71 leaving $8,811.89 gap and $0.00 ending balance. Total funded = $97,349.71; total target = $106,161.60; shortfall = $8,811.89; minimal incremental monthly = $84.67 ($84.66 leaves $0.96 shortfall; $84.67 leaves $0.00 shortfall and $0.10 residual). While goal-emergency has $5,000.00 shortfall, goal-kitchen-remodel emits dependency_shortfall and stays at_risk; raising cash to $30,000.00 clears dependency_shortfall and flips goal-kitchen-remodel to funded.",
+      "command": [
+        "ops",
+        "evaluate-goal-feasibility"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "saveAs": "case4_cash",
+          "input": {
+            "date": "2026-06-30",
+            "amount": {
+              "currency": "USD",
+              "amount": "25000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "edu-529-tuition",
+              "name": "College 529",
+              "owners": [
+                "pat"
+              ],
+              "institution": "Example 529",
+              "kind": "529",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "50000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-emergency",
+              "name": "Emergency Reserve",
+              "category": "emergency_reserve",
+              "status": "active",
+              "priority": "essential",
+              "priorityRank": 1,
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "fundingSources": [
+                {
+                  "sourceKind": "budget_cash",
+                  "sourceRef": "household-cash",
+                  "allocationBps": 10000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-tuition-4yr",
+              "name": "4-Year College Tuition",
+              "category": "education",
+              "status": "active",
+              "priority": "important",
+              "cadence": "recurring",
+              "recurrence": {
+                "frequency": "annual",
+                "occurrenceCount": 4,
+                "annualInflationBps": 400
+              },
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2030-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "fundingSources": [
+                {
+                  "sourceKind": "investment_account",
+                  "sourceRef": "edu-529-tuition",
+                  "allocationBps": 10000,
+                  "plannedMonthlyContribution": {
+                    "currency": "USD",
+                    "amount": "300.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "goal-kitchen-remodel",
+              "name": "Kitchen Remodel",
+              "category": "discretionary",
+              "status": "active",
+              "priority": "aspirational",
+              "cadence": "one_time",
+              "targetAmount": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "20000.00"
+                }
+              },
+              "targetAmountBasis": "nominal",
+              "targetDate": "2027-06-30",
+              "flexibility": {
+                "amountFlexibility": "fixed",
+                "timingFlexibility": "fixed"
+              },
+              "dependsOnGoalIds": [
+                "goal-emergency"
+              ],
+              "fundingSources": [
+                {
+                  "sourceKind": "dedicated_cash_override",
+                  "sourceRef": "remodel-fund",
+                  "allocationBps": 10000,
+                  "overrideBalance": {
+                    "currency": "USD",
+                    "amount": "20000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-baseline-plan",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "default",
+              "name": "Household Primary Baseline Plan",
+              "status": "active",
+              "bindings": {
+                "budgetCashMode": "live_budget_cash",
+                "bindAllActiveInvestmentAccounts": true,
+                "bindAllActiveLoans": true,
+                "bindAllActiveProperties": true,
+                "bindAllActiveOtherAssets": true,
+                "bindAllActiveGoals": true,
+                "bindAllPlannedLifeEvents": true,
+                "incomeSource": "assumption_only",
+                "expenseSource": "assumption_only"
+              },
+              "assumptions": {
+                "assumptionsReviewedAt": "2026-05-01",
+                "maxAssumptionAgeDays": 180,
+                "maxObservationAgeDays": 45,
+                "horizonMonths": 120,
+                "inflationBps": 250,
+                "expectedReturnsBps": {
+                  "cashBps": 300,
+                  "taxableBrokerageBps": 600,
+                  "taxDeferredBps": 600,
+                  "education529Bps": 600
+                },
+                "assumedMonthlyIncome": {
+                  "currency": "USD",
+                  "amount": "14000.00"
+                },
+                "assumedMonthlyExpenses": {
+                  "currency": "USD",
+                  "amount": "9000.00"
+                },
+                "assumedMonthlyDebtService": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "effectiveTaxRateBps": 2200,
+                "filingStatus": "married_joint"
+              },
+              "notes": "Synthetic baseline plan for C10 conformance verification."
+            }
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-06-30"
+      },
+      "cases": [
+        {
+          "id": "worked-case-4-recurring-4yr-tuition-and-dependency-shortfall",
+          "changes": {},
+          "expected": {
+            "/completeness": "complete",
+            "/goals/1/goalId": "goal-tuition-4yr",
+            "/goals/1/nominalTarget": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "106161.60"
+              }
+            },
+            "/goals/1/currentFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "50000.00"
+              }
+            },
+            "/goals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "97349.71"
+              }
+            },
+            "/goals/1/expectedShortfall": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "8811.89"
+              }
+            },
+            "/goals/1/requiredIncrementalMonthly": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "84.67"
+              }
+            },
+            "/goals/1/recurringOccurrences/0/month": 48,
+            "/goals/1/recurringOccurrences/0/due": {
+              "currency": "USD",
+              "amount": "25000.00"
+            },
+            "/goals/1/recurringOccurrences/0/paid": {
+              "currency": "USD",
+              "amount": "25000.00"
+            },
+            "/goals/1/recurringOccurrences/0/shortfall": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/goals/1/recurringOccurrences/0/remainingBalance": {
+              "currency": "USD",
+              "amount": "54753.79"
+            },
+            "/goals/1/recurringOccurrences/1/month": 60,
+            "/goals/1/recurringOccurrences/1/due": {
+              "currency": "USD",
+              "amount": "26000.00"
+            },
+            "/goals/1/recurringOccurrences/1/paid": {
+              "currency": "USD",
+              "amount": "26000.00"
+            },
+            "/goals/1/recurringOccurrences/1/remainingBalance": {
+              "currency": "USD",
+              "amount": "35831.56"
+            },
+            "/goals/1/recurringOccurrences/2/month": 72,
+            "/goals/1/recurringOccurrences/2/due": {
+              "currency": "USD",
+              "amount": "27040.00"
+            },
+            "/goals/1/recurringOccurrences/2/paid": {
+              "currency": "USD",
+              "amount": "27040.00"
+            },
+            "/goals/1/recurringOccurrences/2/remainingBalance": {
+              "currency": "USD",
+              "amount": "14702.23"
+            },
+            "/goals/1/recurringOccurrences/3/month": 84,
+            "/goals/1/recurringOccurrences/3/due": {
+              "currency": "USD",
+              "amount": "28121.60"
+            },
+            "/goals/1/recurringOccurrences/3/paid": {
+              "currency": "USD",
+              "amount": "19309.71"
+            },
+            "/goals/1/recurringOccurrences/3/shortfall": {
+              "currency": "USD",
+              "amount": "8811.89"
+            },
+            "/goals/1/recurringOccurrences/3/remainingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/goals/2/goalId": "goal-kitchen-remodel",
+            "/goals/2/status": "at_risk",
+            "/conflicts/0/kind": "dependency_shortfall",
+            "/conflicts/0/resourceKey": "goal:goal-kitchen-remodel:goal-emergency",
+            "/conflicts/0/goalIds": [
+              "goal-kitchen-remodel",
+              "goal-emergency"
+            ]
+          }
+        },
+        {
+          "id": "worked-case-4-dependency-clears-when-prerequisite-funded",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "fromSaved": {
+                "revision": [
+                  "case4_cash",
+                  "/revision"
+                ]
+              },
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/goals/0/goalId": "goal-emergency",
+            "/goals/0/status": "funded",
+            "/goals/2/goalId": "goal-kitchen-remodel",
+            "/goals/2/status": "funded",
+            "/conflicts": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "c10-mandate-opportunity-brief-governance-and-mcp",
+      "kind": "household_policy",
+      "edition": "PlanFi C10 cross-domain integration: EvaluateMandate goalAlignment, OpportunityBrief section 13 goal_feasibility + quietMode, 22-verb C6 ChangeProposal + 24-domain AuditLog, and read-only MCP gating (v1)",
+      "scope": "Verify additive EvaluateMandate.goalAlignment (omitted with 0 goals, populated with active goals while leaving all 5 canonical rules unchanged), OpportunityBrief canonical 13th section sections[12]=goal_feasibility (not_configured, missing_baseline_plan, live exact-cent parity, and quietMode suppression), C6 ChangeProposal staging/commit/audit/rollback across C10 verbs, and default read-only planfi mcp write gating.",
+      "authority": [
+        "PlanFi capability #936 AC-5 and slices #978, #979, #980, #981",
+        "docs/operations.md#goals",
+        "docs/operations.md#governance"
+      ],
+      "assumptions": "Synthetic households exercising EvaluateMandate, OpportunityBrief, ChangeProposal (save-household-goal, save-life-event, save-baseline-plan), AuditLog (24 covered domains), and default read-only planfi mcp.",
+      "units": "Exact integer USD cents, basis points, canonical section indices (sections[12] = goal_feasibility), and MCP JSON-RPC tool results.",
+      "derivation": "With 0 active goals, evaluate-mandate omits goalAlignment and household-opportunity-brief sets sections[12]={section:'goal_feasibility', status:'insufficient_input', diagnostics:[{code:'not_configured'}]}. With Case 1 goals + baseline plan, evaluate-mandate preserves all 5 canonical rules while reporting goalAlignment (emergencyReserveAlignment='aligned' at $30,000.00 target, monthlyInvestAlignment='aligned' for $3,500.00 vs $2,500.00 target, conflictCount=1 for brok-joint overallocation) and household-opportunity-brief reports sections[12]={section:'goal_feasibility', status:'ready', opportunityCount:4, headlineMetric:$6,626.44}. Staging and committing a C10 ChangeProposal stamps proposalId across household-goal, household-life-event, and baseline-plan entries in audit-log while stale expectedRevision rolls back atomically. Read-only MCP permits goals reads and C6 stage-change-proposal while blocking direct save-household-goal and commit-change-proposal with write_not_permitted.",
+      "command": [
+        "ops",
+        "evaluate-mandate"
+      ],
+      "input": {
+        "asOf": "2026-06-30"
+      },
+      "cases": [
+        {
+          "id": "mandate-goal-alignment-omitted-with-zero-goals",
+          "setup": [
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {
+                    "currency": "USD",
+                    "amount": "15000.00"
+                  },
+                  "cashReserveTarget": {
+                    "currency": "USD",
+                    "amount": "30000.00"
+                  },
+                  "monthlyInvestTarget": {
+                    "currency": "USD",
+                    "amount": "2500.00"
+                  },
+                  "allocationTargets": [
+                    {
+                      "assetClass": "us_equity",
+                      "targetBps": 10000,
+                      "bandBps": 500
+                    }
+                  ],
+                  "maxSingleStockBps": 1000,
+                  "minUmbrellaCoverageRatioBps": 0,
+                  "taxPriorityOrder": [
+                    "emergency_cash",
+                    "401k_match",
+                    "529",
+                    "taxable_brokerage"
+                  ],
+                  "alertMaterialityUsd": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "familyPriorities": [
+                    "Preserve liquidity first"
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "30000.00"
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/mandateRevision": "1",
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/0/status": "pass",
+            "/rules/4/ruleId": "umbrella_coverage"
+          },
+          "absent": [
+            "/goalAlignment",
+            "/rules/5"
+          ]
+        },
+        {
+          "id": "mandate-goal-alignment-populated-with-case1-goals",
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "saveAs": "opening_cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-joint",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "pat",
+                    "sam"
+                  ],
+                  "institution": "Example Brokerage",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "edu-529-maya",
+                  "name": "Maya 529 Plan",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example 529",
+                  "kind": "529",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "saveAs": "acct_401k",
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-emergency",
+                  "name": "Emergency Reserve",
+                  "category": "emergency_reserve",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "budget_cash",
+                      "sourceRef": "household-cash",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-retirement",
+                  "name": "Core Retirement Nest Egg",
+                  "category": "retirement",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "600000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2036-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_years",
+                    "maxDelayMonths": 24
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "401k-pat",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-education",
+                  "name": "Maya College Fund",
+                  "category": "education",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "115000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "flexible",
+                    "minAcceptableAmount": {
+                      "currency": "USD",
+                      "amount": "105000.00"
+                    },
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "beneficiaryEntityIds": [
+                    "child-maya"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "edu-529-maya",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "200.00"
+                      }
+                    },
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 4000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-home-down-payment",
+                  "name": "Home Down Payment",
+                  "category": "home_purchase",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2028-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_months",
+                    "maxDelayMonths": 12
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 8000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1800.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-baseline-plan",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "default",
+                  "name": "Household Primary Baseline Plan",
+                  "status": "active",
+                  "bindings": {
+                    "budgetCashMode": "live_budget_cash",
+                    "bindAllActiveInvestmentAccounts": true,
+                    "bindAllActiveLoans": true,
+                    "bindAllActiveProperties": true,
+                    "bindAllActiveOtherAssets": true,
+                    "bindAllActiveGoals": true,
+                    "bindAllPlannedLifeEvents": true,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only"
+                  },
+                  "assumptions": {
+                    "assumptionsReviewedAt": "2026-05-01",
+                    "maxAssumptionAgeDays": 180,
+                    "maxObservationAgeDays": 45,
+                    "horizonMonths": 120,
+                    "inflationBps": 250,
+                    "expectedReturnsBps": {
+                      "cashBps": 300,
+                      "taxableBrokerageBps": 600,
+                      "taxDeferredBps": 600,
+                      "education529Bps": 600
+                    },
+                    "assumedMonthlyIncome": {
+                      "currency": "USD",
+                      "amount": "14000.00"
+                    },
+                    "assumedMonthlyExpenses": {
+                      "currency": "USD",
+                      "amount": "9000.00"
+                    },
+                    "assumedMonthlyDebtService": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "effectiveTaxRateBps": 2200,
+                    "filingStatus": "married_joint"
+                  },
+                  "notes": "Synthetic baseline plan for C10 conformance verification."
+                }
+              }
+            },
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "cashReserveFloor": {
+                    "currency": "USD",
+                    "amount": "15000.00"
+                  },
+                  "cashReserveTarget": {
+                    "currency": "USD",
+                    "amount": "30000.00"
+                  },
+                  "monthlyInvestTarget": {
+                    "currency": "USD",
+                    "amount": "2500.00"
+                  },
+                  "allocationTargets": [
+                    {
+                      "assetClass": "us_equity",
+                      "targetBps": 10000,
+                      "bandBps": 500
+                    }
+                  ],
+                  "maxSingleStockBps": 1000,
+                  "minUmbrellaCoverageRatioBps": 0,
+                  "taxPriorityOrder": [
+                    "emergency_cash",
+                    "401k_match",
+                    "529",
+                    "taxable_brokerage"
+                  ],
+                  "alertMaterialityUsd": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "familyPriorities": [
+                    "Preserve liquidity first"
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/rules/0/ruleId": "cash_reserve",
+            "/rules/4/ruleId": "umbrella_coverage",
+            "/goalAlignment/activeGoalCount": 4,
+            "/goalAlignment/emergencyReserveGoalCount": 1,
+            "/goalAlignment/emergencyReserveAlignment": "aligned",
+            "/goalAlignment/emergencyReserveGoalTargetUsd": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "30000.00"
+              }
+            },
+            "/goalAlignment/plannedMonthlyInvestmentUsd": {
+              "currency": "USD",
+              "amount": "3500.00"
+            },
+            "/goalAlignment/monthlyInvestTargetUsd": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "/goalAlignment/monthlyInvestVarianceUsd": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "/goalAlignment/monthlyInvestAlignment": "aligned",
+            "/goalAlignment/taxPriorityAlignment": "aligned",
+            "/goalAlignment/conflictCount": 1
+          },
+          "absent": [
+            "/rules/5"
+          ],
+          "contains": {
+            "/goalAlignment/diagnostics": [
+              "goal_conflict_overallocated_funding_source"
+            ]
+          }
+        },
+        {
+          "id": "opportunity-brief-section-13-not-configured-zero-goals",
+          "missing_input": "Household with zero active HouseholdGoal records emits canonical sections[12]=goal_feasibility with status insufficient_input, opportunityCount 0, diagnostic not_configured, and no headlineMetric.",
+          "command": [
+            "ops",
+            "household-opportunity-brief"
+          ],
+          "input": {
+            "asOf": "2026-06-30"
+          },
+          "changes": {},
+          "expected": {
+            "/sections/12/section": "goal_feasibility",
+            "/sections/12/status": "insufficient_input",
+            "/sections/12/opportunityCount": 0,
+            "/sections/12/detailOp": "evaluate-goal-feasibility",
+            "/sections/12/diagnostics/0/code": "not_configured"
+          },
+          "absent": [
+            "/sections/12/headlineMetric",
+            "/sections/13"
+          ]
+        },
+        {
+          "id": "opportunity-brief-section-13-missing-baseline-plan",
+          "missing_input": "Household with active HouseholdGoal records and no active BaselineFinancialPlan emits sections[12]=goal_feasibility with status insufficient_input and diagnostic missing_baseline_plan.",
+          "command": [
+            "ops",
+            "household-opportunity-brief"
+          ],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "saveAs": "opening_cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-joint",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "pat",
+                    "sam"
+                  ],
+                  "institution": "Example Brokerage",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "edu-529-maya",
+                  "name": "Maya 529 Plan",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example 529",
+                  "kind": "529",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "saveAs": "acct_401k",
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-emergency",
+                  "name": "Emergency Reserve",
+                  "category": "emergency_reserve",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "budget_cash",
+                      "sourceRef": "household-cash",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-retirement",
+                  "name": "Core Retirement Nest Egg",
+                  "category": "retirement",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "600000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2036-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_years",
+                    "maxDelayMonths": 24
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "401k-pat",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-education",
+                  "name": "Maya College Fund",
+                  "category": "education",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "115000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "flexible",
+                    "minAcceptableAmount": {
+                      "currency": "USD",
+                      "amount": "105000.00"
+                    },
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "beneficiaryEntityIds": [
+                    "child-maya"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "edu-529-maya",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "200.00"
+                      }
+                    },
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 4000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-home-down-payment",
+                  "name": "Home Down Payment",
+                  "category": "home_purchase",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2028-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_months",
+                    "maxDelayMonths": 12
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 8000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1800.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-30"
+          },
+          "changes": {},
+          "expected": {
+            "/sections/12/section": "goal_feasibility",
+            "/sections/12/status": "insufficient_input",
+            "/sections/12/opportunityCount": 0,
+            "/sections/12/diagnostics/0/code": "missing_baseline_plan"
+          }
+        },
+        {
+          "id": "opportunity-brief-section-13-live-exact-cent-parity-and-quiet-mode",
+          "command": [
+            "ops",
+            "household-opportunity-brief"
+          ],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "saveAs": "opening_cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-joint",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "pat",
+                    "sam"
+                  ],
+                  "institution": "Example Brokerage",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "edu-529-maya",
+                  "name": "Maya 529 Plan",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example 529",
+                  "kind": "529",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "saveAs": "acct_401k",
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-emergency",
+                  "name": "Emergency Reserve",
+                  "category": "emergency_reserve",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "budget_cash",
+                      "sourceRef": "household-cash",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-retirement",
+                  "name": "Core Retirement Nest Egg",
+                  "category": "retirement",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "600000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2036-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_years",
+                    "maxDelayMonths": 24
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "401k-pat",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-education",
+                  "name": "Maya College Fund",
+                  "category": "education",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "115000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "flexible",
+                    "minAcceptableAmount": {
+                      "currency": "USD",
+                      "amount": "105000.00"
+                    },
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "beneficiaryEntityIds": [
+                    "child-maya"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "edu-529-maya",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "200.00"
+                      }
+                    },
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 4000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-home-down-payment",
+                  "name": "Home Down Payment",
+                  "category": "home_purchase",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2028-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_months",
+                    "maxDelayMonths": 12
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 8000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1800.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-baseline-plan",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "default",
+                  "name": "Household Primary Baseline Plan",
+                  "status": "active",
+                  "bindings": {
+                    "budgetCashMode": "live_budget_cash",
+                    "bindAllActiveInvestmentAccounts": true,
+                    "bindAllActiveLoans": true,
+                    "bindAllActiveProperties": true,
+                    "bindAllActiveOtherAssets": true,
+                    "bindAllActiveGoals": true,
+                    "bindAllPlannedLifeEvents": true,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only"
+                  },
+                  "assumptions": {
+                    "assumptionsReviewedAt": "2026-05-01",
+                    "maxAssumptionAgeDays": 180,
+                    "maxObservationAgeDays": 45,
+                    "horizonMonths": 120,
+                    "inflationBps": 250,
+                    "expectedReturnsBps": {
+                      "cashBps": 300,
+                      "taxableBrokerageBps": 600,
+                      "taxDeferredBps": 600,
+                      "education529Bps": 600
+                    },
+                    "assumedMonthlyIncome": {
+                      "currency": "USD",
+                      "amount": "14000.00"
+                    },
+                    "assumedMonthlyExpenses": {
+                      "currency": "USD",
+                      "amount": "9000.00"
+                    },
+                    "assumedMonthlyDebtService": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "effectiveTaxRateBps": 2200,
+                    "filingStatus": "married_joint"
+                  },
+                  "notes": "Synthetic baseline plan for C10 conformance verification."
+                }
+              }
+            },
+            {
+              "operation": "save-exception-state",
+              "input": {
+                "effectiveAt": "2026-06-15",
+                "payload": {
+                  "fingerprint": "goal_feasibility:shortfall:goal-education",
+                  "status": "acknowledged",
+                  "note": "Reviewing 529 step-up after summer bonus"
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-30",
+            "quietMode": true,
+            "includeSuppressed": true
+          },
+          "changes": {},
+          "expected": {
+            "/sections/12/section": "goal_feasibility",
+            "/sections/12/status": "ready",
+            "/sections/12/opportunityCount": 3,
+            "/sections/12/headlineMetric/kind": "goal_expected_shortfall",
+            "/sections/12/headlineMetric/value": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "6626.44"
+              }
+            },
+            "/quietSummary/suppressedCount": 1
+          },
+          "absent": [
+            "/sections/13"
+          ],
+          "contains": {
+            "/suppressedOpportunities": [
+              "goal_feasibility:shortfall:goal-education",
+              "exception_acknowledged"
+            ],
+            "/opportunities": [
+              "goal_feasibility:shortfall:goal-home-down-payment",
+              "goal_feasibility:shortfall:goal-emergency",
+              "goal_feasibility:conflict:overallocated_funding_source:investment_account:brok-joint"
+            ]
+          }
+        },
+        {
+          "id": "change-proposal-c10-atomic-commit-and-audit-log",
+          "command": [
+            "ops",
+            "audit-log"
+          ],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "stage-change-proposal",
+              "input": {
+                "id": "prop-c10-atomic",
+                "title": "Adopt C10 goal, life event, and baseline plan atomically",
+                "proposedBy": "cfo-agent",
+                "effectiveAt": "2026-06-15",
+                "operations": [
+                  {
+                    "op": "save-household-goal",
+                    "targetRef": {
+                      "domain": "household-goal",
+                      "keyParts": [
+                        "goal-er"
+                      ]
+                    },
+                    "payload": {
+                      "id": "goal-er",
+                      "name": "Emergency Reserve",
+                      "category": "emergency_reserve",
+                      "status": "active",
+                      "priority": "essential",
+                      "priorityRank": 1,
+                      "cadence": "one_time",
+                      "targetAmount": {
+                        "status": "known",
+                        "value": {
+                          "currency": "USD",
+                          "amount": "30000.00"
+                        }
+                      },
+                      "targetAmountBasis": "nominal",
+                      "flexibility": {
+                        "amountFlexibility": "fixed",
+                        "timingFlexibility": "fixed"
+                      },
+                      "ownerEntityIds": [
+                        "pat"
+                      ],
+                      "fundingSources": [
+                        {
+                          "sourceKind": "budget_cash",
+                          "sourceRef": "household-cash",
+                          "allocationBps": 10000
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "op": "save-life-event",
+                    "targetRef": {
+                      "domain": "household-life-event",
+                      "keyParts": [
+                        "ev-leave"
+                      ]
+                    },
+                    "payload": {
+                      "id": "ev-leave",
+                      "name": "Parental Leave",
+                      "kind": "parental_leave",
+                      "status": "hypothetical",
+                      "eventDate": "2026-07-01",
+                      "endDate": "2026-12-31",
+                      "impacts": {
+                        "monthlyIncomeDelta": {
+                          "status": "known",
+                          "value": {
+                            "currency": "USD",
+                            "amount": "-3000.00"
+                          }
+                        },
+                        "taxTreatment": "not_applicable"
+                      }
+                    }
+                  },
+                  {
+                    "op": "save-baseline-plan",
+                    "targetRef": {
+                      "domain": "baseline-plan",
+                      "keyParts": [
+                        "default"
+                      ]
+                    },
+                    "payload": {
+                      "id": "default",
+                      "name": "Household Primary Baseline Plan",
+                      "status": "active",
+                      "bindings": {
+                        "budgetCashMode": "live_budget_cash",
+                        "bindAllActiveInvestmentAccounts": true,
+                        "bindAllActiveLoans": true,
+                        "bindAllActiveProperties": true,
+                        "bindAllActiveOtherAssets": true,
+                        "bindAllActiveGoals": true,
+                        "bindAllPlannedLifeEvents": true,
+                        "incomeSource": "assumption_only",
+                        "expenseSource": "assumption_only"
+                      },
+                      "assumptions": {
+                        "assumptionsReviewedAt": "2026-05-01",
+                        "maxAssumptionAgeDays": 180,
+                        "maxObservationAgeDays": 45,
+                        "horizonMonths": 120,
+                        "inflationBps": 250,
+                        "expectedReturnsBps": {
+                          "cashBps": 300,
+                          "taxableBrokerageBps": 600,
+                          "taxDeferredBps": 600,
+                          "education529Bps": 600
+                        },
+                        "assumedMonthlyIncome": {
+                          "currency": "USD",
+                          "amount": "14000.00"
+                        },
+                        "assumedMonthlyExpenses": {
+                          "currency": "USD",
+                          "amount": "9000.00"
+                        },
+                        "assumedMonthlyDebtService": {
+                          "currency": "USD",
+                          "amount": "1000.00"
+                        },
+                        "effectiveTaxRateBps": 2200,
+                        "filingStatus": "married_joint"
+                      },
+                      "notes": "Synthetic baseline plan for C10 conformance verification."
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "commit-change-proposal",
+              "input": {
+                "id": "prop-c10-atomic",
+                "expectedRevision": "1",
+                "approvedBy": [
+                  "pat"
+                ]
+              }
+            }
+          ],
+          "input": {
+            "proposalId": "prop-c10-atomic",
+            "limit": 50
+          },
+          "changes": {},
+          "expected": {
+            "/entries/0/targetRef/domain": "baseline-plan",
+            "/entries/0/proposalId": "prop-c10-atomic",
+            "/entries/1/targetRef/domain": "household-goal",
+            "/entries/1/proposalId": "prop-c10-atomic",
+            "/entries/2/targetRef/domain": "household-life-event",
+            "/entries/2/proposalId": "prop-c10-atomic"
+          },
+          "absent": [
+            "/entries/3"
+          ],
+          "contains": {
+            "/coveredDomains": [
+              "baseline-plan",
+              "household-goal",
+              "household-life-event"
+            ]
+          }
+        },
+        {
+          "id": "change-proposal-c10-stale-revision-atomic-rollback",
+          "command": [
+            "ops",
+            "get-baseline-plan"
+          ],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "saveAs": "opening_cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-joint",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "pat",
+                    "sam"
+                  ],
+                  "institution": "Example Brokerage",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "edu-529-maya",
+                  "name": "Maya 529 Plan",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example 529",
+                  "kind": "529",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "saveAs": "acct_401k",
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-emergency",
+                  "name": "Emergency Reserve",
+                  "category": "emergency_reserve",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "budget_cash",
+                      "sourceRef": "household-cash",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-retirement",
+                  "name": "Core Retirement Nest Egg",
+                  "category": "retirement",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "600000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2036-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_years",
+                    "maxDelayMonths": 24
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "401k-pat",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-education",
+                  "name": "Maya College Fund",
+                  "category": "education",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "115000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "flexible",
+                    "minAcceptableAmount": {
+                      "currency": "USD",
+                      "amount": "105000.00"
+                    },
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "beneficiaryEntityIds": [
+                    "child-maya"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "edu-529-maya",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "200.00"
+                      }
+                    },
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 4000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-home-down-payment",
+                  "name": "Home Down Payment",
+                  "category": "home_purchase",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2028-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_months",
+                    "maxDelayMonths": 12
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 8000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1800.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-baseline-plan",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "default",
+                  "name": "Household Primary Baseline Plan",
+                  "status": "active",
+                  "bindings": {
+                    "budgetCashMode": "live_budget_cash",
+                    "bindAllActiveInvestmentAccounts": true,
+                    "bindAllActiveLoans": true,
+                    "bindAllActiveProperties": true,
+                    "bindAllActiveOtherAssets": true,
+                    "bindAllActiveGoals": true,
+                    "bindAllPlannedLifeEvents": true,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only"
+                  },
+                  "assumptions": {
+                    "assumptionsReviewedAt": "2026-05-01",
+                    "maxAssumptionAgeDays": 180,
+                    "maxObservationAgeDays": 45,
+                    "horizonMonths": 120,
+                    "inflationBps": 250,
+                    "expectedReturnsBps": {
+                      "cashBps": 300,
+                      "taxableBrokerageBps": 600,
+                      "taxDeferredBps": 600,
+                      "education529Bps": 600
+                    },
+                    "assumedMonthlyIncome": {
+                      "currency": "USD",
+                      "amount": "14000.00"
+                    },
+                    "assumedMonthlyExpenses": {
+                      "currency": "USD",
+                      "amount": "9000.00"
+                    },
+                    "assumedMonthlyDebtService": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "effectiveTaxRateBps": 2200,
+                    "filingStatus": "married_joint"
+                  },
+                  "notes": "Synthetic baseline plan for C10 conformance verification."
+                }
+              }
+            },
+            {
+              "operation": "save-life-event",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "ev-parental-leave",
+                  "name": "Six-Month Parental Leave",
+                  "kind": "parental_leave",
+                  "status": "hypothetical",
+                  "eventDate": "2026-07-01",
+                  "endDate": "2026-12-31",
+                  "impacts": {
+                    "monthlyIncomeDelta": {
+                      "status": "known",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "-3000.00"
+                      }
+                    },
+                    "monthlyExpenseDelta": {
+                      "status": "known",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "500.00"
+                      }
+                    },
+                    "taxTreatment": "not_applicable"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "stage-change-proposal",
+              "input": {
+                "id": "prop-c10-rollback",
+                "title": "Update baseline plan and life event atomically",
+                "proposedBy": "cfo-agent",
+                "effectiveAt": "2026-06-20",
+                "operations": [
+                  {
+                    "op": "save-baseline-plan",
+                    "targetRef": {
+                      "domain": "baseline-plan",
+                      "keyParts": [
+                        "default"
+                      ]
+                    },
+                    "expectedRevision": "1",
+                    "payload": {
+                      "id": "default",
+                      "name": "Household Primary Baseline Plan",
+                      "status": "active",
+                      "bindings": {
+                        "budgetCashMode": "live_budget_cash",
+                        "bindAllActiveInvestmentAccounts": true,
+                        "bindAllActiveLoans": true,
+                        "bindAllActiveProperties": true,
+                        "bindAllActiveOtherAssets": true,
+                        "bindAllActiveGoals": true,
+                        "bindAllPlannedLifeEvents": true,
+                        "incomeSource": "assumption_only",
+                        "expenseSource": "assumption_only"
+                      },
+                      "assumptions": {
+                        "assumptionsReviewedAt": "2026-05-01",
+                        "maxAssumptionAgeDays": 180,
+                        "maxObservationAgeDays": 45,
+                        "horizonMonths": 240,
+                        "inflationBps": 250,
+                        "expectedReturnsBps": {
+                          "cashBps": 300,
+                          "taxableBrokerageBps": 600,
+                          "taxDeferredBps": 600,
+                          "education529Bps": 600
+                        },
+                        "assumedMonthlyIncome": {
+                          "currency": "USD",
+                          "amount": "14000.00"
+                        },
+                        "assumedMonthlyExpenses": {
+                          "currency": "USD",
+                          "amount": "9000.00"
+                        },
+                        "assumedMonthlyDebtService": {
+                          "currency": "USD",
+                          "amount": "1000.00"
+                        },
+                        "effectiveTaxRateBps": 2200,
+                        "filingStatus": "married_joint"
+                      },
+                      "notes": "Synthetic baseline plan for C10 conformance verification."
+                    }
+                  },
+                  {
+                    "op": "save-life-event",
+                    "targetRef": {
+                      "domain": "household-life-event",
+                      "keyParts": [
+                        "ev-parental-leave"
+                      ]
+                    },
+                    "expectedRevision": "1",
+                    "payload": {
+                      "id": "ev-parental-leave",
+                      "name": "Six-Month Parental Leave",
+                      "kind": "parental_leave",
+                      "status": "hypothetical",
+                      "eventDate": "2026-07-01",
+                      "endDate": "2026-12-31",
+                      "impacts": {
+                        "monthlyIncomeDelta": {
+                          "status": "known",
+                          "value": {
+                            "currency": "USD",
+                            "amount": "-3000.00"
+                          }
+                        },
+                        "monthlyExpenseDelta": {
+                          "status": "known",
+                          "value": {
+                            "currency": "USD",
+                            "amount": "500.00"
+                          }
+                        },
+                        "taxTreatment": "not_applicable"
+                      },
+                      "notes": "Staged edit expecting rev 1"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "save-life-event",
+              "input": {
+                "effectiveAt": "2026-06-20",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "ev-parental-leave",
+                  "name": "Six-Month Parental Leave",
+                  "kind": "parental_leave",
+                  "status": "hypothetical",
+                  "eventDate": "2026-07-01",
+                  "endDate": "2026-12-31",
+                  "impacts": {
+                    "monthlyIncomeDelta": {
+                      "status": "known",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "-3000.00"
+                      }
+                    },
+                    "monthlyExpenseDelta": {
+                      "status": "known",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "500.00"
+                      }
+                    },
+                    "taxTreatment": "not_applicable"
+                  },
+                  "notes": "Out-of-band edit advancing rev to 2"
+                }
+              }
+            },
+            {
+              "operation": "commit-change-proposal",
+              "input": {
+                "id": "prop-c10-rollback",
+                "expectedRevision": "1",
+                "approvedBy": [
+                  "pat"
+                ]
+              },
+              "expect_error": {
+                "/code": "revision_conflict"
+              }
+            }
+          ],
+          "input": {
+            "planId": "default"
+          },
+          "changes": {},
+          "expected": {
+            "/revision": "1",
+            "/payload/assumptions/horizonMonths": 120
+          }
+        },
+        {
+          "id": "mcp-readonly-goals-and-c6-staging-fence",
+          "command": [
+            "mcp"
+          ],
+          "setup": [
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "pat",
+                  "kind": "person",
+                  "displayName": "Pat"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "sam",
+                  "kind": "person",
+                  "displayName": "Sam"
+                }
+              }
+            },
+            {
+              "operation": "save-household-entity",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "child-maya",
+                  "kind": "person",
+                  "displayName": "Maya"
+                }
+              }
+            },
+            {
+              "operation": "set-opening-cash",
+              "saveAs": "opening_cash",
+              "input": {
+                "date": "2026-06-30",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-joint",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "pat",
+                    "sam"
+                  ],
+                  "institution": "Example Brokerage",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "edu-529-maya",
+                  "name": "Maya 529 Plan",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example 529",
+                  "kind": "529",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "saveAs": "acct_401k",
+              "input": {
+                "account": {
+                  "id": "401k-pat",
+                  "name": "Pat 401(k)",
+                  "owners": [
+                    "pat"
+                  ],
+                  "institution": "Example Workplace",
+                  "kind": "401k",
+                  "asOf": "2026-06-30",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-emergency",
+                  "name": "Emergency Reserve",
+                  "category": "emergency_reserve",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "budget_cash",
+                      "sourceRef": "household-cash",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-retirement",
+                  "name": "Core Retirement Nest Egg",
+                  "category": "retirement",
+                  "status": "active",
+                  "priority": "essential",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "600000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2036-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_years",
+                    "maxDelayMonths": 24
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "401k-pat",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-education",
+                  "name": "Maya College Fund",
+                  "category": "education",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 1,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "115000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2031-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "flexible",
+                    "minAcceptableAmount": {
+                      "currency": "USD",
+                      "amount": "105000.00"
+                    },
+                    "timingFlexibility": "fixed"
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "beneficiaryEntityIds": [
+                    "child-maya"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "edu-529-maya",
+                      "allocationBps": 10000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "200.00"
+                      }
+                    },
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 4000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-household-goal",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "goal-home-down-payment",
+                  "name": "Home Down Payment",
+                  "category": "home_purchase",
+                  "status": "active",
+                  "priority": "important",
+                  "priorityRank": 2,
+                  "cadence": "one_time",
+                  "targetAmount": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    }
+                  },
+                  "targetAmountBasis": "nominal",
+                  "targetDate": "2028-06-30",
+                  "flexibility": {
+                    "amountFlexibility": "fixed",
+                    "timingFlexibility": "flexible_months",
+                    "maxDelayMonths": 12
+                  },
+                  "ownerEntityIds": [
+                    "pat",
+                    "sam"
+                  ],
+                  "fundingSources": [
+                    {
+                      "sourceKind": "investment_account",
+                      "sourceRef": "brok-joint",
+                      "allocationBps": 8000,
+                      "plannedMonthlyContribution": {
+                        "currency": "USD",
+                        "amount": "1800.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-baseline-plan",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "id": "default",
+                  "name": "Household Primary Baseline Plan",
+                  "status": "active",
+                  "bindings": {
+                    "budgetCashMode": "live_budget_cash",
+                    "bindAllActiveInvestmentAccounts": true,
+                    "bindAllActiveLoans": true,
+                    "bindAllActiveProperties": true,
+                    "bindAllActiveOtherAssets": true,
+                    "bindAllActiveGoals": true,
+                    "bindAllPlannedLifeEvents": true,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only"
+                  },
+                  "assumptions": {
+                    "assumptionsReviewedAt": "2026-05-01",
+                    "maxAssumptionAgeDays": 180,
+                    "maxObservationAgeDays": 45,
+                    "horizonMonths": 120,
+                    "inflationBps": 250,
+                    "expectedReturnsBps": {
+                      "cashBps": 300,
+                      "taxableBrokerageBps": 600,
+                      "taxDeferredBps": 600,
+                      "education529Bps": 600
+                    },
+                    "assumedMonthlyIncome": {
+                      "currency": "USD",
+                      "amount": "14000.00"
+                    },
+                    "assumedMonthlyExpenses": {
+                      "currency": "USD",
+                      "amount": "9000.00"
+                    },
+                    "assumedMonthlyDebtService": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "effectiveTaxRateBps": 2200,
+                    "filingStatus": "married_joint"
+                  },
+                  "notes": "Synthetic baseline plan for C10 conformance verification."
+                }
+              }
+            }
+          ],
+          "input": [
+            {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "method": "initialize",
+              "params": {
+                "protocolVersion": "2025-03-26"
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "method": "notifications/initialized"
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_ops_catalog",
+                "arguments": {
+                  "domain": "goals"
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "evaluate-goal-feasibility",
+                  "request": {
+                    "asOf": "2026-06-30"
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "save-household-goal",
+                  "request": {
+                    "effectiveAt": "2026-06-30",
+                    "payload": {
+                      "id": "blocked-goal",
+                      "name": "Blocked",
+                      "category": "discretionary",
+                      "status": "active",
+                      "priority": "aspirational",
+                      "cadence": "one_time",
+                      "targetAmount": {
+                        "status": "known",
+                        "value": {
+                          "currency": "USD",
+                          "amount": "1000.00"
+                        }
+                      },
+                      "targetAmountBasis": "nominal",
+                      "targetDate": "2027-06-30",
+                      "flexibility": {
+                        "amountFlexibility": "fixed",
+                        "timingFlexibility": "fixed"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 5,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "stage-change-proposal",
+                  "request": {
+                    "id": "prop-mcp-c10",
+                    "title": "Stage goal via read-only MCP",
+                    "proposedBy": "cfo-agent",
+                    "effectiveAt": "2026-06-30",
+                    "operations": [
+                      {
+                        "op": "save-household-goal",
+                        "targetRef": {
+                          "domain": "household-goal",
+                          "keyParts": [
+                            "goal-sabbatical"
+                          ]
+                        },
+                        "payload": {
+                          "id": "goal-sabbatical",
+                          "name": "Sabbatical",
+                          "category": "discretionary",
+                          "status": "active",
+                          "priority": "aspirational",
+                          "cadence": "one_time",
+                          "targetAmount": {
+                            "status": "known",
+                            "value": {
+                              "currency": "USD",
+                              "amount": "25000.00"
+                            }
+                          },
+                          "targetAmountBasis": "nominal",
+                          "targetDate": "2029-06-30",
+                          "flexibility": {
+                            "amountFlexibility": "fixed",
+                            "timingFlexibility": "fixed"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 6,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "commit-change-proposal",
+                  "request": {
+                    "id": "prop-mcp-c10",
+                    "expectedRevision": "1",
+                    "approvedBy": [
+                      "pat"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/decoded/count": 9,
+            "/2/result/decoded/operation": "evaluate-goal-feasibility",
+            "/2/result/decoded/result/planId": "default",
+            "/2/result/decoded/result/goals/1/projectedFunded": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "609698.39"
+              }
+            },
+            "/3/result/isError": true,
+            "/3/result/decoded/code": "write_not_permitted",
+            "/3/result/decoded/operation": "save-household-goal",
+            "/4/result/decoded/operation": "stage-change-proposal",
+            "/4/result/decoded/result/diffPreview/valid": true,
+            "/4/result/decoded/result/proposal/payload/status": "pending",
+            "/5/result/isError": true,
+            "/5/result/decoded/code": "write_not_permitted",
+            "/5/result/decoded/operation": "commit-change-proposal"
+          }
+        }
+      ]
+    }
+  ]
+}
