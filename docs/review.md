@@ -44,3 +44,18 @@ While `planfi review -save` freezes one Invest scenario's forecast and historica
 - **Unified compliance calendar:** Run `planfi --json ops household-deadlines` to aggregate overdue and upcoming deadlines across all 10 statutory and household categories (Budget bills, IRC § 6654/7503 quarterly estimated taxes, SECURE 2.0 RMDs, equity vesting/ISO expiry, ACA/Medicare open enrollment, insurance renewals/term expiry, property taxes, LLC filings, document expirations, and triennial estate reviews) with explicit `missingInputs` for unconfigured schedules and zero document URI leakage.
 
 See the [close operation reference](operations.md#close) and the [monthly close and net worth bridge walkthrough](walkthroughs/monthly-close-net-worth-bridge.md) (`planfi guide example monthly-close-net-worth-bridge`).
+
+## Role-scoped household graphs and offline spouse/advisor packets (`planfi packet`)
+
+Extend the offline `planfi review --html` digest workflow to spouses, executors, CPAs, estate attorneys, and insurance brokers with zero external URLs, zero `<script>` tags, and deterministic least-privilege redaction (`ViewScope`):
+
+- **Five self-contained offline packets (`planfi packet` / `ops export-packet`):**
+  - `spouse` (default scope `spouse`, HTML/JSON): 1-page executive briefing uniting exact-cent `BalanceSheet` (preserving known `$0.00` vs. `Unavailable` without substituting purchase price), 7-term `NetWorthBridge`, `EvaluateMandate` status, top 2–3 priority decisions, and 30-day deadlines.
+  - `continuity` (default scope `executor`, HTML/JSON): "Hit-by-a-Bus" emergency binder covering accounts/liabilities, per-property utilities and autopay (`portalUrl` rendered strictly as escaped plain text inside `<code>`), insurance policies (with employer-portability warnings), fiduciary appointments, document vault index, advisor contacts, and scoped graph health flags.
+  - `ownership` (default scope `estate_attorney`, HTML/JSON/SVG): pure-Go deterministic 4-column `<svg>` entity/trust/beneficiary graph, exact-bps tables, and `AuditHouseholdOwnership` findings.
+  - `cpa` (default scope `cpa`, HTML/JSON): tax-year organizer covering realized brokerage lots (annotated *"before wash-sale adjustments"*, preserving IRC §1223(9) inherited long-term treatment), dividends/interest, Roth/529/401(k) flows, HSA QME shoebox carryforward, equity vests/ESPP, property §121/§1016 cost basis/escrow, and CPA-allowed documents—strictly stripped of medical POAs, daily bank/card swipes, policy numbers, and local URIs.
+  - `estate` (default scope `estate_attorney`, HTML/JSON/SVG): inline `<svg>` titling topology, trust-funding audit, fiduciary succession, deeds/titling, policy ownership/beneficiaries (without `policyNumber`), and estate documents/counsel contacts.
+- **Canonical graph export (`ops household-graph`):** Emits typed nodes, referentially intact edges, scoped C1/C2/C4/C5 health flags, completeness metadata, and a post-redaction SHA-256 `graphDigest` inside one read-only snapshot.
+- **Redaction vs. authorization boundary:** `ViewScope` (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) is strictly read-only **output redaction**, never caller authentication, household isolation, or write authorization. Process-level read-only vs. `--allow-writes` gating (`planfi mcp`), C6 staging fences, and embedding-app actor auth enforce authorization separately.
+
+See the [packets operation reference](operations.md#packets), [integration boundary notes](integration.md#viewscope-redaction-and-offline-advisor-packets), and the [offline walkthrough](walkthroughs/view-scope-graph-packets.md) (`planfi guide example view-scope-graph-packets`).

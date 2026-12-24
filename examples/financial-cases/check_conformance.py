@@ -111,16 +111,24 @@ def check(binary, work, group, case):
             raise ValueError(f"Unknown fixture input {pointer}")
         parent[key] = new
     previous = None
+    saved = {}
     for step in (*group.get("setup", []), *case.get("setup", [])):
         expect_err = step.get("expect_error")
         if "stdin" in step:
             step_res = run_request(binary, work, step["command"], stdin=step["stdin"], expect_error=bool(expect_err))
         elif "command" in step:
-            step_res = run_request(binary, work, step["command"], copy.deepcopy(step.get("input")), expect_error=bool(expect_err))
+            step_input = copy.deepcopy(step.get("input"))
+            for field, pointer in step.get("fromPrevious", {}).items():
+                step_input[field] = lookup(previous, keys(pointer))
+            for field, ref in step.get("fromSaved", {}).items():
+                step_input[field] = lookup(saved[ref[0]], keys(ref[1]))
+            step_res = run_request(binary, work, step["command"], step_input, expect_error=bool(expect_err))
         else:
             step_request = copy.deepcopy(step["input"])
             for field, pointer in step.get("fromPrevious", {}).items():
                 step_request[field] = lookup(previous, keys(pointer))
+            for field, ref in step.get("fromSaved", {}).items():
+                step_request[field] = lookup(saved[ref[0]], keys(ref[1]))
             step_res = run_request(binary, work, ["ops", step["operation"]], step_request, expect_error=bool(expect_err))
         if isinstance(expect_err, dict):
             step_failures = check_expectations(expect_err, step_res)
@@ -128,8 +136,12 @@ def check(binary, work, group, case):
                 raise ValueError("Setup expected error mismatch: " + "; ".join(step_failures))
         if not expect_err:
             previous = step_res
+            if "saveAs" in step:
+                saved[step["saveAs"]] = step_res
     for field, pointer in case.get("fromPrevious", {}).items():
         request[field] = lookup(previous, keys(pointer))
+    for field, ref in case.get("fromSaved", {}).items():
+        request[field] = lookup(saved[ref[0]], keys(ref[1]))
     command = case.get("command", group["command"])
     result = run_request(binary, work, command, request, expect_error=bool(case.get("expect_error")))
     if not case["expected"]:
@@ -141,6 +153,57 @@ def check(binary, work, group, case):
         except (IndexError, KeyError, TypeError):
             continue
         failures.append(f"{pointer}: expected field to be absent, got {actual!r}")
+
+    def resolve_text(root, pointer):
+        if pointer == "":
+            return json.dumps(root, sort_keys=True)
+        val = lookup(root, keys(pointer))
+        return val if isinstance(val, str) else json.dumps(val, sort_keys=True)
+
+    for pointer, needles in case.get("contains", {}).items():
+        try:
+            haystack = resolve_text(result, pointer)
+        except (IndexError, KeyError, TypeError):
+            failures.append(f"{pointer}: missing field for contains check")
+            continue
+        for needle in ([needles] if isinstance(needles, str) else needles):
+            if needle not in haystack:
+                failures.append(f"{pointer or '$'}: expected substring {needle!r} not found")
+
+    for pointer, needles in case.get("not_contains", {}).items():
+        try:
+            haystack = resolve_text(result, pointer)
+        except (IndexError, KeyError, TypeError):
+            failures.append(f"{pointer}: missing field for not_contains check")
+            continue
+        for needle in ([needles] if isinstance(needles, str) else needles):
+            if needle in haystack:
+                failures.append(f"{pointer or '$'}: forbidden substring {needle!r} found")
+
+    for pointer, needles in case.get("not_contains_ci", {}).items():
+        try:
+            haystack = resolve_text(result, pointer).lower()
+        except (IndexError, KeyError, TypeError):
+            failures.append(f"{pointer}: missing field for not_contains_ci check")
+            continue
+        for needle in ([needles] if isinstance(needles, str) else needles):
+            if needle.lower() in haystack:
+                failures.append(f"{pointer or '$'}: forbidden substring (ci) {needle!r} found")
+
+    for saved_name, pointer_map in case.get("equals_saved", {}).items():
+        if saved_name not in saved:
+            failures.append(f"equals_saved: unknown saved snapshot {saved_name!r}")
+            continue
+        saved_root = saved[saved_name]
+        for actual_ptr, saved_ptr in pointer_map.items():
+            try:
+                actual_val = result if actual_ptr == "" else lookup(result, keys(actual_ptr))
+                saved_val = saved_root if saved_ptr == "" else lookup(saved_root, keys(saved_ptr))
+            except (IndexError, KeyError, TypeError):
+                failures.append(f"equals_saved[{saved_name}]: missing pointer {actual_ptr!r} or {saved_ptr!r}")
+                continue
+            if actual_val != saved_val or isinstance(actual_val, bool) != isinstance(saved_val, bool):
+                failures.append(f"{actual_ptr or '$'}: expected exact equality with saved {saved_name!r} ({saved_ptr or '$'})")
     return failures
 
 

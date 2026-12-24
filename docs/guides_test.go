@@ -291,6 +291,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(assess-source-coverage, true) missing data-source-ingestion")
 	}
 
+	exPackets, err := Search("export-packet", true)
+	if err != nil {
+		t.Fatalf("Search(export-packet, true): %v", err)
+	}
+	if !hasTopic(exPackets, "view-scope-graph-packets") {
+		t.Fatalf("Search(export-packet, true) missing view-scope-graph-packets")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)
