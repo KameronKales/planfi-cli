@@ -72,7 +72,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -123,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,8 +728,8 @@ func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if receipt.SchemaVersion != Version || len(receipt.Records) != 65 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
+	if receipt.SchemaVersion != Version || len(receipt.Records) != 67 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
 	}
 	for col, want := range map[string]int64{
 		"quote_observation":             2,
@@ -1271,9 +1271,9 @@ func TestUpgradeV13ToV14OwnershipTablesAndConstraints(t *testing.T) {
 		db.Close()
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
 		db.Close()
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"household_entity", "household_entity_revision",
@@ -1691,8 +1691,8 @@ func TestMigration15C2DocumentRefAndAdvisorContactTablesAndConstraints(t *testin
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"document_ref", "document_ref_revision",
@@ -2017,8 +2017,8 @@ func TestMigration16C3OtherAssetTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"other_asset", "other_asset_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2277,8 +2277,8 @@ func TestMigration17C4InsurancePolicyTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"insurance_policy", "insurance_policy_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2563,8 +2563,8 @@ func TestUpgradeV17ToV18HouseholdMandateDualTablesAndCheckConstraints(t *testing
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"household_mandate", "household_mandate_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -2838,8 +2838,8 @@ func TestUpgradeV18ToV19C6GovernanceDualTablesAndCheckConstraints(t *testing.T) 
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"change_proposal", "change_proposal_revision",
@@ -3266,8 +3266,8 @@ func TestUpgradeV19ToV20C7MonthlyCloseDualTablesAndCheckConstraints(t *testing.T
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"monthly_close", "monthly_close_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -3576,8 +3576,8 @@ func TestUpgradeV20ToV21A1DualTablesAndCheckConstraints(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"data_source", "data_source_revision",
@@ -3940,8 +3940,8 @@ func TestUpgradeV21ToV22C10DualTablesAndCheckConstraints(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"household_goal", "household_goal_revision",
@@ -4326,8 +4326,8 @@ func TestMigration23TaxYearPosition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 65 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 65 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"tax_year_position", "tax_year_position_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -4700,4 +4700,377 @@ func TestVerifyReaderTaxYearPosition(t *testing.T) {
 			}
 		}
 	})
+}
+
+func samplePrivateBusinessK1WorkedCase1JSON(id, status string) string {
+	return fmt.Sprintf(
+		`{"id":%q,"assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":%q,"activityType":"non_passive","ownershipPctBps":2500,"items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"48250.50"},"guaranteedPayments":{"currency":"USD","amount":"12000.00"},"interestIncome":{"currency":"USD","amount":"410.25"},"ordinaryDividends":{"currency":"USD","amount":"1200.00"},"qualifiedDividends":{"currency":"USD","amount":"950.00"},"netLongTermCapitalGain":{"currency":"USD","amount":"6340.00"},"distributions":{"currency":"USD","amount":"35000.00"},"federalTaxWithheld":{"currency":"USD","amount":"1500.00"},"stateTaxWithheld":{"currency":"USD","amount":"800.00"},"stateCode":"CA"},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"125000.00"},"contributions":{"currency":"USD","amount":"10000.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"56200.75"},"otherIncreaseDecrease":{"currency":"USD","amount":"-450.75"},"distributions":{"currency":"USD","amount":"35000.00"},"endingCapital":{"currency":"USD","amount":"155750.00"}},"documentRefIds":["doc-k1-cedar-2026"],"notes":"Form 1065 Schedule K-1 Item L verified.\n\tPartner tax-basis capital account."}`,
+		id, status,
+	)
+}
+
+func TestMigration24PrivateBusinessK1(t *testing.T) {
+	ctx := t.Context()
+
+	// Verify upgrades from v1, v12, v22, and v23 to v24 preserve all historical
+	// rows with zero data loss and enforce STRICT dual-table constraints.
+	for _, startVer := range []int{1, 12, 22, 23} {
+		t.Run(fmt.Sprintf("upgrade_v%d_to_v%d", startVer, Version), func(t *testing.T) {
+			requireSQLite(t)
+			path := filepath.Join(t.TempDir(), fmt.Sprintf("v%d-to-v24.sqlite", startVer))
+			rawDB, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < startVer; i++ {
+				if _, err := rawDB.ExecContext(ctx, migrations[i]); err != nil {
+					rawDB.Close()
+					t.Fatalf("apply migration %d: %v", i+1, err)
+				}
+			}
+			if _, err := rawDB.ExecContext(ctx, fmt.Sprintf(`
+				INSERT INTO plan(id, revision, payload) VALUES('@cash', 'r1', '{"cash_cents":1007,"as_of":"2026-06-01"}');
+				PRAGMA application_id=%d;
+				PRAGMA user_version=%d;
+			`, applicationID, startVer)); err != nil {
+				rawDB.Close()
+				t.Fatal(err)
+			}
+			if startVer == 23 {
+				typEnv := fmt.Sprintf(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-30","recordedAt":"2026-07-01T12:00:00Z","payload":%s}`,
+					sampleTaxYearPositionPayloadJSON(2026, "married_joint"))
+				if _, err := rawDB.ExecContext(ctx, `
+					INSERT INTO tax_year_position(id, revision, envelope_json) VALUES('2026', 1, ?);
+					INSERT INTO tax_year_position_revision(id, revision_key, revision, envelope_json) VALUES('2026', '00000000000000000001', 1, ?);
+				`, typEnv, typEnv); err != nil {
+					rawDB.Close()
+					t.Fatal(err)
+				}
+			}
+			if err := rawDB.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			preVerify, err := Verify(ctx, path)
+			if err != nil {
+				t.Fatalf("pre-upgrade Verify(v%d): %v", startVer, err)
+			}
+			if preVerify.SchemaVersion != startVer {
+				t.Fatalf("pre-upgrade SchemaVersion = %d, want %d", preVerify.SchemaVersion, startVer)
+			}
+			if startVer == 23 && len(preVerify.Records) != 65 {
+				t.Fatalf("pre-upgrade v23 Verify cols = %d, want 65", len(preVerify.Records))
+			}
+
+			db, err := Open(ctx, path)
+			if err != nil {
+				t.Fatalf("Open v%d->v%d: %v", startVer, Version, err)
+			}
+			defer db.Close()
+
+			var ver int
+			if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != Version {
+				t.Fatalf("upgraded user_version = (%d, %v), want %d", ver, err, Version)
+			}
+			postVerify, err := Verify(ctx, path)
+			if err != nil {
+				t.Fatalf("post-upgrade Verify: %v", err)
+			}
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 67 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 67 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			}
+			for _, col := range []string{"private_business_k1", "private_business_k1_revision"} {
+				if postVerify.Records[col] != 0 {
+					t.Fatalf("initial %s count = %d, want 0", col, postVerify.Records[col])
+				}
+			}
+			if postVerify.Records["plan"] != 1 {
+				t.Fatalf("upgrade altered plan count: %+v", postVerify.Records)
+			}
+			var cashPayload string
+			if err := db.QueryRowContext(ctx, `SELECT payload FROM plan WHERE id='@cash'`).Scan(&cashPayload); err != nil || cashPayload != `{"cash_cents":1007,"as_of":"2026-06-01"}` {
+				t.Fatalf("upgrade altered historical @cash row: (%q, %v)", cashPayload, err)
+			}
+			if startVer == 23 && (postVerify.Records["tax_year_position"] != 1 || postVerify.Records["tax_year_position_revision"] != 1) {
+				t.Fatalf("upgrade altered v23 tax_year_position counts: %+v", postVerify.Records)
+			}
+
+			if startVer != 23 {
+				return
+			}
+
+			// Verify STRICT typing, CHECK (revision > 0), CHECK (json_valid(envelope_json)), and no ON DELETE CASCADE.
+			badInserts := []struct {
+				label string
+				sql   string
+			}{
+				{"cur revision=0", `INSERT INTO private_business_k1(id, revision, envelope_json) VALUES('cedar-lp-2026', 0, '{}')`},
+				{"cur invalid json", `INSERT INTO private_business_k1(id, revision, envelope_json) VALUES('cedar-lp-2026', 1, 'not-json')`},
+				{"cur STRICT int", `INSERT INTO private_business_k1(id, revision, envelope_json) VALUES('cedar-lp-2026', 'bad-int', '{}')`},
+				{"rev revision=0", `INSERT INTO private_business_k1_revision(id, revision_key, revision, envelope_json) VALUES('cedar-lp-2026', '00000000000000000000', 0, '{}')`},
+				{"rev invalid json", `INSERT INTO private_business_k1_revision(id, revision_key, revision, envelope_json) VALUES('cedar-lp-2026', '00000000000000000001', 1, 'not-json')`},
+				{"rev STRICT int", `INSERT INTO private_business_k1_revision(id, revision_key, revision, envelope_json) VALUES('cedar-lp-2026', '00000000000000000001', 'bad-int', '{}')`},
+			}
+			for _, tc := range badInserts {
+				if _, err := db.ExecContext(ctx, tc.sql); err == nil {
+					t.Fatalf("expected SQLite constraint failure for %s", tc.label)
+				}
+			}
+
+			validEnv := fmt.Sprintf(`{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-09-15","recordedAt":"2026-09-16T12:00:00Z","payload":%s}`,
+				samplePrivateBusinessK1WorkedCase1JSON("cedar-lp-2026", "final"))
+			if _, err := db.ExecContext(ctx, `INSERT INTO private_business_k1(id, revision, envelope_json) VALUES('cedar-lp-2026', 1, ?)`, validEnv); err != nil {
+				t.Fatalf("insert private_business_k1: %v", err)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO private_business_k1_revision(id, revision_key, revision, envelope_json) VALUES('cedar-lp-2026', '00000000000000000001', 1, ?)`, validEnv); err != nil {
+				t.Fatalf("insert private_business_k1_revision: %v", err)
+			}
+			if _, err := db.ExecContext(ctx, `DELETE FROM private_business_k1 WHERE id='cedar-lp-2026'`); err != nil {
+				t.Fatalf("delete private_business_k1: %v", err)
+			}
+			var revCount int
+			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM private_business_k1_revision WHERE id='cedar-lp-2026'`).Scan(&revCount); err != nil || revCount != 1 {
+				t.Fatalf("private_business_k1_revision count after current delete = (%d, %v), want (1, nil)", revCount, err)
+			}
+		})
+	}
+}
+
+func TestVerifyReaderPrivateBusinessK1(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+
+	memTarget, mem := registerMemoryStore(t)
+	xprvSecret := "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+	wifSecret := "5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ"
+	hexSecret := strings.Repeat("ab", 32)
+	mnemonicPhrase := "abandon ability able about above absent absorb abstract absurd abuse access accident"
+
+	var manyDocs []string
+	for i := 0; i < 26; i++ {
+		manyDocs = append(manyDocs, fmt.Sprintf(`"doc-k1-%02d"`, i))
+	}
+
+	if err := mem.Update(ctx, func(w household.Writer) error {
+		// --- VALID RECORDS (must produce 0 issues, even without active OtherAsset / DocumentRef rows) ---
+		// Worked Case 1: Partnership Form 1065 exact-cent rollforward ($125,000 + $10,000 + $56,200.75 - $450.75 - $35,000 = $155,750.00).
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "cedar-lp-2026", 1, "2026-09-15", t1,
+			samplePrivateBusinessK1WorkedCase1JSON("cedar-lp-2026", "final")); err != nil {
+			return err
+		}
+		// Worked Case 2a: Partnership negative ending capital (-$20,000.00) allowed under IRC §705.
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "ok-p1065-neg-cap", 1, "2026-09-15", t1,
+			`{"id":"ok-p1065-neg-cap","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"amended","activityType":"passive","ownershipPctBps":1,"items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"-15000.00"},"distributions":{"currency":"USD","amount":"15000.00"}},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"10000.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"-15000.00"},"otherIncreaseDecrease":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"15000.00"},"endingCapital":{"currency":"USD","amount":"-20000.00"}}}`); err != nil {
+			return err
+		}
+		// Worked Case 2b: S-Corp exact $0.00 endingCapital boundary (IRC §1367(a)(2)), plus equal qualifiedDividends == ordinaryDividends ($1,200.00).
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "ok-scorp-zero-floor", 1, "2026-09-15", t1,
+			`{"id":"ok-scorp-zero-floor","assetId":"maple-scorp","taxYear":2026,"entityForm":"s_corp_1120s","status":"final","activityType":"non_passive","ownershipPctBps":10000,"items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"-10000.00"},"ordinaryDividends":{"currency":"USD","amount":"1200.00"},"qualifiedDividends":{"currency":"USD","amount":"1200.00"},"distributions":{"currency":"USD","amount":"0.00"},"stateTaxWithheld":{"currency":"USD","amount":"0.00"},"stateCode":"CA"},"capitalAccount":{"method":"scorp_stock_basis","beginningCapital":{"currency":"USD","amount":"10000.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"-10000.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}}}`); err != nil {
+			return err
+		}
+		// Valid trust_estate_1041 (no capitalAccount, zero/omitted disallowed items).
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "ok-trust-1041", 1, "2026-09-15", t1,
+			`{"id":"ok-trust-1041","assetId":"oak-trust","taxYear":2026,"entityForm":"trust_estate_1041","status":"estimated","activityType":"passive","items":{"interestIncome":{"currency":"USD","amount":"500.00"},"ordinaryDividends":{"currency":"USD","amount":"250.00"},"qualifiedDividends":{"currency":"USD","amount":"250.00"},"guaranteedPayments":{"currency":"USD","amount":"0.00"},"section1231Gain":{"currency":"USD","amount":"0.00"},"section179Deduction":{"currency":"USD","amount":"0.00"},"stateTaxWithheld":{"currency":"USD","amount":"0.00"},"stateCode":"DC"}}`); err != nil {
+			return err
+		}
+
+		// --- WORKED CASE 1 NEGATIVE CONTROLS: ±1-cent rollforward & distribution mismatch ---
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-roll-plus1", 1, "2026-09-15", t1,
+			strings.Replace(samplePrivateBusinessK1WorkedCase1JSON("bad-roll-plus1", "final"), `"endingCapital":{"currency":"USD","amount":"155750.00"}`, `"endingCapital":{"currency":"USD","amount":"155750.01"}`, 1)); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-roll-minus1", 1, "2026-09-15", t1,
+			strings.Replace(samplePrivateBusinessK1WorkedCase1JSON("bad-roll-minus1", "final"), `"endingCapital":{"currency":"USD","amount":"155750.00"}`, `"endingCapital":{"currency":"USD","amount":"155749.99"}`, 1)); err != nil {
+			return err
+		}
+		badDistMismatch := samplePrivateBusinessK1WorkedCase1JSON("bad-dist-mismatch", "final")
+		badDistMismatch = strings.Replace(badDistMismatch, `"otherIncreaseDecrease":{"currency":"USD","amount":"-450.75"},"distributions":{"currency":"USD","amount":"35000.00"},"endingCapital":{"currency":"USD","amount":"155750.00"}`,
+			`"otherIncreaseDecrease":{"currency":"USD","amount":"-450.75"},"distributions":{"currency":"USD","amount":"34999.99"},"endingCapital":{"currency":"USD","amount":"155750.01"}`, 1)
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-dist-mismatch", 1, "2026-09-15", t1, badDistMismatch); err != nil {
+			return err
+		}
+
+		// --- WORKED CASE 2 NEGATIVE CONTROLS: S-corp -$0.01 endingCapital & -$0.01 beginningCapital ---
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-scorp-neg-end", 1, "2026-09-15", t1,
+			`{"id":"bad-scorp-neg-end","assetId":"maple-scorp","taxYear":2026,"entityForm":"s_corp_1120s","status":"final","activityType":"non_passive","items":{"distributions":{"currency":"USD","amount":"0.00"}},"capitalAccount":{"method":"scorp_stock_basis","beginningCapital":{"currency":"USD","amount":"10000.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"-10000.01"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"-0.01"}}}`); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-scorp-neg-beg", 1, "2026-09-15", t1,
+			`{"id":"bad-scorp-neg-beg","assetId":"maple-scorp","taxYear":2026,"entityForm":"s_corp_1120s","status":"final","activityType":"non_passive","items":{"distributions":{"currency":"USD","amount":"0.00"}},"capitalAccount":{"method":"scorp_stock_basis","beginningCapital":{"currency":"USD","amount":"-0.01"},"contributions":{"currency":"USD","amount":"0.01"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}}}`); err != nil {
+			return err
+		}
+
+		// --- WORKED CASE 3 NEGATIVE CONTROLS ---
+		// 1) qualifiedDividends > ordinaryDividends, guaranteedPayments on S-corp, wrong capitalAccount.method, missing stateCode with stateTaxWithheld > 0.
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-scorp-rules", 1, "2026-09-15", t1,
+			`{"id":"bad-scorp-rules","assetId":"maple-scorp","taxYear":2026,"entityForm":"s_corp_1120s","status":"final","activityType":"non_passive","ownershipPctBps":10001,"items":{"guaranteedPayments":{"currency":"USD","amount":"0.01"},"ordinaryDividends":{"currency":"USD","amount":"1200.00"},"qualifiedDividends":{"currency":"USD","amount":"1200.01"},"stateTaxWithheld":{"currency":"USD","amount":"0.01"}},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"0.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}}}`); err != nil {
+			return err
+		}
+		// 2) trust_estate_1041: capitalAccount, guaranteedPayments, positive section1231Gain, section179Deduction, invalid stateCode "XX".
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-trust-rules", 1, "2026-09-15", t1,
+			`{"id":"bad-trust-rules","assetId":"oak-trust","taxYear":2026,"entityForm":"trust_estate_1041","status":"final","activityType":"passive","ownershipPctBps":0,"items":{"guaranteedPayments":{"currency":"USD","amount":"0.01"},"section1231Gain":{"currency":"USD","amount":"0.01"},"section179Deduction":{"currency":"USD","amount":"0.01"},"stateCode":"XX"},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"0.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}}}`); err != nil {
+			return err
+		}
+		// 3) trust_estate_1041 negative section1231Gain (-$0.01) & blank stateCode "".
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-trust-neg1231", 1, "2026-09-15", t1,
+			`{"id":"bad-trust-neg1231","assetId":"oak-trust","taxYear":2026,"entityForm":"trust_estate_1041","status":"final","activityType":"passive","items":{"section1231Gain":{"currency":"USD","amount":"-0.01"},"stateCode":""}}`); err != nil {
+			return err
+		}
+		// 4) partnership_1065 with wrong method ("scorp_stock_basis"), key/payload id mismatch, unknown field, null field, duplicate documentRefIds.
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-p1065-misc", 1, "2026-09-15", t1,
+			`{"id":"different-id","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{"distributions":{"currency":"USD","amount":"0.00"},"unknownItem":1,"interestIncome":null},"capitalAccount":{"method":"scorp_stock_basis","beginningCapital":{"currency":"USD","amount":"0.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"0.00"},"distributions":{"currency":"USD","amount":"0.00"},"endingCapital":{"currency":"USD","amount":"0.00"}},"documentRefIds":["doc-dup","doc-dup"],"unknownTop":true}`); err != nil {
+			return err
+		}
+		// 5) >25 documentRefIds cap.
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "bad-doc-cap", 1, "2026-09-15", t1,
+			fmt.Sprintf(`{"id":"bad-doc-cap","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{},"documentRefIds":[%s]}`, strings.Join(manyDocs, ","))); err != nil {
+			return err
+		}
+		// 6) Secret screening in notes (PEM, BIP-39, xprv, WIF, hex256).
+		for _, tc := range []struct {
+			id, secret string
+		}{
+			{"bad-sec-pem", "-----BEGIN PRIVATE KEY-----"},
+			{"bad-sec-bip39", mnemonicPhrase},
+			{"bad-sec-xprv", xprvSecret},
+			{"bad-sec-wif", wifSecret},
+			{"bad-sec-hex", hexSecret},
+		} {
+			payload := fmt.Sprintf(`{"id":%q,"assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{},"notes":%q}`, tc.id, tc.secret)
+			if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", tc.id, 1, "2026-09-15", t1, payload); err != nil {
+				return err
+			}
+		}
+		// 7) Invalid slug key.
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "Bad_Key", 1, "2026-09-15", t1,
+			`{"id":"Bad_Key","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{}}`); err != nil {
+			return err
+		}
+		// 8) Future schemaVersion=2 (active current + revision, and tombstoned revision).
+		futureEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 2, Revision: "1", Status: EnvelopeStatusActive,
+			EffectiveAt: "2026-09-15", RecordedAt: t1.Format(time.RFC3339),
+			Payload: json.RawMessage(`{"id":"future-k1"}`),
+		})
+		futureRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(futureEnv)})
+		if err := w.Put(K("privatebusinessk1", "future-k1"), futureRow); err != nil {
+			return err
+		}
+		if err := w.Put(K("privatebusinessk1rev", "future-k1", FormatRevisionKey(1)), futureRow); err != nil {
+			return err
+		}
+		futureTombEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 2, Revision: "1", Status: EnvelopeStatusTombstoned,
+			EffectiveAt: "2026-09-15", RecordedAt: t1.Format(time.RFC3339),
+		})
+		futureTombRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(futureTombEnv)})
+		if err := w.Put(K("privatebusinessk1rev", "future-k1-tomb", FormatRevisionKey(1)), futureTombRow); err != nil {
+			return err
+		}
+		// 9) Orphan active revision without current row + zombie current row.
+		orphanEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1, Revision: "1", Status: EnvelopeStatusActive,
+			EffectiveAt: "2026-09-15", RecordedAt: t1.Format(time.RFC3339),
+			Payload: json.RawMessage(`{"id":"orphan-k1","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{}}`),
+		})
+		orphanRow, _ := json.Marshal(RevisionRecord{Revision: 1, Envelope: string(orphanEnv)})
+		if err := w.Put(K("privatebusinessk1rev", "orphan-k1", FormatRevisionKey(1)), orphanRow); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/privatebusinessk1", "v1/privatebusinessk1rev", "zombie-k1", 1, "2026-09-15", t1,
+			`{"id":"zombie-k1","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{}}`); err != nil {
+			return err
+		}
+		tombEnv, _ := EncodeEnvelope(VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1, Revision: "2", Status: EnvelopeStatusTombstoned,
+			EffectiveAt: "2026-09-16", RecordedAt: t2.Format(time.RFC3339),
+		})
+		tombRow, _ := json.Marshal(RevisionRecord{Revision: 2, Envelope: string(tombEnv)})
+		return w.Put(K("privatebusinessk1rev", "zombie-k1", FormatRevisionKey(2)), tombRow)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// VerifyStore must fail closed with ErrUnsupportedSchemaVersion.
+	if _, err := VerifyStore(ctx, memTarget); !errors.Is(err, ErrUnsupportedSchemaVersion) {
+		t.Fatalf("VerifyStore on future PrivateBusinessK1 schemaVersion err = %v, want ErrUnsupportedSchemaVersion", err)
+	}
+
+	var got []IntegrityIssue
+	if err := mem.View(ctx, func(r household.Reader) error {
+		var err error
+		_, got, err = VerifyReader(r, Version)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid records must produce 0 issues; no issue message may echo raw secret material.
+	for _, g := range got {
+		k := formatTargetKey(g.Key)
+		if k == "cedar-lp-2026" || strings.HasPrefix(k, "cedar-lp-2026/") || strings.HasPrefix(k, "ok-") {
+			t.Fatalf("valid PrivateBusinessK1 produced unexpected issue: %+v", g)
+		}
+		for _, leaked := range []string{xprvSecret, wifSecret, hexSecret, mnemonicPhrase} {
+			if strings.Contains(g.Message, leaked) {
+				t.Fatalf("VerifyReader echoed secret material in issue message: %+v", g)
+			}
+		}
+	}
+
+	hasIssue := func(collection, key, code, field, target, targetKey string) bool {
+		for _, g := range got {
+			if g.Collection == collection && formatTargetKey(g.Key) == key && g.Code == code && g.Field == field && g.Target == target && g.TargetKey == targetKey {
+				return true
+			}
+		}
+		return false
+	}
+	required := []struct {
+		collection, key, code, field, target, targetKey string
+	}{
+		{"private_business_k1", "bad-roll-plus1", "invalid_json", "capitalAccount.endingCapital", "", ""},
+		{"private_business_k1", "bad-roll-minus1", "invalid_json", "capitalAccount.endingCapital", "", ""},
+		{"private_business_k1", "bad-dist-mismatch", "invalid_json", "capitalAccount.distributions", "", ""},
+		{"private_business_k1", "bad-scorp-neg-end", "invalid_json", "capitalAccount.endingCapital", "", ""},
+		{"private_business_k1", "bad-scorp-neg-beg", "invalid_json", "capitalAccount.beginningCapital", "", ""},
+		{"private_business_k1", "bad-scorp-rules", "invalid_json", "ownershipPctBps", "", ""},
+		{"private_business_k1", "bad-scorp-rules", "invalid_json", "items.guaranteedPayments", "", ""},
+		{"private_business_k1", "bad-scorp-rules", "invalid_json", "items.qualifiedDividends", "", ""},
+		{"private_business_k1", "bad-scorp-rules", "invalid_json", "items.stateCode", "", ""},
+		{"private_business_k1", "bad-scorp-rules", "invalid_json", "capitalAccount.method", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "ownershipPctBps", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "items.guaranteedPayments", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "items.section1231Gain", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "items.section179Deduction", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "items.stateCode", "", ""},
+		{"private_business_k1", "bad-trust-rules", "invalid_json", "capitalAccount", "", ""},
+		{"private_business_k1", "bad-trust-neg1231", "invalid_json", "items.section1231Gain", "", ""},
+		{"private_business_k1", "bad-trust-neg1231", "invalid_json", "items.stateCode", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "id", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "unknownTop", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "items.unknownItem", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "items.interestIncome", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "capitalAccount.method", "", ""},
+		{"private_business_k1", "bad-p1065-misc", "invalid_json", "documentRefIds[1]", "", ""},
+		{"private_business_k1", "bad-doc-cap", "invalid_json", "documentRefIds", "", ""},
+		{"private_business_k1", "bad-sec-pem", "invalid_json", "notes", "", ""},
+		{"private_business_k1", "bad-sec-bip39", "invalid_json", "notes", "", ""},
+		{"private_business_k1", "bad-sec-xprv", "invalid_json", "notes", "", ""},
+		{"private_business_k1", "bad-sec-wif", "invalid_json", "notes", "", ""},
+		{"private_business_k1", "bad-sec-hex", "invalid_json", "notes", "", ""},
+		{"private_business_k1", "Bad_Key", "invalid_key", "", "", ""},
+		{"private_business_k1_revision", "Bad_Key/00000000000000000001", "invalid_key", "", "", ""},
+		{"private_business_k1", "future-k1", "invalid_json", "envelope_json", "", ""},
+		{"private_business_k1_revision", "future-k1/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+		{"private_business_k1_revision", "future-k1-tomb/00000000000000000001", "invalid_json", "envelope_json", "", ""},
+		{"private_business_k1_revision", "orphan-k1/00000000000000000001", "orphan_reference", "", "private_business_k1", "orphan-k1"},
+		{"private_business_k1_revision", "zombie-k1/00000000000000000002", "tombstone_current_mismatch", "", "private_business_k1", "zombie-k1"},
+	}
+	for _, want := range required {
+		if !hasIssue(want.collection, want.key, want.code, want.field, want.target, want.targetKey) {
+			t.Fatalf("missing expected PrivateBusinessK1 issue %+v\nall got issues: %+v", want, got)
+		}
+	}
 }
