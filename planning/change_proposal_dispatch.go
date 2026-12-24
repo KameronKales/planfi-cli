@@ -188,8 +188,9 @@ func checkProposalPayloadIDMatch(payloadID, keyPart string) error {
 }
 
 // dispatchChangeProposalOpTx executes one canonicalized ChangeProposalOperation
-// across the 16 authoritative C1-C5 C0 save/archive verbs against tx (either an
-// overlayReaderWriter during dry-run or a live write transaction during commit).
+// across the 22 authoritative C1-C5 and C10 C0 save/archive verbs against tx
+// (either an overlayReaderWriter during dry-run or a live write transaction
+// during commit).
 func dispatchChangeProposalOpTx(
 	tx household.Writer,
 	now time.Time,
@@ -529,6 +530,117 @@ func dispatchChangeProposalOpTx(
 			},
 			func(w household.Writer) (VersionedEnvelope[HouseholdMandate], error) {
 				return archiveHouseholdMandateTx(w, now, ArchiveHouseholdMandateRequest{
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpSaveHouseholdGoal:
+		return dispatchSaveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[HouseholdGoal], error) {
+				return readActiveHouseholdGoal(r, keyPart)
+			},
+			func(p HouseholdGoal, kp string) error { return checkProposalPayloadIDMatch(p.ID, kp) },
+			func(w household.Writer, p HouseholdGoal) (VersionedEnvelope[HouseholdGoal], error) {
+				return saveHouseholdGoalTx(w, now, SaveHouseholdGoalRequest{
+					Payload:          p,
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpArchiveHouseholdGoal:
+		return dispatchArchiveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[HouseholdGoal], error) {
+				return readActiveHouseholdGoal(r, keyPart)
+			},
+			func(w household.Writer) (VersionedEnvelope[HouseholdGoal], error) {
+				return archiveHouseholdGoalTx(w, now, ArchiveHouseholdGoalRequest{
+					ID:               keyPart,
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpSaveLifeEvent:
+		return dispatchSaveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[HouseholdLifeEvent], error) {
+				return readActiveLifeEvent(r, keyPart)
+			},
+			func(p HouseholdLifeEvent, kp string) error { return checkProposalPayloadIDMatch(p.ID, kp) },
+			func(w household.Writer, p HouseholdLifeEvent) (VersionedEnvelope[HouseholdLifeEvent], error) {
+				return saveLifeEventTx(w, now, SaveLifeEventRequest{
+					Payload:          p,
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpArchiveLifeEvent:
+		return dispatchArchiveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[HouseholdLifeEvent], error) {
+				return readActiveLifeEvent(r, keyPart)
+			},
+			func(w household.Writer) (VersionedEnvelope[HouseholdLifeEvent], error) {
+				return archiveLifeEventTx(w, now, ArchiveLifeEventRequest{
+					ID:               keyPart,
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpSaveBaselinePlan:
+		return dispatchSaveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[BaselineFinancialPlan], error) {
+				return readActiveBaselinePlan(r, keyPart)
+			},
+			func(p BaselineFinancialPlan, kp string) error { return checkProposalPayloadIDMatch(p.ID, kp) },
+			func(w household.Writer, p BaselineFinancialPlan) (VersionedEnvelope[BaselineFinancialPlan], error) {
+				return saveBaselinePlanTx(w, now, SaveBaselinePlanRequest{
+					Payload:          p,
+					EffectiveAt:      effectiveAt,
+					ExpectedRevision: op.ExpectedRevision,
+					ActorEntityID:    actorEntityID,
+					SourceDocID:      sourceDocID,
+					ProposalID:       proposalID,
+				})
+			},
+		)
+
+	case ChangeProposalOpArchiveBaselinePlan:
+		return dispatchArchiveProposalOp(
+			tx, meta,
+			func(r household.Reader) (int64, VersionedEnvelope[BaselineFinancialPlan], error) {
+				return readActiveBaselinePlan(r, keyPart)
+			},
+			func(w household.Writer) (VersionedEnvelope[BaselineFinancialPlan], error) {
+				return archiveBaselinePlanTx(w, now, ArchiveBaselinePlanRequest{
+					ID:               keyPart,
 					EffectiveAt:      effectiveAt,
 					ExpectedRevision: op.ExpectedRevision,
 					ActorEntityID:    actorEntityID,

@@ -97,8 +97,8 @@ func (s ChangeProposalStatus) IsValid() bool {
 // String returns the canonical ChangeProposalStatus wire value.
 func (s ChangeProposalStatus) String() string { return string(s) }
 
-// Authoritative 16 C1-C5 C0 target operation verbs permitted inside a
-// ChangeProposal/v1 batch (8 save-* and 8 archive-* across all 8 pure C0
+// Authoritative 22 C1-C5 and C10 C0 target operation verbs permitted inside a
+// ChangeProposal/v1 batch (11 save-* and 11 archive-* across all 11 pure C0
 // domains). Any other verb fails closed with ErrInvalidInput at /operations/i/op.
 const (
 	ChangeProposalOpSaveHouseholdEntity     = "save-household-entity"
@@ -117,6 +117,12 @@ const (
 	ChangeProposalOpArchiveInsurancePolicy  = "archive-insurance-policy"
 	ChangeProposalOpSaveHouseholdMandate    = "save-household-mandate"
 	ChangeProposalOpArchiveHouseholdMandate = "archive-household-mandate"
+	ChangeProposalOpSaveHouseholdGoal       = "save-household-goal"
+	ChangeProposalOpArchiveHouseholdGoal    = "archive-household-goal"
+	ChangeProposalOpSaveLifeEvent           = "save-life-event"
+	ChangeProposalOpArchiveLifeEvent        = "archive-life-event"
+	ChangeProposalOpSaveBaselinePlan        = "save-baseline-plan"
+	ChangeProposalOpArchiveBaselinePlan     = "archive-baseline-plan"
 )
 
 var changeProposalOpDomains = map[string]string{
@@ -136,36 +142,42 @@ var changeProposalOpDomains = map[string]string{
 	ChangeProposalOpArchiveInsurancePolicy:  "insurance-policy",
 	ChangeProposalOpSaveHouseholdMandate:    "household-mandate",
 	ChangeProposalOpArchiveHouseholdMandate: "household-mandate",
+	ChangeProposalOpSaveHouseholdGoal:       "household-goal",
+	ChangeProposalOpArchiveHouseholdGoal:    "household-goal",
+	ChangeProposalOpSaveLifeEvent:           "household-life-event",
+	ChangeProposalOpArchiveLifeEvent:        "household-life-event",
+	ChangeProposalOpSaveBaselinePlan:        "baseline-plan",
+	ChangeProposalOpArchiveBaselinePlan:     "baseline-plan",
 }
 
 // ChangeProposalOpDomain returns the authoritative C0 public domain name for op
-// if op is one of the 16 supported C1-C5 ChangeProposal target verbs.
+// if op is one of the 22 supported C1-C5 and C10 ChangeProposal target verbs.
 func ChangeProposalOpDomain(op string) (string, bool) {
 	domain, ok := changeProposalOpDomains[op]
 	return domain, ok
 }
 
-// IsSupportedChangeProposalOp reports whether op is in the 16-verb C1-C5
-// ChangeProposal/v1 allowlist.
+// IsSupportedChangeProposalOp reports whether op is in the 22-verb C1-C5 and
+// C10 ChangeProposal/v1 allowlist.
 func IsSupportedChangeProposalOp(op string) bool {
 	_, ok := changeProposalOpDomains[op]
 	return ok
 }
 
-// IsChangeProposalArchiveOp reports whether op is one of the 8 supported
+// IsChangeProposalArchiveOp reports whether op is one of the 11 supported
 // archive-* ChangeProposal target verbs.
 func IsChangeProposalArchiveOp(op string) bool {
 	return IsSupportedChangeProposalOp(op) && strings.HasPrefix(op, "archive-")
 }
 
-// IsChangeProposalSaveOp reports whether op is one of the 8 supported save-*
+// IsChangeProposalSaveOp reports whether op is one of the 11 supported save-*
 // ChangeProposal target verbs.
 func IsChangeProposalSaveOp(op string) bool {
 	return IsSupportedChangeProposalOp(op) && strings.HasPrefix(op, "save-")
 }
 
-// ChangeProposalSupportedOps returns a sorted copy of all 16 authoritative
-// C1-C5 C0 operation verbs permitted in ChangeProposal/v1.
+// ChangeProposalSupportedOps returns a sorted copy of all 22 authoritative
+// C1-C5 and C10 C0 operation verbs permitted in ChangeProposal/v1.
 func ChangeProposalSupportedOps() []string {
 	ops := make([]string, 0, len(changeProposalOpDomains))
 	for op := range changeProposalOpDomains {
@@ -175,8 +187,8 @@ func ChangeProposalSupportedOps() []string {
 	return ops
 }
 
-// ChangeProposalOperation represents one staged C1-C5 save-* or archive-*
-// mutation inside a ChangeProposal batch.
+// ChangeProposalOperation represents one staged C1-C5 or C10 save-* or
+// archive-* mutation inside a ChangeProposal batch.
 type ChangeProposalOperation struct {
 	Op               string            `json:"op"`
 	TargetRef        AuditLogTargetRef `json:"targetRef"`
@@ -305,6 +317,18 @@ func validateProposalTargetRef(op, expectedDomain string, ref AuditLogTargetRef)
 	case "household-entity", "estate-instrument":
 		if !inventoryLabel(keyPart) {
 			return contractjson.At("targetRef", contractjson.At("keyParts", contractjson.At("0", errors.New("keyPart must be a nonempty label without surrounding whitespace or control characters"))))
+		}
+	case "household-goal":
+		if err := ValidateHouseholdGoalID(keyPart); err != nil {
+			return contractjson.At("targetRef", contractjson.At("keyParts", contractjson.At("0", err)))
+		}
+	case "household-life-event":
+		if err := ValidateHouseholdLifeEventID(keyPart); err != nil {
+			return contractjson.At("targetRef", contractjson.At("keyParts", contractjson.At("0", err)))
+		}
+	case "baseline-plan":
+		if err := ValidateBaselinePlanID(keyPart); err != nil {
+			return contractjson.At("targetRef", contractjson.At("keyParts", contractjson.At("0", err)))
 		}
 	default:
 		if err := ValidateDocumentID(keyPart); err != nil {

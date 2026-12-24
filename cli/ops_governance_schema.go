@@ -14,9 +14,12 @@ const (
 
 var governanceProposalTargetDomains = []string{
 	"advisor-contact",
+	"baseline-plan",
 	"document-ref",
 	"estate-instrument",
 	"household-entity",
+	"household-goal",
+	"household-life-event",
 	"household-mandate",
 	"insurance-policy",
 	"other-asset",
@@ -25,11 +28,14 @@ var governanceProposalTargetDomains = []string{
 
 var governanceArchiveOps = []string{
 	planning.ChangeProposalOpArchiveAdvisorContact,
+	planning.ChangeProposalOpArchiveBaselinePlan,
 	planning.ChangeProposalOpArchiveDocumentRef,
 	planning.ChangeProposalOpArchiveEstateInstrument,
 	planning.ChangeProposalOpArchiveHouseholdEntity,
+	planning.ChangeProposalOpArchiveHouseholdGoal,
 	planning.ChangeProposalOpArchiveHouseholdMandate,
 	planning.ChangeProposalOpArchiveInsurancePolicy,
+	planning.ChangeProposalOpArchiveLifeEvent,
 	planning.ChangeProposalOpArchiveOtherAsset,
 	planning.ChangeProposalOpArchiveOwnershipEdge,
 }

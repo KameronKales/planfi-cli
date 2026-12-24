@@ -149,11 +149,17 @@ func TestChangeProposalTypesConstantsAndOpAllowlist(t *testing.T) {
 		ChangeProposalOpArchiveInsurancePolicy:  {"insurance-policy", true},
 		ChangeProposalOpSaveHouseholdMandate:    {"household-mandate", false},
 		ChangeProposalOpArchiveHouseholdMandate: {"household-mandate", true},
+		ChangeProposalOpSaveHouseholdGoal:       {"household-goal", false},
+		ChangeProposalOpArchiveHouseholdGoal:    {"household-goal", true},
+		ChangeProposalOpSaveLifeEvent:           {"household-life-event", false},
+		ChangeProposalOpArchiveLifeEvent:        {"household-life-event", true},
+		ChangeProposalOpSaveBaselinePlan:        {"baseline-plan", false},
+		ChangeProposalOpArchiveBaselinePlan:     {"baseline-plan", true},
 	}
 
 	supported := ChangeProposalSupportedOps()
-	if len(supported) != 16 {
-		t.Fatalf("len(ChangeProposalSupportedOps()) = %d, want 16", len(supported))
+	if len(supported) != 22 {
+		t.Fatalf("len(ChangeProposalSupportedOps()) = %d, want 22", len(supported))
 	}
 	if !slices.IsSorted(supported) {
 		t.Fatalf("ChangeProposalSupportedOps() not sorted: %v", supported)
@@ -574,7 +580,7 @@ func TestChangeProposalTypesStrictJSONDecoding(t *testing.T) {
 }
 
 func TestChangeProposalValidationOperationsAndAllowlist(t *testing.T) {
-	t.Run("all 16 authoritative C1-C5 verbs validate cleanly", func(t *testing.T) {
+	t.Run("all 22 authoritative C1-C5 and C10 verbs validate cleanly", func(t *testing.T) {
 		validOps := []ChangeProposalOperation{
 			{Op: ChangeProposalOpSaveHouseholdEntity, TargetRef: AuditLogTargetRef{Domain: "household-entity", KeyParts: []string{"person-alex"}}, Payload: json.RawMessage(`{"id":"person-alex"}`)},
 			{Op: ChangeProposalOpArchiveHouseholdEntity, TargetRef: AuditLogTargetRef{Domain: "household-entity", KeyParts: []string{"person-alex"}}, ExpectedRevision: RevisionFromInt64(1)},
@@ -592,14 +598,20 @@ func TestChangeProposalValidationOperationsAndAllowlist(t *testing.T) {
 			{Op: ChangeProposalOpArchiveInsurancePolicy, TargetRef: AuditLogTargetRef{Domain: "insurance-policy", KeyParts: []string{"pol-umbrella"}}, ExpectedRevision: RevisionFromInt64(2)},
 			{Op: ChangeProposalOpSaveHouseholdMandate, TargetRef: AuditLogTargetRef{Domain: "household-mandate", KeyParts: []string{HouseholdMandateDefaultID}}, Payload: json.RawMessage(`{"alertMaterialityUsd":"500.00"}`)},
 			{Op: ChangeProposalOpArchiveHouseholdMandate, TargetRef: AuditLogTargetRef{Domain: "household-mandate", KeyParts: []string{HouseholdMandateDefaultID}}, ExpectedRevision: RevisionFromInt64(1)},
+			{Op: ChangeProposalOpSaveHouseholdGoal, TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-retirement"}}, Payload: json.RawMessage(`{"id":"goal-retirement"}`)},
+			{Op: ChangeProposalOpArchiveHouseholdGoal, TargetRef: AuditLogTargetRef{Domain: "household-goal", KeyParts: []string{"goal-retirement"}}, ExpectedRevision: RevisionFromInt64(1)},
+			{Op: ChangeProposalOpSaveLifeEvent, TargetRef: AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}}, Payload: json.RawMessage(`{"id":"ev-parental-leave"}`)},
+			{Op: ChangeProposalOpArchiveLifeEvent, TargetRef: AuditLogTargetRef{Domain: "household-life-event", KeyParts: []string{"ev-parental-leave"}}, ExpectedRevision: RevisionFromInt64(2)},
+			{Op: ChangeProposalOpSaveBaselinePlan, TargetRef: AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}}, Payload: json.RawMessage(`{"id":"default"}`)},
+			{Op: ChangeProposalOpArchiveBaselinePlan, TargetRef: AuditLogTargetRef{Domain: "baseline-plan", KeyParts: []string{BaselinePlanDefaultID}}, ExpectedRevision: RevisionFromInt64(1)},
 		}
-		if len(validOps) != 16 {
-			t.Fatalf("expected 16 test ops, got %d", len(validOps))
+		if len(validOps) != 22 {
+			t.Fatalf("expected 22 test ops, got %d", len(validOps))
 		}
 		p := samplePendingProposal()
 		p.Operations = validOps
 		if _, err := p.Canonical(); err != nil {
-			t.Fatalf("expected all 16 ops to validate cleanly, got %v", err)
+			t.Fatalf("expected all 22 ops to validate cleanly, got %v", err)
 		}
 	})
 
@@ -712,6 +724,74 @@ func TestChangeProposalValidationOperationsAndAllowlist(t *testing.T) {
 			Payload:   json.RawMessage(`{}`),
 		}
 		assertProposalInvalidAt(t, p.Validate(), "/operations/0/targetRef/keyParts/0")
+
+		// C10 targetRef ID syntax and domain matching rejected.
+		c10BadIDs := []struct {
+			op     string
+			domain string
+			badID  string
+		}{
+			{ChangeProposalOpSaveHouseholdGoal, "household-goal", "-bad-goal"},
+			{ChangeProposalOpSaveHouseholdGoal, "household-goal", "goal with space"},
+			{ChangeProposalOpSaveLifeEvent, "household-life-event", "ev/slash"},
+			{ChangeProposalOpSaveBaselinePlan, "baseline-plan", strings.Repeat("a", 65)},
+		}
+		for _, tc := range c10BadIDs {
+			p = samplePendingProposal()
+			p.Operations[0] = ChangeProposalOperation{
+				Op:        tc.op,
+				TargetRef: AuditLogTargetRef{Domain: tc.domain, KeyParts: []string{tc.badID}},
+				Payload:   json.RawMessage(`{}`),
+			}
+			assertProposalInvalidAt(t, p.Validate(), "/operations/0/targetRef/keyParts/0")
+		}
+		for _, tc := range []struct {
+			op       string
+			wrongDom string
+		}{
+			{ChangeProposalOpSaveHouseholdGoal, "baseline-plan"},
+			{ChangeProposalOpArchiveLifeEvent, "household-goal"},
+			{ChangeProposalOpArchiveBaselinePlan, "household-life-event"},
+		} {
+			p = samplePendingProposal()
+			op := ChangeProposalOperation{
+				Op:        tc.op,
+				TargetRef: AuditLogTargetRef{Domain: tc.wrongDom, KeyParts: []string{"id-1"}},
+			}
+			if IsChangeProposalArchiveOp(tc.op) {
+				op.ExpectedRevision = RevisionFromInt64(1)
+			} else {
+				op.Payload = json.RawMessage(`{"id":"id-1"}`)
+			}
+			p.Operations[0] = op
+			assertProposalInvalidAt(t, p.Validate(), "/operations/0/targetRef/domain")
+		}
+
+		// C10 archive operations require expectedRevision and forbid payload.
+		for _, tc := range []struct {
+			op     string
+			domain string
+		}{
+			{ChangeProposalOpArchiveHouseholdGoal, "household-goal"},
+			{ChangeProposalOpArchiveLifeEvent, "household-life-event"},
+			{ChangeProposalOpArchiveBaselinePlan, "baseline-plan"},
+		} {
+			p = samplePendingProposal()
+			p.Operations[0] = ChangeProposalOperation{
+				Op:        tc.op,
+				TargetRef: AuditLogTargetRef{Domain: tc.domain, KeyParts: []string{"rec-1"}},
+			}
+			assertProposalInvalidAt(t, p.Validate(), "/operations/0/expectedRevision")
+
+			p = samplePendingProposal()
+			p.Operations[0] = ChangeProposalOperation{
+				Op:               tc.op,
+				TargetRef:        AuditLogTargetRef{Domain: tc.domain, KeyParts: []string{"rec-1"}},
+				ExpectedRevision: RevisionFromInt64(1),
+				Payload:          json.RawMessage(`{"id":"rec-1"}`),
+			}
+			assertProposalInvalidAt(t, p.Validate(), "/operations/0/payload")
+		}
 
 		// Invalid civil date on operation rejected.
 		p = samplePendingProposal()
