@@ -403,6 +403,9 @@ func documentsContractSchema(root schema, name string, request bool) {
 			"items":       checkDocumentRequirementSchema(),
 		}
 	case "audit-log":
+		root["$defs"] = schema{
+			"ViewScope": packetsViewScopeSchema(),
+		}
 		fields["targetRef"] = auditLogTargetRefSchema()
 		fields["actorEntityId"] = documentIDSchema()
 		fields["sourceDocId"] = documentIDSchema()
@@ -415,5 +418,6 @@ func documentsContractSchema(root schema, name string, request bool) {
 			"maximum": planning.MaxAuditLogLimit,
 		}
 		fields["after"] = documentCursorSchema()
+		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
 	}
 }

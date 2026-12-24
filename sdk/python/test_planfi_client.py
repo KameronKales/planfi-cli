@@ -1222,7 +1222,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 205
+        assert len(c6.catalog(exclude_deprecated=True)) == 207
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1649,6 +1649,46 @@ def main() -> None:
             raise AssertionError("expected not_found after archive-data-source")
         except PlanFiError as err:
             assert err.code == "not_found"
+
+        # C8 Packets domain end-to-end integration (household-graph, export-packet, scoped audit-log + Python codegen).
+        packets_db = Path(work) / "c8_packets.sqlite"
+        c8 = PlanFiClient(binary=binary, db=str(packets_db))
+        packets_catalog = c8.catalog(domain="packets")
+        assert [(op["name"], op["householdAccess"]) for op in packets_catalog] == [
+            ("export-packet", "read"),
+            ("household-graph", "read"),
+        ]
+        packets_py = subprocess.check_output(
+            [binary, "ops", "python", "-domain", "packets"],
+            text=True,
+        )
+        ast.parse(packets_py, filename="packets.py")
+        for op in packets_catalog:
+            assert f'"{op["name"]}"' in packets_py, f"Python packets declarations missing {op['name']}"
+        assert "ViewScope: TypeAlias =" in packets_py
+        assert "class ScopeProjectionMeta(TypedDict):" in packets_py
+
+        c8.call("save-household-entity", {
+            "effectiveAt": "2026-05-01",
+            "payload": {"id": "sdk-alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        graph_res = c8.call("household-graph", {"asOf": "2026-06-15", "viewScope": "cpa"})
+        assert graph_res["schemaVersion"] == 1
+        assert graph_res["scopeMeta"]["viewScope"] == "cpa"
+        assert len(graph_res["nodes"]) >= 1
+
+        html_pkt = c8.call("export-packet", {"kind": "spouse", "asOf": "2026-06-15", "format": "html"})
+        assert html_pkt["kind"] == "spouse" and html_pkt["format"] == "html"
+        assert "Content-Security-Policy" in html_pkt["html"]
+        assert len(html_pkt["packetDigest"]) == 64
+
+        scoped_audit = c8.call("audit-log", {"viewScope": "cpa", "limit": 50})
+        assert isinstance(scoped_audit["entries"], list)
+        try:
+            c8.call("export-packet", {"kind": "spouse", "asOf": "2026-06-15", "format": "svg"})
+            raise AssertionError("expected invalid_input for svg on spouse")
+        except PlanFiError as err:
+            assert err.code == "invalid_input" and err.pointer == "/format", (err.code, err.pointer)
 
         print("PASS Python SDK end-to-end integration")
 

@@ -93,7 +93,7 @@ func registerOperationSchema(name string, fn func(schema, bool)) {
 // Domain and feature files register all operations via registerOperation in init().
 var operationDefinitions []operationDefinition
 
-var operationDomains = []string{"bank", "brokerage", "budget", "close", "currency", "documents", "envelopes", "forecast", "governance", "loans", "mandate", "ownership", "quotes", "risk", "scenarios", "sources"}
+var operationDomains = []string{"bank", "brokerage", "budget", "close", "currency", "documents", "envelopes", "forecast", "governance", "loans", "mandate", "ownership", "packets", "quotes", "risk", "scenarios", "sources"}
 
 var operationAccessModes = []string{"none", "read", "write", "action-dependent"}
 
@@ -307,14 +307,23 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	doc["$schema"] = schemaDraft
 
-	if w.hasPlan && compact {
-		doc["$defs"] = schema{"Plan": schema{"$ref": planSchemaURI}}
-	} else if w.hasPlan {
-		plan, err := planwire.DescribeFor("NetWorthInputSchema")
-		if err != nil {
-			return nil, err
+	if w.hasPlan {
+		defs := schema{}
+		if existing, ok := doc["$defs"].(schema); ok {
+			for k, v := range existing {
+				defs[k] = v
+			}
 		}
-		doc["$defs"] = schema{"Plan": plan}
+		if compact {
+			defs["Plan"] = schema{"$ref": planSchemaURI}
+		} else {
+			plan, err := planwire.DescribeFor("NetWorthInputSchema")
+			if err != nil {
+				return nil, err
+			}
+			defs["Plan"] = plan
+		}
+		doc["$defs"] = defs
 	}
 	return doc, nil
 }
