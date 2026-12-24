@@ -818,3 +818,136 @@ func TestMandateEndToEndLifecycleBiTemporalAndGoParity(t *testing.T) {
 	goArchClone.RecordedAt = cliArchClone.RecordedAt
 	assertByteParity("archive-household-mandate(normalized RecordedAt)", goArchClone, cliArchCloneRaw, "archive-household-mandate")
 }
+
+func TestEvaluateMandateGoalAlignmentCLISchemaAndParity(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "mandate-goal-align.sqlite")
+
+	_, resSchema := resolveOpSchemas(t, cfg, "evaluate-mandate")
+	briefReqSchema, briefResSchema := resolveOpSchemas(t, cfg, "household-opportunity-brief")
+
+	// Save entity, mandate, and an active emergency_reserve goal via CLI ops.
+	mustCommand(t, cfg, db, `{"effectiveAt":"2026-01-01","payload":{"id":"pat","kind":"person","displayName":"Pat"}}`, "ops", "save-household-entity")
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-01-01",
+		"payload":{
+			"cashReserveFloor":{"currency":"USD","amount":"15000.00"},
+			"cashReserveTarget":{"currency":"USD","amount":"30000.00"},
+			"monthlyInvestTarget":{"currency":"USD","amount":"2000.00"},
+			"allocationTargets":[{"assetClass":"us_equity","targetBps":10000,"bandBps":500}],
+			"maxSingleStockBps":1500,
+			"minUmbrellaCoverageRatioBps":0,
+			"taxPriorityOrder":["emergency_cash","401k_match","taxable_brokerage"],
+			"alertMaterialityUsd":{"currency":"USD","amount":"500.00"},
+			"familyPriorities":["Emergency reserve"]
+		}
+	}`, "ops", "save-household-mandate")
+
+	evalReq := `{"asOf":"2026-06-30","liquidCashOverrideUsd":{"currency":"USD","amount":"30000.00"}}`
+
+	// 1. Without active goals: goalAlignment omitted and schema validates cleanly.
+	rawNoGoals := mustCommand(t, cfg, db, evalReq, "ops", "evaluate-mandate")
+	var noGoalsObj map[string]any
+	if err := json.Unmarshal(rawNoGoals, &noGoalsObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(noGoalsObj); err != nil {
+		t.Fatalf("evaluate-mandate (0 goals) failed schema: %v", err)
+	}
+	if _, exists := noGoalsObj["goalAlignment"]; exists {
+		t.Fatalf("expected goalAlignment omitted when 0 active goals exist")
+	}
+
+	// 2. Save active goal via CLI op and re-run evaluate-mandate.
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"goal-er",
+			"name":"Emergency Reserve",
+			"category":"emergency_reserve",
+			"status":"active",
+			"priority":"essential",
+			"priorityRank":1,
+			"cadence":"one_time",
+			"targetAmount":{"status":"known","value":{"currency":"USD","amount":"25000.00"}},
+			"targetAmountBasis":"nominal",
+			"targetDate":"2026-12-31",
+			"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed","maxDelayMonths":0},
+			"ownerEntityIds":["pat"],
+			"beneficiaryEntityIds":[],
+			"fundingSources":[{"sourceKind":"budget_cash","sourceRef":"household-cash","allocationBps":10000,"plannedMonthlyContribution":{"currency":"USD","amount":"500.00"}}],
+			"dependsOnGoalIds":[]
+		}
+	}`, "ops", "save-household-goal")
+
+	rawWithGoals := mustCommand(t, cfg, db, evalReq, "ops", "evaluate-mandate")
+	var withGoalsObj map[string]any
+	if err := json.Unmarshal(rawWithGoals, &withGoalsObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(withGoalsObj); err != nil {
+		t.Fatalf("evaluate-mandate (with goals) failed schema: %v\n%s", err, rawWithGoals)
+	}
+
+	// Verify Go vs CLI exact byte-for-byte parity.
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	cash30k, _ := planning.ParseUSD("30000.00")
+	goRes, err := h.EvaluateMandate(ctx, planning.EvaluateMandateRequest{
+		AsOf:                  "2026-06-30",
+		LiquidCashOverrideUSD: &cash30k,
+	})
+	if err != nil {
+		t.Fatalf("Go EvaluateMandate: %v", err)
+	}
+	goBytes, err := json.Marshal(goRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.TrimSpace(goBytes), bytes.TrimSpace(rawWithGoals)) {
+		t.Fatalf("Go vs CLI evaluate-mandate mismatch:\nGo:  %s\nCLI: %s", goBytes, rawWithGoals)
+	}
+	if goRes.GoalAlignment == nil || goRes.GoalAlignment.EmergencyReserveAlignment != planning.MandateGoalAlignmentBelowTarget ||
+		goRes.GoalAlignment.MonthlyInvestAlignment != planning.MandateGoalAlignmentBelowTarget {
+		t.Fatalf("unexpected GoalAlignment: %+v", goRes.GoalAlignment)
+	}
+
+	// 3. Validate household-opportunity-brief Draft 2020-12 schema with goalFeasibility input & 13 sections.
+	validBriefReq := map[string]any{
+		"asOf": "2026-06-30",
+		"goalFeasibility": map[string]any{
+			"planId":  "default",
+			"goalIds": []any{"goal-er"},
+			"assumptionSensitivity": map[string]any{
+				"returnDeltaBps": -200,
+			},
+		},
+	}
+	if err := briefReqSchema.Validate(validBriefReq); err != nil {
+		t.Fatalf("household-opportunity-brief requestSchema rejected valid goalFeasibility: %v", err)
+	}
+	badBriefReq := map[string]any{
+		"asOf": "2026-06-30",
+		"goalFeasibility": map[string]any{
+			"assumptionSensitivity": map[string]any{
+				"returnDeltaBps": 9999,
+			},
+		},
+	}
+	if err := briefReqSchema.Validate(badBriefReq); err == nil {
+		t.Fatalf("household-opportunity-brief requestSchema accepted out-of-range returnDeltaBps")
+	}
+	briefRaw := mustCommand(t, cfg, db, `{"asOf":"2026-06-30"}`, "ops", "household-opportunity-brief")
+	var briefObj map[string]any
+	if err := json.Unmarshal(briefRaw, &briefObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := briefResSchema.Validate(briefObj); err != nil {
+		t.Fatalf("household-opportunity-brief resultSchema failed on 13-section output: %v\n%s", err, briefRaw)
+	}
+}

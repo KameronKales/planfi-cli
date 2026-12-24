@@ -34,13 +34,22 @@ func (h *Household) EvaluateMandate(
 		return EvaluateMandateResult{}, err
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (EvaluateMandateResult, error) {
-		return evaluateMandateTx(ctx, tx, canon)
+		return evaluateMandateWithPathTx(ctx, tx, h.path, canon)
 	})
 }
 
 func evaluateMandateTx(
 	ctx context.Context,
 	tx household.Reader,
+	req EvaluateMandateRequest,
+) (EvaluateMandateResult, error) {
+	return evaluateMandateWithPathTx(ctx, tx, "", req)
+}
+
+func evaluateMandateWithPathTx(
+	ctx context.Context,
+	tx household.Reader,
+	dbPath string,
 	req EvaluateMandateRequest,
 ) (EvaluateMandateResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -133,6 +142,11 @@ func evaluateMandateTx(
 		familyPriorities = []string{}
 	}
 
+	goalAlignment, err := evaluateMandateGoalAlignmentTx(ctx, tx, dbPath, canon, mandate)
+	if err != nil {
+		return EvaluateMandateResult{}, err
+	}
+
 	return EvaluateMandateResult{
 		AsOf:                canon.AsOf,
 		Month:               month,
@@ -146,6 +160,7 @@ func evaluateMandateTx(
 		Complete:            complete,
 		Summary:             summary,
 		Rules:               rules,
+		GoalAlignment:       goalAlignment,
 	}, nil
 }
 
@@ -920,4 +935,378 @@ func sortMandateRuleDiagnostics(diags []MandateRuleDiagnostic) {
 		}
 		return cmp.Compare(a.Message, b.Message)
 	})
+}
+
+func evaluateMandateGoalAlignmentTx(
+	ctx context.Context,
+	tx household.Reader,
+	dbPath string,
+	canon EvaluateMandateRequest,
+	mandate HouseholdMandate,
+) (*MandateGoalAlignmentSummary, error) {
+	activeEnvs, err := listHouseholdGoalsTx(tx, ListHouseholdGoalsRequest{
+		AsOf:   canon.AsOf,
+		Status: GoalStatusActive,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(activeEnvs) == 0 {
+		return nil, nil
+	}
+
+	goals := make([]HouseholdGoal, len(activeEnvs))
+	goalIDs := make([]string, len(activeEnvs))
+	for i, env := range activeEnvs {
+		goals[i] = env.Payload
+		goalIDs[i] = env.Payload.ID
+	}
+	orderedGoals := SortHouseholdGoalsByPriority(goals)
+	diags := make([]MandateRuleDiagnostic, 0)
+
+	// 1. Cross-check active emergency_reserve goals against CashReserveFloor / CashReserveTarget.
+	var (
+		erCount       int
+		erTargetCents int64
+		erAllKnown    = true
+		erTargetBal   Balance
+		erAlign       = MandateGoalAlignmentNotApplicable
+		erVarFloor    *Balance
+		erVarTarget   *Balance
+	)
+	for _, g := range orderedGoals {
+		if g.Category != GoalCategoryEmergencyReserve {
+			continue
+		}
+		erCount++
+		amt, known := g.TargetAmount.Value()
+		if !known {
+			erAllKnown = false
+			diags = append(diags, MandateRuleDiagnostic{
+				Code:       "emergency_reserve_goal_unknown_target",
+				SubjectRef: "goal:" + g.ID,
+				Message:    fmt.Sprintf("active emergency_reserve goal %q has an unknown targetAmount and cannot be compared against mandate cash reserve thresholds", g.ID),
+			})
+			continue
+		}
+		if erAllKnown {
+			erTargetCents, err = checkedAdd64(erTargetCents, amt.Cents())
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if erCount > 0 {
+		if !erAllKnown {
+			erAlign = MandateGoalAlignmentIncomplete
+		} else {
+			erTargetBal = KnownBalance(USDFromCents(erTargetCents))
+			vfCents, err := checkedSub64(erTargetCents, mandate.CashReserveFloor.Cents())
+			if err != nil {
+				return nil, err
+			}
+			vtCents, err := checkedSub64(erTargetCents, mandate.CashReserveTarget.Cents())
+			if err != nil {
+				return nil, err
+			}
+			vf := KnownBalance(USDFromCents(vfCents))
+			vt := KnownBalance(USDFromCents(vtCents))
+			erVarFloor = &vf
+			erVarTarget = &vt
+			switch {
+			case erTargetCents < mandate.CashReserveFloor.Cents():
+				erAlign = MandateGoalAlignmentBelowFloor
+				diags = append(diags, MandateRuleDiagnostic{
+					Code:       "emergency_reserve_goal_below_floor",
+					SubjectRef: "household",
+					Message:    fmt.Sprintf("active emergency_reserve goal target total (%s) is %s below mandate cashReserveFloor (%s) and %s below cashReserveTarget (%s)", USDFromCents(erTargetCents).String(), USDFromCents(-vfCents).String(), mandate.CashReserveFloor.String(), USDFromCents(-vtCents).String(), mandate.CashReserveTarget.String()),
+				})
+			case erTargetCents < mandate.CashReserveTarget.Cents():
+				erAlign = MandateGoalAlignmentBelowTarget
+				diags = append(diags, MandateRuleDiagnostic{
+					Code:       "emergency_reserve_goal_below_target",
+					SubjectRef: "household",
+					Message:    fmt.Sprintf("active emergency_reserve goal target total (%s) meets mandate cashReserveFloor (%s) but is %s below cashReserveTarget (%s)", USDFromCents(erTargetCents).String(), mandate.CashReserveFloor.String(), USDFromCents(-vtCents).String(), mandate.CashReserveTarget.String()),
+				})
+			default:
+				erAlign = MandateGoalAlignmentAligned
+			}
+		}
+	}
+
+	// 2. Cross-check planned monthly investment goal contributions against MonthlyInvestTarget.
+	var (
+		totalPlannedCents  int64
+		plannedInvestCents int64
+	)
+	for _, g := range orderedGoals {
+		for _, src := range g.FundingSources {
+			if src.PlannedMonthlyContribution == nil {
+				continue
+			}
+			c := src.PlannedMonthlyContribution.Cents()
+			totalPlannedCents, err = checkedAdd64(totalPlannedCents, c)
+			if err != nil {
+				return nil, err
+			}
+			if src.SourceKind == GoalFundingSourceInvestmentAccount {
+				plannedInvestCents, err = checkedAdd64(plannedInvestCents, c)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	investVarCents, err := checkedSub64(plannedInvestCents, mandate.MonthlyInvestTarget.Cents())
+	if err != nil {
+		return nil, err
+	}
+	monthlyInvestAlign := MandateGoalAlignmentNotApplicable
+	if mandate.MonthlyInvestTarget.Cents() > 0 {
+		if plannedInvestCents >= mandate.MonthlyInvestTarget.Cents() {
+			monthlyInvestAlign = MandateGoalAlignmentAligned
+		} else {
+			monthlyInvestAlign = MandateGoalAlignmentBelowTarget
+			diags = append(diags, MandateRuleDiagnostic{
+				Code:       "planned_investment_below_monthly_target",
+				SubjectRef: "household",
+				Message:    fmt.Sprintf("planned monthly investment goal contributions (%s) are %s below mandate monthlyInvestTarget (%s)", USDFromCents(plannedInvestCents).String(), USDFromCents(-investVarCents).String(), mandate.MonthlyInvestTarget.String()),
+			})
+		}
+	}
+
+	// 3. Detect active goal conflicts (reuse evaluateGoalFeasibilityTx when a single
+	// active baseline plan resolves as of asOf; otherwise check direct shared-source
+	// >10000-bps overallocations across active goals).
+	conflictCount := 0
+	plansAsOf, err := listBaselinePlansAsOfTx(tx, canon.AsOf)
+	if err != nil {
+		return nil, err
+	}
+	if _, planErr := selectDefaultOrSoleBaselinePlan(plansAsOf, canon.AsOf); planErr == nil {
+		feas, feasErr := evaluateGoalFeasibilityTx(ctx, tx, dbPath, EvaluateGoalFeasibilityRequest{
+			AsOf:                   canon.AsOf,
+			GoalIDs:                goalIDs,
+			RealEstateMarketValues: canon.RealEstateMarketValues,
+			SymbolPrices:           canon.SymbolPrices,
+		})
+		if feasErr != nil {
+			return nil, feasErr
+		}
+		conflictCount = len(feas.Conflicts)
+		for _, c := range feas.Conflicts {
+			diags = append(diags, MandateRuleDiagnostic{
+				Code:       "goal_conflict_" + string(c.Kind),
+				SubjectRef: c.ResourceKey,
+				Message:    c.Message,
+			})
+		}
+	} else {
+		type resourceAlloc struct {
+			bps     int
+			goalIDs []string
+		}
+		byResource := make(map[string]*resourceAlloc)
+		for _, g := range orderedGoals {
+			for _, src := range g.FundingSources {
+				key := src.ResourceKey()
+				ra := byResource[key]
+				if ra == nil {
+					ra = &resourceAlloc{}
+					byResource[key] = ra
+				}
+				ra.bps += src.AllocationBps
+				if !slices.Contains(ra.goalIDs, g.ID) {
+					ra.goalIDs = append(ra.goalIDs, g.ID)
+				}
+			}
+		}
+		keys := make([]string, 0, len(byResource))
+		for k := range byResource {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			ra := byResource[key]
+			if ra.bps > HouseholdGoalMaxAllocationBps {
+				conflictCount++
+				diags = append(diags, MandateRuleDiagnostic{
+					Code:       "goal_conflict_" + string(GoalConflictOverallocatedFundingSource),
+					SubjectRef: key,
+					Message:    fmt.Sprintf("funding source %s is allocated %d bps across active goals (%d bps over 10000 bps cap)", key, ra.bps, ra.bps-HouseholdGoalMaxAllocationBps),
+				})
+			}
+		}
+	}
+
+	// 4. Cross-check active goals against mandate.TaxPriorityOrder.
+	invKindByID := make(map[string]string)
+	if err := scanInvestmentAccounts(tx, func(current InvestmentAccountDetail) error {
+		history, err := readValuations(tx, current.Account.ID)
+		if err != nil {
+			return err
+		}
+		if d, ok := valuationAsOf(history, canon.AsOf); ok {
+			if !d.Account.Archived {
+				invKindByID[d.Account.ID] = d.Account.Kind
+			}
+			return nil
+		}
+		if !current.Account.Archived {
+			invKindByID[current.Account.ID] = current.Account.Kind
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	orderIdx := make(map[string]int, len(mandate.TaxPriorityOrder))
+	for i, tok := range mandate.TaxPriorityOrder {
+		orderIdx[tok] = i
+	}
+	mapInvKindToTaxToken := func(kind string) string {
+		switch kind {
+		case "401k", "403b", "457b":
+			if _, ok := orderIdx[TaxPriority401kMatch]; ok {
+				return TaxPriority401kMatch
+			}
+			if _, ok := orderIdx[TaxPriority401kMax]; ok {
+				return TaxPriority401kMax
+			}
+			return TaxPriority401kMatch
+		case "traditional-ira":
+			if _, ok := orderIdx[TaxPriority401kMax]; ok {
+				return TaxPriority401kMax
+			}
+			if _, ok := orderIdx[TaxPriority401kMatch]; ok {
+				return TaxPriority401kMatch
+			}
+			return TaxPriority401kMax
+		case "hsa":
+			return TaxPriorityHSA
+		case "roth-ira":
+			return TaxPriorityRothIRA
+		case "529":
+			return TaxPriority529
+		case "brokerage":
+			return TaxPriorityTaxableBrokerage
+		default:
+			return ""
+		}
+	}
+
+	type goalTaxEntry struct {
+		goal          HouseholdGoal
+		earliestIdx   int
+		earliestToken string
+	}
+	matchedTokensSet := make(map[string]struct{})
+	mappedAnyToken := false
+	taxMisaligned := false
+	goalEntries := make([]goalTaxEntry, 0, len(orderedGoals))
+
+	for _, g := range orderedGoals {
+		tokSet := make(map[string]struct{})
+		switch g.Category {
+		case GoalCategoryEmergencyReserve:
+			tokSet[TaxPriorityEmergencyCash] = struct{}{}
+		case GoalCategoryDebtRepayment:
+			tokSet[TaxPriorityHighInterestDebt] = struct{}{}
+		}
+		for _, src := range g.FundingSources {
+			if src.SourceKind != GoalFundingSourceInvestmentAccount {
+				continue
+			}
+			if tok := mapInvKindToTaxToken(invKindByID[src.SourceRef]); tok != "" {
+				tokSet[tok] = struct{}{}
+			}
+		}
+		if len(tokSet) == 0 {
+			continue
+		}
+		mappedAnyToken = true
+
+		toks := make([]string, 0, len(tokSet))
+		for tok := range tokSet {
+			toks = append(toks, tok)
+		}
+		slices.Sort(toks)
+
+		earliestIdx := -1
+		earliestToken := ""
+		for _, tok := range toks {
+			idx, ok := orderIdx[tok]
+			if !ok {
+				taxMisaligned = true
+				diags = append(diags, MandateRuleDiagnostic{
+					Code:       "goal_tax_priority_unlisted",
+					SubjectRef: "goal:" + g.ID,
+					Message:    fmt.Sprintf("active goal %q maps to tax priority bucket %q which is not listed in mandate taxPriorityOrder", g.ID, tok),
+				})
+				continue
+			}
+			matchedTokensSet[tok] = struct{}{}
+			if earliestIdx < 0 || idx < earliestIdx {
+				earliestIdx = idx
+				earliestToken = tok
+			}
+		}
+		if earliestIdx >= 0 {
+			goalEntries = append(goalEntries, goalTaxEntry{
+				goal:          g,
+				earliestIdx:   earliestIdx,
+				earliestToken: earliestToken,
+			})
+		}
+	}
+
+	for i := 0; i < len(goalEntries); i++ {
+		for j := 0; j < len(goalEntries); j++ {
+			a, b := goalEntries[i], goalEntries[j]
+			if a.earliestIdx < b.earliestIdx && a.goal.Priority.TierRank() > b.goal.Priority.TierRank() {
+				taxMisaligned = true
+				diags = append(diags, MandateRuleDiagnostic{
+					Code:       "goal_tax_priority_inversion",
+					SubjectRef: "goal:" + a.goal.ID,
+					Message:    fmt.Sprintf("active goal %q (%s, tax bucket %q) has lower priority than goal %q (%s, tax bucket %q) despite %q preceding %q in mandate taxPriorityOrder", a.goal.ID, a.goal.Priority, a.earliestToken, b.goal.ID, b.goal.Priority, b.earliestToken, a.earliestToken, b.earliestToken),
+				})
+			}
+		}
+	}
+
+	alignedTokens := make([]string, 0, len(matchedTokensSet))
+	for _, tok := range mandate.TaxPriorityOrder {
+		if _, ok := matchedTokensSet[tok]; ok {
+			alignedTokens = append(alignedTokens, tok)
+		}
+	}
+
+	taxAlign := MandateGoalAlignmentNotApplicable
+	if mappedAnyToken {
+		if taxMisaligned {
+			taxAlign = MandateGoalAlignmentMisaligned
+		} else {
+			taxAlign = MandateGoalAlignmentAligned
+		}
+	}
+
+	sortMandateRuleDiagnostics(diags)
+
+	return &MandateGoalAlignmentSummary{
+		ActiveGoalCount:                len(orderedGoals),
+		EmergencyReserveGoalCount:      erCount,
+		ConflictCount:                  conflictCount,
+		EmergencyReserveGoalTargetUSD:  erTargetBal,
+		EmergencyReserveAlignment:      erAlign,
+		EmergencyReserveVarianceFloor:  erVarFloor,
+		EmergencyReserveVarianceTarget: erVarTarget,
+		TotalPlannedMonthlyUSD:         USDFromCents(totalPlannedCents),
+		PlannedMonthlyInvestmentUSD:    USDFromCents(plannedInvestCents),
+		MonthlyInvestTargetUSD:         mandate.MonthlyInvestTarget,
+		MonthlyInvestVarianceUSD:       USDFromCents(investVarCents),
+		MonthlyInvestAlignment:         monthlyInvestAlign,
+		TaxPriorityAlignment:           taxAlign,
+		AlignedTaxPriorityTokens:       alignedTokens,
+		Diagnostics:                    diags,
+	}, nil
 }

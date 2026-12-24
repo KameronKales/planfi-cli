@@ -645,3 +645,208 @@ func TestOpportunityBriefQuietValidationAndFailClosed(t *testing.T) {
 		t.Fatalf("quietMode=true on future exceptionstate schemaVersion err = %v, want ErrUnsupportedSchemaVersion", err)
 	}
 }
+
+func TestOpportunityBriefGoalFeasibilityQuietModeAndExceptions(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	usd := func(s string) planning.USD {
+		v, err := planning.ParseUSD(s)
+		if err != nil {
+			t.Fatalf("ParseUSD(%q): %v", s, err)
+		}
+		return v
+	}
+	usdPtr := func(s string) *planning.USD {
+		v := usd(s)
+		return &v
+	}
+	boolPtr := func(v bool) *bool { return &v }
+
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-01-01",
+		Payload:     planning.HouseholdEntity{ID: "pat", Kind: planning.HouseholdEntityPerson, DisplayName: "Pat"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd("10000.00"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "brok-joint",
+			Name:        "Joint Brokerage",
+			Owners:      []string{"Pat"},
+			Institution: "Example",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-30",
+			Balance:     planning.KnownBalance(usd("10000.00")),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Goal 1 (small shortfall: target $10,100 vs $10,000 balance at 0% return -> $100.00 shortfall, below $500 materiality).
+	// Goal 2 (large shortfall: target $20,000 vs 50% of $10,000 capped to 0% remaining -> $20,000 shortfall, above $500 materiality).
+	// Combined allocationBps = 10000 + 5000 = 15000 -> overallocated_funding_source conflict.
+	// Stale baseline assumptions (2025-10-01 -> stale_assumptions:default).
+	zeroBps := 0
+	for _, g := range []planning.HouseholdGoal{
+		{
+			ID:                "goal-small",
+			Name:              "Small Reserve Top-up",
+			Category:          planning.GoalCategoryEmergencyReserve,
+			Status:            planning.GoalStatusActive,
+			Priority:          planning.GoalPriorityEssential,
+			PriorityRank:      1,
+			Cadence:           planning.GoalCadenceOneTime,
+			TargetAmount:      planning.KnownBalance(usd("10100.00")),
+			TargetAmountBasis: planning.GoalTargetBasisNominal,
+			TargetDate:        "2026-07-30",
+			Flexibility:       planning.GoalFlexibility{AmountFlexibility: planning.GoalAmountFlexibilityFixed, TimingFlexibility: planning.GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []planning.GoalFundingSource{{
+				SourceKind:              planning.GoalFundingSourceInvestmentAccount,
+				SourceRef:               "brok-joint",
+				AllocationBps:           10000,
+				ExpectedAnnualReturnBps: &zeroBps,
+			}},
+		},
+		{
+			ID:                "goal-large",
+			Name:              "House Remodel",
+			Category:          planning.GoalCategoryHomePurchase,
+			Status:            planning.GoalStatusActive,
+			Priority:          planning.GoalPriorityImportant,
+			PriorityRank:      1,
+			Cadence:           planning.GoalCadenceOneTime,
+			TargetAmount:      planning.KnownBalance(usd("20000.00")),
+			TargetAmountBasis: planning.GoalTargetBasisNominal,
+			TargetDate:        "2026-07-30",
+			Flexibility:       planning.GoalFlexibility{AmountFlexibility: planning.GoalAmountFlexibilityFixed, TimingFlexibility: planning.GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []planning.GoalFundingSource{{
+				SourceKind:              planning.GoalFundingSourceInvestmentAccount,
+				SourceRef:               "brok-joint",
+				AllocationBps:           5000,
+				ExpectedAnnualReturnBps: &zeroBps,
+			}},
+		},
+	} {
+		if _, err := h.SaveHouseholdGoal(ctx, planning.SaveHouseholdGoalRequest{EffectiveAt: "2026-01-01", Payload: g}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.SaveBaselinePlan(ctx, planning.SaveBaselinePlanRequest{
+		EffectiveAt: "2025-10-01",
+		Payload: planning.BaselineFinancialPlan{
+			ID:     planning.BaselinePlanDefaultID,
+			Name:   "Baseline Plan",
+			Status: planning.BaselinePlanStatusActive,
+			Bindings: planning.BaselineObservationBindings{
+				BudgetCashMode:                  planning.BaselineBudgetCashModeLive,
+				BindAllActiveInvestmentAccounts: true,
+				BindAllActiveGoals:              true,
+				IncomeSource:                    planning.BaselineCashFlowSourceAssumptionOnly,
+				ExpenseSource:                   planning.BaselineCashFlowSourceAssumptionOnly,
+			},
+			Assumptions: planning.BaselinePlanAssumptions{
+				AssumptionsReviewedAt:         "2025-10-01",
+				MaxAssumptionAgeDays:          180,
+				HorizonMonths:                 60,
+				ExpectedReturnsBps:            planning.BaselineReturnAssumptions{TaxableBrokerageBps: &zeroBps},
+				AssumedMonthlySavingsCapacity: usdPtr("50000.00"),
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Register C6 ExceptionStates covering all 3 deterministic goal_feasibility ID patterns.
+	fpLarge := "goal_feasibility:shortfall:goal-large"
+	fpConflict := "goal_feasibility:conflict:overallocated_funding_source:investment_account:brok-joint"
+	fpStale := "goal_feasibility:stale_assumptions:default"
+	for _, ex := range []planning.ExceptionState{
+		{Fingerprint: fpLarge, Status: planning.ExceptionStatusSnoozed, SnoozedUntil: "2026-07-01", Note: "Defer remodel until bonus"},
+		{Fingerprint: fpConflict, Status: planning.ExceptionStatusAcknowledged, Note: "Intentional shared pool"},
+		{Fingerprint: fpStale, Status: planning.ExceptionStatusResolved, Note: "Annual review scheduled"},
+	} {
+		if _, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{EffectiveAt: "2026-06-15", Payload: ex}); err != nil {
+			t.Fatalf("SaveExceptionState(%s): %v", ex.Fingerprint, err)
+		}
+	}
+
+	// 1. Default (quietMode=false) with alertMaterialityUsd=$500.00: all 4 goal_feasibility items remain visible,
+	// and goal-small ($100.00 shortfall) is tagged belowMateriality=true.
+	unfiltered, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+		AsOf:                "2026-06-30",
+		AlertMaterialityUSD: usdPtr("500.00"),
+	})
+	if err != nil {
+		t.Fatalf("OpportunityBrief(unfiltered): %v", err)
+	}
+	if unfiltered.Sections[12].OpportunityCount != 4 {
+		t.Fatalf("unfiltered goal_feasibility count = %d, want 4", unfiltered.Sections[12].OpportunityCount)
+	}
+	var sawSmallBelow bool
+	for _, opp := range unfiltered.Opportunities {
+		if opp.ID == "goal_feasibility:shortfall:goal-small" {
+			sawSmallBelow = opp.BelowMateriality
+		}
+	}
+	if !sawSmallBelow {
+		t.Fatal("expected goal-small ($100.00 < $500.00) tagged belowMateriality=true")
+	}
+
+	// 2. Quiet mode on 2026-06-30 (< snoozedUntil 2026-07-01): all 4 goal_feasibility items are suppressed
+	// (1 below_materiality, 1 snoozed, 1 acknowledged, 1 resolved).
+	quietRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+		AsOf:                "2026-06-30",
+		AlertMaterialityUSD: usdPtr("500.00"),
+		QuietMode:           boolPtr(true),
+		IncludeSuppressed:   boolPtr(true),
+	})
+	if err != nil {
+		t.Fatalf("OpportunityBrief(quiet): %v", err)
+	}
+	if quietRes.Sections[12].OpportunityCount != 0 {
+		t.Fatalf("quiet goal_feasibility count = %d, want 0", quietRes.Sections[12].OpportunityCount)
+	}
+	supByID := map[string]planning.OpportunitySuppressionReason{}
+	for _, s := range quietRes.SuppressedOpportunities {
+		supByID[s.Item.ID] = s.Reason
+	}
+	if supByID["goal_feasibility:shortfall:goal-small"] != planning.OpportunitySuppressionReasonMateriality ||
+		supByID[fpLarge] != planning.OpportunitySuppressionReasonSnoozed ||
+		supByID[fpConflict] != planning.OpportunitySuppressionReasonAcknowledged ||
+		supByID[fpStale] != planning.OpportunitySuppressionReasonResolved {
+		t.Fatalf("unexpected suppression reasons for goal_feasibility items: %+v", supByID)
+	}
+
+	// 3. On 2026-07-01 (asOf >= snoozedUntil), snoozed goal-large automatically wakes up!
+	wakeRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+		AsOf:                "2026-07-01",
+		AlertMaterialityUSD: usdPtr("500.00"),
+		QuietMode:           boolPtr(true),
+		IncludeSuppressed:   boolPtr(true),
+	})
+	if err != nil {
+		t.Fatalf("OpportunityBrief(wake): %v", err)
+	}
+	if wakeRes.Sections[12].OpportunityCount != 1 {
+		t.Fatalf("wake goal_feasibility count = %d, want 1", wakeRes.Sections[12].OpportunityCount)
+	}
+	var wokeLarge bool
+	for _, opp := range wakeRes.Opportunities {
+		if opp.ID == fpLarge {
+			wokeLarge = true
+		}
+	}
+	if !wokeLarge {
+		t.Fatalf("expected %q to wake up on 2026-07-01, got %+v", fpLarge, wakeRes.Opportunities)
+	}
+}

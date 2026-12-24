@@ -93,8 +93,8 @@ func runScenariosOperationContracts(h *contractHarness) {
 	}
 
 	briefRes := h.run("household-opportunity-brief", h.examples["household-opportunity-brief"]).(object)
-	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 12 {
-		t.Fatalf("expected 12 opportunity brief sections, got %+v", briefRes)
+	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 13 {
+		t.Fatalf("expected 13 opportunity brief sections, got %+v", briefRes)
 	}
 	if _, hasMandate := briefRes["mandateApplied"]; hasMandate {
 		t.Fatalf("expected mandateApplied omitted without mandate: %+v", briefRes)
@@ -330,7 +330,7 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 		}
 	}`, "ops", "save-entry")
 
-	// Mode 1: No mandate -> $0.00 reserve floor (no breach), 12 sections, mandateApplied omitted.
+	// Mode 1: No mandate -> $0.00 reserve floor (no breach), 13 sections, mandateApplied omitted.
 	baseReq := `{"asOf":"2026-06-15","householdRisk":{"netWorthOverrideUsd":{"currency":"USD","amount":"1000000.00"}}}`
 	var reqAny any
 	if err := json.Unmarshal([]byte(baseReq), &reqAny); err != nil {
@@ -382,7 +382,7 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 	}
 
 	// Mode 2: Active mandate hydrates all 4 fields, tags $300 cash breach belowMateriality=true without dropping it,
-	// scales umbrella gap to $2,000,000 (above $500 materiality -> belowMateriality omitted), keeps 12 sections.
+	// scales umbrella gap to $2,000,000 (above $500 materiality -> belowMateriality omitted), keeps 13 sections.
 	hydRaw := mustCommand(t, cfg, db, baseReq, "ops", "household-opportunity-brief")
 	var hydAny map[string]any
 	if err := json.Unmarshal(hydRaw, &hydAny); err != nil {
@@ -395,8 +395,8 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 	if err := json.Unmarshal(hydRaw, &hydRes); err != nil {
 		t.Fatal(err)
 	}
-	if len(hydRes.Sections) != 12 {
-		t.Fatalf("sections len = %d, want 12", len(hydRes.Sections))
+	if len(hydRes.Sections) != 13 {
+		t.Fatalf("sections len = %d, want 13", len(hydRes.Sections))
 	}
 	if hydRes.MandateApplied == nil || hydRes.MandateApplied.Revision != "1" || hydRes.MandateApplied.EffectiveAt != "2026-06-01" ||
 		!slices.Equal(hydRes.MandateApplied.HydratedFields, []string{

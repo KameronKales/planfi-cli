@@ -35,6 +35,7 @@ type OpportunityBriefRequest struct {
 	HSAStrategy         *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
 	HealthcareBridge    *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
 	HouseholdRisk       *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
+	GoalFeasibility     *GoalFeasibilityBriefInput     `json:"goalFeasibility,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
@@ -54,6 +55,7 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		HSAStrategy         *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
 		HealthcareBridge    *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
 		HouseholdRisk       *HouseholdRiskBriefInput       `json:"householdRisk,omitempty"`
+		GoalFeasibility     *GoalFeasibilityBriefInput     `json:"goalFeasibility,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -81,6 +83,7 @@ func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
 		HSAStrategy:         wire.HSAStrategy,
 		HealthcareBridge:    wire.HealthcareBridge,
 		HouseholdRisk:       wire.HouseholdRisk,
+		GoalFeasibility:     wire.GoalFeasibility,
 	}
 	return nil
 }
@@ -425,6 +428,113 @@ func (i *HouseholdRiskBriefInput) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// GoalFeasibilityBriefInput configures optional overrides for the DB-native
+// goal_feasibility section of OpportunityBrief, mirroring
+// EvaluateGoalFeasibilityRequest minus AsOf (which is inherited from the
+// top-level OpportunityBriefRequest.AsOf).
+type GoalFeasibilityBriefInput struct {
+	PlanID                   string               `json:"planId,omitempty"`
+	GoalIDs                  []string             `json:"goalIds,omitempty"`
+	IncludeLifeEventIDs      []string             `json:"includeLifeEventIds,omitempty"`
+	HypotheticalLifeEventIDs []string             `json:"hypotheticalLifeEventIds,omitempty"`
+	AssumptionSensitivity    *GoalSensitivitySpec `json:"assumptionSensitivity,omitempty"`
+	RealEstateMarketValues   map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	SymbolPrices             map[string]UnitPrice `json:"symbolPrices,omitempty"`
+}
+
+func (i GoalFeasibilityBriefInput) toEvaluateGoalFeasibilityRequest(asOf string) EvaluateGoalFeasibilityRequest {
+	return EvaluateGoalFeasibilityRequest{
+		AsOf:                     asOf,
+		PlanID:                   i.PlanID,
+		GoalIDs:                  i.GoalIDs,
+		IncludeLifeEventIDs:      i.IncludeLifeEventIDs,
+		HypotheticalLifeEventIDs: i.HypotheticalLifeEventIDs,
+		AssumptionSensitivity:    i.AssumptionSensitivity,
+		RealEstateMarketValues:   i.RealEstateMarketValues,
+		SymbolPrices:             i.SymbolPrices,
+	}
+}
+
+func (i *GoalFeasibilityBriefInput) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		PlanID                   *string              `json:"planId,omitempty"`
+		GoalIDs                  json.RawMessage      `json:"goalIds,omitempty"`
+		IncludeLifeEventIDs      json.RawMessage      `json:"includeLifeEventIds,omitempty"`
+		HypotheticalLifeEventIDs json.RawMessage      `json:"hypotheticalLifeEventIds,omitempty"`
+		AssumptionSensitivity    *GoalSensitivitySpec `json:"assumptionSensitivity,omitempty"`
+		RealEstateMarketValues   json.RawMessage      `json:"realEstateMarketValues,omitempty"`
+		SymbolPrices             json.RawMessage      `json:"symbolPrices,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	planID, err := decodeOtherAssetOptionalString("planId", wire.PlanID)
+	if err != nil {
+		return err
+	}
+	var goalIDs []string
+	if len(wire.GoalIDs) > 0 {
+		goalIDs, err = decodeGoalStringSlice("goalIds", wire.GoalIDs)
+		if err != nil {
+			return err
+		}
+		if len(goalIDs) == 0 {
+			return contractjson.At("goalIds", errors.New("goalIds must contain at least one goal ID when supplied"))
+		}
+	}
+	var includeEventIDs []string
+	if len(wire.IncludeLifeEventIDs) > 0 {
+		includeEventIDs, err = decodeGoalStringSlice("includeLifeEventIds", wire.IncludeLifeEventIDs)
+		if err != nil {
+			return err
+		}
+		if len(includeEventIDs) == 0 {
+			return contractjson.At("includeLifeEventIds", errors.New("includeLifeEventIds must contain at least one life event ID when supplied"))
+		}
+	}
+	var hypEventIDs []string
+	if len(wire.HypotheticalLifeEventIDs) > 0 {
+		hypEventIDs, err = decodeGoalStringSlice("hypotheticalLifeEventIds", wire.HypotheticalLifeEventIDs)
+		if err != nil {
+			return err
+		}
+		if len(hypEventIDs) == 0 {
+			return contractjson.At("hypotheticalLifeEventIds", errors.New("hypotheticalLifeEventIds must contain at least one life event ID when supplied"))
+		}
+	}
+	reValues, err := decodeStrictMap[USD](wire.RealEstateMarketValues)
+	if err != nil {
+		return contractjson.At("realEstateMarketValues", err)
+	}
+	symbolPrices, err := decodeStrictMap[UnitPrice](wire.SymbolPrices)
+	if err != nil {
+		return contractjson.At("symbolPrices", err)
+	}
+	decoded := GoalFeasibilityBriefInput{
+		PlanID:                   planID,
+		GoalIDs:                  goalIDs,
+		IncludeLifeEventIDs:      includeEventIDs,
+		HypotheticalLifeEventIDs: hypEventIDs,
+		AssumptionSensitivity:    wire.AssumptionSensitivity,
+		RealEstateMarketValues:   reValues,
+		SymbolPrices:             symbolPrices,
+	}
+	canon, err := decoded.toEvaluateGoalFeasibilityRequest("2000-01-01").Canonical()
+	if err != nil {
+		return err
+	}
+	*i = GoalFeasibilityBriefInput{
+		PlanID:                   canon.PlanID,
+		GoalIDs:                  canon.GoalIDs,
+		IncludeLifeEventIDs:      canon.IncludeLifeEventIDs,
+		HypotheticalLifeEventIDs: canon.HypotheticalLifeEventIDs,
+		AssumptionSensitivity:    canon.AssumptionSensitivity,
+		RealEstateMarketValues:   canon.RealEstateMarketValues,
+		SymbolPrices:             canon.SymbolPrices,
+	}
+	return nil
+}
+
 // OpportunityBriefResult reports snapshot-consistent, urgency-prioritized
 // household opportunities and per-section completeness without summing
 // heterogeneous dollar units across domains.
@@ -613,13 +723,22 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		return empty, err
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (OpportunityBriefResult, error) {
-		return opportunityBriefTx(ctx, tx, req)
+		return opportunityBriefWithPathTx(ctx, tx, h.path, req)
 	})
 }
 
 func opportunityBriefTx(
 	ctx context.Context,
 	tx household.Reader,
+	req OpportunityBriefRequest,
+) (OpportunityBriefResult, error) {
+	return opportunityBriefWithPathTx(ctx, tx, "", req)
+}
+
+func opportunityBriefWithPathTx(
+	ctx context.Context,
+	tx household.Reader,
+	dbPath string,
 	req OpportunityBriefRequest,
 ) (OpportunityBriefResult, error) {
 	var empty OpportunityBriefResult
@@ -698,7 +817,7 @@ func opportunityBriefTx(
 		}
 	}
 
-	sections := make([]OpportunitySectionSummary, 0, 12)
+	sections := make([]OpportunitySectionSummary, 0, 13)
 	var work []opportunityWork
 
 	// 1. cash_calendar
@@ -797,6 +916,14 @@ func opportunityBriefTx(
 	sections = append(sections, secRisk)
 	work = append(work, riskItems...)
 	hydratedFields = append(hydratedFields, riskHydrated...)
+
+	// 13. goal_feasibility
+	secGoals, goalItems, err := briefGoalFeasibility(ctx, tx, dbPath, req.AsOf, req.GoalFeasibility)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secGoals)
+	work = append(work, goalItems...)
 
 	sortOpportunityWork(work)
 
@@ -2719,6 +2846,36 @@ func sortOpportunityWork(items []opportunityWork) {
 					return -1
 				}
 				return cmp.Compare(a.item.Date, b.item.Date)
+			}
+			va, oka := a.item.Metric.Value.Value()
+			vb, okb := b.item.Metric.Value.Value()
+			if oka != okb {
+				if oka {
+					return -1
+				}
+				return 1
+			}
+			if oka && okb {
+				if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+					return c
+				}
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 7:
+			goalBucket := func(kind string) int {
+				switch kind {
+				case "goal_funding_shortfall":
+					return 0
+				case "goal_conflict":
+					return 1
+				case "goal_stale_assumptions":
+					return 2
+				default:
+					return 3
+				}
+			}
+			if c := cmp.Compare(goalBucket(a.item.Kind), goalBucket(b.item.Kind)); c != 0 {
+				return c
 			}
 			va, oka := a.item.Metric.Value.Value()
 			vb, okb := b.item.Metric.Value.Value()

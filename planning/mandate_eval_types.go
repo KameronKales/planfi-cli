@@ -32,6 +32,14 @@ const (
 	// MandateRuleCount is the fixed number of policy rules emitted by
 	// EvaluateMandate in canonical order.
 	MandateRuleCount = 5
+
+	// Canonical MandateGoalAlignmentSummary alignment status tokens.
+	MandateGoalAlignmentAligned       = "aligned"
+	MandateGoalAlignmentBelowFloor    = "below_floor"
+	MandateGoalAlignmentBelowTarget   = "below_target"
+	MandateGoalAlignmentMisaligned    = "misaligned"
+	MandateGoalAlignmentIncomplete    = "incomplete"
+	MandateGoalAlignmentNotApplicable = "not_applicable"
 )
 
 // IsValidMandateRuleID reports whether id is one of the five canonical
@@ -354,21 +362,96 @@ func (e *MandateRuleEvaluation) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// MandateGoalAlignmentSummary reports additive cross-checks between active
+// HouseholdGoal records as of EvaluateMandateRequest.AsOf and the active
+// HouseholdMandate policy without altering any of the 5 canonical mandate
+// rules. Omitted from EvaluateMandateResult when 0 active goals exist.
+type MandateGoalAlignmentSummary struct {
+	ActiveGoalCount                int                     `json:"activeGoalCount"`
+	EmergencyReserveGoalCount      int                     `json:"emergencyReserveGoalCount"`
+	ConflictCount                  int                     `json:"conflictCount"`
+	EmergencyReserveGoalTargetUSD  Balance                 `json:"emergencyReserveGoalTargetUsd"`
+	EmergencyReserveAlignment      string                  `json:"emergencyReserveAlignment"`
+	EmergencyReserveVarianceFloor  *Balance                `json:"emergencyReserveVarianceFloorUsd,omitempty"`
+	EmergencyReserveVarianceTarget *Balance                `json:"emergencyReserveVarianceTargetUsd,omitempty"`
+	TotalPlannedMonthlyUSD         USD                     `json:"totalPlannedMonthlyUsd"`
+	PlannedMonthlyInvestmentUSD    USD                     `json:"plannedMonthlyInvestmentUsd"`
+	MonthlyInvestTargetUSD         USD                     `json:"monthlyInvestTargetUsd"`
+	MonthlyInvestVarianceUSD       USD                     `json:"monthlyInvestVarianceUsd"`
+	MonthlyInvestAlignment         string                  `json:"monthlyInvestAlignment"`
+	TaxPriorityAlignment           string                  `json:"taxPriorityAlignment"`
+	AlignedTaxPriorityTokens       []string                `json:"alignedTaxPriorityTokens"`
+	Diagnostics                    []MandateRuleDiagnostic `json:"diagnostics"`
+}
+
+// UnmarshalJSON strictly decodes a MandateGoalAlignmentSummary JSON object,
+// rejecting unknown fields, duplicate keys, missing required fields, and null
+// slice elements with RFC 6901 JSON Pointer errors.
+func (g *MandateGoalAlignmentSummary) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		ActiveGoalCount                int             `json:"activeGoalCount"`
+		EmergencyReserveGoalCount      int             `json:"emergencyReserveGoalCount"`
+		ConflictCount                  int             `json:"conflictCount"`
+		EmergencyReserveGoalTargetUSD  Balance         `json:"emergencyReserveGoalTargetUsd"`
+		EmergencyReserveAlignment      string          `json:"emergencyReserveAlignment"`
+		EmergencyReserveVarianceFloor  *Balance        `json:"emergencyReserveVarianceFloorUsd,omitempty"`
+		EmergencyReserveVarianceTarget *Balance        `json:"emergencyReserveVarianceTargetUsd,omitempty"`
+		TotalPlannedMonthlyUSD         USD             `json:"totalPlannedMonthlyUsd"`
+		PlannedMonthlyInvestmentUSD    USD             `json:"plannedMonthlyInvestmentUsd"`
+		MonthlyInvestTargetUSD         USD             `json:"monthlyInvestTargetUsd"`
+		MonthlyInvestVarianceUSD       USD             `json:"monthlyInvestVarianceUsd"`
+		MonthlyInvestAlignment         string          `json:"monthlyInvestAlignment"`
+		TaxPriorityAlignment           string          `json:"taxPriorityAlignment"`
+		AlignedTaxPriorityTokens       json.RawMessage `json:"alignedTaxPriorityTokens"`
+		Diagnostics                    json.RawMessage `json:"diagnostics"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	tokens, err := decodeStrictStringSlice(wire.AlignedTaxPriorityTokens)
+	if err != nil {
+		return contractjson.At("alignedTaxPriorityTokens", err)
+	}
+	diags, err := decodeStrictObjectSlice[MandateRuleDiagnostic](wire.Diagnostics)
+	if err != nil {
+		return contractjson.At("diagnostics", err)
+	}
+	*g = MandateGoalAlignmentSummary{
+		ActiveGoalCount:                wire.ActiveGoalCount,
+		EmergencyReserveGoalCount:      wire.EmergencyReserveGoalCount,
+		ConflictCount:                  wire.ConflictCount,
+		EmergencyReserveGoalTargetUSD:  wire.EmergencyReserveGoalTargetUSD,
+		EmergencyReserveAlignment:      wire.EmergencyReserveAlignment,
+		EmergencyReserveVarianceFloor:  wire.EmergencyReserveVarianceFloor,
+		EmergencyReserveVarianceTarget: wire.EmergencyReserveVarianceTarget,
+		TotalPlannedMonthlyUSD:         wire.TotalPlannedMonthlyUSD,
+		PlannedMonthlyInvestmentUSD:    wire.PlannedMonthlyInvestmentUSD,
+		MonthlyInvestTargetUSD:         wire.MonthlyInvestTargetUSD,
+		MonthlyInvestVarianceUSD:       wire.MonthlyInvestVarianceUSD,
+		MonthlyInvestAlignment:         wire.MonthlyInvestAlignment,
+		TaxPriorityAlignment:           wire.TaxPriorityAlignment,
+		AlignedTaxPriorityTokens:       tokens,
+		Diagnostics:                    diags,
+	}
+	return nil
+}
+
 // EvaluateMandateResult is the v1 deterministic single-snapshot output of
 // (*Household).EvaluateMandate.
 type EvaluateMandateResult struct {
-	AsOf                string                   `json:"asOf"`
-	Month               string                   `json:"month"`
-	SnapshotDigest      string                   `json:"snapshotDigest"`
-	MandateRevision     Revision                 `json:"mandateRevision"`
-	MandateEffectiveAt  string                   `json:"mandateEffectiveAt"`
-	AlertMaterialityUSD USD                      `json:"alertMaterialityUsd"`
-	TaxPriorityOrder    []string                 `json:"taxPriorityOrder"`
-	FamilyPriorities    []string                 `json:"familyPriorities"`
-	OverallStatus       string                   `json:"overallStatus"`
-	Complete            bool                     `json:"complete"`
-	Summary             MandateComplianceSummary `json:"summary"`
-	Rules               []MandateRuleEvaluation  `json:"rules"`
+	AsOf                string                       `json:"asOf"`
+	Month               string                       `json:"month"`
+	SnapshotDigest      string                       `json:"snapshotDigest"`
+	MandateRevision     Revision                     `json:"mandateRevision"`
+	MandateEffectiveAt  string                       `json:"mandateEffectiveAt"`
+	AlertMaterialityUSD USD                          `json:"alertMaterialityUsd"`
+	TaxPriorityOrder    []string                     `json:"taxPriorityOrder"`
+	FamilyPriorities    []string                     `json:"familyPriorities"`
+	OverallStatus       string                       `json:"overallStatus"`
+	Complete            bool                         `json:"complete"`
+	Summary             MandateComplianceSummary     `json:"summary"`
+	Rules               []MandateRuleEvaluation      `json:"rules"`
+	GoalAlignment       *MandateGoalAlignmentSummary `json:"goalAlignment,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes an EvaluateMandateResult JSON object,
@@ -376,18 +459,19 @@ type EvaluateMandateResult struct {
 // slice elements with RFC 6901 JSON Pointer errors.
 func (r *EvaluateMandateResult) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                string                   `json:"asOf"`
-		Month               string                   `json:"month"`
-		SnapshotDigest      string                   `json:"snapshotDigest"`
-		MandateRevision     Revision                 `json:"mandateRevision"`
-		MandateEffectiveAt  string                   `json:"mandateEffectiveAt"`
-		AlertMaterialityUSD USD                      `json:"alertMaterialityUsd"`
-		TaxPriorityOrder    json.RawMessage          `json:"taxPriorityOrder"`
-		FamilyPriorities    json.RawMessage          `json:"familyPriorities"`
-		OverallStatus       string                   `json:"overallStatus"`
-		Complete            bool                     `json:"complete"`
-		Summary             MandateComplianceSummary `json:"summary"`
-		Rules               json.RawMessage          `json:"rules"`
+		AsOf                string                       `json:"asOf"`
+		Month               string                       `json:"month"`
+		SnapshotDigest      string                       `json:"snapshotDigest"`
+		MandateRevision     Revision                     `json:"mandateRevision"`
+		MandateEffectiveAt  string                       `json:"mandateEffectiveAt"`
+		AlertMaterialityUSD USD                          `json:"alertMaterialityUsd"`
+		TaxPriorityOrder    json.RawMessage              `json:"taxPriorityOrder"`
+		FamilyPriorities    json.RawMessage              `json:"familyPriorities"`
+		OverallStatus       string                       `json:"overallStatus"`
+		Complete            bool                         `json:"complete"`
+		Summary             MandateComplianceSummary     `json:"summary"`
+		Rules               json.RawMessage              `json:"rules"`
+		GoalAlignment       *MandateGoalAlignmentSummary `json:"goalAlignment,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -417,6 +501,7 @@ func (r *EvaluateMandateResult) UnmarshalJSON(raw []byte) error {
 		Complete:            wire.Complete,
 		Summary:             wire.Summary,
 		Rules:               rules,
+		GoalAlignment:       wire.GoalAlignment,
 	}
 	return nil
 }

@@ -1431,3 +1431,344 @@ func briefHealthcareBridgeAuto(ctx context.Context, tx household.Reader, sc reso
 	sec, items := formatHealthcareBridgeBriefResult(res)
 	return sec, items, nil
 }
+
+func briefGoalFeasibility(
+	ctx context.Context,
+	tx household.Reader,
+	dbPath string,
+	asOf string,
+	in *GoalFeasibilityBriefInput,
+) (OpportunitySectionSummary, []opportunityWork, error) {
+	if in == nil {
+		activeGoals, err := listHouseholdGoalsTx(tx, ListHouseholdGoalsRequest{
+			AsOf:   asOf,
+			Status: GoalStatusActive,
+		})
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		if len(activeGoals) == 0 {
+			return OpportunitySectionSummary{
+				Section:          "goal_feasibility",
+				Status:           "insufficient_input",
+				OpportunityCount: 0,
+				DetailOp:         "evaluate-goal-feasibility",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "not_configured",
+					Message: "Save an active household goal and baseline financial plan or supply goalFeasibility inputs to evaluate competing-goal feasibility.",
+				}},
+			}, nil, nil
+		}
+
+		plansAsOf, err := listBaselinePlansAsOfTx(tx, asOf)
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		if _, planErr := selectDefaultOrSoleBaselinePlan(plansAsOf, asOf); planErr != nil {
+			if errors.Is(planErr, household.ErrNotFound) {
+				return OpportunitySectionSummary{
+					Section:          "goal_feasibility",
+					Status:           "insufficient_input",
+					OpportunityCount: 0,
+					DetailOp:         "evaluate-goal-feasibility",
+					Diagnostics: []OpportunityDiagnostic{{
+						Code:    "missing_baseline_plan",
+						Message: fmt.Sprintf("Found %d active household goal(s) as of %s, but no active baseline financial plan exists; save an active baseline plan to evaluate goal feasibility.", len(activeGoals), asOf),
+					}},
+				}, nil, nil
+			}
+			return OpportunitySectionSummary{
+				Section:          "goal_feasibility",
+				Status:           "insufficient_input",
+				OpportunityCount: 0,
+				DetailOp:         "evaluate-goal-feasibility",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "ambiguous_baseline_plan",
+					Message: fmt.Sprintf("Multiple active baseline financial plans exist as of %s without a \"default\" plan; supply goalFeasibility.planId to evaluate goal feasibility.", asOf),
+				}},
+			}, nil, nil
+		}
+
+		res, err := evaluateGoalFeasibilityTx(ctx, tx, dbPath, EvaluateGoalFeasibilityRequest{
+			AsOf: asOf,
+		})
+		if err != nil {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		sec, items := formatGoalFeasibilityBriefResult(res)
+		return sec, items, nil
+	}
+
+	canon, err := in.toEvaluateGoalFeasibilityRequest(asOf).Canonical()
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("goalFeasibility", err)
+	}
+	res, err := evaluateGoalFeasibilityTx(ctx, tx, dbPath, canon)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("goalFeasibility", err)
+	}
+	sec, items := formatGoalFeasibilityBriefResult(res)
+	return sec, items, nil
+}
+
+func formatGoalFeasibilityBriefResult(res GoalFeasibilityResult) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "goal_feasibility",
+		DetailOp:    "evaluate-goal-feasibility",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	goals := res.Goals
+	conflicts := res.Conflicts
+	monthlyCapShortfall := res.BaselineSummary.MonthlyCapacityShortfall
+	completeness := res.Completeness
+	missingInputs := res.MissingInputs
+	var modeCaveats []string
+
+	switch {
+	case res.Sensitivity != nil:
+		goals = res.Sensitivity.RevisedGoals
+		conflicts = res.Sensitivity.RevisedConflicts
+		monthlyCapShortfall = res.Sensitivity.MonthlyCapacityShortfallAfter
+		modeCaveats = append(modeCaveats, "assumption_sensitivity_applied")
+	case res.LifeEventImpact != nil:
+		goals = res.LifeEventImpact.PostShockGoals
+		conflicts = res.LifeEventImpact.PostShockConflicts
+		monthlyCapShortfall = res.LifeEventImpact.MonthlyCapacityShortfallAfter
+		if res.LifeEventImpact.Completeness != BaselineCompletenessComplete {
+			completeness = res.LifeEventImpact.Completeness
+		}
+		if len(res.LifeEventImpact.MissingInputs) > 0 {
+			missingInputs = append(slices.Clone(missingInputs), res.LifeEventImpact.MissingInputs...)
+		}
+		modeCaveats = append(modeCaveats, "hypothetical_life_event_applied")
+	}
+
+	seenDiag := make(map[string]struct{}, len(res.BaselineSummary.Diagnostics))
+	staleMsg := ""
+	for _, d := range res.BaselineSummary.Diagnostics {
+		code := string(d.Code)
+		if code == "stale_assumptions" && staleMsg == "" {
+			staleMsg = d.Message
+		}
+		key := code + "\x00" + d.Message
+		if _, dup := seenDiag[key]; dup {
+			continue
+		}
+		seenDiag[key] = struct{}{}
+		sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+			Code:    code,
+			Message: d.Message,
+		})
+	}
+
+	if len(goals) == 0 && len(conflicts) == 0 && !res.BaselineSummary.AssumptionsStale {
+		sec.Status = "not_applicable"
+		sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+			Code:    "no_bound_active_goals",
+			Message: fmt.Sprintf("Baseline plan %q has no bound active household goals as of %s.", res.PlanID, res.AsOf),
+		})
+		return sec, nil
+	}
+
+	if completeness == BaselineCompletenessComplete {
+		sec.Status = "ready"
+	} else {
+		sec.Status = "incomplete"
+		if len(missingInputs) > 0 {
+			uniqueMissing := make([]string, 0, len(missingInputs))
+			seenMissing := make(map[string]struct{}, len(missingInputs))
+			for _, m := range missingInputs {
+				if _, dup := seenMissing[m]; dup {
+					continue
+				}
+				seenMissing[m] = struct{}{}
+				uniqueMissing = append(uniqueMissing, m)
+			}
+			slices.Sort(uniqueMissing)
+			msg := fmt.Sprintf("Goal feasibility evaluation is incomplete as of %s due to missing inputs: %s.", res.AsOf, strings.Join(uniqueMissing, ", "))
+			key := "missing_goal_inputs\x00" + msg
+			if _, dup := seenDiag[key]; !dup {
+				seenDiag[key] = struct{}{}
+				sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+					Code:    "missing_goal_inputs",
+					Message: msg,
+				})
+			}
+		}
+	}
+
+	var (
+		items           []opportunityWork
+		hasMaxShortfall bool
+		maxShortfall    USD
+	)
+
+	// 1. Goal funding shortfalls (goal_feasibility:shortfall:<goalId>).
+	for _, g := range goals {
+		shortfall, ok := g.ExpectedShortfall.Value()
+		if !ok || shortfall.Cents() <= 0 {
+			continue
+		}
+		if !hasMaxShortfall || shortfall.Cents() > maxShortfall.Cents() {
+			hasMaxShortfall = true
+			maxShortfall = shortfall
+		}
+		caveats := slices.Clone(modeCaveats)
+		if caveats == nil {
+			caveats = []string{}
+		}
+		if g.Status == GoalFeasibilityStatusAtRisk {
+			caveats = append(caveats, "goal_at_risk_flexible")
+		}
+		if g.ResolutionOptions.CanCloseWithSpareCapacity {
+			caveats = append(caveats, "can_close_with_spare_capacity")
+		}
+		if g.ResolutionOptions.MeetsMinAcceptableAmount {
+			caveats = append(caveats, "meets_min_acceptable_amount")
+		}
+		if res.BaselineSummary.AssumptionsStale {
+			caveats = append(caveats, "assumptions_stale")
+		}
+
+		projStr := "unknown"
+		if p, pOK := g.ProjectedFunded.Value(); pOK {
+			projStr = formatBriefUSD(p)
+		}
+		targetStr := "unknown"
+		if tgt, tOK := g.NominalTarget.Value(); tOK {
+			targetStr = formatBriefUSD(tgt)
+		}
+		incNote := ""
+		if inc, iOK := g.RequiredIncrementalMonthly.Value(); iOK && inc.Cents() > 0 {
+			incNote = fmt.Sprintf(" (needs +%s/mo incremental funding)", formatBriefUSD(inc))
+		}
+		summary := fmt.Sprintf("%s (%s %s) projects %s vs. %s target — %s expected shortfall%s.",
+			g.Name, g.Priority, g.Category, projStr, targetStr, formatBriefUSD(shortfall), incNote)
+
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("goal_feasibility:shortfall:%s", g.GoalID),
+				Section:      "goal_feasibility",
+				Kind:         "goal_funding_shortfall",
+				PriorityTier: "goal_planning",
+				PriorityRank: 7,
+				Title:        fmt.Sprintf("Goal funding shortfall: %s", g.Name),
+				Summary:      summary,
+				Metric: OpportunityMetric{
+					Kind:  "goal_expected_shortfall",
+					Value: KnownBalance(shortfall),
+				},
+				Caveats:  caveats,
+				DetailOp: "evaluate-goal-feasibility",
+			},
+		})
+	}
+
+	// 2. Competing-goal conflicts (goal_feasibility:conflict:<kind>:<key>).
+	for _, c := range conflicts {
+		caveats := slices.Clone(modeCaveats)
+		if caveats == nil {
+			caveats = []string{}
+		}
+		caveats = append(caveats, string(c.Kind))
+		if c.Severity == GoalConflictSeverityError {
+			caveats = append(caveats, "severity_error")
+		}
+
+		title := fmt.Sprintf("Goal conflict: %s", c.ResourceKey)
+		metric := OpportunityMetric{
+			Kind:  "goal_funding_conflict",
+			Value: Balance{},
+		}
+		switch c.Kind {
+		case GoalConflictOverallocatedFundingSource:
+			title = fmt.Sprintf("Overallocated goal funding source: %s", c.ResourceKey)
+		case GoalConflictSavingsCapacityDeficit:
+			title = "Monthly goal savings capacity deficit"
+			if c.MonthlyCapacityShortfall != nil {
+				metric = OpportunityMetric{
+					Kind:  "goal_monthly_capacity_shortfall",
+					Value: *c.MonthlyCapacityShortfall,
+				}
+			}
+		case GoalConflictDependencyShortfall:
+			title = fmt.Sprintf("Goal dependency shortfall: %s", c.ResourceKey)
+		}
+
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("goal_feasibility:conflict:%s:%s", c.Kind, c.ResourceKey),
+				Section:      "goal_feasibility",
+				Kind:         "goal_conflict",
+				PriorityTier: "goal_planning",
+				PriorityRank: 7,
+				Title:        title,
+				Summary:      c.Message,
+				Metric:       metric,
+				Caveats:      caveats,
+				DetailOp:     "evaluate-goal-feasibility",
+			},
+		})
+	}
+
+	// 3. Stale baseline plan assumptions (goal_feasibility:stale_assumptions:<planId>).
+	if res.BaselineSummary.AssumptionsStale {
+		msg := staleMsg
+		if msg == "" {
+			msg = fmt.Sprintf("Baseline financial plan %q forward assumptions are stale as of %s and should be reviewed.", res.PlanID, res.AsOf)
+		}
+		caveats := slices.Clone(modeCaveats)
+		if caveats == nil {
+			caveats = []string{}
+		}
+		caveats = append(caveats, "stale_baseline_assumptions")
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("goal_feasibility:stale_assumptions:%s", res.PlanID),
+				Section:      "goal_feasibility",
+				Kind:         "goal_stale_assumptions",
+				PriorityTier: "goal_planning",
+				PriorityRank: 7,
+				Title:        fmt.Sprintf("Stale baseline plan assumptions: %s", res.PlanID),
+				Summary:      msg,
+				Metric: OpportunityMetric{
+					Kind:  "goal_stale_assumptions",
+					Value: Balance{},
+				},
+				Caveats:  caveats,
+				DetailOp: "evaluate-goal-feasibility",
+			},
+		})
+	}
+
+	switch {
+	case hasMaxShortfall:
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "goal_expected_shortfall",
+			Value: KnownBalance(maxShortfall),
+		}
+	case func() bool {
+		v, ok := monthlyCapShortfall.Value()
+		return ok && v.Cents() > 0
+	}():
+		v, _ := monthlyCapShortfall.Value()
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "goal_monthly_capacity_shortfall",
+			Value: KnownBalance(v),
+		}
+	case sec.Status == "ready":
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "goal_expected_shortfall",
+			Value: KnownBalance(USDFromCents(0)),
+		}
+	case sec.Status == "incomplete":
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "goal_expected_shortfall",
+			Value: Balance{},
+		}
+	}
+
+	sec.OpportunityCount = len(items)
+	return sec, items
+}

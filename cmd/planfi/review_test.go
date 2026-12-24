@@ -182,7 +182,7 @@ func TestReviewOpportunityBriefTextAndBackwardCompatibility(t *testing.T) {
 	if !strings.Contains(partialText, "Household opportunities (as of 2024-11-15)") ||
 		!strings.Contains(partialText, "No immediate opportunities found across ready checks.") ||
 		!strings.Contains(partialText, "Needs input: cash_calendar (missing_opening_cash)") ||
-		!strings.Contains(partialText, "social_security (not_configured); education_529 (not_configured); hsa_strategy (not_configured); healthcare_bridge (not_configured); household_risk (not_configured).") ||
+		!strings.Contains(partialText, "social_security (not_configured); education_529 (not_configured); hsa_strategy (not_configured); healthcare_bridge (not_configured); household_risk (not_configured); goal_feasibility (not_configured).") ||
 		strings.Contains(partialText, "Not connected:") {
 		t.Fatalf("partial review text missing expected brief/completeness:\n%s", partialText)
 	}
