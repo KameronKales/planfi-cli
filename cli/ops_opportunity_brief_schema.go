@@ -182,6 +182,47 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 		// householdRisk (inherits top-level brief asOf)
 		refineHouseholdRiskOptionsSchema(fields["householdRisk"].(schema)["properties"].(schema), nonNegRef, posRef)
+
+		// goalFeasibility (inherits top-level brief asOf)
+		gf := fields["goalFeasibility"].(schema)["properties"].(schema)
+		gf["planId"] = goalsCanonicalIDSchema()
+		gfIDList := func() schema {
+			return schema{
+				"type":        "array",
+				"minItems":    1,
+				"uniqueItems": true,
+				"items":       goalsCanonicalIDSchema(),
+			}
+		}
+		gf["goalIds"] = gfIDList()
+		gf["includeLifeEventIds"] = gfIDList()
+		gf["hypotheticalLifeEventIds"] = gfIDList()
+		gf["assumptionSensitivity"] = objectSchema(schema{
+			"returnDeltaBps": schema{
+				"type":    "integer",
+				"minimum": planning.GoalSensitivityMinReturnDeltaBps,
+				"maximum": planning.GoalSensitivityMaxReturnDeltaBps,
+			},
+			"inflationDeltaBps": schema{
+				"type":    "integer",
+				"minimum": planning.GoalSensitivityMinInflationDeltaBps,
+				"maximum": planning.GoalSensitivityMaxInflationDeltaBps,
+			},
+			"monthlySavingsDelta": objectSchema(schema{
+				"status": schema{"const": "known"},
+				"value":  planwire.USDSchema(),
+			}, "status", "value"),
+		})
+		gf["realEstateMarketValues"] = schema{
+			"type":                 "object",
+			"propertyNames":        schema{"pattern": realEstateSlugPattern},
+			"additionalProperties": nonNegRef(),
+		}
+		gf["symbolPrices"] = schema{
+			"type":                 "object",
+			"propertyNames":        schema{"minLength": 1, "pattern": `\S`},
+			"additionalProperties": positiveUnitPriceSchema(),
+		}
 		return
 	}
 
@@ -190,6 +231,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"roth_conversion", "debt_payoff", "mortgage_refinance",
 		"rmd_qcd", "social_security", "education_529",
 		"hsa_strategy", "healthcare_bridge", "household_risk",
+		"goal_feasibility",
 	}
 	sectionStatuses := []string{
 		"ready", "incomplete", "insufficient_input",
@@ -203,6 +245,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"hsa_net_advantage", "healthcare_bridge_net_savings", "healthcare_bridge_net_premium",
 		"emergency_runway_shortfall", "term_life_expiring_coverage", "life_coverage_gap",
 		"umbrella_liability_gap", "concentrated_equity_exposure",
+		"goal_expected_shortfall", "goal_monthly_capacity_shortfall",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
@@ -214,6 +257,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"healthcare_bridge_cash_shortfall", "healthcare_bridge_cliff_loss",
 		"emergency_runway_shortfall", "term_life_expiring_coverage", "life_coverage_gap",
 		"umbrella_liability_gap", "concentrated_equity_exposure",
+		"goal_expected_shortfall", "goal_monthly_capacity_shortfall",
+		"goal_funding_conflict", "goal_stale_assumptions",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
@@ -226,17 +271,19 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"risk_emergency_runway_shortfall", "risk_term_life_expiring",
 		"risk_life_coverage_gap", "risk_umbrella_liability_gap",
 		"risk_equity_concentration",
+		"goal_funding_shortfall", "goal_conflict", "goal_stale_assumptions",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",
 		"tax_optimization", "debt_optimization", "risk_protection",
+		"goal_planning",
 	}
 
 	fields["snapshotDigest"] = schema{"type": "string", "pattern": "^[0-9a-f]{64}$"}
 
 	sectionsSchema := fields["sections"].(schema)
-	sectionsSchema["minItems"] = 12
-	sectionsSchema["maxItems"] = 12
+	sectionsSchema["minItems"] = 13
+	sectionsSchema["maxItems"] = 13
 	secFields := sectionsSchema["items"].(schema)["properties"].(schema)
 	secFields["section"] = schema{"type": "string", "enum": sectionNames}
 	secFields["status"] = schema{"type": "string", "enum": sectionStatuses}
@@ -252,7 +299,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		itemFields["section"] = schema{"type": "string", "enum": sectionNames}
 		itemFields["kind"] = schema{"type": "string", "enum": itemKinds}
 		itemFields["priorityTier"] = schema{"type": "string", "enum": priorityTiers}
-		itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 6}
+		itemFields["priorityRank"] = schema{"type": "integer", "minimum": 1, "maximum": 7}
 		itemFields["title"] = schema{"type": "string", "minLength": 1}
 		itemFields["summary"] = schema{"type": "string", "minLength": 1}
 		itemFields["metric"].(schema)["properties"].(schema)["kind"] = schema{"type": "string", "enum": itemMetricKinds}

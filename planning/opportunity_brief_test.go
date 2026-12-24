@@ -63,6 +63,7 @@ func assertBriefCanonicalSectionsAndNoNulls(t *testing.T, res planning.Opportuni
 		"hsa_strategy",
 		"healthcare_bridge",
 		"household_risk",
+		"goal_feasibility",
 	}
 	if len(res.Sections) != len(wantOrder) {
 		t.Fatalf("expected %d sections, got %d", len(wantOrder), len(res.Sections))
@@ -3388,6 +3389,66 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// 13. Goal feasibility (DB-native activation via saved active goal and baseline financial plan)
+		cashBps := 300
+		if _, err := h.SaveHouseholdGoal(ctx, planning.SaveHouseholdGoalRequest{
+			EffectiveAt: "2026-01-15",
+			Payload: planning.HouseholdGoal{
+				ID:                "goal-emergency",
+				Name:              "Emergency Reserve",
+				Category:          planning.GoalCategoryEmergencyReserve,
+				Status:            planning.GoalStatusActive,
+				Priority:          planning.GoalPriorityEssential,
+				PriorityRank:      1,
+				Cadence:           planning.GoalCadenceOneTime,
+				TargetAmount:      planning.KnownBalance(usd(t, "10000.00")),
+				TargetAmountBasis: planning.GoalTargetBasisNominal,
+				TargetDate:        "2027-06-15",
+				Flexibility: planning.GoalFlexibility{
+					AmountFlexibility: planning.GoalAmountFlexibilityFixed,
+					TimingFlexibility: planning.GoalTimingFlexibilityFixed,
+				},
+				OwnerEntityIDs:       []string{"alex"},
+				BeneficiaryEntityIDs: []string{"alex"},
+				FundingSources: []planning.GoalFundingSource{{
+					SourceKind:                 planning.GoalFundingSourceBudgetCash,
+					SourceRef:                  planning.HouseholdGoalBudgetCashRef,
+					AllocationBps:              10000,
+					PlannedMonthlyContribution: usdPtr(t, "500.00"),
+				}},
+				DependsOnGoalIDs: []string{},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveBaselinePlan(ctx, planning.SaveBaselinePlanRequest{
+			EffectiveAt: "2026-05-01",
+			Payload: planning.BaselineFinancialPlan{
+				ID:     planning.BaselinePlanDefaultID,
+				Name:   "Household Baseline Plan",
+				Status: planning.BaselinePlanStatusActive,
+				Bindings: planning.BaselineObservationBindings{
+					BudgetCashMode:                  planning.BaselineBudgetCashModeLive,
+					BindAllActiveInvestmentAccounts: true,
+					BindAllActiveLoans:              true,
+					BindAllActiveGoals:              true,
+					IncomeSource:                    planning.BaselineCashFlowSourceAssumptionOnly,
+					ExpenseSource:                   planning.BaselineCashFlowSourceAssumptionOnly,
+				},
+				Assumptions: planning.BaselinePlanAssumptions{
+					AssumptionsReviewedAt:         "2026-05-01",
+					HorizonMonths:                 120,
+					ExpectedReturnsBps:            planning.BaselineReturnAssumptions{CashBps: &cashBps},
+					AssumedMonthlyIncome:          usdPtr(t, "10000.00"),
+					AssumedMonthlyExpenses:        usdPtr(t, "8000.00"),
+					AssumedMonthlyDebtService:     usdPtr(t, "0.00"),
+					AssumedMonthlySavingsCapacity: usdPtr(t, "2000.00"),
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
 		stateBefore, err := h.StateSummary(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -3408,14 +3469,14 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 		raw1, _ := json.Marshal(res1)
 		raw2, _ := json.Marshal(res2)
 		if string(raw1) != string(raw2) {
-			t.Fatalf("12-domain brief is non-deterministic")
+			t.Fatalf("13-domain brief is non-deterministic")
 		}
 
-		// Verify all 12/12 domains hydrated (zero not_configured diagnostics anywhere).
+		// Verify all 13/13 domains hydrated (zero not_configured diagnostics anywhere).
 		for _, sec := range res1.Sections {
 			for _, d := range sec.Diagnostics {
 				if d.Code == "not_configured" {
-					t.Fatalf("section %q unexpectedly reported not_configured in full 12-domain household: %+v", sec.Section, sec)
+					t.Fatalf("section %q unexpectedly reported not_configured in full 13-domain household: %+v", sec.Section, sec)
 				}
 			}
 		}
@@ -3433,6 +3494,7 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			"hsa_strategy":        "ready",
 			"healthcare_bridge":   "ready",
 			"household_risk":      "ready",
+			"goal_feasibility":    "ready",
 		}
 		for name, wantStatus := range wantStatuses {
 			if sec := findBriefSection(t, res1, name); sec.Status != wantStatus {
@@ -3445,7 +3507,7 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(stateBefore, stateAfter) {
-			t.Fatalf("12-domain OpportunityBrief mutated household state")
+			t.Fatalf("13-domain OpportunityBrief mutated household state")
 		}
 	})
 }
@@ -3909,6 +3971,230 @@ func TestOpportunityBriefHouseholdRiskCaseR6(t *testing.T) {
 			var decoded planning.OpportunityBriefRequest
 			if err := json.Unmarshal([]byte(rawReq), &decoded); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("json.Unmarshal(%s) err = %v, want ErrInvalidInput", rawReq, err)
+			}
+		}
+	})
+}
+
+func TestOpportunityBriefGoalFeasibilitySection13(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+		asOf := "2026-06-30"
+
+		// 1. Zero active goals and GoalFeasibility == nil -> sections[12] is goal_feasibility
+		// with status=insufficient_input, diagnostic=not_configured, 0 items, nil headlineMetric.
+		emptyRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(empty): %v", err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, emptyRes)
+		secZero := emptyRes.Sections[12]
+		if secZero.Section != "goal_feasibility" || secZero.Status != "insufficient_input" ||
+			secZero.OpportunityCount != 0 || secZero.DetailOp != "evaluate-goal-feasibility" ||
+			secZero.HeadlineMetric != nil || len(secZero.Diagnostics) != 1 || secZero.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("zero-goal sections[12] = %+v, want insufficient_input/not_configured", secZero)
+		}
+
+		// 2. Save entity, accounts, opening cash, and active competing goals WITHOUT a baseline plan yet.
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-01-01",
+			Payload:     planning.HouseholdEntity{ID: "pat", Kind: planning.HouseholdEntityPerson, DisplayName: "Pat"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "10000.00"), ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "brok-joint",
+				Name:        "Joint Brokerage",
+				Owners:      []string{"Pat"},
+				Institution: "Example",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-30",
+				Balance:     planning.KnownBalance(usd(t, "50000.00")),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range []planning.HouseholdGoal{
+			{
+				ID:                "goal-edu",
+				Name:              "College Fund",
+				Category:          planning.GoalCategoryEducation,
+				Status:            planning.GoalStatusActive,
+				Priority:          planning.GoalPriorityEssential,
+				PriorityRank:      1,
+				Cadence:           planning.GoalCadenceOneTime,
+				TargetAmount:      planning.KnownBalance(usd(t, "80000.00")),
+				TargetAmountBasis: planning.GoalTargetBasisNominal,
+				TargetDate:        "2027-06-30",
+				Flexibility: planning.GoalFlexibility{
+					AmountFlexibility: planning.GoalAmountFlexibilityFixed,
+					TimingFlexibility: planning.GoalTimingFlexibilityFixed,
+				},
+				OwnerEntityIDs: []string{"pat"},
+				FundingSources: []planning.GoalFundingSource{{
+					SourceKind:                 planning.GoalFundingSourceInvestmentAccount,
+					SourceRef:                  "brok-joint",
+					AllocationBps:              7000,
+					PlannedMonthlyContribution: usdPtr(t, "500.00"),
+				}},
+			},
+			{
+				ID:                "goal-home",
+				Name:              "Down Payment",
+				Category:          planning.GoalCategoryHomePurchase,
+				Status:            planning.GoalStatusActive,
+				Priority:          planning.GoalPriorityImportant,
+				PriorityRank:      1,
+				Cadence:           planning.GoalCadenceOneTime,
+				TargetAmount:      planning.KnownBalance(usd(t, "100000.00")),
+				TargetAmountBasis: planning.GoalTargetBasisNominal,
+				TargetDate:        "2027-06-30",
+				Flexibility: planning.GoalFlexibility{
+					AmountFlexibility: planning.GoalAmountFlexibilityFixed,
+					TimingFlexibility: planning.GoalTimingFlexibilityFixed,
+				},
+				OwnerEntityIDs: []string{"pat"},
+				FundingSources: []planning.GoalFundingSource{{
+					SourceKind:                 planning.GoalFundingSourceInvestmentAccount,
+					SourceRef:                  "brok-joint",
+					AllocationBps:              6000, // 7000 + 6000 = 13000 > 10000 -> overallocated conflict!
+					PlannedMonthlyContribution: usdPtr(t, "800.00"),
+				}},
+			},
+		} {
+			if _, err := h.SaveHouseholdGoal(ctx, planning.SaveHouseholdGoalRequest{EffectiveAt: "2026-01-01", Payload: g}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		noPlanRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(no baseline plan): %v", err)
+		}
+		secNoPlan := noPlanRes.Sections[12]
+		if secNoPlan.Status != "insufficient_input" || len(secNoPlan.Diagnostics) != 1 || secNoPlan.Diagnostics[0].Code != "missing_baseline_plan" {
+			t.Fatalf("missing-baseline sections[12] = %+v, want insufficient_input/missing_baseline_plan", secNoPlan)
+		}
+
+		// 3. Save an active baseline plan with stale assumptions (reviewed 2025-10-01 -> >180 days before 2026-06-30)
+		// and low savings capacity ($1000/mo < required monthly -> savings_capacity_deficit conflict).
+		brokBps := 600
+		if _, err := h.SaveBaselinePlan(ctx, planning.SaveBaselinePlanRequest{
+			EffectiveAt: "2025-10-01",
+			Payload: planning.BaselineFinancialPlan{
+				ID:     planning.BaselinePlanDefaultID,
+				Name:   "Default Baseline Plan",
+				Status: planning.BaselinePlanStatusActive,
+				Bindings: planning.BaselineObservationBindings{
+					BudgetCashMode:                  planning.BaselineBudgetCashModeLive,
+					BindAllActiveInvestmentAccounts: true,
+					BindAllActiveLoans:              true,
+					BindAllActiveGoals:              true,
+					IncomeSource:                    planning.BaselineCashFlowSourceAssumptionOnly,
+					ExpenseSource:                   planning.BaselineCashFlowSourceAssumptionOnly,
+				},
+				Assumptions: planning.BaselinePlanAssumptions{
+					AssumptionsReviewedAt:         "2025-10-01",
+					MaxAssumptionAgeDays:          180,
+					HorizonMonths:                 120,
+					ExpectedReturnsBps:            planning.BaselineReturnAssumptions{TaxableBrokerageBps: &brokBps},
+					AssumedMonthlyIncome:          usdPtr(t, "10000.00"),
+					AssumedMonthlyExpenses:        usdPtr(t, "9000.00"),
+					AssumedMonthlyDebtService:     usdPtr(t, "0.00"),
+					AssumedMonthlySavingsCapacity: usdPtr(t, "1000.00"),
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Direct EvaluateGoalFeasibility for exact-cent parity verification.
+		directFeas, err := h.EvaluateGoalFeasibility(ctx, planning.EvaluateGoalFeasibilityRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("EvaluateGoalFeasibility: %v", err)
+		}
+		briefRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(DB-native goal_feasibility): %v", err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, briefRes)
+		sec := briefRes.Sections[12]
+		if sec.Section != "goal_feasibility" || sec.Status != "ready" || sec.DetailOp != "evaluate-goal-feasibility" {
+			t.Fatalf("DB-native goal_feasibility section = %+v, want ready", sec)
+		}
+		if sec.HeadlineMetric == nil || sec.HeadlineMetric.Kind != "goal_expected_shortfall" {
+			t.Fatalf("headlineMetric = %+v, want goal_expected_shortfall", sec.HeadlineMetric)
+		}
+
+		byID := map[string]planning.OpportunityItem{}
+		for _, opp := range briefRes.Opportunities {
+			if opp.Section == "goal_feasibility" {
+				byID[opp.ID] = opp
+				if opp.PriorityTier != "goal_planning" || opp.PriorityRank != 7 || opp.DetailOp != "evaluate-goal-feasibility" {
+					t.Fatalf("unexpected goal_feasibility item metadata: %+v", opp)
+				}
+			}
+		}
+
+		wantIDs := []string{
+			"goal_feasibility:shortfall:goal-edu",
+			"goal_feasibility:shortfall:goal-home",
+			"goal_feasibility:conflict:overallocated_funding_source:investment_account:brok-joint",
+			"goal_feasibility:conflict:savings_capacity_deficit:household:monthly_savings_capacity",
+			"goal_feasibility:stale_assumptions:default",
+		}
+		for _, id := range wantIDs {
+			if _, ok := byID[id]; !ok {
+				t.Fatalf("missing expected deterministic goal_feasibility item %q; got keys %v", id, byID)
+			}
+		}
+		if sec.OpportunityCount != len(wantIDs) {
+			t.Fatalf("sections[12].OpportunityCount = %d, want %d", sec.OpportunityCount, len(wantIDs))
+		}
+
+		// Verify exact-cent parity against direct EvaluateGoalFeasibility for every goal shortfall.
+		for _, g := range directFeas.Goals {
+			sf, ok := g.ExpectedShortfall.Value()
+			if !ok || sf.Cents() <= 0 {
+				continue
+			}
+			item := byID["goal_feasibility:shortfall:"+g.GoalID]
+			got, gOK := item.Metric.Value.Value()
+			if !gOK || got != sf {
+				t.Fatalf("shortfall parity for %s: brief=%v (%v), direct=%v", g.GoalID, got, gOK, sf)
+			}
+		}
+
+		// 4. Verify explicit GoalFeasibility subset override (goalIds: ["goal-edu"]) and strict JSON validation.
+		subRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: asOf,
+			GoalFeasibility: &planning.GoalFeasibilityBriefInput{
+				PlanID:  planning.BaselinePlanDefaultID,
+				GoalIDs: []string{"goal-edu"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(explicit goalFeasibility): %v", err)
+		}
+		for _, opp := range subRes.Opportunities {
+			if opp.ID == "goal_feasibility:shortfall:goal-home" {
+				t.Fatalf("explicit goalIds filter unexpectedly emitted goal-home: %+v", opp)
+			}
+		}
+
+		for _, badRaw := range []string{
+			`{"asOf":"2026-06-30","goalFeasibility":{"unknown":true}}`,
+			`{"asOf":"2026-06-30","goalFeasibility":{"planId":""}}`,
+			`{"asOf":"2026-06-30","goalFeasibility":{"goalIds":[]}}`,
+			`{"asOf":"2026-06-30","goalFeasibility":{"assumptionSensitivity":{"returnDeltaBps":9999}}}`,
+		} {
+			var decoded planning.OpportunityBriefRequest
+			if err := json.Unmarshal([]byte(badRaw), &decoded); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("json.Unmarshal(%s) err = %v, want ErrInvalidInput", badRaw, err)
 			}
 		}
 	})

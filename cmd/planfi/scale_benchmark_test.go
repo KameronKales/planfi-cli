@@ -871,8 +871,8 @@ func TestScaleHouseholdSmoke(t *testing.T) {
 	if briefErr != nil {
 		t.Fatalf("OpportunityBrief: %v", briefErr)
 	}
-	if len(briefRes.Sections) != 12 {
-		t.Fatalf("S-5 OpportunityBrief sections = %d, want 12", len(briefRes.Sections))
+	if len(briefRes.Sections) != 13 {
+		t.Fatalf("S-5 OpportunityBrief sections = %d, want 13", len(briefRes.Sections))
 	}
 	readySections := []string{
 		"cash_calendar",

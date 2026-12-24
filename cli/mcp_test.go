@@ -836,11 +836,14 @@ func TestMCPAdvisorHouseholdReviewAndOpportunityBrief(t *testing.T) {
 		if err := json.Unmarshal([]byte(briefCall.Content[0].Text), &gotBrief); err != nil {
 			t.Fatalf("decode OpportunityBriefResult: %v", err)
 		}
-		if len(gotBrief.Sections) != 12 {
-			t.Fatalf("expected 12 brief sections, got %d", len(gotBrief.Sections))
+		if len(gotBrief.Sections) != 13 {
+			t.Fatalf("expected 13 brief sections, got %d", len(gotBrief.Sections))
 		}
 		if gotBrief.Sections[11].Section != "household_risk" {
 			t.Fatalf("expected sections[11] = household_risk, got %q", gotBrief.Sections[11].Section)
+		}
+		if gotBrief.Sections[12].Section != "goal_feasibility" {
+			t.Fatalf("expected sections[12] = goal_feasibility, got %q", gotBrief.Sections[12].Section)
 		}
 		if gotBrief.SnapshotDigest != wantState.Digest {
 			t.Fatalf("brief snapshotDigest = %q, want %q", gotBrief.SnapshotDigest, wantState.Digest)

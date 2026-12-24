@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -1347,4 +1349,460 @@ func TestEvaluateMandateBiTemporalSelectionNoMandateZeroMutationAndRace(t *testi
 		defer opened.Close()
 		runReadOnlyAndConcurrency(t, opened.db)
 	})
+}
+
+func TestEvaluateMandateGoalAlignment(t *testing.T) {
+	ctx := t.Context()
+	usd := func(s string) USD {
+		v, err := ParseUSD(s)
+		if err != nil {
+			t.Fatalf("ParseUSD(%q): %v", s, err)
+		}
+		return v
+	}
+	usdPtr := func(s string) *USD {
+		v := usd(s)
+		return &v
+	}
+
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Save base HouseholdMandate.
+	if _, err := h.SaveHouseholdMandate(ctx, SaveHouseholdMandateRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: HouseholdMandate{
+			CashReserveFloor:    usd("15000.00"),
+			CashReserveTarget:   usd("30000.00"),
+			MonthlyInvestTarget: usd("2500.00"),
+			AllocationTargets: []MandateAllocationTarget{
+				{AssetClass: "us_equity", TargetBps: 7000, BandBps: 500},
+				{AssetClass: "bonds", TargetBps: 3000, BandBps: 500},
+			},
+			MaxSingleStockBps:           1500,
+			MinUmbrellaCoverageRatioBps: 0,
+			TaxPriorityOrder: []string{
+				TaxPriorityEmergencyCash,
+				TaxPriority401kMatch,
+				TaxPriority529,
+				TaxPriorityTaxableBrokerage,
+			},
+			AlertMaterialityUSD: usd("500.00"),
+			FamilyPriorities:    []string{"Emergency reserve", "Retirement"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Save entity and investment accounts used by goals.
+	if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-01-01",
+		Payload:     HouseholdEntity{ID: "pat", Kind: HouseholdEntityPerson, DisplayName: "Pat"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, acct := range []InvestmentAccount{
+		{ID: "401k-pat", Name: "Pat 401k", Owners: []string{"Pat"}, Institution: "Example", Kind: "401k", AsOf: "2026-06-01", Balance: KnownBalance(usd("100000.00")), Holdings: []InvestmentHolding{
+			{Name: "US Eq", Value: usd("70000.00"), AssetClass: "us_equity"},
+			{Name: "Bonds", Value: usd("30000.00"), AssetClass: "bonds"},
+		}},
+		{ID: "529-maya", Name: "Maya 529", Owners: []string{"Pat"}, Institution: "Example", Kind: "529", AsOf: "2026-06-01", Balance: KnownBalance(usd("20000.00")), Holdings: []InvestmentHolding{
+			{Name: "US Eq", Value: usd("14000.00"), AssetClass: "us_equity"},
+			{Name: "Bonds", Value: usd("6000.00"), AssetClass: "bonds"},
+		}},
+		{ID: "brok-joint", Name: "Joint Brokerage", Owners: []string{"Pat"}, Institution: "Example", Kind: "brokerage", AsOf: "2026-06-01", Balance: KnownBalance(usd("50000.00")), Holdings: []InvestmentHolding{
+			{Name: "US Eq", Value: usd("35000.00"), AssetClass: "us_equity"},
+			{Name: "Bonds", Value: usd("15000.00"), AssetClass: "bonds"},
+		}},
+		{ID: "hsa-pat", Name: "Pat HSA", Owners: []string{"Pat"}, Institution: "Example", Kind: "hsa", AsOf: "2026-06-01", Balance: KnownBalance(usd("10000.00")), Holdings: []InvestmentHolding{
+			{Name: "US Eq", Value: usd("7000.00"), AssetClass: "us_equity"},
+			{Name: "Bonds", Value: usd("3000.00"), AssetClass: "bonds"},
+		}},
+	} {
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: acct}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := EvaluateMandateRequest{
+		AsOf:                  "2026-06-30",
+		LiquidCashOverrideUSD: usdPtr("30000.00"),
+	}
+
+	// 1. Zero active goals -> GoalAlignment is nil and omitted from JSON.
+	baseRes, err := h.EvaluateMandate(ctx, req)
+	if err != nil {
+		t.Fatalf("EvaluateMandate(0 goals): %v", err)
+	}
+	if baseRes.GoalAlignment != nil {
+		t.Fatalf("expected nil GoalAlignment with 0 active goals, got %+v", baseRes.GoalAlignment)
+	}
+	baseRaw, err := json.Marshal(baseRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baseRaw), "goalAlignment") {
+		t.Fatalf("expected goalAlignment omitted from JSON when 0 active goals, got %s", baseRaw)
+	}
+
+	// 2. Save aligned active goals effective 2026-06-01 (bi-temporal check: omitted on 2026-05-31, populated on 2026-06-30).
+	for _, g := range []HouseholdGoal{
+		{
+			ID:                "goal-er",
+			Name:              "Emergency Reserve",
+			Category:          GoalCategoryEmergencyReserve,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityEssential,
+			PriorityRank:      1,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("30000.00")),
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2026-12-31",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFixed, TimingFlexibility: GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:                 GoalFundingSourceBudgetCash,
+				SourceRef:                  HouseholdGoalBudgetCashRef,
+				AllocationBps:              10000,
+				PlannedMonthlyContribution: usdPtr("500.00"),
+			}},
+		},
+		{
+			ID:                "goal-ret",
+			Name:              "Retirement",
+			Category:          GoalCategoryRetirement,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityEssential,
+			PriorityRank:      2,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("1500000.00")),
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2045-06-30",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFlexible, TimingFlexibility: GoalTimingFlexibilityFlexibleYears, MaxDelayMonths: 24},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:                 GoalFundingSourceInvestmentAccount,
+				SourceRef:                  "401k-pat",
+				AllocationBps:              10000,
+				PlannedMonthlyContribution: usdPtr("2000.00"),
+			}},
+		},
+		{
+			ID:                "goal-edu",
+			Name:              "College 529",
+			Category:          GoalCategoryEducation,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityImportant,
+			PriorityRank:      1,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("100000.00")),
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2036-06-30",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFlexible, TimingFlexibility: GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:                 GoalFundingSourceInvestmentAccount,
+				SourceRef:                  "529-maya",
+				AllocationBps:              10000,
+				PlannedMonthlyContribution: usdPtr("600.00"),
+			}},
+		},
+	} {
+		if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{EffectiveAt: "2026-06-01", Payload: g}); err != nil {
+			t.Fatalf("SaveHouseholdGoal(%s): %v", g.ID, err)
+		}
+	}
+
+	// Before goal effective date -> GoalAlignment still omitted.
+	beforeRes, err := h.EvaluateMandate(ctx, EvaluateMandateRequest{
+		AsOf:                  "2026-05-31",
+		LiquidCashOverrideUSD: usdPtr("30000.00"),
+	})
+	if err != nil {
+		t.Fatalf("EvaluateMandate(before goals): %v", err)
+	}
+	if beforeRes.GoalAlignment != nil {
+		t.Fatalf("expected nil GoalAlignment before goal effectiveAt, got %+v", beforeRes.GoalAlignment)
+	}
+
+	// On 2026-06-30 -> all 5 rules remain identical to baseRes, and GoalAlignment is populated & aligned.
+	alignedRes, err := h.EvaluateMandate(ctx, req)
+	if err != nil {
+		t.Fatalf("EvaluateMandate(aligned goals): %v", err)
+	}
+	if alignedRes.OverallStatus != baseRes.OverallStatus || alignedRes.Complete != baseRes.Complete || alignedRes.Summary != baseRes.Summary {
+		t.Fatalf("5-rule summary changed after adding goals: got (%q,%v,%+v), want (%q,%v,%+v)",
+			alignedRes.OverallStatus, alignedRes.Complete, alignedRes.Summary,
+			baseRes.OverallStatus, baseRes.Complete, baseRes.Summary)
+	}
+	if !reflect.DeepEqual(alignedRes.Rules, baseRes.Rules) {
+		t.Fatalf("5 canonical rules mutated after adding goals:\ngot:  %+v\nwant: %+v", alignedRes.Rules, baseRes.Rules)
+	}
+	ga := alignedRes.GoalAlignment
+	if ga == nil {
+		t.Fatal("expected non-nil GoalAlignment when active goals exist")
+	}
+	if ga.ActiveGoalCount != 3 || ga.EmergencyReserveGoalCount != 1 || ga.ConflictCount != 0 {
+		t.Fatalf("unexpected counts: %+v", ga)
+	}
+	if ga.EmergencyReserveAlignment != MandateGoalAlignmentAligned {
+		t.Fatalf("EmergencyReserveAlignment = %q, want aligned", ga.EmergencyReserveAlignment)
+	}
+	if got, ok := ga.EmergencyReserveGoalTargetUSD.Value(); !ok || got != usd("30000.00") {
+		t.Fatalf("EmergencyReserveGoalTargetUSD = (%v, %v), want $30000.00", got, ok)
+	}
+	if ga.EmergencyReserveVarianceFloor == nil || ga.EmergencyReserveVarianceTarget == nil {
+		t.Fatalf("expected floor/target variances populated: %+v", ga)
+	}
+	if v, ok := ga.EmergencyReserveVarianceFloor.Value(); !ok || v != usd("15000.00") {
+		t.Fatalf("variance floor = (%v, %v), want $15000.00", v, ok)
+	}
+	if v, ok := ga.EmergencyReserveVarianceTarget.Value(); !ok || v != usd("0.00") {
+		t.Fatalf("variance target = (%v, %v), want $0.00", v, ok)
+	}
+	if ga.TotalPlannedMonthlyUSD != usd("3100.00") || ga.PlannedMonthlyInvestmentUSD != usd("2600.00") ||
+		ga.MonthlyInvestTargetUSD != usd("2500.00") || ga.MonthlyInvestVarianceUSD != usd("100.00") ||
+		ga.MonthlyInvestAlignment != MandateGoalAlignmentAligned {
+		t.Fatalf("unexpected monthly invest alignment: %+v", ga)
+	}
+	if ga.TaxPriorityAlignment != MandateGoalAlignmentAligned {
+		t.Fatalf("TaxPriorityAlignment = %q, want aligned (diags=%+v)", ga.TaxPriorityAlignment, ga.Diagnostics)
+	}
+	wantTokens := []string{TaxPriorityEmergencyCash, TaxPriority401kMatch, TaxPriority529}
+	if !slices.Equal(ga.AlignedTaxPriorityTokens, wantTokens) {
+		t.Fatalf("AlignedTaxPriorityTokens = %v, want %v", ga.AlignedTaxPriorityTokens, wantTokens)
+	}
+	if len(ga.Diagnostics) != 0 {
+		t.Fatalf("expected 0 alignment diagnostics for aligned goals, got %+v", ga.Diagnostics)
+	}
+
+	// Strict JSON round-trip with GoalAlignment present.
+	alignedRaw, err := json.Marshal(alignedRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rt EvaluateMandateResult
+	if err := json.Unmarshal(alignedRaw, &rt); err != nil {
+		t.Fatalf("strict UnmarshalJSON(EvaluateMandateResult with goalAlignment): %v", err)
+	}
+	if !reflect.DeepEqual(rt.GoalAlignment, ga) {
+		t.Fatalf("round-trip GoalAlignment mismatch:\ngot:  %+v\nwant: %+v", rt.GoalAlignment, ga)
+	}
+
+	// 3. Test misalignments: emergency_reserve below floor, monthly investment below target,
+	// shared-source overallocation (>10000 bps), unlisted tax bucket (hsa), and priority inversion.
+	if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{
+		EffectiveAt:      "2026-06-15",
+		ExpectedRevision: "1",
+		Payload: HouseholdGoal{
+			ID:                "goal-er",
+			Name:              "Emergency Reserve",
+			Category:          GoalCategoryEmergencyReserve,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityImportant, // lower priority than essential taxable brokerage -> inversion!
+			PriorityRank:      1,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("10000.00")), // below $15,000 floor!
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2026-12-31",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFixed, TimingFlexibility: GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:                 GoalFundingSourceBudgetCash,
+				SourceRef:                  HouseholdGoalBudgetCashRef,
+				AllocationBps:              10000,
+				PlannedMonthlyContribution: usdPtr("200.00"),
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{
+		EffectiveAt:      "2026-06-15",
+		ExpectedRevision: "1",
+		Payload: HouseholdGoal{
+			ID:                "goal-ret",
+			Name:              "Retirement",
+			Category:          GoalCategoryRetirement,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityEssential,
+			PriorityRank:      2,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("1500000.00")),
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2045-06-30",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFlexible, TimingFlexibility: GoalTimingFlexibilityFlexibleYears, MaxDelayMonths: 24},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:                 GoalFundingSourceInvestmentAccount,
+				SourceRef:                  "401k-pat",
+				AllocationBps:              7000,
+				PlannedMonthlyContribution: usdPtr("1000.00"),
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Add competing essential goal funding brokerage (inversion vs important emergency_reserve) + HSA (unlisted) + overlapping 401k (7000+5000=12000 bps conflict).
+	if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{
+		EffectiveAt: "2026-06-15",
+		Payload: HouseholdGoal{
+			ID:                "goal-home",
+			Name:              "Vacation Home",
+			Category:          GoalCategoryHomePurchase,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityEssential,
+			PriorityRank:      1,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      KnownBalance(usd("200000.00")),
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2030-06-30",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFixed, TimingFlexibility: GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{
+				{SourceKind: GoalFundingSourceInvestmentAccount, SourceRef: "brok-joint", AllocationBps: 10000, PlannedMonthlyContribution: usdPtr("300.00")},
+				{SourceKind: GoalFundingSourceInvestmentAccount, SourceRef: "hsa-pat", AllocationBps: 10000},
+				{SourceKind: GoalFundingSourceInvestmentAccount, SourceRef: "401k-pat", AllocationBps: 5000},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	misRes, err := h.EvaluateMandate(ctx, req)
+	if err != nil {
+		t.Fatalf("EvaluateMandate(misaligned): %v", err)
+	}
+	mga := misRes.GoalAlignment
+	if mga == nil {
+		t.Fatal("expected non-nil GoalAlignment on misaligned goals")
+	}
+	if mga.ActiveGoalCount != 4 || mga.ConflictCount != 1 {
+		t.Fatalf("expected activeGoalCount=4 conflictCount=1, got %+v", mga)
+	}
+	if mga.EmergencyReserveAlignment != MandateGoalAlignmentBelowFloor {
+		t.Fatalf("EmergencyReserveAlignment = %q, want below_floor", mga.EmergencyReserveAlignment)
+	}
+	if v, ok := mga.EmergencyReserveVarianceFloor.Value(); !ok || v != usd("-5000.00") {
+		t.Fatalf("EmergencyReserveVarianceFloor = (%v, %v), want -$5000.00", v, ok)
+	}
+	// Planned investment = 1000 (401k) + 600 (529) + 300 (brok) = 1900 vs 2500 target -> -$600.00 below_target.
+	if mga.PlannedMonthlyInvestmentUSD != usd("1900.00") || mga.MonthlyInvestVarianceUSD != usd("-600.00") || mga.MonthlyInvestAlignment != MandateGoalAlignmentBelowTarget {
+		t.Fatalf("unexpected monthly invest misalignment: %+v", mga)
+	}
+	if mga.TaxPriorityAlignment != MandateGoalAlignmentMisaligned {
+		t.Fatalf("TaxPriorityAlignment = %q, want misaligned", mga.TaxPriorityAlignment)
+	}
+	diagCodes := map[string]bool{}
+	for _, d := range mga.Diagnostics {
+		diagCodes[d.Code] = true
+	}
+	for _, wantCode := range []string{
+		"emergency_reserve_goal_below_floor",
+		"planned_investment_below_monthly_target",
+		"goal_conflict_overallocated_funding_source",
+		"goal_tax_priority_unlisted",
+		"goal_tax_priority_inversion",
+	} {
+		if !diagCodes[wantCode] {
+			t.Fatalf("missing expected goal alignment diagnostic %q in %+v", wantCode, mga.Diagnostics)
+		}
+	}
+
+	// 4. With an active baseline plan present, EvaluateMandate reuses evaluateGoalFeasibilityTx
+	// to surface both overallocated_funding_source and savings_capacity_deficit conflicts,
+	// while still leaving the 5 canonical mandate rules untouched.
+	brokBps := 600
+	if _, err := h.SaveBaselinePlan(ctx, SaveBaselinePlanRequest{
+		EffectiveAt: "2026-01-01",
+		Payload: BaselineFinancialPlan{
+			ID:     BaselinePlanDefaultID,
+			Name:   "Default Plan",
+			Status: BaselinePlanStatusActive,
+			Bindings: BaselineObservationBindings{
+				BudgetCashMode:                  BaselineBudgetCashModeLive,
+				BindAllActiveInvestmentAccounts: true,
+				BindAllActiveGoals:              true,
+				IncomeSource:                    BaselineCashFlowSourceAssumptionOnly,
+				ExpenseSource:                   BaselineCashFlowSourceAssumptionOnly,
+			},
+			Assumptions: BaselinePlanAssumptions{
+				AssumptionsReviewedAt:         "2026-06-01",
+				MaxAssumptionAgeDays:          180,
+				HorizonMonths:                 120,
+				ExpectedReturnsBps:            BaselineReturnAssumptions{CashBps: &brokBps, TaxableBrokerageBps: &brokBps, TaxDeferredBps: &brokBps, TaxFreeRothBps: &brokBps, Education529Bps: &brokBps},
+				AssumedMonthlySavingsCapacity: usdPtr("500.00"),
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	planRes, err := h.EvaluateMandate(ctx, req)
+	if err != nil {
+		t.Fatalf("EvaluateMandate(with baseline plan): %v", err)
+	}
+	if !reflect.DeepEqual(planRes.Rules, baseRes.Rules) {
+		t.Fatalf("5 canonical rules mutated after adding baseline plan")
+	}
+	if planRes.GoalAlignment == nil || planRes.GoalAlignment.ConflictCount < 2 {
+		t.Fatalf("expected >= 2 conflicts with baseline plan capacity deficit, got %+v", planRes.GoalAlignment)
+	}
+	planDiagCodes := map[string]bool{}
+	for _, d := range planRes.GoalAlignment.Diagnostics {
+		planDiagCodes[d.Code] = true
+	}
+	for _, wantCode := range []string{
+		"goal_conflict_overallocated_funding_source",
+		"goal_conflict_savings_capacity_deficit",
+	} {
+		if !planDiagCodes[wantCode] {
+			t.Fatalf("missing expected baseline-plan conflict diagnostic %q in %+v", wantCode, planRes.GoalAlignment.Diagnostics)
+		}
+	}
+
+	// 5. Unknown targetAmount on an active emergency_reserve goal yields incomplete alignment without fabricating zero.
+	if _, err := h.SaveHouseholdGoal(ctx, SaveHouseholdGoalRequest{
+		EffectiveAt:      "2026-06-20",
+		ExpectedRevision: "2",
+		Payload: HouseholdGoal{
+			ID:                "goal-er",
+			Name:              "Emergency Reserve",
+			Category:          GoalCategoryEmergencyReserve,
+			Status:            GoalStatusActive,
+			Priority:          GoalPriorityEssential,
+			PriorityRank:      1,
+			Cadence:           GoalCadenceOneTime,
+			TargetAmount:      Balance{}, // unknown
+			TargetAmountBasis: GoalTargetBasisNominal,
+			TargetDate:        "2026-12-31",
+			Flexibility:       GoalFlexibility{AmountFlexibility: GoalAmountFlexibilityFixed, TimingFlexibility: GoalTimingFlexibilityFixed},
+			OwnerEntityIDs:    []string{"pat"},
+			FundingSources: []GoalFundingSource{{
+				SourceKind:    GoalFundingSourceBudgetCash,
+				SourceRef:     HouseholdGoalBudgetCashRef,
+				AllocationBps: 10000,
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unkRes, err := h.EvaluateMandate(ctx, req)
+	if err != nil {
+		t.Fatalf("EvaluateMandate(unknown ER target): %v", err)
+	}
+	if unkRes.GoalAlignment == nil || unkRes.GoalAlignment.EmergencyReserveAlignment != MandateGoalAlignmentIncomplete {
+		t.Fatalf("expected EmergencyReserveAlignment=incomplete for unknown targetAmount, got %+v", unkRes.GoalAlignment)
+	}
+	if _, ok := unkRes.GoalAlignment.EmergencyReserveGoalTargetUSD.Value(); ok {
+		t.Fatalf("expected unknown EmergencyReserveGoalTargetUSD, got %+v", unkRes.GoalAlignment.EmergencyReserveGoalTargetUSD)
+	}
+	if unkRes.GoalAlignment.EmergencyReserveVarianceFloor != nil || unkRes.GoalAlignment.EmergencyReserveVarianceTarget != nil {
+		t.Fatalf("expected nil floor/target variances when ER target is unknown, got %+v", unkRes.GoalAlignment)
+	}
+	if !hasMandateDiagCode(unkRes.GoalAlignment.Diagnostics, "emergency_reserve_goal_unknown_target") {
+		t.Fatalf("expected emergency_reserve_goal_unknown_target diagnostic, got %+v", unkRes.GoalAlignment.Diagnostics)
+	}
 }

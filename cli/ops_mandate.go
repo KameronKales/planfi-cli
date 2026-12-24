@@ -352,6 +352,71 @@ func refineEvaluateMandateRequestSchema(fields schema) {
 	fields["liquidCashOverrideUsd"] = nonNegativeUSDSchema()
 }
 
+func mandateGoalAlignmentSummarySchema() schema {
+	return objectSchema(schema{
+		"activeGoalCount":               schema{"type": "integer", "minimum": 1},
+		"emergencyReserveGoalCount":     schema{"type": "integer", "minimum": 0},
+		"conflictCount":                 schema{"type": "integer", "minimum": 0},
+		"emergencyReserveGoalTargetUsd": riskBalanceSchema(nonNegativeUSDSchema()),
+		"emergencyReserveAlignment": schema{
+			"type": "string",
+			"enum": []string{
+				planning.MandateGoalAlignmentAligned,
+				planning.MandateGoalAlignmentBelowTarget,
+				planning.MandateGoalAlignmentBelowFloor,
+				planning.MandateGoalAlignmentIncomplete,
+				planning.MandateGoalAlignmentNotApplicable,
+			},
+		},
+		"emergencyReserveVarianceFloorUsd":  riskBalanceSchema(planwire.USDSchema()),
+		"emergencyReserveVarianceTargetUsd": riskBalanceSchema(planwire.USDSchema()),
+		"totalPlannedMonthlyUsd":            nonNegativeUSDSchema(),
+		"plannedMonthlyInvestmentUsd":       nonNegativeUSDSchema(),
+		"monthlyInvestTargetUsd":            nonNegativeUSDSchema(),
+		"monthlyInvestVarianceUsd":          planwire.USDSchema(),
+		"monthlyInvestAlignment": schema{
+			"type": "string",
+			"enum": []string{
+				planning.MandateGoalAlignmentAligned,
+				planning.MandateGoalAlignmentBelowTarget,
+				planning.MandateGoalAlignmentNotApplicable,
+			},
+		},
+		"taxPriorityAlignment": schema{
+			"type": "string",
+			"enum": []string{
+				planning.MandateGoalAlignmentAligned,
+				planning.MandateGoalAlignmentMisaligned,
+				planning.MandateGoalAlignmentNotApplicable,
+			},
+		},
+		"alignedTaxPriorityTokens": schema{
+			"type":        "array",
+			"maxItems":    8,
+			"uniqueItems": true,
+			"items":       mandateTaxPriorityTokenSchema(),
+		},
+		"diagnostics": schema{
+			"type":  "array",
+			"items": mandateRuleDiagnosticSchema(),
+		},
+	},
+		"activeGoalCount",
+		"emergencyReserveGoalCount",
+		"conflictCount",
+		"emergencyReserveGoalTargetUsd",
+		"emergencyReserveAlignment",
+		"totalPlannedMonthlyUsd",
+		"plannedMonthlyInvestmentUsd",
+		"monthlyInvestTargetUsd",
+		"monthlyInvestVarianceUsd",
+		"monthlyInvestAlignment",
+		"taxPriorityAlignment",
+		"alignedTaxPriorityTokens",
+		"diagnostics",
+	)
+}
+
 func refineEvaluateMandateResultSchema(fields schema) {
 	fields["asOf"] = otherAssetCivilDateSchema()
 	fields["month"] = schema{"type": "string", "pattern": mandateMonthPattern}
@@ -371,6 +436,7 @@ func refineEvaluateMandateResultSchema(fields schema) {
 		"items":       mandateRuleEvaluationSchema(),
 		"description": "Fixed 5-rule evaluation results in canonical order: cash_reserve, monthly_invest_target, allocation_targets, max_single_stock, umbrella_coverage.",
 	}
+	fields["goalAlignment"] = mandateGoalAlignmentSummarySchema()
 }
 
 func mandateContractSchema(root schema, name string, request bool) {

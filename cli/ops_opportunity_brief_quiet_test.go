@@ -206,8 +206,8 @@ func TestOpportunityBriefQuietModeContractAndSchema(t *testing.T) {
 	if err := json.Unmarshal(quietIncRaw, &quietIncRes); err != nil {
 		t.Fatal(err)
 	}
-	if len(quietIncRes.Sections) != 12 {
-		t.Fatalf("sections len = %d, want 12", len(quietIncRes.Sections))
+	if len(quietIncRes.Sections) != 13 {
+		t.Fatalf("sections len = %d, want 13", len(quietIncRes.Sections))
 	}
 	sumSec := 0
 	for _, s := range quietIncRes.Sections {
