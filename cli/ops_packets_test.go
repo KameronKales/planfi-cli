@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1006,5 +1008,80 @@ func TestPacketsMCPReadOnlyControlsAndAuditLogParity(t *testing.T) {
 	}
 	if afterState.Digest != beforeState.Digest {
 		t.Fatalf("HouseholdState.Digest changed from %s to %s during read-only MCP session", beforeState.Digest, afterState.Digest)
+	}
+}
+
+func TestPacketsCompactSchemaResolution(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "packets-compact.sqlite")
+	seedPacketsTestHousehold(t, db)
+
+	resolveCompact := func(name string) (*jsonschema.Resolved, *jsonschema.Resolved) {
+		t.Helper()
+		var compact struct {
+			RequestSchema jsonschema.Schema `json:"requestSchema"`
+			ResultSchema  jsonschema.Schema `json:"resultSchema"`
+		}
+		if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "-compact", name), &compact); err != nil {
+			t.Fatalf("ops schema -compact %s: %v", name, err)
+		}
+		opts := &jsonschema.ResolveOptions{Loader: func(u *url.URL) (*jsonschema.Schema, error) {
+			if u.String() == "urn:planfi:schema:"+name+":result" {
+				var res jsonschema.Schema
+				if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "-result", name), &res); err != nil {
+					return nil, err
+				}
+				return &res, nil
+			}
+			return nil, fmt.Errorf("unexpected schema reference %s", u)
+		}}
+		req, err := compact.RequestSchema.Resolve(opts)
+		if err != nil {
+			t.Fatalf("resolve compact request %s: %v", name, err)
+		}
+		res, err := compact.ResultSchema.Resolve(opts)
+		if err != nil {
+			t.Fatalf("resolve compact result %s: %v", name, err)
+		}
+		return req, res
+	}
+
+	decode := func(raw []byte) any {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	graphReq, graphRes := resolveCompact("household-graph")
+	reqBody := `{"asOf":"2026-06-15","viewScope":"cpa"}`
+	if err := graphReq.Validate(decode([]byte(reqBody))); err != nil {
+		t.Fatalf("compact household-graph request validation failed: %v", err)
+	}
+	graphOut := mustCommand(t, cfg, db, reqBody, "ops", "household-graph")
+	if err := graphRes.Validate(decode(graphOut)); err != nil {
+		t.Fatalf("compact household-graph result validation failed: %v", err)
+	}
+
+	pktReq, pktRes := resolveCompact("export-packet")
+	for _, kind := range planning.AllPacketKinds() {
+		reqObj := map[string]any{"kind": string(kind), "asOf": "2026-06-15"}
+		if kind == planning.PacketKindCPA {
+			reqObj["taxYear"] = 2026
+		}
+		rawReq, err := json.Marshal(reqObj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pktReq.Validate(decode(rawReq)); err != nil {
+			t.Fatalf("compact export-packet (%s) request validation failed: %v", kind, err)
+		}
+		out := mustCommand(t, cfg, db, string(rawReq), "ops", "export-packet")
+		if err := pktRes.Validate(decode(out)); err != nil {
+			t.Fatalf("compact export-packet (%s) result validation failed: %v", kind, err)
+		}
 	}
 }
