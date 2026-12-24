@@ -2943,5 +2943,90 @@
       "planned"
     ],
     "horizonMonths": 24
+  },
+  "save-baseline-plan": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "default",
+      "name": "Synthetic Household Baseline Plan",
+      "status": "active",
+      "bindings": {
+        "budgetCashMode": "none",
+        "bindAllActiveGoals": true,
+        "bindAllPlannedLifeEvents": true,
+        "incomeSource": "assumption_only",
+        "expenseSource": "assumption_only"
+      },
+      "assumptions": {
+        "assumptionsReviewedAt": "2026-06-01",
+        "maxAssumptionAgeDays": 180,
+        "maxObservationAgeDays": 45,
+        "horizonMonths": 120,
+        "inflationBps": 250,
+        "expectedReturnsBps": {
+          "cashBps": 400,
+          "taxableBrokerageBps": 700,
+          "taxDeferredBps": 700,
+          "taxFreeRothBps": 750,
+          "education529Bps": 600,
+          "realEstateAppreciationBps": 300
+        },
+        "assumedMonthlyIncome": {
+          "currency": "USD",
+          "amount": "12500.00"
+        },
+        "assumedMonthlyExpenses": {
+          "currency": "USD",
+          "amount": "8500.00"
+        },
+        "assumedMonthlyDebtService": {
+          "currency": "USD",
+          "amount": "1500.00"
+        },
+        "effectiveTaxRateBps": 2200,
+        "filingStatus": "married_joint"
+      },
+      "notes": "Synthetic baseline plan separating bindings from forward assumptions."
+    }
+  },
+  "get-baseline-plan": {
+    "planId": "default",
+    "asOf": "2026-06-15"
+  },
+  "list-baseline-plan-revisions": {
+    "planId": "default"
+  },
+  "archive-baseline-plan": {
+    "id": "default",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "evaluate-baseline-plan": {
+    "planId": "default",
+    "asOf": "2026-06-15",
+    "includeForecastReceipt": false
+  },
+  "evaluate-goal-feasibility": {
+    "asOf": "2026-06-15",
+    "planId": "default",
+    "goalIds": [
+      "goal-college-2034"
+    ],
+    "includeLifeEventIds": [
+      "ev-parental-leave-2027"
+    ],
+    "assumptionSensitivity": {
+      "returnDeltaBps": -100,
+      "inflationDeltaBps": 50,
+      "monthlySavingsDelta": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "250.00"
+        }
+      }
+    }
   }
 }

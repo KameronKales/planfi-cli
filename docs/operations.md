@@ -630,13 +630,19 @@ Run `./planfi guide example data-source-ingestion` (or read the [worked offline 
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
+| `archive-baseline-plan` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveBaselinePlan(ctx, planning.ArchiveBaselinePlanRequest{…})` | Tombstoned `VersionedEnvelope[BaselineFinancialPlan]` with incremented `revision` |
 | `archive-household-goal` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveHouseholdGoal(ctx, planning.ArchiveHouseholdGoalRequest{…})` | Tombstoned `VersionedEnvelope[HouseholdGoal]` with incremented `revision` |
 | `archive-life-event` | `id`, `effectiveAt`, `expectedRevision` (optional `actorEntityId`, `sourceDocId`, `proposalId`) | `h.ArchiveLifeEvent(ctx, planning.ArchiveLifeEventRequest{…})` | Tombstoned `VersionedEnvelope[HouseholdLifeEvent]` with incremented `revision` |
 | `compose-life-events` | `asOf` (optional `scenarioId`, `eventIds`, `includeStatuses`, `horizonMonths`) | `h.ComposeLifeEvents(ctx, planning.ComposeLifeEventsRequest{…})` | `ComposeLifeEventsResult` with exact-cent `monthlyImpacts`, mapped `investLifeEvents`, optional `composedPlan`, `unmappedEventDiagnostics`, and `missingInputs` |
+| `evaluate-baseline-plan` | `asOf` (optional `planId`, `realEstateMarketValues`, `symbolPrices`, `includeForecastReceipt`) | `h.EvaluateBaselinePlan(ctx, planning.EvaluateBaselinePlanRequest{…})` | `BaselinePlanEvaluationResult` with observed balance sheet, cash-flow provenance, staleness diagnostics, and revision-linked `BaselinePlanReceipt` |
+| `evaluate-goal-feasibility` | `asOf` (optional `planId`, `goalIds`, `includeLifeEventIds`, `hypotheticalLifeEventIds`, `assumptionSensitivity`, `realEstateMarketValues`, `symbolPrices`) | `h.EvaluateGoalFeasibility(ctx, planning.EvaluateGoalFeasibilityRequest{…})` | `GoalFeasibilityResult` with exact-cent per-source ledgers, conflicts, optional life-event shock diffs, and optional assumption sensitivity diffs |
+| `get-baseline-plan` | Optional `planId`, `asOf` | `h.GetBaselinePlan(ctx, planning.GetBaselinePlanRequest{…})` | Active `VersionedEnvelope[BaselineFinancialPlan]` |
 | `get-household-goal` | `id` (optional `asOf`) | `h.GetHouseholdGoal(ctx, planning.GetHouseholdGoalRequest{…})` | Active `VersionedEnvelope[HouseholdGoal]` |
 | `get-life-event` | `id` (optional `asOf`) | `h.GetLifeEvent(ctx, planning.GetLifeEventRequest{…})` | Active `VersionedEnvelope[HouseholdLifeEvent]` |
+| `list-baseline-plan-revisions` | Optional `planId` | `h.ListBaselinePlanRevisions(ctx, planning.ListBaselinePlanRevisionsRequest{…})` | Ascending `[]VersionedEnvelope[BaselineFinancialPlan]` revision history |
 | `list-household-goals` | Optional `asOf`, `category`, `status`, `priority`, `entityId`, `includeArchived` | `h.ListHouseholdGoals(ctx, planning.ListHouseholdGoalsRequest{…})` | Sorted `[]VersionedEnvelope[HouseholdGoal]` |
 | `list-life-events` | Optional `asOf`, `kind`, `status`, `entityId`, `goalId`, `includeArchived` | `h.ListLifeEvents(ctx, planning.ListLifeEventsRequest{…})` | Sorted `[]VersionedEnvelope[HouseholdLifeEvent]` |
+| `save-baseline-plan` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveBaselinePlan(ctx, planning.SaveBaselinePlanRequest{…})` | Active `VersionedEnvelope[BaselineFinancialPlan]` |
 | `save-household-goal` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveHouseholdGoal(ctx, planning.SaveHouseholdGoalRequest{…})` | Active `VersionedEnvelope[HouseholdGoal]` |
 | `save-life-event` | `payload`, `effectiveAt` (optional `expectedRevision`, `actorEntityId`, `sourceDocId`, `proposalId`) | `h.SaveLifeEvent(ctx, planning.SaveLifeEventRequest{…})` | Active `VersionedEnvelope[HouseholdLifeEvent]` |
 

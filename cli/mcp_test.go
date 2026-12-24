@@ -4256,6 +4256,299 @@ func TestMCPA1SourcesDomainControls(t *testing.T) {
 	}
 }
 
+func TestMCPGoalsDomainReadOnlyWriteGatingAndC6Staging(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-goals-c10.sqlite")
+	cfg := Config{}
+
+	// Seed synthetic entities, one active goal, one planned life event, and one active baseline plan.
+	runCLI := func(stdin string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		var in bytes.Buffer
+		in.WriteString(stdin)
+		fullArgs := append([]string{"--db", dbPath, "--json"}, args...)
+		if err := cfg.Run(ctx, fullArgs, &in, &out); err != nil {
+			t.Fatalf("%v failed: %v\nout=%s", args, err, out.String())
+		}
+	}
+	runCLI(`{"effectiveAt":"2026-06-01","payload":{"id":"alex","kind":"person","displayName":"Alex Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"effectiveAt":"2026-06-01","payload":{"id":"maya","kind":"person","displayName":"Maya Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"effectiveAt":"2026-06-01","actorEntityId":"alex","payload":{"id":"goal-college-2034","name":"Synthetic Tuition","category":"education","status":"active","priority":"important","priorityRank":1,"cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"100000.00"}},"targetAmountBasis":"nominal","targetDate":"2034-09-01","flexibility":{"amountFlexibility":"flexible","timingFlexibility":"fixed"},"ownerEntityIds":["alex"],"beneficiaryEntityIds":["maya"],"fundingSources":[{"sourceKind":"dedicated_cash_override","sourceRef":"college-529-synth","allocationBps":10000,"plannedMonthlyContribution":{"currency":"USD","amount":"500.00"},"expectedAnnualReturnBps":600,"overrideBalance":{"currency":"USD","amount":"40000.00"}}]}}`, "ops", "save-household-goal")
+	runCLI(`{"effectiveAt":"2026-06-01","actorEntityId":"alex","payload":{"id":"ev-parental-leave-2027","name":"Parental Leave","kind":"parental_leave","status":"planned","eventDate":"2027-01-01","endDate":"2027-04-30","affectedEntityIds":["alex"],"affectedGoalIds":["goal-college-2034"],"impacts":{"monthlyIncomeDelta":{"status":"known","value":{"currency":"USD","amount":"-2000.00"}},"taxTreatment":"not_applicable"}}}`, "ops", "save-life-event")
+	runCLI(`{"effectiveAt":"2026-06-01","actorEntityId":"alex","payload":{"id":"default","name":"Rivera Baseline Plan","status":"active","bindings":{"budgetCashMode":"none","bindAllActiveGoals":true,"bindAllPlannedLifeEvents":true,"incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-06-01","maxAssumptionAgeDays":180,"maxObservationAgeDays":45,"horizonMonths":120,"inflationBps":250,"expectedReturnsBps":{"cashBps":400,"taxableBrokerageBps":700,"education529Bps":600},"assumedMonthlyIncome":{"currency":"USD","amount":"12000.00"},"assumedMonthlyExpenses":{"currency":"USD","amount":"8000.00"},"assumedMonthlyDebtService":{"currency":"USD","amount":"1500.00"}}}}`, "ops", "save-baseline-plan")
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes before read-only goals session: %v", err)
+	}
+	hBefore, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeState, err := hBefore.StateSummary(ctx)
+	_ = hBefore.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantCuratedTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+
+	// 1. Default read-only MCP session (no --allow-writes):
+	//    - exact 7 curated tools (zero new tool names)
+	//    - all 9 read ops in domain goals succeed via mode=ro
+	//    - all 6 write ops in domain goals fail closed with write_not_permitted and zero DB mutation
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"goals"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"goals","includeWriteOps":true}}}`,
+		// 9 read ops in domain goals:
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-goal","request":{"id":"goal-college-2034"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-household-goals","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-life-event","request":{"id":"ev-parental-leave-2027"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-life-events","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"compose-life-events","request":{"asOf":"2026-06-15","horizonMonths":24}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-baseline-plan","request":{"planId":"default"}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-baseline-plan-revisions","request":{"planId":"default"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"evaluate-baseline-plan","request":{"planId":"default","asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"evaluate-goal-feasibility","request":{"planId":"default","asOf":"2026-06-15"}}}}`,
+		// 6 write ops in domain goals (all must fail closed with write_not_permitted):
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-goal","request":{"effectiveAt":"2026-06-15","payload":{"id":"goal-blocked","name":"Blocked","category":"discretionary","status":"active","priority":"aspirational","cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"1000.00"}},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-goal","request":{"id":"goal-college-2034","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-life-event","request":{"effectiveAt":"2026-06-15","payload":{"id":"ev-blocked","name":"Blocked","kind":"relocation","status":"planned","eventDate":"2027-01-01","impacts":{"taxTreatment":"not_applicable"}}}}}}`,
+		`{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-life-event","request":{"id":"ev-parental-leave-2027","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-baseline-plan","request":{"effectiveAt":"2026-06-15","payload":{"id":"blocked-plan","name":"Blocked","status":"active","bindings":{"budgetCashMode":"none","incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-06-15","horizonMonths":60}}}}}}`,
+		`{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-baseline-plan","request":{"id":"default","effectiveAt":"2026-06-15","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 19 {
+		t.Fatalf("read-only goals MCP session got %d responses, want 19", len(roResps))
+	}
+
+	// (a) Verify exact 7 curated tools.
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	if !reflect.DeepEqual(gotTools, wantCuratedTools) {
+		t.Fatalf("curated MCP tools = %v, want exact %v", gotTools, wantCuratedTools)
+	}
+
+	// Verify goals catalog in read-only mode: 9 read ops by default, 15 ops with includeWriteOps:true.
+	catDefaultCall, catDefaultObj := decodeCallToolResult(t, roResps[2])
+	if catDefaultCall.IsError || catDefaultObj["count"] != float64(9) {
+		t.Fatalf("read-only default goals catalog = isError:%v %+v, want count=9", catDefaultCall.IsError, catDefaultObj)
+	}
+	for _, rawOp := range catDefaultObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		if opObj["householdAccess"] != "read" || opObj["permitted"] != true {
+			t.Fatalf("unexpected default read-only goals catalog entry: %+v", opObj)
+		}
+	}
+	catAllCall, catAllObj := decodeCallToolResult(t, roResps[3])
+	if catAllCall.IsError || catAllObj["count"] != float64(15) {
+		t.Fatalf("read-only includeWriteOps goals catalog = isError:%v %+v, want count=15", catAllCall.IsError, catAllObj)
+	}
+	for _, rawOp := range catAllObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		wantPerm := opObj["householdAccess"] == "read"
+		if opObj["permitted"] != wantPerm {
+			t.Fatalf("goals catalog op %s (access=%v) permitted=%v, want %v", opObj["name"], opObj["householdAccess"], opObj["permitted"], wantPerm)
+		}
+	}
+
+	// (b) Verify all 9 goals read ops succeeded in default read-only mode.
+	readOps := []struct {
+		idx int
+		op  string
+	}{
+		{4, "get-household-goal"},
+		{5, "list-household-goals"},
+		{6, "get-life-event"},
+		{7, "list-life-events"},
+		{8, "compose-life-events"},
+		{9, "get-baseline-plan"},
+		{10, "list-baseline-plan-revisions"},
+		{11, "evaluate-baseline-plan"},
+		{12, "evaluate-goal-feasibility"},
+	}
+	for _, rc := range readOps {
+		callRes, envObj := decodeCallToolResult(t, roResps[rc.idx])
+		if callRes.IsError || envObj["operation"] != rc.op {
+			t.Fatalf("read-only goals op[%d] (%s) failed: isError=%v %+v", rc.idx, rc.op, callRes.IsError, envObj)
+		}
+	}
+
+	// (c) Verify all 6 goals write ops failed closed with write_not_permitted.
+	writeOps := []struct {
+		idx int
+		op  string
+	}{
+		{13, "save-household-goal"},
+		{14, "archive-household-goal"},
+		{15, "save-life-event"},
+		{16, "archive-life-event"},
+		{17, "save-baseline-plan"},
+		{18, "archive-baseline-plan"},
+	}
+	for _, wc := range writeOps {
+		callRes, errObj := decodeCallToolResult(t, roResps[wc.idx])
+		if !callRes.IsError || errObj["code"] != "write_not_permitted" || errObj["operation"] != wc.op || errObj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only blocked goals op[%d] (%s) = isError:%v %+v, want write_not_permitted", wc.idx, wc.op, callRes.IsError, errObj)
+		}
+	}
+
+	// Zero DB mutation check (byte-for-byte + HouseholdState digest).
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes after read-only goals session: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("read-only goals MCP session mutated SQLite database bytes")
+	}
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterROState.Digest != beforeState.Digest || !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only goals MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// Layer-1 fail-closed on non-existent SQLite file (zero DB creation).
+	missingDB := filepath.Join(t.TempDir(), "missing-goals.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-baseline-plan","request":{"effectiveAt":"2026-06-15","payload":{"id":"default","name":"Blocked","status":"active","bindings":{"budgetCashMode":"none","incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-06-15","horizonMonths":60}}}}}}`,
+	)
+	missCall, missObj := decodeCallToolResult(t, missingResps[0])
+	if !missCall.IsError || missObj["code"] != "write_not_permitted" || missObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("missingDB save-baseline-plan = isError:%v %+v, want write_not_permitted", missCall.IsError, missObj)
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP save-baseline-plan created missing SQLite file: statErr=%v", statErr)
+	}
+
+	// (d) Read-only MCP agent stages a C6 ChangeProposal with save-household-goal + save-baseline-plan
+	//     without mutating canonical tables, while commit-change-proposal remains blocked.
+	stageC10Req := `{"id":"prop-c10-mcp","title":"Stage C10 goal and baseline plan updates","proposedBy":"agent:mcp-readonly","effectiveAt":"2026-06-16","operations":[{"op":"save-household-goal","targetRef":{"domain":"household-goal","keyParts":["goal-staged-2030"]},"payload":{"id":"goal-staged-2030","name":"Staged Emergency Reserve","category":"emergency_reserve","status":"active","priority":"essential","cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"30000.00"}},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}},{"op":"save-baseline-plan","targetRef":{"domain":"baseline-plan","keyParts":["staged-plan"]},"payload":{"id":"staged-plan","name":"Staged Alternate Plan","status":"active","bindings":{"budgetCashMode":"none","bindAllActiveGoals":true,"incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-06-16","horizonMonths":60,"inflationBps":250,"expectedReturnsBps":{"cashBps":400}}}}]}`
+	stageResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":`+stageC10Req+`}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-household-goal","request":{"id":"goal-staged-2030"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-baseline-plan","request":{"planId":"staged-plan"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"commit-change-proposal","request":{"id":"prop-c10-mcp","expectedRevision":"1","approvedBy":["alex"],"actorEntityId":"alex","effectiveAt":"2026-06-17"}}}}`,
+	)
+	if len(stageResps) != 5 {
+		t.Fatalf("read-only C10 staging MCP session got %d responses, want 5", len(stageResps))
+	}
+	stageCall, stageEnv := decodeCallToolResult(t, stageResps[1])
+	if stageCall.IsError {
+		t.Fatalf("read-only stage-change-proposal for C10 failed: %+v", stageEnv)
+	}
+	stageRes := stageEnv["result"].(map[string]any)
+	stageDiff := stageRes["diffPreview"].(map[string]any)
+	if stageDiff["valid"] != true || stageDiff["operationCount"] != float64(2) {
+		t.Fatalf("unexpected staged C10 diffPreview: %+v", stageDiff)
+	}
+	// Canonical tables must remain untouched before commit.
+	stagedGoalCall, stagedGoalErr := decodeCallToolResult(t, stageResps[2])
+	if !stagedGoalCall.IsError || stagedGoalErr["code"] != "not_found" {
+		t.Fatalf("canonical get-household-goal for staged goal = isError:%v %+v, want not_found", stagedGoalCall.IsError, stagedGoalErr)
+	}
+	stagedPlanCall, stagedPlanErr := decodeCallToolResult(t, stageResps[3])
+	if !stagedPlanCall.IsError || stagedPlanErr["code"] != "not_found" {
+		t.Fatalf("canonical get-baseline-plan for staged plan = isError:%v %+v, want not_found", stagedPlanCall.IsError, stagedPlanErr)
+	}
+	commitBlockedCall, commitBlockedErr := decodeCallToolResult(t, stageResps[4])
+	if !commitBlockedCall.IsError || commitBlockedErr["code"] != "write_not_permitted" {
+		t.Fatalf("read-only commit-change-proposal = isError:%v %+v, want write_not_permitted", commitBlockedCall.IsError, commitBlockedErr)
+	}
+	hAfterStage, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterStageState, err := hAfterStage.StateSummary(ctx)
+	_ = hAfterStage.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterStageState.HouseholdGoals != beforeState.HouseholdGoals ||
+		afterStageState.HouseholdLifeEvents != beforeState.HouseholdLifeEvents ||
+		afterStageState.BaselinePlans != beforeState.BaselinePlans ||
+		afterStageState.ChangeProposals == beforeState.ChangeProposals {
+		t.Fatalf("read-only stage-change-proposal mutated canonical C10 domains or failed to advance ChangeProposals!\nbefore=%+v\nafter =%+v", beforeState, afterStageState)
+	}
+
+	// (e) --allow-writes preserves exact 7 curated tools, permits committing the staged C6 proposal,
+	//     and permits all 6 goals write ops.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"goals"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"commit-change-proposal","request":{"id":"prop-c10-mcp","expectedRevision":"1","approvedBy":["alex"],"actorEntityId":"alex","effectiveAt":"2026-06-17"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-goal","request":{"effectiveAt":"2026-06-18","payload":{"id":"goal-rw-2031","name":"RW Goal","category":"discretionary","status":"active","priority":"aspirational","cadence":"one_time","targetAmount":{"status":"known","value":{"currency":"USD","amount":"5000.00"}},"flexibility":{"amountFlexibility":"fixed","timingFlexibility":"fixed"}}}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-life-event","request":{"effectiveAt":"2026-06-18","payload":{"id":"ev-rw-2028","name":"RW Event","kind":"relocation","status":"planned","eventDate":"2028-01-01","impacts":{"taxTreatment":"not_applicable"}}}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-baseline-plan","request":{"effectiveAt":"2026-06-18","payload":{"id":"rw-plan","name":"RW Plan","status":"active","bindings":{"budgetCashMode":"none","incomeSource":"assumption_only","expenseSource":"assumption_only"},"assumptions":{"assumptionsReviewedAt":"2026-06-18","horizonMonths":48}}}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-life-event","request":{"id":"ev-rw-2028","effectiveAt":"2026-06-19","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-household-goal","request":{"id":"goal-rw-2031","effectiveAt":"2026-06-19","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-baseline-plan","request":{"id":"rw-plan","effectiveAt":"2026-06-19","expectedRevision":"1"}}}}`,
+	)
+	if len(rwResps) != 10 {
+		t.Fatalf("allow-writes goals MCP session got %d responses, want 10", len(rwResps))
+	}
+	rwListRaw, _ := json.Marshal(rwResps[1].Result)
+	var rwListRes mcp.ListToolsResult
+	if err := json.Unmarshal(rwListRaw, &rwListRes); err != nil {
+		t.Fatalf("decode allow-writes tools/list: %v", err)
+	}
+	if len(rwListRes.Tools) != 7 {
+		t.Fatalf("allow-writes tools/list len = %d, want 7", len(rwListRes.Tools))
+	}
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[2])
+	if rwCatCall.IsError || rwCatObj["count"] != float64(15) {
+		t.Fatalf("allow-writes goals catalog = isError:%v %+v, want count=15", rwCatCall.IsError, rwCatObj)
+	}
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{3, "commit-change-proposal"},
+		{4, "save-household-goal"},
+		{5, "save-life-event"},
+		{6, "save-baseline-plan"},
+		{7, "archive-life-event"},
+		{8, "archive-household-goal"},
+		{9, "archive-baseline-plan"},
+	} {
+		callRes, envObj := decodeCallToolResult(t, rwResps[tc.idx])
+		if callRes.IsError || envObj["operation"] != tc.op {
+			t.Fatalf("allow-writes %s failed: isError=%v %+v", tc.op, callRes.IsError, envObj)
+		}
+	}
+}
+
 func ptrUSD(cents int64) *planning.USD {
 	v := planning.USDFromCents(cents)
 	return &v

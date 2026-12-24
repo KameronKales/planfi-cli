@@ -1222,7 +1222,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 216
+        assert len(c6.catalog(exclude_deprecated=True)) == 222
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1689,6 +1689,116 @@ def main() -> None:
             raise AssertionError("expected invalid_input for svg on spouse")
         except PlanFiError as err:
             assert err.code == "invalid_input" and err.pointer == "/format", (err.code, err.pointer)
+
+        # C10 Goals & BaselinePlan domain end-to-end integration (15 ops + Python codegen).
+        goals_db = Path(work) / "c10_goals.sqlite"
+        c10 = PlanFiClient(binary=binary, db=str(goals_db))
+        goals_catalog = c10.catalog(domain="goals")
+        assert [(op["name"], op["householdAccess"]) for op in goals_catalog] == [
+            ("archive-baseline-plan", "write"),
+            ("archive-household-goal", "write"),
+            ("archive-life-event", "write"),
+            ("compose-life-events", "read"),
+            ("evaluate-baseline-plan", "read"),
+            ("evaluate-goal-feasibility", "read"),
+            ("get-baseline-plan", "read"),
+            ("get-household-goal", "read"),
+            ("get-life-event", "read"),
+            ("list-baseline-plan-revisions", "read"),
+            ("list-household-goals", "read"),
+            ("list-life-events", "read"),
+            ("save-baseline-plan", "write"),
+            ("save-household-goal", "write"),
+            ("save-life-event", "write"),
+        ]
+        goals_py = subprocess.check_output(
+            [binary, "ops", "python", "-domain", "goals"],
+            text=True,
+        )
+        ast.parse(goals_py, filename="goals.py")
+        for op in goals_catalog:
+            assert f'"{op["name"]}"' in goals_py, f"Python goals declarations missing {op['name']}"
+        assert "class Plan(TypedDict):" in goals_py or "Plan = TypedDict(" in goals_py
+
+        c10.call("save-household-entity", {
+            "effectiveAt": "2026-06-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        saved_goal = c10.call("save-household-goal", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "goal-sdk-2034",
+                "name": "SDK Tuition Fund",
+                "category": "education",
+                "status": "active",
+                "priority": "important",
+                "cadence": "one_time",
+                "targetAmount": {"status": "known", "value": usd("75000.00")},
+                "targetDate": "2034-09-01",
+                "flexibility": {"amountFlexibility": "flexible", "timingFlexibility": "fixed"},
+                "fundingSources": [
+                    {
+                        "sourceKind": "dedicated_cash_override",
+                        "sourceRef": "sdk-529",
+                        "allocationBps": 10000,
+                        "plannedMonthlyContribution": usd("400.00"),
+                        "expectedAnnualReturnBps": 600,
+                        "overrideBalance": usd("25000.00"),
+                    },
+                ],
+            },
+        })
+        assert saved_goal["revision"] == "1" and saved_goal["status"] == "active"
+
+        saved_plan = c10.call("save-baseline-plan", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "default",
+                "name": "SDK Baseline Plan",
+                "status": "active",
+                "bindings": {
+                    "budgetCashMode": "none",
+                    "bindAllActiveGoals": True,
+                    "incomeSource": "assumption_only",
+                    "expenseSource": "assumption_only",
+                },
+                "assumptions": {
+                    "assumptionsReviewedAt": "2026-06-01",
+                    "horizonMonths": 120,
+                    "inflationBps": 250,
+                    "expectedReturnsBps": {"cashBps": 400, "education529Bps": 600},
+                    "assumedMonthlyIncome": usd("11000.00"),
+                    "assumedMonthlyExpenses": usd("7500.00"),
+                    "assumedMonthlyDebtService": usd("1000.00"),
+                },
+            },
+        })
+        assert saved_plan["revision"] == "1" and saved_plan["status"] == "active"
+
+        plan_revs = c10.call("list-baseline-plan-revisions", {"planId": "default"})
+        assert len(plan_revs) == 1
+
+        eval_plan = c10.call("evaluate-baseline-plan", {"planId": "default", "asOf": "2026-06-15"})
+        assert eval_plan["completeness"] == "complete"
+        assert eval_plan["assumptionsStale"] is False
+        assert eval_plan["receipt"]["receiptVersion"] == 1
+
+        feas_res = c10.call("evaluate-goal-feasibility", {"planId": "default", "asOf": "2026-06-15"})
+        assert feas_res["planId"] == "default"
+        assert len(feas_res["goals"]) == 1
+        assert feas_res["goals"][0]["goalId"] == "goal-sdk-2034"
+
+        archived_plan = c10.call("archive-baseline-plan", {
+            "id": "default",
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "1",
+        })
+        assert archived_plan["revision"] == "2" and archived_plan["status"] == "tombstoned"
+        try:
+            c10.call("get-baseline-plan", {"planId": "default"})
+            raise AssertionError("expected not_found after archive-baseline-plan")
+        except PlanFiError as err:
+            assert err.code == "not_found"
 
         print("PASS Python SDK end-to-end integration")
 

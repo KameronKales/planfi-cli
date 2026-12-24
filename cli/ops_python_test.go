@@ -498,6 +498,41 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("export-packet: missing %q\n%s", want, text)
 				}
 			}
+		case "save-baseline-plan":
+			for _, want := range []string{
+				`budgetCashMode: Literal["live_budget_cash", "latest_monthly_close", "none"]`,
+				`incomeSource: Literal["budget_recurring", "assumption_only"]`,
+				"assumptionsReviewedAt: str",
+				"horizonMonths: int",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-baseline-plan: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-baseline-plan":
+			for _, want := range []string{
+				"assumptionsStale: bool",
+				"observedBalanceSheet:",
+				"assumptionsDigest: str",
+				"observationsDigest: str",
+				"integrityDigest: str",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-baseline-plan: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-goal-feasibility":
+			for _, want := range []string{
+				`"overallocated_funding_source"`,
+				`"savings_capacity_deficit"`,
+				`"dependency_shortfall"`,
+				"baselineSummary:",
+				"sourceProjections:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-goal-feasibility: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 
@@ -763,6 +798,33 @@ func TestOperationPython(t *testing.T) {
 		if strings.Contains(sourcesText, `"budget-records"`) {
 			t.Fatal("sources bundle should not include budget-records")
 		}
+
+		var goalsCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "goals"), &goalsCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(goalsCatalog) != 15 {
+			t.Fatalf("goals catalog len = %d, want 15", len(goalsCatalog))
+		}
+		var goalsOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "goals"}, nil, &goalsOut); err != nil {
+			t.Fatal(err)
+		}
+		goalsText := goalsOut.String()
+		if !strings.HasPrefix(goalsText, "# PlanFi operations (domain: goals). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected goals domain header: %q", goalsText[:min(120, len(goalsText))])
+		}
+		if !containsTopLevelSymbol(goalsText, "Plan") {
+			t.Fatal("goals domain bundle must emit Plan once")
+		}
+		for _, op := range goalsCatalog {
+			if !strings.Contains(goalsText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("goals bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(goalsText, `"budget-records"`) {
+			t.Fatal("goals bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -815,6 +877,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"governance.py", []string{"--db", db, "ops", "python", "-domain", "governance"}, []string{"ops", "catalog", "-domain", "governance"}},
 		{"close.py", []string{"--db", db, "ops", "python", "-domain", "close"}, []string{"ops", "catalog", "-domain", "close"}},
 		{"sources.py", []string{"--db", db, "ops", "python", "-domain", "sources"}, []string{"ops", "catalog", "-domain", "sources"}},
+		{"goals.py", []string{"--db", db, "ops", "python", "-domain", "goals"}, []string{"ops", "catalog", "-domain", "goals"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {
