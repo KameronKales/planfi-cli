@@ -936,7 +936,7 @@ async function main(): Promise<void> {
     >("audit-log", { sourceDocId: "home-deed-2026" });
     assert.equal(srcAudit.entries.length, 1);
     assert.deepEqual(srcAudit.entries[0].targetRef, { domain: "advisor-contact", keyParts: ["cpa-pat"] });
-    assert.equal(srcAudit.coveredDomains.length, 21);
+    assert.equal(srcAudit.coveredDomains.length, 24);
     const auditJson = JSON.stringify(srcAudit);
     assert(!auditJson.includes("file:///"), "audit-log must omit URIs");
     assert(!auditJson.includes("pat@example.invalid"), "audit-log must omit advisor email");

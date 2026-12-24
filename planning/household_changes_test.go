@@ -1082,6 +1082,9 @@ func makeSubsetCapabilityStateToken(t *testing.T, state planning.HouseholdState,
 		{"dataSources", state.DataSources.Digest},
 		{"syncCoverages", state.SyncCoverages.Digest},
 		{"sourceRecords", state.SourceRecords.Digest},
+		{"householdGoals", state.HouseholdGoals.Digest},
+		{"householdLifeEvents", state.HouseholdLifeEvents.Digest},
+		{"baselinePlans", state.BaselinePlans.Digest},
 	}
 	overall := sha256.New()
 	for _, d := range ordered {
@@ -1200,7 +1203,7 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				t.Fatal(err)
 			}
 
-			// Authentic pre-C5, pre-C6, pre-C7, pre-A1 tokens all return FullResyncRequired: false, ChangedDomains: [].
+			// Authentic pre-C5, pre-C6, pre-C7, pre-A1, pre-C10 tokens all return FullResyncRequired: false, ChangedDomains: [].
 			legacyTokens := []struct {
 				name  string
 				token planning.HouseholdState
@@ -1209,6 +1212,7 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				{"pre-C6", makePreC6LegacyStateToken(t, baseState)},
 				{"pre-C7", makePreC7LegacyStateToken(t, baseState)},
 				{"pre-A1", makePreA1LegacyStateToken(t, baseState)},
+				{"pre-C10", makePreC10LegacyStateToken(t, baseState)},
 			}
 			for _, tc := range legacyTokens {
 				got, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
@@ -1385,6 +1389,74 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				t.Fatal(err)
 			}
 			assertEmptyChanges(t, "populated household tampered non-empty digest mismatch", res, true)
+
+			// 6. C10 out-of-order capability token: populate HouseholdGoal while omitting
+			// monthlyCloses and dataSources on a fresh store -> reconciles cleanly, while
+			// forged token omitting a non-optional base domain (budget) fails closed.
+			var hC10 *planning.Household
+			if backend == "memory" {
+				hC10, err = planning.WithStore(memory.New())
+			} else {
+				hC10, err = planning.Open(ctx, filepath.Join(t.TempDir(), "c10-ooo.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer hC10.Close()
+
+			if _, err := hC10.SaveHouseholdGoal(ctx, planning.SaveHouseholdGoalRequest{
+				EffectiveAt: "2026-07-01",
+				Payload: planning.HouseholdGoal{
+					ID:                "goal-retire",
+					Name:              "Retirement Target",
+					Category:          planning.GoalCategoryRetirement,
+					Status:            planning.GoalStatusActive,
+					Priority:          planning.GoalPriorityEssential,
+					Cadence:           planning.GoalCadenceOneTime,
+					TargetAmount:      planning.KnownBalance(planning.USDFromCents(1_500_000_00)),
+					TargetAmountBasis: planning.GoalTargetBasisNominal,
+					TargetDate:        "2045-01-01",
+					Flexibility: planning.GoalFlexibility{
+						AmountFlexibility: planning.GoalAmountFlexibilityFixed,
+						TimingFlexibility: planning.GoalTimingFlexibilityFixed,
+					},
+					OwnerEntityIDs:       []string{},
+					BeneficiaryEntityIDs: []string{},
+					FundingSources:       []planning.GoalFundingSource{},
+					DependsOnGoalIDs:     []string{},
+				},
+			}); err != nil {
+				t.Fatalf("SaveHouseholdGoal: %v", err)
+			}
+			withGoal, err := hC10.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if withGoal.HouseholdGoals.Count != 1 {
+				t.Fatalf("expected HouseholdGoals.Count == 1, got %d", withGoal.HouseholdGoals.Count)
+			}
+
+			c10OutOfOrder := makeSubsetCapabilityStateToken(t, withGoal, "monthlyCloses", "dataSources")
+			gotC10OOO, err := hC10.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &c10OutOfOrder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "C10 out-of-order token (householdGoals populated, monthlyCloses+dataSources omitted)", gotC10OOO, false)
+
+			flippedC10OOO := c10OutOfOrder
+			flippedC10OOO.Digest = flipFirstHexChar(t, c10OutOfOrder.Digest)
+			gotFlippedC10OOO, err := hC10.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedC10OOO})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped C10 out-of-order token", gotFlippedC10OOO, true)
+
+			forgedMissingBase := makeSubsetCapabilityStateToken(t, withGoal, "budget")
+			gotForgedMissingBase, err := hC10.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &forgedMissingBase})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "forged token omitting non-optional base domain budget", gotForgedMissingBase, true)
 		})
 	}
 }

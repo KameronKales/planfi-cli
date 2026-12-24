@@ -124,6 +124,7 @@ func assertAuditInvalidPointer(t *testing.T, err error, wantPtr string) {
 func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	wantDomains := []string{
 		"advisor-contact",
+		"baseline-plan",
 		"change-proposal",
 		"data-source",
 		"decision-record",
@@ -133,6 +134,8 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 		"exception-state",
 		"household-currency-record",
 		"household-entity",
+		"household-goal",
+		"household-life-event",
 		"household-mandate",
 		"hsa-receipt",
 		"insurance-policy",
@@ -193,6 +196,11 @@ func TestAuditLogRegistryCoverageAndNonEnvelopeExclusion(t *testing.T) {
 	}
 	if !reflect.DeepEqual(specMap["exception-state"], []string{"fingerprint"}) {
 		t.Fatalf("exception-state key parts = %v, want [fingerprint]", specMap["exception-state"])
+	}
+	for _, dom := range []string{"baseline-plan", "household-goal", "household-life-event"} {
+		if !reflect.DeepEqual(specMap[dom], []string{"id"}) {
+			t.Fatalf("%s key parts = %v, want [id]", dom, specMap[dom])
+		}
 	}
 	if !reflect.DeepEqual(specMap["data-source"], []string{"id"}) {
 		t.Fatalf("data-source key parts = %v, want [id]", specMap["data-source"])
@@ -873,6 +881,27 @@ func TestAuditLogAllElevenDomainsEndToEndRoundTrip(t *testing.T) {
 				json.RawMessage(`{"id":"src-main|transactions|bank:checking","sourceId":"src-main","domain":"transactions","targetRef":"bank:checking","status":"complete","coveredFrom":"2026-04-01","coveredThrough":"2026-05-01","lastSyncedAt":"2026-05-01T12:00:00Z"}`),
 			)
 
+			// 22. baseline-plan (C10 revision collection, keyed by id)
+			seedRawAuditRevision(t, st, "v1/baselineplanrev", []string{"default"}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "deed-a", "",
+				json.RawMessage(`{"id":"default","title":"Baseline Plan","status":"active","asOf":"2026-05-01"}`),
+			)
+
+			// 23. household-goal (C10 revision collection, keyed by id)
+			seedRawAuditRevision(t, st, "v1/householdgoalrev", []string{"goal-retire"}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "deed-a", "",
+				json.RawMessage(`{"id":"goal-retire","title":"Retirement","category":"retirement","priority":"essential","status":"active"}`),
+			)
+
+			// 24. household-life-event (C10 revision collection, keyed by id)
+			seedRawAuditRevision(t, st, "v1/householdlifeeventrev", []string{"ev-sabbatical"}, 1,
+				storage.EnvelopeStatusActive, "2026-05-01", "2026-05-01T12:00:00Z",
+				"ren", "deed-a", "",
+				json.RawMessage(`{"id":"ev-sabbatical","title":"Sabbatical","category":"sabbatical","status":"planned"}`),
+			)
+
 			res, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 200})
 			if err != nil {
 				t.Fatalf("AuditLog(all covered domains): %v", err)
@@ -1386,8 +1415,8 @@ func TestAuditLogInsurancePolicyRevisionsMetadataOnlyAndFailClosed(t *testing.T)
 			if err != nil {
 				t.Fatalf("AuditLog(insurance-policy): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 21 {
-				t.Fatalf("unexpected coveredDomains (want 21 including insurance-policy): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "insurance-policy") || len(res.CoveredDomains) != 24 {
+				t.Fatalf("unexpected coveredDomains (want 24 including insurance-policy): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1461,8 +1490,8 @@ func TestAuditLogHouseholdMandateRevisionsMetadataOnlyAndFailClosed(t *testing.T
 			if err != nil {
 				t.Fatalf("AuditLog(household-mandate): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "household-mandate") || len(res.CoveredDomains) != 21 {
-				t.Fatalf("unexpected coveredDomains (want 21 including household-mandate): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "household-mandate") || len(res.CoveredDomains) != 24 {
+				t.Fatalf("unexpected coveredDomains (want 24 including household-mandate): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1571,8 +1600,8 @@ func TestAuditLogC6DomainsMetadataOnlyAndFailClosed(t *testing.T) {
 				if err != nil {
 					t.Fatalf("AuditLog(%s): %v", tc.domain, err)
 				}
-				if !slices.Contains(res.CoveredDomains, tc.domain) || len(res.CoveredDomains) != 21 {
-					t.Fatalf("unexpected coveredDomains (want 21 including %s): %v", tc.domain, res.CoveredDomains)
+				if !slices.Contains(res.CoveredDomains, tc.domain) || len(res.CoveredDomains) != 24 {
+					t.Fatalf("unexpected coveredDomains (want 24 including %s): %v", tc.domain, res.CoveredDomains)
 				}
 				if len(res.Entries) != 2 {
 					t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -1689,12 +1718,12 @@ func TestAuditLogProposalIDFilterAndCursorStability(t *testing.T) {
 				t.Fatalf("conjunctive proposalId entries = %+v, want only document-ref/doc-1", conjRes.Entries)
 			}
 
-			// 3. Zero-match proposalId returns non-nil empty slice and all 21 coveredDomains.
+			// 3. Zero-match proposalId returns non-nil empty slice and all 24 coveredDomains.
 			noneRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ProposalID: "prop-nonexistent"})
 			if err != nil {
 				t.Fatalf("AuditLog(prop-nonexistent): %v", err)
 			}
-			if noneRes.Entries == nil || len(noneRes.Entries) != 0 || len(noneRes.CoveredDomains) != 21 || noneRes.NextCursor != "" {
+			if noneRes.Entries == nil || len(noneRes.Entries) != 0 || len(noneRes.CoveredDomains) != 24 || noneRes.NextCursor != "" {
 				t.Fatalf("zero-match proposalId result = %+v", noneRes)
 			}
 
@@ -1866,8 +1895,8 @@ func TestAuditLogC7MonthlyCloseRevisionsMetadataOnlyAndFailClosed(t *testing.T) 
 			if err != nil {
 				t.Fatalf("AuditLog(monthly-close): %v", err)
 			}
-			if !slices.Contains(res.CoveredDomains, "monthly-close") || len(res.CoveredDomains) != 21 {
-				t.Fatalf("unexpected coveredDomains (want 21 including monthly-close): %v", res.CoveredDomains)
+			if !slices.Contains(res.CoveredDomains, "monthly-close") || len(res.CoveredDomains) != 24 {
+				t.Fatalf("unexpected coveredDomains (want 24 including monthly-close): %v", res.CoveredDomains)
 			}
 			if len(res.Entries) != 2 {
 				t.Fatalf("len(entries) = %d, want 2: %+v", len(res.Entries), res.Entries)
@@ -2048,15 +2077,15 @@ func TestAuditLogA1DataSourceDomains(t *testing.T) {
 				nil,
 			)
 
-			// Verify each A1 domain filter returns expected entries, 21 coveredDomains, and zero payload leaks.
+			// Verify each A1 domain filter returns expected entries, 24 coveredDomains, and zero payload leaks.
 			dsRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
 				TargetRef: &planning.AuditLogTargetRef{Domain: "data-source", KeyParts: []string{"src-a1-audit"}},
 			})
 			if err != nil {
 				t.Fatalf("AuditLog(data-source): %v", err)
 			}
-			if !slices.Contains(dsRes.CoveredDomains, "data-source") || len(dsRes.CoveredDomains) != 21 {
-				t.Fatalf("unexpected coveredDomains (want 21 including data-source): %v", dsRes.CoveredDomains)
+			if !slices.Contains(dsRes.CoveredDomains, "data-source") || len(dsRes.CoveredDomains) != 24 {
+				t.Fatalf("unexpected coveredDomains (want 24 including data-source): %v", dsRes.CoveredDomains)
 			}
 			if len(dsRes.Entries) != 2 {
 				t.Fatalf("data-source entries = %d, want 2: %+v", len(dsRes.Entries), dsRes.Entries)
@@ -2073,7 +2102,7 @@ func TestAuditLogA1DataSourceDomains(t *testing.T) {
 			if err != nil {
 				t.Fatalf("AuditLog(source-record): %v", err)
 			}
-			if len(srRes.CoveredDomains) != 21 || len(srRes.Entries) != 1 || srRes.Entries[0].Revision != "1" || srRes.Entries[0].ProposalID != "prop-a1-sr-1" {
+			if len(srRes.CoveredDomains) != 24 || len(srRes.Entries) != 1 || srRes.Entries[0].Revision != "1" || srRes.Entries[0].ProposalID != "prop-a1-sr-1" {
 				t.Fatalf("unexpected source-record audit result: %+v", srRes)
 			}
 
@@ -2083,7 +2112,7 @@ func TestAuditLogA1DataSourceDomains(t *testing.T) {
 			if err != nil {
 				t.Fatalf("AuditLog(sync-coverage): %v", err)
 			}
-			if len(scRes.CoveredDomains) != 21 || len(scRes.Entries) != 2 ||
+			if len(scRes.CoveredDomains) != 24 || len(scRes.Entries) != 2 ||
 				scRes.Entries[0].Status != planning.EnvelopeStatusActive || scRes.Entries[1].Status != planning.EnvelopeStatusTombstoned {
 				t.Fatalf("unexpected sync-coverage audit result: %+v", scRes)
 			}
@@ -2129,6 +2158,164 @@ func TestAuditLogA1DataSourceDomains(t *testing.T) {
 			} {
 				hFut, stFut, _ := openAuditLogTestHousehold(t, backend)
 				futureEnv := fmt.Sprintf(`{"schemaVersion":%d,"revision":"1","status":"active","effectiveAt":"2026-07-03","recordedAt":"2026-07-03T10:00:00Z","payload":{}}`, tc.schemaVer)
+				recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: futureEnv})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := stFut.Update(ctx, func(tx household.Writer) error {
+					return tx.Put(household.Key{
+						Collection: tc.revCol,
+						Parts:      []string{tc.key, storage.FormatRevisionKey(1)},
+					}, recBytes)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				failRes, failErr := hFut.AuditLog(ctx, planning.AuditLogRequest{})
+				if !errors.Is(failErr, planning.ErrUnsupportedSchemaVersion) || len(failRes.Entries) != 0 {
+					t.Fatalf("expected fail-closed ErrUnsupportedSchemaVersion on future schemaVersion in %s, got res=%+v err=%v", tc.revCol, failRes, failErr)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditLogC10PlanningDomains(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+
+			// Seed active + tombstoned C0 revisions across all 3 C10 revision collections
+			// containing sensitive sentinel notes and local file URIs.
+			seedRawAuditRevision(t, st, "v1/householdgoalrev", []string{"goal-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T10:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-1",
+				json.RawMessage(`{"id":"goal-1","title":"College","notes":"SECRET_GOAL_NOTE","uri":"file:///private/plan.pdf"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/householdgoalrev", []string{"goal-1"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-07-02", "2026-07-02T10:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-2",
+				nil,
+			)
+
+			seedRawAuditRevision(t, st, "v1/householdlifeeventrev", []string{"ev-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T11:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-1",
+				json.RawMessage(`{"id":"ev-1","title":"Sabbatical","notes":"SECRET_EVENT_NOTE","uri":"file:///private/plan.pdf"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/householdlifeeventrev", []string{"ev-1"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-07-02", "2026-07-02T11:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-2",
+				nil,
+			)
+
+			seedRawAuditRevision(t, st, "v1/baselineplanrev", []string{"default"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T12:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-1",
+				json.RawMessage(`{"id":"default","title":"Baseline","notes":"SECRET_PLAN_NOTE","uri":"file:///private/plan.pdf"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/baselineplanrev", []string{"default"}, 2,
+				storage.EnvelopeStatusTombstoned, "2026-07-02", "2026-07-02T12:00:00Z",
+				"ren", "doc-c10-plan", "prop-c10-2",
+				nil,
+			)
+
+			// 1. Verify 24 sorted coveredDomains and per-domain TargetRef queries.
+			for _, tc := range []struct {
+				domain string
+				id     string
+			}{
+				{"baseline-plan", "default"},
+				{"household-goal", "goal-1"},
+				{"household-life-event", "ev-1"},
+			} {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{
+					TargetRef: &planning.AuditLogTargetRef{Domain: tc.domain, KeyParts: []string{tc.id}},
+				})
+				if err != nil {
+					t.Fatalf("AuditLog(%s): %v", tc.domain, err)
+				}
+				if len(res.CoveredDomains) != 24 || !slices.IsSorted(res.CoveredDomains) || !slices.Contains(res.CoveredDomains, tc.domain) {
+					t.Fatalf("unexpected coveredDomains for %s: %v", tc.domain, res.CoveredDomains)
+				}
+				if len(res.Entries) != 2 {
+					t.Fatalf("%s entries = %d, want 2: %+v", tc.domain, len(res.Entries), res.Entries)
+				}
+				if res.Entries[0].Revision != "1" || res.Entries[0].Status != planning.EnvelopeStatusActive ||
+					res.Entries[0].ActorEntityID != "ren" || res.Entries[0].SourceDocID != "doc-c10-plan" || res.Entries[0].ProposalID != "prop-c10-1" ||
+					res.Entries[1].Revision != "2" || res.Entries[1].Status != planning.EnvelopeStatusTombstoned ||
+					res.Entries[1].ActorEntityID != "ren" || res.Entries[1].SourceDocID != "doc-c10-plan" || res.Entries[1].ProposalID != "prop-c10-2" {
+					t.Fatalf("unexpected %s entries: %+v", tc.domain, res.Entries)
+				}
+			}
+
+			// 2. Verify unfiltered, actor/source/proposal filters, limit=1 cursor pagination, and zero sentinel/payload leakage.
+			unfiltered, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 50})
+			if err != nil {
+				t.Fatalf("AuditLog(unfiltered): %v", err)
+			}
+			if len(unfiltered.Entries) != 6 || len(unfiltered.CoveredDomains) != 24 {
+				t.Fatalf("unfiltered = (%d entries, %d domains), want (6, 24)", len(unfiltered.Entries), len(unfiltered.CoveredDomains))
+			}
+			byProp, err := h.AuditLog(ctx, planning.AuditLogRequest{
+				ActorEntityID: "ren",
+				SourceDocID:   "doc-c10-plan",
+				ProposalID:    "prop-c10-1",
+			})
+			if err != nil {
+				t.Fatalf("AuditLog(conjunctive): %v", err)
+			}
+			if len(byProp.Entries) != 3 {
+				t.Fatalf("conjunctive filter entries = %d, want 3: %+v", len(byProp.Entries), byProp.Entries)
+			}
+
+			var paged []planning.AuditLogEntry
+			cursor := ""
+			for step := 0; step < 10; step++ {
+				page, err := h.AuditLog(ctx, planning.AuditLogRequest{Limit: 1, After: cursor})
+				if err != nil {
+					t.Fatalf("AuditLog(page %d): %v", step, err)
+				}
+				paged = append(paged, page.Entries...)
+				if page.NextCursor == "" {
+					break
+				}
+				cursor = page.NextCursor
+			}
+			if !reflect.DeepEqual(paged, unfiltered.Entries) {
+				t.Fatalf("limit=1 pagination mismatch:\ngot:  %+v\nwant: %+v", paged, unfiltered.Entries)
+			}
+
+			wire, err := json.Marshal(unfiltered)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, forbidden := range []string{"SECRET_GOAL_NOTE", "SECRET_EVENT_NOTE", "SECRET_PLAN_NOTE", "file:///private/plan.pdf", "payload"} {
+				if strings.Contains(string(wire), forbidden) {
+					t.Fatalf("AuditLog(C10) leaked forbidden string %q: %s", forbidden, wire)
+				}
+			}
+
+			// 3. Wrong keyParts count fails closed with ErrInvalidInput at /targetRef/keyParts.
+			for _, dom := range []string{"baseline-plan", "household-goal", "household-life-event"} {
+				_, err = h.AuditLog(ctx, planning.AuditLogRequest{
+					TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{"id-1", "extra"}},
+				})
+				assertAuditInvalidPointer(t, err, "/targetRef/keyParts")
+			}
+
+			// 4. Future schemaVersion > 1 in each C10 revision collection fails closed with zero partial results.
+			for _, tc := range []struct {
+				revCol string
+				key    string
+			}{
+				{"v1/householdgoalrev", "goal-future"},
+				{"v1/householdlifeeventrev", "ev-future"},
+				{"v1/baselineplanrev", "plan-future"},
+			} {
+				hFut, stFut, _ := openAuditLogTestHousehold(t, backend)
+				futureEnv := `{"schemaVersion":2,"revision":"1","status":"active","effectiveAt":"2026-07-03","recordedAt":"2026-07-03T10:00:00Z","payload":{}}`
 				recBytes, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: futureEnv})
 				if err != nil {
 					t.Fatal(err)

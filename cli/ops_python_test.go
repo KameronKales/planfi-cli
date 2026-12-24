@@ -299,6 +299,9 @@ func TestOperationPython(t *testing.T) {
 				"dataSources: ",
 				"syncCoverages: ",
 				"sourceRecords: ",
+				"householdGoals: ",
+				"householdLifeEvents: ",
+				"baselinePlans: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
@@ -342,6 +345,9 @@ func TestOperationPython(t *testing.T) {
 				`"change-proposal"`,
 				`"decision-record"`,
 				`"exception-state"`,
+				`"baseline-plan"`,
+				`"household-goal"`,
+				`"household-life-event"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)

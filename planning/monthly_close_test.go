@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1472,6 +1473,218 @@ func TestMonthlyClose_Case5_A1MetadataDriftIsolation(t *testing.T) {
 			}
 			if !bytes.Equal(closedBytesBefore, closedBytesAfter) {
 				t.Fatalf("closedRecord mutated after A1 writes + backdated bank posting")
+			}
+		})
+	}
+}
+
+// TestMonthlyClose_Case5_C10PlanningDriftIsolation verifies that C10 forward
+// planning domains (householdGoals, householdLifeEvents, baselinePlans) are
+// excluded from MonthlyClose's 21 canonical historical financial domains:
+//   - Writing, updating, and tombstoning records in v1/householdgoal,
+//     v1/householdlifeevent, and v1/baselineplan advances HouseholdState.Digest
+//     without ever flipping changedSinceClose on an already-closed 2026-06 month.
+//   - A subsequent backdated June bank posting immediately flips
+//     changedSinceClose == true with changedDomainsSinceClose == ["bank"] while
+//     closedRecord remains byte-identical.
+func TestMonthlyClose_Case5_C10PlanningDriftIsolation(t *testing.T) {
+	ctx := context.Background()
+	t1 := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 6, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+
+	writeC10 := func(t *testing.T, h *Household, curCol, revCol, key string, rev int64, effectiveAt string, recordedAt time.Time, payload string) {
+		t.Helper()
+		rawPayload := json.RawMessage(payload)
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       rawPayload,
+		})
+		if err != nil {
+			t.Fatalf("EncodeEnvelope(%s): %v", curCol, err)
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			t.Fatalf("Marshal(%s): %v", curCol, err)
+		}
+		if err := h.db.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            rawPayload,
+			})
+		}); err != nil {
+			t.Fatalf("WriteDual(%s rev %d): %v", curCol, rev, err)
+		}
+	}
+
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			seedWorkedCase1Household(t, h)
+
+			// Satisfy all blocking gates for 2026-06 and close the month.
+			saveTestQuote(t, h, "VTI", "250.00", "2026-06-30T20:00:00Z")
+			checkingClose := USDFromCents(970000)
+			if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-06-30",
+				Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(1000000)},
+				BankClose:   &checkingClose,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation: %v", err)
+			}
+			if _, err := h.SaveCardStatement(ctx, SaveCardStatementRequest{
+				CardID:       "card-1",
+				PaymentMonth: "2026-07",
+				Amount:       USDFromCents(0),
+			}); err != nil {
+				t.Fatalf("SaveCardStatement: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(970000), ""); err != nil {
+				t.Fatalf("ReconcileMonth(2026-06): %v", err)
+			}
+
+			closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:         "2026-06",
+				AsOf:          "2026-07-02",
+				ActorEntityID: "person-alex",
+				SourceDocID:   "doc-june-close-2026",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth(2026-06): %v", err)
+			}
+			if len(closedEnv.Payload.DomainDigests) != 21 {
+				t.Fatalf("len(closedEnv.Payload.DomainDigests) = %d, want 21", len(closedEnv.Payload.DomainDigests))
+			}
+			for _, excluded := range []string{"monthlyCloses", "dataSources", "syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans"} {
+				if _, ok := closedEnv.Payload.DomainDigests[excluded]; ok {
+					t.Fatalf("closedEnv.Payload.DomainDigests unexpectedly contains %q", excluded)
+				}
+			}
+
+			closedBytesBefore, err := json.Marshal(closedEnv)
+			if err != nil {
+				t.Fatalf("json.Marshal(closedEnv): %v", err)
+			}
+			stateAtClose, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("StateSummary(at close): %v", err)
+			}
+
+			assertNoDrift := func(stage string) {
+				t.Helper()
+				st, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+					Month: "2026-06",
+					AsOf:  "2026-07-16",
+				})
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(%s): %v", stage, err)
+				}
+				if st.Status != MonthlyCloseStatusClosed {
+					t.Fatalf("%s: status = %q, want closed", stage, st.Status)
+				}
+				if st.ChangedSinceClose || len(st.ChangedDomainsSinceClose) != 0 {
+					t.Fatalf("%s: unexpected post-close drift: changed=%v domains=%v", stage, st.ChangedSinceClose, st.ChangedDomainsSinceClose)
+				}
+				if st.CurrentSnapshotDigest != closedEnv.Payload.SnapshotDigest {
+					t.Fatalf("%s: currentSnapshotDigest = %q, want %q", stage, st.CurrentSnapshotDigest, closedEnv.Payload.SnapshotDigest)
+				}
+				gotClosedBytes, err := json.Marshal(st.ClosedRecord)
+				if err != nil {
+					t.Fatalf("%s: json.Marshal(st.ClosedRecord): %v", stage, err)
+				}
+				if !bytes.Equal(closedBytesBefore, gotClosedBytes) {
+					t.Fatalf("%s: closedRecord mutated", stage)
+				}
+			}
+			assertNoDrift("immediately after close")
+
+			// Write rev 1 + rev 2 across all 3 C10 planning collections.
+			writeC10(t, h, "v1/householdgoal", "v1/householdgoalrev", "goal-college", 1, "2026-07-05", t1, `{"id":"goal-college","title":"College"}`)
+			writeC10(t, h, "v1/householdgoal", "v1/householdgoalrev", "goal-college", 2, "2026-07-06", t2, `{"id":"goal-college","title":"College v2"}`)
+			writeC10(t, h, "v1/householdlifeevent", "v1/householdlifeeventrev", "ev-sabbatical", 1, "2026-07-05", t1, `{"id":"ev-sabbatical","title":"Sabbatical"}`)
+			writeC10(t, h, "v1/householdlifeevent", "v1/householdlifeeventrev", "ev-sabbatical", 2, "2026-07-06", t2, `{"id":"ev-sabbatical","title":"Sabbatical v2"}`)
+			writeC10(t, h, "v1/baselineplan", "v1/baselineplanrev", "default", 1, "2026-07-05", t1, `{"id":"default","title":"Baseline"}`)
+			writeC10(t, h, "v1/baselineplan", "v1/baselineplanrev", "default", 2, "2026-07-06", t2, `{"id":"default","title":"Baseline v2"}`)
+
+			stateAfterC10, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("StateSummary(after C10): %v", err)
+			}
+			if stateAfterC10.Digest == stateAtClose.Digest {
+				t.Fatalf("expected HouseholdState.Digest to advance after C10 writes")
+			}
+			if stateAfterC10.HouseholdGoals.Count != 1 || stateAfterC10.HouseholdLifeEvents.Count != 1 || stateAfterC10.BaselinePlans.Count != 1 {
+				t.Fatalf("unexpected C10 counts: goals=%d events=%d plans=%d",
+					stateAfterC10.HouseholdGoals.Count, stateAfterC10.HouseholdLifeEvents.Count, stateAfterC10.BaselinePlans.Count)
+			}
+			assertNoDrift("after C10 writes and updates")
+
+			// Tombstone all 3 C10 records -> HouseholdState moves again, closed 2026-06 still has ZERO drift.
+			for _, tc := range []struct {
+				curCol, revCol, key string
+			}{
+				{"v1/householdgoal", "v1/householdgoalrev", "goal-college"},
+				{"v1/householdlifeevent", "v1/householdlifeeventrev", "ev-sabbatical"},
+				{"v1/baselineplan", "v1/baselineplanrev", "default"},
+			} {
+				if err := h.db.Update(ctx, func(w household.Writer) error {
+					return storage.TombstoneDual(w, storage.DualWriteRequest{
+						CurrentCollection:  tc.curCol,
+						RevisionCollection: tc.revCol,
+						EntityParts:        []string{tc.key},
+						SchemaVersion:      1,
+						Revision:           3,
+						EffectiveAt:        "2026-07-07",
+						RecordedAt:         t3,
+					})
+				}); err != nil {
+					t.Fatalf("TombstoneDual(%s): %v", tc.curCol, err)
+				}
+			}
+			assertNoDrift("after C10 tombstones")
+
+			// Positive control: backdated bank posting in 2026-06 MUST flip changedSinceClose=true with ["bank"] ONLY.
+			if _, err := h.SaveManualPosting(ctx, ManualPostingRequest{
+				ID:          "jun-backdated-c10-control",
+				Destination: "checking-1",
+				Date:        "2026-06-28",
+				Amount:      USDFromCents(-1500),
+				Payee:       "Wire Fee",
+				Category:    "fees",
+			}); err != nil {
+				t.Fatalf("SaveManualPosting(backdated June): %v", err)
+			}
+			drifted, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-16",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(after backdated bank posting): %v", err)
+			}
+			if !drifted.ChangedSinceClose {
+				t.Fatalf("drifted.ChangedSinceClose = false, want true after backdated June bank posting")
+			}
+			if !slices.Equal(drifted.ChangedDomainsSinceClose, []string{"bank"}) {
+				t.Fatalf("drifted.ChangedDomainsSinceClose = %v, want [bank]", drifted.ChangedDomainsSinceClose)
+			}
+			closedBytesAfter, err := json.Marshal(drifted.ClosedRecord)
+			if err != nil {
+				t.Fatalf("json.Marshal(drifted.ClosedRecord): %v", err)
+			}
+			if !bytes.Equal(closedBytesBefore, closedBytesAfter) {
+				t.Fatalf("closedRecord mutated after C10 writes + backdated bank posting")
 			}
 		})
 	}

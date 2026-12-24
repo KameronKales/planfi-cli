@@ -1079,12 +1079,13 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		t.Fatalf("auditDomainScopeDispositions keys = %v, want exact 1:1 equality with AuditLogCoveredDomains() = %v", tableKeys, covered)
 	}
 
-	// (b) 100% bit-for-bit behavioral parity with b0387de across all 21
-	// registered domains x 6 AllViewScopes() for ScopeAllowsAuditDomain,
+	// (b) 100% behavioral parity across all 24 registered domains x 6
+	// AllViewScopes() for ScopeAllowsAuditDomain,
 	// AuditLogCoveredDomainsForScope, ScopePolicyOmittedDomains, and
 	// NewScopeProjectionMeta.
 	wantAllDomains := []string{
 		"advisor-contact",
+		"baseline-plan",
 		"change-proposal",
 		"data-source",
 		"decision-record",
@@ -1094,6 +1095,8 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		"exception-state",
 		"household-currency-record",
 		"household-entity",
+		"household-goal",
+		"household-life-event",
 		"household-mandate",
 		"hsa-receipt",
 		"insurance-policy",
@@ -1107,13 +1110,14 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		"sync-coverage",
 	}
 	if !reflect.DeepEqual(covered, wantAllDomains) {
-		t.Fatalf("AuditLogCoveredDomains() = %v (len=%d), want b0387de baseline %v (len=%d)", covered, len(covered), wantAllDomains, len(wantAllDomains))
+		t.Fatalf("AuditLogCoveredDomains() = %v (len=%d), want %v (len=%d)", covered, len(covered), wantAllDomains, len(wantAllDomains))
 	}
 
 	wantAllowedByScope := map[planning.ViewScope][]string{
 		planning.ViewScopeFull: wantAllDomains,
 		planning.ViewScopeSpouse: {
 			"advisor-contact",
+			"baseline-plan",
 			"change-proposal",
 			"decision-record",
 			"document-ref",
@@ -1121,6 +1125,8 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"estate-instrument",
 			"exception-state",
 			"household-entity",
+			"household-goal",
+			"household-life-event",
 			"household-mandate",
 			"hsa-receipt",
 			"insurance-policy",
@@ -1190,12 +1196,15 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		planning.ViewScopeExecutor: {
 			"advisor-notes",
 			"bank-register",
+			"baseline-plan",
 			"brokerage-trades",
 			"change-proposal",
 			"data-source",
 			"document-uri",
 			"exception-state",
 			"household-currency-record",
+			"household-goal",
+			"household-life-event",
 			"household-mandate",
 			"hsa-receipt",
 			"monthly-close",
@@ -1207,12 +1216,15 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		planning.ViewScopeEstateAttorney: {
 			"advisor-notes",
 			"bank-register",
+			"baseline-plan",
 			"brokerage-lots",
 			"change-proposal",
 			"data-source",
 			"document-uri",
 			"exception-state",
 			"household-currency-record",
+			"household-goal",
+			"household-life-event",
 			"household-mandate",
 			"hsa-receipt",
 			"monthly-close",
@@ -1229,6 +1241,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		planning.ViewScopeCPA: {
 			"advisor-notes",
 			"bank-register",
+			"baseline-plan",
 			"change-proposal",
 			"data-source",
 			"document-uri",
@@ -1236,6 +1249,8 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"estate-will-and-poa",
 			"exception-state",
 			"household-currency-record",
+			"household-goal",
+			"household-life-event",
 			"household-mandate",
 			"insurance-policy",
 			"monthly-close",
@@ -1250,6 +1265,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		planning.ViewScopeInsuranceBroker: {
 			"advisor-notes",
 			"bank-register",
+			"baseline-plan",
 			"brokerage-lots",
 			"change-proposal",
 			"data-source",
@@ -1258,6 +1274,8 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"estate-instrument",
 			"exception-state",
 			"household-currency-record",
+			"household-goal",
+			"household-life-event",
 			"household-mandate",
 			"hsa-receipt",
 			"investment-account",
