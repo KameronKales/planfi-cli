@@ -2791,5 +2791,157 @@
     "asOf": "2026-06-15",
     "format": "json",
     "viewScope": "spouse"
+  },
+  "save-household-goal": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "goal-college-2034",
+      "name": "Synthetic Undergraduate Tuition Fund",
+      "category": "education",
+      "status": "active",
+      "priority": "important",
+      "priorityRank": 1,
+      "cadence": "recurring",
+      "recurrence": {
+        "frequency": "annual",
+        "occurrenceCount": 4,
+        "annualInflationBps": 400
+      },
+      "targetAmount": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "35000.00"
+        }
+      },
+      "targetAmountBasis": "real_today",
+      "inflationReferenceDate": "2026-06-01",
+      "targetDate": "2034-09-01",
+      "flexibility": {
+        "amountFlexibility": "flexible",
+        "minAcceptableAmount": {
+          "currency": "USD",
+          "amount": "25000.00"
+        },
+        "timingFlexibility": "fixed"
+      },
+      "ownerEntityIds": [
+        "alex"
+      ],
+      "beneficiaryEntityIds": [
+        "maya"
+      ],
+      "fundingSources": [
+        {
+          "sourceKind": "dedicated_cash_override",
+          "sourceRef": "college-529-synthetic",
+          "allocationBps": 10000,
+          "plannedMonthlyContribution": {
+            "currency": "USD",
+            "amount": "500.00"
+          },
+          "expectedAnnualReturnBps": 600,
+          "overrideBalance": {
+            "currency": "USD",
+            "amount": "42000.00"
+          }
+        }
+      ],
+      "dependsOnGoalIds": [],
+      "notes": "Synthetic four-year tuition plan."
+    }
+  },
+  "get-household-goal": {
+    "id": "goal-college-2034",
+    "asOf": "2026-06-15"
+  },
+  "list-household-goals": {
+    "asOf": "2026-06-15",
+    "category": "education",
+    "status": "active",
+    "priority": "important",
+    "entityId": "alex",
+    "includeArchived": false
+  },
+  "archive-household-goal": {
+    "id": "goal-college-2034",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "save-life-event": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "ev-parental-leave-2027",
+      "name": "Synthetic Six-Month Parental Leave",
+      "kind": "parental_leave",
+      "status": "planned",
+      "eventDate": "2027-01-01",
+      "endDate": "2027-06-30",
+      "affectedEntityIds": [
+        "alex"
+      ],
+      "affectedGoalIds": [
+        "goal-college-2034"
+      ],
+      "impacts": {
+        "monthlyIncomeDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "-4000.00"
+          }
+        },
+        "monthlyExpenseDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "650.00"
+          }
+        },
+        "oneTimeCashFlow": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "-1500.00"
+          }
+        },
+        "taxTreatment": "not_applicable"
+      },
+      "investMapping": {
+        "earnerIndex": 0
+      },
+      "notes": "Synthetic parental leave cash-flow adjustment."
+    }
+  },
+  "get-life-event": {
+    "id": "ev-parental-leave-2027",
+    "asOf": "2026-06-15"
+  },
+  "list-life-events": {
+    "asOf": "2026-06-15",
+    "kind": "parental_leave",
+    "status": "planned",
+    "entityId": "alex",
+    "goalId": "goal-college-2034",
+    "includeArchived": false
+  },
+  "archive-life-event": {
+    "id": "ev-parental-leave-2027",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "compose-life-events": {
+    "asOf": "2026-06-15",
+    "eventIds": [
+      "ev-parental-leave-2027"
+    ],
+    "includeStatuses": [
+      "planned"
+    ],
+    "horizonMonths": 24
   }
 }

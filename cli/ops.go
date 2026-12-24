@@ -55,6 +55,7 @@ var opsUsageDomainOrder = []string{
 	"close",
 	"packets",
 	"sources",
+	"goals",
 }
 
 var opsUsageFootnotes = map[string][]string{

@@ -104,6 +104,9 @@ cli/ops_mandate_test.go
 cli/ops_governance.go
 cli/ops_governance_schema.go
 cli/ops_governance_test.go
+cli/ops_goals.go
+cli/ops_goals_schema.go
+cli/ops_goals_test.go
 cli/ops_close.go
 cli/ops_close_schema.go
 cli/ops_close_test.go
