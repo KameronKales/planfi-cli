@@ -348,7 +348,7 @@ func TestOperationReferenceCoverage(t *testing.T) {
 		t.Fatal("missing operation reference")
 	}
 	table, _, _ := strings.Cut(section, "\n### Reload a Budget edit")
-	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk", "Household Mandate": "mandate", "Governance": "governance", "Close": "close", "Packets": "packets", "Sources": "sources"}
+	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk", "Household Mandate": "mandate", "Governance": "governance", "Close": "close", "Packets": "packets", "Sources": "sources", "Goals": "goals"}
 	counts := map[string]int{}
 	domains := map[string]string{}
 	domain := ""
@@ -404,12 +404,12 @@ func TestCatalogDiscovery(t *testing.T) {
 			t.Fatal("unordered catalog", e)
 		}
 	}
-	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes forecast governance loans mandate ownership packets quotes risk scenarios sources") {
+	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes forecast goals governance loans mandate ownership packets quotes risk scenarios sources") {
 		if !domains[d] {
 			t.Fatal(d)
 		}
 	}
-	if len(domains) != 17 {
+	if len(domains) != 18 {
 		t.Fatal(domains)
 	}
 	quotes := catalog("-domain", "quotes")
