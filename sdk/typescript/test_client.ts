@@ -1685,7 +1685,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 216, `expected 216 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 222, `expected 222 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2304,6 +2304,130 @@ async function main(): Promise<void> {
       "invalid_input",
       "/format",
     );
+
+    // C10 Goals & BaselinePlan domain end-to-end integration (15 ops + TS codegen).
+    const goalsDb = path.join(work, "c10_goals.sqlite");
+    const c10 = new PlanFiClient({ binary, db: goalsDb });
+    const goalsCatalog = await c10.catalog({ domain: "goals" });
+    assert.deepEqual(
+      goalsCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-baseline-plan", "write"],
+        ["archive-household-goal", "write"],
+        ["archive-life-event", "write"],
+        ["compose-life-events", "read"],
+        ["evaluate-baseline-plan", "read"],
+        ["evaluate-goal-feasibility", "read"],
+        ["get-baseline-plan", "read"],
+        ["get-household-goal", "read"],
+        ["get-life-event", "read"],
+        ["list-baseline-plan-revisions", "read"],
+        ["list-household-goals", "read"],
+        ["list-life-events", "read"],
+        ["save-baseline-plan", "write"],
+        ["save-household-goal", "write"],
+        ["save-life-event", "write"],
+      ],
+    );
+    const goalsDts = execFileSync(binary, ["ops", "typescript", "-domain", "goals"], {
+      encoding: "utf8",
+    });
+    for (const op of goalsCatalog) {
+      assert(goalsDts.includes(`"${op.name}"`), `TypeScript goals declarations missing ${op.name}`);
+    }
+    assert(goalsDts.includes("export type Plan = "), "TypeScript goals declarations missing Plan");
+
+    await c10.call("save-household-entity", {
+      effectiveAt: "2026-06-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    const savedGoal = await c10.call<Record<string, unknown>, { revision: string; status: string }>(
+      "save-household-goal",
+      {
+        effectiveAt: "2026-06-01",
+        payload: {
+          id: "goal-sdk-2034",
+          name: "SDK Tuition Fund",
+          category: "education",
+          status: "active",
+          priority: "important",
+          cadence: "one_time",
+          targetAmount: { status: "known", value: usd("75000.00") },
+          targetDate: "2034-09-01",
+          flexibility: { amountFlexibility: "flexible", timingFlexibility: "fixed" },
+          fundingSources: [
+            {
+              sourceKind: "dedicated_cash_override",
+              sourceRef: "sdk-529",
+              allocationBps: 10000,
+              plannedMonthlyContribution: usd("400.00"),
+              expectedAnnualReturnBps: 600,
+              overrideBalance: usd("25000.00"),
+            },
+          ],
+        },
+      },
+    );
+    assert.equal(savedGoal.revision, "1");
+    assert.equal(savedGoal.status, "active");
+
+    const savedPlan = await c10.call<Record<string, unknown>, { revision: string; status: string }>(
+      "save-baseline-plan",
+      {
+        effectiveAt: "2026-06-01",
+        payload: {
+          id: "default",
+          name: "SDK Baseline Plan",
+          status: "active",
+          bindings: {
+            budgetCashMode: "none",
+            bindAllActiveGoals: true,
+            incomeSource: "assumption_only",
+            expenseSource: "assumption_only",
+          },
+          assumptions: {
+            assumptionsReviewedAt: "2026-06-01",
+            horizonMonths: 120,
+            inflationBps: 250,
+            expectedReturnsBps: { cashBps: 400, education529Bps: 600 },
+            assumedMonthlyIncome: usd("11000.00"),
+            assumedMonthlyExpenses: usd("7500.00"),
+            assumedMonthlyDebtService: usd("1000.00"),
+          },
+        },
+      },
+    );
+    assert.equal(savedPlan.revision, "1");
+    assert.equal(savedPlan.status, "active");
+
+    const planRevs = await c10.call<Record<string, unknown>, unknown[]>("list-baseline-plan-revisions", {
+      planId: "default",
+    });
+    assert.equal(planRevs.length, 1);
+
+    const evalPlan = await c10.call<
+      Record<string, unknown>,
+      { completeness: string; assumptionsStale: boolean; receipt: { receiptVersion: number } }
+    >("evaluate-baseline-plan", { planId: "default", asOf: "2026-06-15" });
+    assert.equal(evalPlan.completeness, "complete");
+    assert.equal(evalPlan.assumptionsStale, false);
+    assert.equal(evalPlan.receipt.receiptVersion, 1);
+
+    const feasRes = await c10.call<
+      Record<string, unknown>,
+      { planId: string; goals: Array<{ goalId: string; status: string }> }
+    >("evaluate-goal-feasibility", { planId: "default", asOf: "2026-06-15" });
+    assert.equal(feasRes.planId, "default");
+    assert.equal(feasRes.goals.length, 1);
+    assert.equal(feasRes.goals[0].goalId, "goal-sdk-2034");
+
+    const archivedPlan = await c10.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-baseline-plan",
+      { id: "default", effectiveAt: "2026-06-30", expectedRevision: "1" },
+    );
+    assert.equal(archivedPlan.revision, "2");
+    assert.equal(archivedPlan.status, "tombstoned");
+    await expectPlanFiError(() => c10.call("get-baseline-plan", { planId: "default" }), "not_found");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

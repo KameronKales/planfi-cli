@@ -309,6 +309,41 @@ func TestOperationTypescript(t *testing.T) {
 					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
 				}
 			}
+		case "save-baseline-plan":
+			for _, want := range []string{
+				`"budgetCashMode": ("live_budget_cash" | "latest_monthly_close" | "none")`,
+				`"incomeSource": ("budget_recurring" | "assumption_only")`,
+				`"assumptionsReviewedAt": string`,
+				`"horizonMonths": number`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-baseline-plan: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-baseline-plan":
+			for _, want := range []string{
+				`"assumptionsStale": boolean`,
+				`"observedBalanceSheet":`,
+				`"assumptionsDigest": string`,
+				`"observationsDigest": string`,
+				`"integrityDigest": string`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-baseline-plan: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-goal-feasibility":
+			for _, want := range []string{
+				`"overallocated_funding_source"`,
+				`"savings_capacity_deficit"`,
+				`"dependency_shortfall"`,
+				`"baselineSummary":`,
+				`"sourceProjections":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-goal-feasibility: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
@@ -515,6 +550,33 @@ func TestOperationTypescript(t *testing.T) {
 		if strings.Contains(sourcesText, `  "budget-records": { request: `) {
 			t.Fatal("sources bundle should not include budget-records")
 		}
+
+		var goalsCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "goals"), &goalsCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(goalsCatalog) != 15 {
+			t.Fatalf("goals catalog len = %d, want 15", len(goalsCatalog))
+		}
+		var goalsOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "goals"}, nil, &goalsOut); err != nil {
+			t.Fatal(err)
+		}
+		goalsText := goalsOut.String()
+		if !strings.HasPrefix(goalsText, "// PlanFi operations (domain: goals). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected goals domain header")
+		}
+		if count := strings.Count(goalsText, "export type Plan = "); count != 1 {
+			t.Fatalf("expected goals domain bundle to export Plan once, got %d", count)
+		}
+		for _, op := range goalsCatalog {
+			if !strings.Contains(goalsText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("goals bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(goalsText, `  "budget-records": { request: `) {
+			t.Fatal("goals bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -580,6 +642,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		{"planfi-governance.d.ts", []string{"ops", "typescript", "-domain", "governance"}},
 		{"planfi-close.d.ts", []string{"ops", "typescript", "-domain", "close"}},
 		{"planfi-sources.d.ts", []string{"ops", "typescript", "-domain", "sources"}},
+		{"planfi-goals.d.ts", []string{"ops", "typescript", "-domain", "goals"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {

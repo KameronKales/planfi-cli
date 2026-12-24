@@ -97,8 +97,8 @@ func TestGoalsOperationsCatalogAndSchemas(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) < 216 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want >= 216", len(canonicalCatalog))
+	if len(canonicalCatalog) < 222 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want >= 222", len(canonicalCatalog))
 	}
 	var fullCatalog []struct {
 		Name            string `json:"name"`
@@ -119,18 +119,24 @@ func TestGoalsOperationsCatalogAndSchemas(t *testing.T) {
 		t.Fatalf("canonical catalog domain count = %d (%v), want >= 18", len(domains), domains)
 	}
 
-	// 2. Verify all 9 goals operations in exact alphabetical order with read/write householdAccess.
+	// 2. Verify all 15 goals operations in exact alphabetical order with read/write householdAccess.
 	wantOps := []struct {
 		name   string
 		access string
 	}{
+		{"archive-baseline-plan", "write"},
 		{"archive-household-goal", "write"},
 		{"archive-life-event", "write"},
 		{"compose-life-events", "read"},
+		{"evaluate-baseline-plan", "read"},
+		{"evaluate-goal-feasibility", "read"},
+		{"get-baseline-plan", "read"},
 		{"get-household-goal", "read"},
 		{"get-life-event", "read"},
+		{"list-baseline-plan-revisions", "read"},
 		{"list-household-goals", "read"},
 		{"list-life-events", "read"},
+		{"save-baseline-plan", "write"},
 		{"save-household-goal", "write"},
 		{"save-life-event", "write"},
 	}
