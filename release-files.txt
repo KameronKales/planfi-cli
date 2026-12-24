@@ -1441,6 +1441,9 @@ planning/household_goal_types.go
 planning/household_goal_types_test.go
 planning/goal_compounding.go
 planning/goal_compounding_test.go
+planning/life_event.go
+planning/life_event_test.go
+planning/life_event_types.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
