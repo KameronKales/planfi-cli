@@ -1,0 +1,214 @@
+{
+  "id": "capital-loss-carryforward-schedule-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7) and IRC §§ 1222, 1211(b), 1212(b)",
+  "scope": "Multi-year (1-40 year) cent-exact character-preserving ST/LT capital-loss carryforward projection under IRC §§ 1222, 1211(b), and 1212(b): same-character and cross-character future capital-gain netting, ST-before-LT annual ordinary-income loss cap ($3,000 single/MFJ/HOH vs $1,500 married_separate), per-year conservation identity opening + newLosses == gainsOffset + ordinaryOffset + ending, and fail-closed unsupported exclusions.",
+  "authority": [
+    "26 U.S.C. §1222 (short-term and long-term capital gain and loss netting), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1222",
+    "26 U.S.C. §1211(b) ($3,000 annual ordinary-income capital loss limit; $1,500 married filing separately; statutorily unindexed), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1211",
+    "26 U.S.C. §1212(b) (indefinite individual capital loss carryforward preserving ST/LT character and consuming ST loss before LT loss against ordinary income), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1212"
+  ],
+  "assumptions": "Federal IRC §1211(b) statutory unindexed ordinary-income cap ($3,000 single/MFJ/HOH; $1,500 MFS) from 2026 tax-rules edition; each projected year assumes sufficient ordinary income to absorb up to the statutory cap; state tax, negative taxable income Schedule D worksheet adjustments, and Rev. Rul. 74-175 death expiration are excluded and fail closed via requiredTaxTreatments.",
+  "units": "Nominal USD in exact integer cents.",
+  "derivation": "Opening $4,000.00 ST + $5,000.00 LT ($9,000.00 total), zero future gains/losses: (1) Single $3,000/yr: 2026 uses $3,000 ST -> end $1,000 ST/$5,000 LT; 2027 uses $1,000 ST + $2,000 LT -> end $0 ST/$3,000 LT; 2028 uses $3,000 LT -> end $0 (exhausted 2028); 2029 all $0. (2) MFS $1,500/yr: 2026 uses $1,500 ST -> end $2,500 ST/$5,000 LT; 2027 uses $1,500 ST -> end $1,000 ST/$5,000 LT; 2028 uses $1,000 ST + $500 LT -> end $0 ST/$4,500 LT; 2029-2031 use $1,500/yr LT -> exhausted 2031. (3) Cross-netting ($8,000.37 ST + $2,000.13 LT): 2026 $5,000.13 LT gain consumes $2,000.13 LT + $3,000.00 ST, then $3,000.00 ST ordinary offset -> end $2,000.37 ST/$0 LT; 2027 $6,000.37 ST gain + $10,000.00 new LT loss consumes $2,000.37 ST + $4,000.00 LT, then $3,000.00 LT ordinary offset -> end $0 ST/$3,000.00 LT; 2028 MFS override consumes $1,500.00 LT ordinary offset -> end $1,500.00 LT. Every row satisfies opening + newLosses - gainsOffset - ordinaryOffset - ending == $0.00.",
+  "command": [
+    "ops",
+    "project-capital-loss-carryforward"
+  ],
+  "input": {
+    "startTaxYear": 2026,
+    "years": 4,
+    "filingStatus": "single",
+    "openingShortTermLoss": {
+      "currency": "USD",
+      "amount": "4000.00"
+    },
+    "openingLongTermLoss": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "yearOverrides": [],
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "single-3000-st-first-and-exhaustion",
+      "omit": [
+        "/yearOverrides",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/ordinaryLossDeductionCap/amount": "3000.00",
+        "/capRuleBasis": "statutory_unindexed",
+        "/rows/0/taxYear": 2026,
+        "/rows/0/shortTermOrdinaryOffset/amount": "3000.00",
+        "/rows/0/longTermOrdinaryOffset/amount": "0.00",
+        "/rows/0/endingShortTermLoss/amount": "1000.00",
+        "/rows/0/endingLongTermLoss/amount": "5000.00",
+        "/rows/0/reconciliationDelta/amount": "0.00",
+        "/rows/1/taxYear": 2027,
+        "/rows/1/shortTermOrdinaryOffset/amount": "1000.00",
+        "/rows/1/longTermOrdinaryOffset/amount": "2000.00",
+        "/rows/1/endingShortTermLoss/amount": "0.00",
+        "/rows/1/endingLongTermLoss/amount": "3000.00",
+        "/rows/1/reconciliationDelta/amount": "0.00",
+        "/rows/2/taxYear": 2028,
+        "/rows/2/longTermOrdinaryOffset/amount": "3000.00",
+        "/rows/2/endingTotalLoss/amount": "0.00",
+        "/rows/2/reconciliationDelta/amount": "0.00",
+        "/rows/3/taxYear": 2029,
+        "/rows/3/ordinaryOffset/amount": "0.00",
+        "/rows/3/endingTotalLoss/amount": "0.00",
+        "/rows/3/reconciliationDelta/amount": "0.00",
+        "/totals/totalShortTermOrdinaryOffset/amount": "4000.00",
+        "/totals/totalLongTermOrdinaryOffset/amount": "5000.00",
+        "/totals/totalOrdinaryOffset/amount": "9000.00",
+        "/totals/finalTotalLoss/amount": "0.00",
+        "/totals/reconciliationDelta/amount": "0.00",
+        "/totals/exhausted": true,
+        "/totals/exhaustedTaxYear": 2028
+      }
+    },
+    {
+      "id": "married-separate-1500-cap-schedule",
+      "omit": [
+        "/yearOverrides",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "married_separate",
+        "/years": 6
+      },
+      "expected": {
+        "/status": "complete",
+        "/ordinaryLossDeductionCap/amount": "1500.00",
+        "/rows/0/shortTermOrdinaryOffset/amount": "1500.00",
+        "/rows/0/endingShortTermLoss/amount": "2500.00",
+        "/rows/0/endingLongTermLoss/amount": "5000.00",
+        "/rows/0/reconciliationDelta/amount": "0.00",
+        "/rows/2/taxYear": 2028,
+        "/rows/2/shortTermOrdinaryOffset/amount": "1000.00",
+        "/rows/2/longTermOrdinaryOffset/amount": "500.00",
+        "/rows/2/endingShortTermLoss/amount": "0.00",
+        "/rows/2/endingLongTermLoss/amount": "4500.00",
+        "/rows/2/reconciliationDelta/amount": "0.00",
+        "/rows/5/taxYear": 2031,
+        "/rows/5/longTermOrdinaryOffset/amount": "1500.00",
+        "/rows/5/endingTotalLoss/amount": "0.00",
+        "/rows/5/reconciliationDelta/amount": "0.00",
+        "/totals/totalOrdinaryOffset/amount": "9000.00",
+        "/totals/finalTotalLoss/amount": "0.00",
+        "/totals/reconciliationDelta/amount": "0.00",
+        "/totals/exhausted": true,
+        "/totals/exhaustedTaxYear": 2031
+      }
+    },
+    {
+      "id": "future-gain-cross-netting-and-new-losses",
+      "omit": [
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/years": 3,
+        "/openingShortTermLoss/amount": "8000.37",
+        "/openingLongTermLoss/amount": "2000.13",
+        "/yearOverrides": [
+          {
+            "taxYear": 2026,
+            "realizedLongTermGains": {
+              "currency": "USD",
+              "amount": "5000.13"
+            }
+          },
+          {
+            "taxYear": 2027,
+            "realizedShortTermGains": {
+              "currency": "USD",
+              "amount": "6000.37"
+            },
+            "newLongTermLosses": {
+              "currency": "USD",
+              "amount": "10000.00"
+            }
+          },
+          {
+            "taxYear": 2028,
+            "filingStatus": "married_separate"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/rows/0/shortTermLossAppliedToGain/amount": "3000.00",
+        "/rows/0/longTermLossAppliedToGain/amount": "2000.13",
+        "/rows/0/longTermGainsOffset/amount": "5000.13",
+        "/rows/0/taxableLongTermGain/amount": "0.00",
+        "/rows/0/shortTermOrdinaryOffset/amount": "3000.00",
+        "/rows/0/endingShortTermLoss/amount": "2000.37",
+        "/rows/0/endingLongTermLoss/amount": "0.00",
+        "/rows/0/reconciliationDelta/amount": "0.00",
+        "/rows/1/shortTermLossAppliedToGain/amount": "2000.37",
+        "/rows/1/longTermLossAppliedToGain/amount": "4000.00",
+        "/rows/1/shortTermGainsOffset/amount": "6000.37",
+        "/rows/1/taxableShortTermGain/amount": "0.00",
+        "/rows/1/longTermOrdinaryOffset/amount": "3000.00",
+        "/rows/1/endingShortTermLoss/amount": "0.00",
+        "/rows/1/endingLongTermLoss/amount": "3000.00",
+        "/rows/1/reconciliationDelta/amount": "0.00",
+        "/rows/2/filingStatus": "married_separate",
+        "/rows/2/ordinaryLossDeductionCap/amount": "1500.00",
+        "/rows/2/longTermOrdinaryOffset/amount": "1500.00",
+        "/rows/2/endingLongTermLoss/amount": "1500.00",
+        "/rows/2/reconciliationDelta/amount": "0.00",
+        "/totals/totalNewLosses/amount": "10000.00",
+        "/totals/totalGainsOffset/amount": "11000.50",
+        "/totals/totalOrdinaryOffset/amount": "7500.00",
+        "/totals/finalLongTermLoss/amount": "1500.00",
+        "/totals/reconciliationDelta/amount": "0.00",
+        "/totals/exhausted": false
+      },
+      "absent": [
+        "/totals/exhaustedTaxYear"
+      ]
+    },
+    {
+      "id": "unsupported-state-tax-exclusion",
+      "omit": [
+        "/yearOverrides"
+      ],
+      "changes": {
+        "/requiredTaxTreatments": [
+          "state_tax"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "state_tax",
+        "/issues/0/pointer": "/requiredTaxTreatments/0"
+      },
+      "absent": [
+        "/totals"
+      ]
+    },
+    {
+      "id": "unsupported-pre-2026-start-year",
+      "omit": [
+        "/yearOverrides",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/startTaxYear": 2025
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "unsupported_tax_year",
+        "/issues/0/pointer": "/startTaxYear"
+      },
+      "absent": [
+        "/totals"
+      ]
+    }
+  ]
+}

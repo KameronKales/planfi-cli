@@ -1960,6 +1960,19 @@
       }
     ]
   },
+  "project-capital-loss-carryforward": {
+    "startTaxYear": 2026,
+    "years": 4,
+    "filingStatus": "single",
+    "openingShortTermLoss": {
+      "currency": "USD",
+      "amount": "4000.00"
+    },
+    "openingLongTermLoss": {
+      "currency": "USD",
+      "amount": "5000.00"
+    }
+  },
   "security-report": {
     "accountIds": [
       "synthetic-joint"

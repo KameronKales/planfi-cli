@@ -21,6 +21,7 @@ func init() {
 	registerOperation(operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"))
 	registerOperation(operation[planning.ScreenTaxLossHarvestingRequest, planning.ScreenTaxLossHarvestingResult]("brokerage", "screen-tax-loss-harvesting", "Screen active taxable brokerage lots for gross unrealized losses at same-day saved quotes and 30-day lookback same-symbol purchases across the household.", "read"))
 	registerOperation(operation[planning.EvaluateTaxLossHarvestingRequest, planning.EvaluateTaxLossHarvestingResult]("brokerage", "evaluate-tax-loss-harvesting", "Compute cent-exact 2026 federal tax-loss harvesting benefit (IRC §1222 netting, $3,000/$1,500 MFS cap, §1212 carryforward, 3.8% NIIT, and §1091 wash-sale treatment).", "read"))
+	registerOperation(operation[planning.CapitalLossCarryforwardRequest, planning.CapitalLossCarryforwardResult]("brokerage", "project-capital-loss-carryforward", "Project a 1-40 year character-preserving IRC §1212(b) short-term and long-term capital-loss carryforward schedule against future capital gains and annual IRC §1211(b) ordinary-income loss caps ($3,000 single/MFJ/HOH; $1,500 MFS).", "none"))
 	registerOperation(operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "list-investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"))
 	registerOperation(deprecatedOperation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "list-investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"))
 	registerOperation(operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "import-brokerage-statement", "Atomically batch-import reviewed taxable USD brokerage trades, dividends/DRIP, sweep interest, and opening lots from OFX/QFX INVSTMTMSGSRSV1 (1.x SGML or 2.x XML), a built-in institution CSV preset (fidelity, vanguard, schwab, auto), or mapped CSV with IRC section 1012 tax-lot relief, SECLIST resolution, INVPOSLIST position reconciliation, and idempotent deduplication.", "write"))
@@ -248,6 +249,13 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 			return res, err, true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.EvaluateTaxLossHarvesting(ctx, q) })
+		return res, err, true
+	case "project-capital-loss-carryforward":
+		var q planning.CapitalLossCarryforwardRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.ProjectCapitalLossCarryforward(ctx, q)
 		return res, err, true
 	case "forecast-with-accounts":
 		var q planning.InventoryForecastRequest

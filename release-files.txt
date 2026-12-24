@@ -1443,3 +1443,9 @@ examples/financial-cases/groups/household-mandate.json
 examples/financial-cases/groups/governance-proposals-decisions.json
 examples/financial-cases/groups/monthly-close-net-worth-bridge.json
 examples/financial-cases/groups/data-source-ingestion-coverage.json
+planning/capital_loss_carryforward.go
+planning/capital_loss_carryforward_test.go
+cli/ops_capital_loss_carryforward_schema.go
+cmd/planfi/capital_loss_carryforward_test.go
+examples/project-capital-loss-carryforward.json
+examples/financial-cases/groups/capital-loss-carryforward-schedule.json
