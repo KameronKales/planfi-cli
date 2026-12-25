@@ -205,6 +205,7 @@ func TestGuideJSONSingleDocumentAndPlainParity(t *testing.T) {
 	}{
 		{"start", []string{"guide", "start"}, []string{"--json", "guide", "start"}, "guide", "start"},
 		{"operations", []string{"guide", "operations"}, []string{"--json", "guide", "operations"}, "guide", "operations"},
+		{"tax-year-position", []string{"guide", "tax-year-position"}, []string{"--json", "guide", "tax-year-position"}, "guide", "tax-year-position"},
 		{"architecture-principles", []string{"guide", "architecture-principles"}, []string{"--json", "guide", "architecture-principles"}, "guide", "architecture-principles"},
 		{"dated-household", []string{"guide", "example", "dated-household"}, []string{"--json", "guide", "example", "dated-household"}, "example", "dated-household"},
 	}

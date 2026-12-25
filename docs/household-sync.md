@@ -72,8 +72,8 @@ If `result.digest` matches your cached snapshot, nothing in the household change
 | `householdGoals` | Active versioned `HouseholdGoal` planning records (current state only; revision history is not scanned on current-state reads) | `ops list-household-goals`, `ops get-household-goal`, or `ops evaluate-goal-feasibility` |
 | `householdLifeEvents` | Active versioned `HouseholdLifeEvent` planning records (current state only; revision history is not scanned on current-state reads) | `ops list-life-events`, `ops get-life-event`, or `ops compose-life-events` |
 | `baselinePlans` | Active versioned `BaselineFinancialPlan` planning records (current state only; revision history is not scanned on current-state reads) | `ops get-baseline-plan`, `ops list-baseline-plan-revisions`, or `ops evaluate-baseline-plan` |
-| `taxYearPositions` | Active versioned `TaxYearPosition` tax-year records (current state only; revision history is not scanned on current-state reads) | Reload persisted tax-year safe-harbor anchors, estimated payments, withholding snapshots, and carryforwards |
-| `privateBusinessK1s` | Active versioned `PrivateBusinessK1` pass-through K-1 records (current state only; revision history is not scanned on current-state reads) | Reload private-business Schedule K-1 pass-through income and capital-account rollforwards |
+| `taxYearPositions` | Active versioned `TaxYearPosition` tax-year records (current state only; revision history is not scanned on current-state reads) | `ops get-tax-year-position`, `ops list-tax-year-positions`, or `ops project-tax-year-position` |
+| `privateBusinessK1s` | Active versioned `PrivateBusinessK1` pass-through K-1 records (current state only; revision history is not scanned on current-state reads) | `ops get-private-business-k1`, `ops list-private-business-k1s`, or `ops project-tax-year-position` |
 
 ### Incremental change polling (`household-changes`) and post-close drift
 

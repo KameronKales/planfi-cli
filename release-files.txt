@@ -292,6 +292,7 @@ docs/scenario-workflow.md
 docs/spending-funding.md
 docs/staggered-retirement.md
 docs/storage.md
+docs/tax-year-position.md
 docs/walkthrough.md
 examples/marketplace-household.json
 examples/household-fx-currency.json
@@ -1488,3 +1489,4 @@ examples/project-capital-loss-carryforward.json
 examples/financial-cases/groups/capital-loss-carryforward-schedule.json
 examples/financial-cases/groups/view-scope-graph-packets.json
 examples/financial-cases/groups/household-goals-baseline-plan.json
+examples/financial-cases/groups/tax-year-position.json

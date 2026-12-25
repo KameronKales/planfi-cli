@@ -815,3 +815,73 @@ func TestFactoryEscalationGuide(t *testing.T) {
 		t.Fatalf("ShowJSON(factory-escalation) = %+v, want %+v", decoded, doc)
 	}
 }
+
+func TestTaxYearPositionGuide(t *testing.T) {
+	doc, err := Read("tax-year-position", false)
+	if err != nil {
+		t.Fatalf("Read(tax-year-position, false) failed: %v", err)
+	}
+	wantTitle := "Tax-year financial position and private-business K-1 evidence"
+	if doc.Kind != "guide" || doc.Topic != "tax-year-position" || doc.Title != wantTitle {
+		t.Fatalf("Read(tax-year-position, false) metadata = %+v, want kind=guide topic=tax-year-position title=%q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(tax-year-position, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("tax-year-position.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"save-tax-year-position",
+		"save-private-business-k1",
+		"project-tax-year-position",
+		"useTaxYearPosition",
+		"household-deadlines",
+		"household-opportunity-brief",
+		"023.sql",
+		"024.sql",
+		"recorded_target_unknown",
+		"state_tax_liability_unsupported",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("tax-year-position.md missing required token %q", tok)
+		}
+	}
+
+	matches, err := Search("project-tax-year-position", false)
+	if err != nil {
+		t.Fatalf("Search(project-tax-year-position, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "tax-year-position" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(project-tax-year-position, false) missing tax-year-position: %+v", matches)
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"tax-year-position"}, &plain); err != nil {
+		t.Fatalf("Show([tax-year-position]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(tax-year-position) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"tax-year-position"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([tax-year-position]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(tax-year-position): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(tax-year-position) = %+v, want %+v", decoded, doc)
+	}
+}
