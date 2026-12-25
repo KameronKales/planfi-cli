@@ -782,6 +782,47 @@ func governanceExceptionStatusSchema() schema {
 	}
 }
 
+func governanceFinancialExceptionDetailSchema() schema {
+	detail := objectSchema(schema{
+		"category": reconciliationFinancialExceptionCategorySchema(),
+		"domain": schema{
+			"type":      "string",
+			"minLength": 1,
+			"maxLength": 64,
+			"pattern":   sourcesIDPattern,
+		},
+		"severity":        reconciliationFinancialExceptionSeveritySchema(),
+		"closeBlocking":   schema{"type": "boolean"},
+		"financialImpact": planwire.USDSchema(),
+		"period":          sourcesDateRangeSchema(),
+		"affectedTargets": schema{
+			"type":     "array",
+			"maxItems": planning.FinancialExceptionMaxAffectedTargets,
+			"items":    sourcesTargetRefSchema(""),
+		},
+		"evidenceSummary": governanceTextSchema(planning.FinancialExceptionMaxEvidenceSummaryBytes),
+		"sourceRule": schema{
+			"type":      "string",
+			"minLength": 1,
+			"maxLength": planning.FinancialExceptionMaxSourceRuleBytes,
+			"pattern":   ownershipLabelPattern,
+		},
+		"autoResolved":   schema{"type": "boolean"},
+		"resolvedReason": governanceTextSchema(planning.FinancialExceptionMaxResolvedReasonBytes),
+	}, "category", "domain", "severity", "closeBlocking", "period", "affectedTargets", "evidenceSummary", "sourceRule")
+
+	detail["if"] = schema{
+		"required": []string{"autoResolved"},
+		"properties": schema{
+			"autoResolved": schema{"const": true},
+		},
+	}
+	detail["then"] = schema{
+		"required": []string{"resolvedReason"},
+	}
+	return detail
+}
+
 func governanceExceptionStatePayloadSchema() schema {
 	state := objectSchema(schema{
 		"fingerprint":  governanceFingerprintSchema(),
@@ -794,19 +835,42 @@ func governanceExceptionStatePayloadSchema() schema {
 			"maxLength": planning.ExceptionStateMaxUpdatedByBytes,
 			"pattern":   ownershipLabelPattern,
 		},
+		"financial": governanceFinancialExceptionDetailSchema(),
 	}, "fingerprint", "status")
 
-	state["if"] = schema{
-		"properties": schema{
-			"status": schema{"const": string(planning.ExceptionStatusSnoozed)},
+	state["allOf"] = []schema{
+		{
+			"if": schema{
+				"properties": schema{
+					"status": schema{"const": string(planning.ExceptionStatusSnoozed)},
+				},
+			},
+			"then": schema{
+				"required": []string{"snoozedUntil"},
+			},
+			"else": schema{
+				"properties": schema{
+					"snoozedUntil": false,
+				},
+			},
 		},
-	}
-	state["then"] = schema{
-		"required": []string{"snoozedUntil"},
-	}
-	state["else"] = schema{
-		"properties": schema{
-			"snoozedUntil": false,
+		{
+			"if": schema{
+				"required": []string{"financial"},
+				"properties": schema{
+					"financial": schema{
+						"required": []string{"autoResolved"},
+						"properties": schema{
+							"autoResolved": schema{"const": true},
+						},
+					},
+				},
+			},
+			"then": schema{
+				"properties": schema{
+					"status": schema{"const": string(planning.ExceptionStatusResolved)},
+				},
+			},
 		},
 	}
 	return state

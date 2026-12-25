@@ -3621,20 +3621,26 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 	}
 
 	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
-	if roCatCall.IsError || roCatObj["count"] != float64(3) {
-		t.Fatalf("read-only close catalog = isError:%v %+v, want count=3", roCatCall.IsError, roCatObj)
+	if roCatCall.IsError || roCatObj["count"] != float64(5) {
+		t.Fatalf("read-only close catalog = isError:%v %+v, want count=5", roCatCall.IsError, roCatObj)
 	}
 	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
-	if roAllCatCall.IsError || roAllCatObj["count"] != float64(4) {
-		t.Fatalf("read-only close catalog(includeWrites) = isError:%v %+v, want count=4", roAllCatCall.IsError, roAllCatObj)
+	if roAllCatCall.IsError || roAllCatObj["count"] != float64(7) {
+		t.Fatalf("read-only close catalog(includeWrites) = isError:%v %+v, want count=7", roAllCatCall.IsError, roAllCatObj)
 	}
 	permittedByOp := map[string]bool{}
 	for _, rawOp := range roAllCatObj["operations"].([]any) {
 		opObj := rawOp.(map[string]any)
 		permittedByOp[opObj["name"].(string)] = opObj["permitted"].(bool)
 	}
-	if !permittedByOp["monthly-close-status"] || !permittedByOp["net-worth-bridge"] || !permittedByOp["household-deadlines"] || permittedByOp["close-month"] {
-		t.Fatalf("read-only close catalog permitted map = %+v, want 3 reads true and close-month false", permittedByOp)
+	if !permittedByOp["assess-financial-completeness"] ||
+		!permittedByOp["monthly-close-status"] ||
+		!permittedByOp["net-worth-bridge"] ||
+		!permittedByOp["household-deadlines"] ||
+		!permittedByOp["preview-household-reconciliation"] ||
+		permittedByOp["close-month"] ||
+		permittedByOp["reconcile-household"] {
+		t.Fatalf("read-only close catalog permitted map = %+v, want 5 reads true and 2 writes false", permittedByOp)
 	}
 
 	statusCall, statusEnv := decodeCallToolResult(t, roResps[4])
@@ -3684,8 +3690,8 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 		t.Fatalf("allow-writes C7 MCP session got %d responses, want 8", len(rwResps))
 	}
 	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
-	if rwCatCall.IsError || rwCatObj["count"] != float64(4) {
-		t.Fatalf("allow-writes close catalog = isError:%v %+v, want count=4", rwCatCall.IsError, rwCatObj)
+	if rwCatCall.IsError || rwCatObj["count"] != float64(7) {
+		t.Fatalf("allow-writes close catalog = isError:%v %+v, want count=7", rwCatCall.IsError, rwCatObj)
 	}
 	for _, idx := range []int{2, 3} {
 		closeCall, closeEnv := decodeCallToolResult(t, rwResps[idx])
@@ -4771,5 +4777,155 @@ func TestMCPTaxDomainReadOnlyAndWriteControls(t *testing.T) {
 		if callRes.IsError || envObj["operation"] != tc.op {
 			t.Fatalf("allow-writes %s failed: isError=%v %+v", tc.op, callRes.IsError, envObj)
 		}
+	}
+}
+
+func TestMCPReconciliationReadOnlyAndWriteControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-reconciliation.sqlite")
+	cfg := Config{}
+
+	runCLI := func(stdin string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		var in bytes.Buffer
+		in.WriteString(stdin)
+		fullArgs := append([]string{"--db", dbPath, "--json"}, args...)
+		if err := cfg.Run(ctx, fullArgs, &in, &out); err != nil {
+			t.Fatalf("%v failed: %v\nout=%s", args, err, out.String())
+		}
+	}
+	runCLI(`{"effectiveAt":"2026-05-01","payload":{"id":"alex","kind":"person","displayName":"Alex Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"date":"2026-05-01","amount":{"currency":"USD","amount":"15000.00"}}`, "ops", "set-opening-cash")
+	runCLI(`{"month":"2026-06","actual":{"currency":"USD","amount":"15000.00"}}`, "ops", "reconcile-month")
+	runCLI(`{"bankId":"110","accountId":"0001","destination":"checking","csvMapping":{"dateColumn":"Date","dateFormat":"YYYY-MM-DD","payeeColumn":"Merchant","amountColumn":"Amount","referenceColumn":"Reference","currency":"USD"},"statement":"Date,Merchant,Amount,Reference\r\n2026-06-05,Internal Savings Transfer,-250.00,chk-mcp-1\r\n"}`, "ops", "import-bank-statement")
+	runCLI(`{"bankId":"110","accountId":"0002","destination":"savings","csvMapping":{"dateColumn":"Date","dateFormat":"YYYY-MM-DD","payeeColumn":"Merchant","amountColumn":"Amount","referenceColumn":"Reference","currency":"USD"},"statement":"Date,Merchant,Amount,Reference\r\n2026-06-06,Internal Checking Transfer,250.00,sav-mcp-1\r\n"}`, "ops", "import-bank-statement")
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes before read-only session: %v", err)
+	}
+	hBefore, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeState, err := hBefore.StateSummary(ctx)
+	_ = hBefore.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantCuratedTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+
+	// 1. Default read-only planfi mcp:
+	//    - preserves exact 7 curated MCP tool names,
+	//    - permits assess-financial-completeness and preview-household-reconciliation via OpenReadOnly with zero DB writes,
+	//    - rejects reconcile-household with code:"write_not_permitted" and mcpWriteBlockedMessage with zero DB writes.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-financial-completeness","request":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"preview-household-reconciliation","request":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"reconcile-household","request":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02","actorEntityId":"alex"}}}}`,
+	)
+	if len(roResps) != 5 {
+		t.Fatalf("read-only reconciliation MCP session got %d responses, want 5", len(roResps))
+	}
+
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	if !slices.Equal(gotTools, wantCuratedTools) {
+		t.Fatalf("curated MCP tools = %v, want exact 7 tools %v", gotTools, wantCuratedTools)
+	}
+
+	compCall, compEnv := decodeCallToolResult(t, roResps[2])
+	if compCall.IsError || compEnv["operation"] != "assess-financial-completeness" {
+		t.Fatalf("read-only assess-financial-completeness failed: isError=%v %+v", compCall.IsError, compEnv)
+	}
+	previewCall, previewEnv := decodeCallToolResult(t, roResps[3])
+	if previewCall.IsError || previewEnv["operation"] != "preview-household-reconciliation" {
+		t.Fatalf("read-only preview-household-reconciliation failed: isError=%v %+v", previewCall.IsError, previewEnv)
+	}
+	previewResult := previewEnv["result"].(map[string]any)
+	if previewResult["dryRun"] != true || previewResult["applied"] != false {
+		t.Fatalf("read-only preview-household-reconciliation result = %+v, want dryRun=true applied=false", previewResult)
+	}
+
+	blockedCall, blockedObj := decodeCallToolResult(t, roResps[4])
+	if !blockedCall.IsError || blockedObj["code"] != "write_not_permitted" || blockedObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("read-only reconcile-household = isError:%v %+v, want write_not_permitted + %q", blockedCall.IsError, blockedObj, mcpWriteBlockedMessage)
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes after read-only session: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("read-only reconciliation MCP session mutated SQLite bytes")
+	}
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only reconciliation MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// Layer-1 fail-closed on non-existent SQLite file: zero file creation.
+	missingDB := filepath.Join(t.TempDir(), "missing-recon.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"reconcile-household","request":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02"}}}}`,
+	)
+	missCall, missObj := decodeCallToolResult(t, missingResps[0])
+	if !missCall.IsError || missObj["code"] != "write_not_permitted" || missObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("missingDB reconcile-household = isError:%v %+v, want write_not_permitted", missCall.IsError, missObj)
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP reconcile-household created missing SQLite file: %v", statErr)
+	}
+
+	// 2. planfi mcp --allow-writes permits reconcile-household and applies pairings + exceptions.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"reconcile-household","request":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02","actorEntityId":"alex"}}}}`,
+	)
+	if len(rwResps) != 2 {
+		t.Fatalf("allow-writes reconciliation MCP session got %d responses, want 2", len(rwResps))
+	}
+	applyCall, applyEnv := decodeCallToolResult(t, rwResps[1])
+	if applyCall.IsError || applyEnv["operation"] != "reconcile-household" {
+		t.Fatalf("allow-writes reconcile-household failed: isError=%v %+v", applyCall.IsError, applyEnv)
+	}
+	applyRes := applyEnv["result"].(map[string]any)
+	if applyRes["dryRun"] != false || applyRes["applied"] != true {
+		t.Fatalf("allow-writes reconcile-household result = %+v, want dryRun=false applied=true", applyRes)
+	}
+	paired := applyRes["bankTransfersPaired"].([]any)
+	if len(paired) != 1 {
+		t.Fatalf("allow-writes reconcile-household bankTransfersPaired len = %d, want 1", len(paired))
 	}
 }

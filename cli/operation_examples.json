@@ -3201,5 +3201,35 @@
   "project-tax-year-position": {
     "taxYear": 2026,
     "asOf": "2026-12-31"
+  },
+  "assess-financial-completeness": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
+    },
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7
+  },
+  "preview-household-reconciliation": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
+    },
+    "asOf": "2026-07-02",
+    "applyMerchantRules": true,
+    "applyTransferPairing": true,
+    "syncExceptions": true,
+    "actorEntityId": "alex"
+  },
+  "reconcile-household": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
+    },
+    "asOf": "2026-07-02",
+    "applyMerchantRules": true,
+    "applyTransferPairing": true,
+    "syncExceptions": true,
+    "actorEntityId": "alex"
   }
 }
