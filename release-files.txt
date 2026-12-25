@@ -1462,6 +1462,9 @@ planning/private_business_k1_types.go
 planning/tax_year_position.go
 planning/tax_year_position_test.go
 planning/tax_year_position_types.go
+planning/tax_year_projection.go
+planning/tax_year_projection_test.go
+planning/tax_year_projection_types.go
 planning/goal_feasibility.go
 planning/goal_feasibility_test.go
 planning/goal_feasibility_types.go
