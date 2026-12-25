@@ -1685,7 +1685,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 222, `expected 222 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 231, `expected 231 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2428,6 +2428,267 @@ async function main(): Promise<void> {
     assert.equal(archivedPlan.revision, "2");
     assert.equal(archivedPlan.status, "tombstoned");
     await expectPlanFiError(() => c10.call("get-baseline-plan", { planId: "default" }), "not_found");
+
+    // Tax domain end-to-end integration (9 ops + TS codegen + additive downstream fields).
+    const taxDb = path.join(work, "tax_domain.sqlite");
+    const taxClient = new PlanFiClient({ binary, db: taxDb });
+    const taxCatalog = await taxClient.catalog({ domain: "tax" });
+    assert.deepEqual(
+      taxCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-private-business-k1", "write"],
+        ["archive-tax-year-position", "write"],
+        ["get-private-business-k1", "read"],
+        ["get-tax-year-position", "read"],
+        ["list-private-business-k1s", "read"],
+        ["list-tax-year-positions", "read"],
+        ["project-tax-year-position", "read"],
+        ["save-private-business-k1", "write"],
+        ["save-tax-year-position", "write"],
+      ],
+    );
+    const taxDts = execFileSync(binary, ["ops", "typescript", "-domain", "tax"], {
+      encoding: "utf8",
+    });
+    for (const op of taxCatalog) {
+      assert(taxDts.includes(`"${op.name}"`), `TypeScript tax declarations missing ${op.name}`);
+    }
+
+    await taxClient.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await taxClient.call("save-other-asset", {
+      effectiveAt: "2025-01-01",
+      payload: {
+        id: "cedar-lp",
+        kind: "private_business",
+        name: "Cedar Ventures LP",
+        valuationUsd: usd("146200.75"),
+        valuedAsOf: "2026-06-15",
+      },
+    });
+    await taxClient.call("save-document-ref", {
+      effectiveAt: "2026-06-15",
+      payload: {
+        id: "doc-k1-2026",
+        kind: "k1",
+        title: "Cedar LP 2026 K-1",
+        uri: "file:///demo/sdk-cedar-k1-2026.pdf",
+        sha256: "a".repeat(64),
+        effectiveDate: "2026-06-15",
+        taxYear: 2026,
+        linkedRefs: ["other:cedar-lp"],
+      },
+    });
+    const savedTaxPos = await taxClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "save-tax-year-position",
+      {
+        effectiveAt: "2026-06-15",
+        actorEntityId: "alex",
+        payload: {
+          taxYear: 2026,
+          filingStatus: "married_joint",
+          priorYearSafeHarbor: {
+            returnFiled: true,
+            totalTax: usd("40000.00"),
+            agi: usd("150000.01"),
+          },
+          carryforwards: {
+            shortTermCapitalLoss: usd("0.00"),
+            longTermCapitalLoss: usd("1000.00"),
+          },
+          estimatedTaxPayments: [
+            { id: "q1", jurisdiction: "federal", quarter: 1, paymentDate: "2026-04-15", amount: usd("4000.00") },
+            { id: "q2", jurisdiction: "federal", quarter: 2, paymentDate: "2026-06-15", amount: usd("4000.00") },
+          ],
+          withholdingSnapshots: [
+            {
+              id: "w2-alex",
+              source: "w2",
+              jurisdiction: "federal",
+              asOf: "2026-06-15",
+              taxWithheld: usd("24000.00"),
+            },
+          ],
+          estimatedCurrentYearFederalTax: usd("52000.00"),
+          documentRefIds: ["doc-k1-2026"],
+        },
+      },
+    );
+    assert.equal(savedTaxPos.revision, "1");
+    assert.equal(savedTaxPos.status, "active");
+
+    const gotTaxPos = await taxClient.call<Record<string, unknown>, { payload: { taxYear: number } }>(
+      "get-tax-year-position",
+      { taxYear: 2026 },
+    );
+    assert.equal(gotTaxPos.payload.taxYear, 2026);
+    const listedTaxPos = await taxClient.call<Record<string, unknown>, unknown[]>("list-tax-year-positions", {
+      fromTaxYear: 2026,
+      throughTaxYear: 2026,
+    });
+    assert.equal(listedTaxPos.length, 1);
+
+    const savedK1 = await taxClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "save-private-business-k1",
+      {
+        effectiveAt: "2026-06-15",
+        actorEntityId: "alex",
+        payload: {
+          id: "k1-cedar-2026",
+          assetId: "cedar-lp",
+          taxYear: 2026,
+          entityForm: "partnership_1065",
+          status: "final",
+          activityType: "non_passive",
+          items: {
+            ordinaryBusinessIncome: usd("48250.50"),
+            netLongTermCapitalGain: usd("12000.00"),
+            distributions: usd("35000.00"),
+            federalTaxWithheld: usd("1500.00"),
+          },
+          capitalAccount: {
+            method: "tax_basis",
+            beginningCapital: usd("125000.00"),
+            contributions: usd("0.00"),
+            currentYearNetIncomeLoss: usd("60250.50"),
+            distributions: usd("35000.00"),
+            endingCapital: usd("150250.50"),
+          },
+          documentRefIds: ["doc-k1-2026"],
+        },
+      },
+    );
+    assert.equal(savedK1.revision, "1");
+    assert.equal(savedK1.status, "active");
+    const gotK1 = await taxClient.call<Record<string, unknown>, { payload: { id: string } }>(
+      "get-private-business-k1",
+      { id: "k1-cedar-2026" },
+    );
+    assert.equal(gotK1.payload.id, "k1-cedar-2026");
+    const listedK1s = await taxClient.call<Record<string, unknown>, unknown[]>("list-private-business-k1s", {
+      taxYear: 2026,
+      assetId: "cedar-lp",
+    });
+    assert.equal(listedK1s.length, 1);
+
+    const taxProj = await taxClient.call<
+      Record<string, unknown>,
+      {
+        completeness: string;
+        positionFound: boolean;
+        documents: Array<{ id: string }>;
+        payments: { federalEstimatedTotal: { amount: string } };
+      }
+    >("project-tax-year-position", { taxYear: 2026, asOf: "2026-07-01" });
+    assert.equal(taxProj.completeness, "complete");
+    assert.equal(taxProj.positionFound, true);
+    assert.equal(taxProj.payments.federalEstimatedTotal.amount, "8000.00");
+    assert.equal(taxProj.documents.length, 1);
+    const taxProjJson = JSON.stringify(taxProj);
+    assert(!taxProjJson.includes("file:///") && !taxProjJson.includes('"uri"'), "project-tax-year-position must be URI-free");
+
+    // Verify additive downstream contracts on check-paycheck-pace, evaluate-tax-loss-harvesting,
+    // household-deadlines, and household-opportunity-brief.
+    const paceHydrated = await taxClient.call<
+      Record<string, unknown>,
+      { taxYearPositionApplied?: { taxYear: number; hydratedFields: string[] } }
+    >("check-paycheck-pace", {
+      taxYear: 2026,
+      filingStatus: "married_joint",
+      asOf: "2026-07-01",
+      useTaxYearPosition: true,
+      earners: [
+        {
+          id: "alex",
+          age: 40,
+          ytdGross: usd("100000.00"),
+          grossPerPaycheck: usd("7692.31"),
+          ytdFederalWithholding: usd("18000.00"),
+          currentFederalWithholdingPerPaycheck: usd("1384.62"),
+          remainingPayPeriods: 13,
+        },
+      ],
+    });
+    assert.equal(paceHydrated.taxYearPositionApplied?.taxYear, 2026);
+    assert(paceHydrated.taxYearPositionApplied?.hydratedFields.includes("estimatedTaxPaymentsMade"));
+
+    await taxClient.call("save-investment-account", {
+      account: {
+        id: "taxable-brok",
+        name: "Joint Brokerage",
+        owners: ["Alex Rivera"],
+        institution: "Vanguard",
+        kind: "brokerage",
+        asOf: "2026-07-01",
+        balance: { status: "known", value: usd("15000.00") },
+        holdings: [
+          {
+            name: "VTI",
+            symbol: "VTI",
+            assetClass: "us_equity",
+            value: usd("15000.00"),
+            costBasis: usd("20000.00"),
+            lot: { id: "lot-vti-1", acquired: "2024-01-10", shares: 100 },
+          },
+        ],
+      },
+    });
+    await taxClient.call("save-quotes", {
+      items: [
+        {
+          symbol: "VTI",
+          price: { currency: "USD", amount: "150.00" },
+          asOf: "2026-07-01T21:00:00Z",
+          source: "synthetic",
+        },
+      ],
+    });
+
+    const tlhHydrated = await taxClient.call<
+      Record<string, unknown>,
+      { taxYearPositionApplied?: { taxYear: number; hydratedFields: string[] } }
+    >("evaluate-tax-loss-harvesting", {
+      taxYear: 2026,
+      filingStatus: "married_joint",
+      ordinaryIncome: usd("200000.00"),
+      asOf: "2026-07-01",
+      useTaxYearPosition: true,
+    });
+    assert.equal(tlhHydrated.taxYearPositionApplied?.taxYear, 2026);
+    assert(tlhHydrated.taxYearPositionApplied?.hydratedFields.includes("priorLongTermLossCarryforward"));
+
+    const taxDeadlines = await taxClient.call<
+      Record<string, unknown>,
+      { deadlines: Array<{ category: string; paymentStatus?: string }> }
+    >("household-deadlines", {
+      from: "2026-01-01",
+      through: "2026-12-31",
+      asOf: "2026-07-01",
+      categories: ["estimated_tax"],
+    });
+    assert(taxDeadlines.deadlines.some((it) => it.category === "estimated_tax" && typeof it.paymentStatus === "string"));
+
+    const taxBrief = await taxClient.call<
+      Record<string, unknown>,
+      { sections: Array<{ section: string; status: string }> }
+    >("household-opportunity-brief", { asOf: "2026-07-01" });
+    assert(taxBrief.sections.some((s) => s.section === "tax_year_position"));
+
+    const archK1 = await taxClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-private-business-k1",
+      { id: "k1-cedar-2026", effectiveAt: "2026-12-31", expectedRevision: "1" },
+    );
+    assert.equal(archK1.revision, "2");
+    assert.equal(archK1.status, "tombstoned");
+    const archTaxPos = await taxClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-tax-year-position",
+      { taxYear: 2026, effectiveAt: "2026-12-31", expectedRevision: "1" },
+    );
+    assert.equal(archTaxPos.revision, "2");
+    assert.equal(archTaxPos.status, "tombstoned");
+    await expectPlanFiError(() => taxClient.call("get-tax-year-position", { taxYear: 2026 }), "not_found");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

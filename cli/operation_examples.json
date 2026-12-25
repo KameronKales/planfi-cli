@@ -3028,5 +3028,178 @@
         }
       }
     }
+  },
+  "save-tax-year-position": {
+    "effectiveAt": "2026-06-15",
+    "actorEntityId": "alex",
+    "payload": {
+      "taxYear": 2026,
+      "filingStatus": "married_joint",
+      "priorYearSafeHarbor": {
+        "returnFiled": true,
+        "totalTax": {
+          "currency": "USD",
+          "amount": "40000.00"
+        },
+        "agi": {
+          "currency": "USD",
+          "amount": "150000.01"
+        }
+      },
+      "carryforwards": {
+        "shortTermCapitalLoss": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "longTermCapitalLoss": {
+          "currency": "USD",
+          "amount": "2500.00"
+        }
+      },
+      "estimatedTaxPayments": [
+        {
+          "id": "fed-q1-2026",
+          "jurisdiction": "federal",
+          "quarter": 1,
+          "paymentDate": "2026-04-15",
+          "amount": {
+            "currency": "USD",
+            "amount": "3000.00"
+          }
+        }
+      ],
+      "withholdingSnapshots": [
+        {
+          "id": "w2-alex-2026",
+          "source": "w2",
+          "jurisdiction": "federal",
+          "asOf": "2026-06-15",
+          "grossIncome": {
+            "currency": "USD",
+            "amount": "110000.00"
+          },
+          "taxWithheld": {
+            "currency": "USD",
+            "amount": "18500.00"
+          }
+        }
+      ],
+      "deductionsAndCredits": {
+        "nonBrokerageCharitableCash": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      },
+      "estimatedCurrentYearFederalTax": {
+        "currency": "USD",
+        "amount": "52000.00"
+      },
+      "notes": "Synthetic 2026 household tax-year position."
+    }
+  },
+  "get-tax-year-position": {
+    "taxYear": 2026
+  },
+  "list-tax-year-positions": {
+    "fromTaxYear": 2025,
+    "throughTaxYear": 2026
+  },
+  "archive-tax-year-position": {
+    "taxYear": 2026,
+    "effectiveAt": "2026-12-31",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "save-private-business-k1": {
+    "effectiveAt": "2026-06-15",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "k1-cedar-lp-2026",
+      "assetId": "cedar-lp",
+      "taxYear": 2026,
+      "entityForm": "partnership_1065",
+      "status": "final",
+      "activityType": "non_passive",
+      "ownershipPctBps": 2500,
+      "items": {
+        "ordinaryBusinessIncome": {
+          "currency": "USD",
+          "amount": "48250.50"
+        },
+        "guaranteedPayments": {
+          "currency": "USD",
+          "amount": "12000.00"
+        },
+        "interestIncome": {
+          "currency": "USD",
+          "amount": "410.25"
+        },
+        "ordinaryDividends": {
+          "currency": "USD",
+          "amount": "1200.00"
+        },
+        "qualifiedDividends": {
+          "currency": "USD",
+          "amount": "950.00"
+        },
+        "netLongTermCapitalGain": {
+          "currency": "USD",
+          "amount": "6340.00"
+        },
+        "distributions": {
+          "currency": "USD",
+          "amount": "35000.00"
+        },
+        "federalTaxWithheld": {
+          "currency": "USD",
+          "amount": "1500.00"
+        },
+        "stateTaxWithheld": {
+          "currency": "USD",
+          "amount": "800.00"
+        },
+        "stateCode": "CA"
+      },
+      "capitalAccount": {
+        "method": "tax_basis",
+        "beginningCapital": {
+          "currency": "USD",
+          "amount": "125000.00"
+        },
+        "contributions": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "currentYearNetIncomeLoss": {
+          "currency": "USD",
+          "amount": "56200.75"
+        },
+        "distributions": {
+          "currency": "USD",
+          "amount": "35000.00"
+        },
+        "endingCapital": {
+          "currency": "USD",
+          "amount": "146200.75"
+        }
+      }
+    }
+  },
+  "get-private-business-k1": {
+    "id": "k1-cedar-lp-2026"
+  },
+  "list-private-business-k1s": {
+    "taxYear": 2026,
+    "assetId": "cedar-lp"
+  },
+  "archive-private-business-k1": {
+    "id": "k1-cedar-lp-2026",
+    "effectiveAt": "2026-12-31",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "project-tax-year-position": {
+    "taxYear": 2026,
+    "asOf": "2026-12-31"
   }
 }

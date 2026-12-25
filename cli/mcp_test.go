@@ -4556,3 +4556,220 @@ func ptrUSD(cents int64) *planning.USD {
 	v := planning.USDFromCents(cents)
 	return &v
 }
+
+func TestMCPTaxDomainReadOnlyAndWriteControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-tax.sqlite")
+	cfg := Config{}
+
+	runCLI := func(stdin string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		var in bytes.Buffer
+		in.WriteString(stdin)
+		fullArgs := append([]string{"--db", dbPath, "--json"}, args...)
+		if err := cfg.Run(ctx, fullArgs, &in, &out); err != nil {
+			t.Fatalf("%v failed: %v\nout=%s", args, err, out.String())
+		}
+	}
+	runCLI(`{"effectiveAt":"2026-01-01","payload":{"id":"alex","kind":"person","displayName":"Alex Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"effectiveAt":"2025-01-01","payload":{"id":"cedar-lp","kind":"private_business","name":"Cedar Ventures LP","valuationUsd":{"currency":"USD","amount":"146200.75"},"valuedAsOf":"2026-06-15"}}`, "ops", "save-other-asset")
+	runCLI(`{"effectiveAt":"2026-06-15","payload":{"id":"doc-k1-2026","kind":"k1","title":"Cedar Ventures LP 2026 K-1","uri":"file:///demo/secret-local-path/cedar-k1-2026.pdf","sha256":"`+strings.Repeat("a", 64)+`","effectiveDate":"2026-06-15","taxYear":2026,"linkedRefs":["other:cedar-lp"]}}`, "ops", "save-document-ref")
+	runCLI(`{"effectiveAt":"2026-06-15","actorEntityId":"alex","payload":{"taxYear":2026,"filingStatus":"married_joint","priorYearSafeHarbor":{"returnFiled":true,"totalTax":{"currency":"USD","amount":"40000.00"},"agi":{"currency":"USD","amount":"150000.01"}},"carryforwards":{"shortTermCapitalLoss":{"currency":"USD","amount":"0.00"},"longTermCapitalLoss":{"currency":"USD","amount":"2500.00"}},"estimatedTaxPayments":[{"id":"q1","jurisdiction":"federal","quarter":1,"paymentDate":"2026-04-15","amount":{"currency":"USD","amount":"3000.00"}}],"withholdingSnapshots":[{"id":"w2-alex","source":"w2","jurisdiction":"federal","asOf":"2026-06-15","taxWithheld":{"currency":"USD","amount":"18500.00"}}],"estimatedCurrentYearFederalTax":{"currency":"USD","amount":"52000.00"},"documentRefIds":["doc-k1-2026"]}}`, "ops", "save-tax-year-position")
+	runCLI(`{"effectiveAt":"2026-06-15","actorEntityId":"alex","payload":{"id":"k1-cedar-2026","assetId":"cedar-lp","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"48250.50"},"distributions":{"currency":"USD","amount":"35000.00"},"federalTaxWithheld":{"currency":"USD","amount":"1500.00"}},"capitalAccount":{"method":"tax_basis","beginningCapital":{"currency":"USD","amount":"125000.00"},"contributions":{"currency":"USD","amount":"0.00"},"currentYearNetIncomeLoss":{"currency":"USD","amount":"48250.50"},"distributions":{"currency":"USD","amount":"35000.00"},"endingCapital":{"currency":"USD","amount":"138250.50"}},"documentRefIds":["doc-k1-2026"]}}`, "ops", "save-private-business-k1")
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes before read-only tax session: %v", err)
+	}
+	hBefore, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeState, err := hBefore.StateSummary(ctx)
+	_ = hBefore.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantCuratedTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+
+	// 1. Default read-only MCP session (without --allow-writes):
+	//    - exact 7 curated tools
+	//    - domain tax exposes 5 reads by default and 9 ops with includeWriteOps:true
+	//    - all 5 tax read ops succeed via mode=ro; project-tax-year-position is strictly URI-free
+	//    - all 4 tax write ops fail closed with write_not_permitted and zero DB mutation
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"tax"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"tax","includeWriteOps":true}}}`,
+		// 5 read ops:
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-tax-year-position","request":{"taxYear":2026}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-tax-year-positions","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-private-business-k1","request":{"id":"k1-cedar-2026"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-private-business-k1s","request":{"taxYear":2026}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"project-tax-year-position","request":{"taxYear":2026,"asOf":"2026-12-31"}}}}`,
+		// 4 write ops (must fail closed):
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-tax-year-position","request":{"effectiveAt":"2026-07-01","payload":{"taxYear":2025,"filingStatus":"married_joint"}}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-tax-year-position","request":{"taxYear":2026,"effectiveAt":"2026-12-31","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-private-business-k1","request":{"effectiveAt":"2026-07-01","payload":{"id":"k1-blocked","assetId":"cedar-lp","taxYear":2025,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{}}}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-private-business-k1","request":{"id":"k1-cedar-2026","effectiveAt":"2026-12-31","expectedRevision":"1"}}}}`,
+	)
+	if len(roResps) != 13 {
+		t.Fatalf("read-only tax MCP session got %d responses, want 13", len(roResps))
+	}
+
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	if !reflect.DeepEqual(gotTools, wantCuratedTools) {
+		t.Fatalf("curated MCP tools = %v, want exact %v", gotTools, wantCuratedTools)
+	}
+
+	catDefaultCall, catDefaultObj := decodeCallToolResult(t, roResps[2])
+	if catDefaultCall.IsError || catDefaultObj["count"] != float64(5) {
+		t.Fatalf("read-only default tax catalog = isError:%v %+v, want count=5", catDefaultCall.IsError, catDefaultObj)
+	}
+	for _, rawOp := range catDefaultObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		if opObj["householdAccess"] != "read" || opObj["permitted"] != true {
+			t.Fatalf("unexpected default read-only tax catalog entry: %+v", opObj)
+		}
+	}
+	catAllCall, catAllObj := decodeCallToolResult(t, roResps[3])
+	if catAllCall.IsError || catAllObj["count"] != float64(9) {
+		t.Fatalf("read-only includeWriteOps tax catalog = isError:%v %+v, want count=9", catAllCall.IsError, catAllObj)
+	}
+	for _, rawOp := range catAllObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		wantPerm := opObj["householdAccess"] == "read"
+		if opObj["permitted"] != wantPerm {
+			t.Fatalf("tax catalog op %s (access=%v) permitted=%v, want %v", opObj["name"], opObj["householdAccess"], opObj["permitted"], wantPerm)
+		}
+	}
+
+	for _, rc := range []struct {
+		idx int
+		op  string
+	}{
+		{4, "get-tax-year-position"},
+		{5, "list-tax-year-positions"},
+		{6, "get-private-business-k1"},
+		{7, "list-private-business-k1s"},
+		{8, "project-tax-year-position"},
+	} {
+		callRes, envObj := decodeCallToolResult(t, roResps[rc.idx])
+		if callRes.IsError || envObj["operation"] != rc.op {
+			t.Fatalf("read-only tax op[%d] (%s) failed: isError=%v %+v", rc.idx, rc.op, callRes.IsError, envObj)
+		}
+		if rc.op == "project-tax-year-position" {
+			rawText := callRes.Content[0].Text
+			if strings.Contains(rawText, "file:///") || strings.Contains(rawText, `"uri"`) || strings.Contains(rawText, "secret-local-path") {
+				t.Fatalf("MCP project-tax-year-position leaked local URI: %s", rawText)
+			}
+			resObj := envObj["result"].(map[string]any)
+			docs := resObj["documents"].([]any)
+			if len(docs) != 1 || docs[0].(map[string]any)["id"] != "doc-k1-2026" {
+				t.Fatalf("MCP project-tax-year-position documents = %+v, want [doc-k1-2026]", docs)
+			}
+		}
+	}
+
+	for _, wc := range []struct {
+		idx int
+		op  string
+	}{
+		{9, "save-tax-year-position"},
+		{10, "archive-tax-year-position"},
+		{11, "save-private-business-k1"},
+		{12, "archive-private-business-k1"},
+	} {
+		callRes, errObj := decodeCallToolResult(t, roResps[wc.idx])
+		if !callRes.IsError || errObj["code"] != "write_not_permitted" || errObj["operation"] != wc.op || errObj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only blocked tax op[%d] (%s) = isError:%v %+v, want write_not_permitted", wc.idx, wc.op, callRes.IsError, errObj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("read-only tax MCP session mutated SQLite database bytes")
+	}
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterROState.Digest != beforeState.Digest || !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only tax MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// Layer-1 fail-closed on non-existent SQLite DB file (zero DB creation).
+	missingDB := filepath.Join(t.TempDir(), "missing-tax.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-tax-year-position","request":{"effectiveAt":"2026-06-15","payload":{"taxYear":2026}}}}}`,
+	)
+	missCall, missObj := decodeCallToolResult(t, missingResps[0])
+	if !missCall.IsError || missObj["code"] != "write_not_permitted" || missObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("missingDB save-tax-year-position = isError:%v %+v, want write_not_permitted", missCall.IsError, missObj)
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP save-tax-year-position created missing SQLite file: statErr=%v", statErr)
+	}
+
+	// 2. Write-enabled MCP session (--allow-writes) permits all 4 tax write ops.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"tax"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-tax-year-position","request":{"effectiveAt":"2025-12-31","payload":{"taxYear":2025,"filingStatus":"married_joint"}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-private-business-k1","request":{"effectiveAt":"2026-03-15","payload":{"id":"k1-cedar-2025","assetId":"cedar-lp","taxYear":2025,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{"ordinaryBusinessIncome":{"currency":"USD","amount":"10000.00"}}}}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-private-business-k1","request":{"id":"k1-cedar-2025","effectiveAt":"2026-07-01","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-tax-year-position","request":{"taxYear":2025,"effectiveAt":"2026-07-01","expectedRevision":"1"}}}}`,
+	)
+	if len(rwResps) != 6 {
+		t.Fatalf("allow-writes tax MCP session got %d responses, want 6", len(rwResps))
+	}
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
+	if rwCatCall.IsError || rwCatObj["count"] != float64(9) {
+		t.Fatalf("allow-writes tax catalog = isError:%v %+v, want count=9", rwCatCall.IsError, rwCatObj)
+	}
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{2, "save-tax-year-position"},
+		{3, "save-private-business-k1"},
+		{4, "archive-private-business-k1"},
+		{5, "archive-tax-year-position"},
+	} {
+		callRes, envObj := decodeCallToolResult(t, rwResps[tc.idx])
+		if callRes.IsError || envObj["operation"] != tc.op {
+			t.Fatalf("allow-writes %s failed: isError=%v %+v", tc.op, callRes.IsError, envObj)
+		}
+	}
+}
