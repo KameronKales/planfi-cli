@@ -1079,7 +1079,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		t.Fatalf("auditDomainScopeDispositions keys = %v, want exact 1:1 equality with AuditLogCoveredDomains() = %v", tableKeys, covered)
 	}
 
-	// (b) 100% behavioral parity across all 24 registered domains x 6
+	// (b) 100% behavioral parity across all 26 registered domains x 6
 	// AllViewScopes() for ScopeAllowsAuditDomain,
 	// AuditLogCoveredDomainsForScope, ScopePolicyOmittedDomains, and
 	// NewScopeProjectionMeta.
@@ -1103,11 +1103,13 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		"monthly-close",
 		"other-asset",
 		"ownership-edge",
+		"private-business-k1",
 		"quote",
 		"real-estate-property",
 		"scenario",
 		"source-record",
 		"sync-coverage",
+		"tax-year-position",
 	}
 	if !reflect.DeepEqual(covered, wantAllDomains) {
 		t.Fatalf("AuditLogCoveredDomains() = %v (len=%d), want %v (len=%d)", covered, len(covered), wantAllDomains, len(wantAllDomains))
@@ -1133,9 +1135,11 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"monthly-close",
 			"other-asset",
 			"ownership-edge",
+			"private-business-k1",
 			"quote",
 			"real-estate-property",
 			"scenario",
+			"tax-year-position",
 		},
 		planning.ViewScopeExecutor: {
 			"advisor-contact",
@@ -1170,7 +1174,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"household-entity",
 			"hsa-receipt",
 			"other-asset",
+			"private-business-k1",
 			"real-estate-property",
+			"tax-year-position",
 		},
 		planning.ViewScopeInsuranceBroker: {
 			"advisor-contact",
@@ -1208,10 +1214,12 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"household-mandate",
 			"hsa-receipt",
 			"monthly-close",
+			"private-business-k1",
 			"quote",
 			"scenario",
 			"source-record",
 			"sync-coverage",
+			"tax-year-position",
 		},
 		planning.ViewScopeEstateAttorney: {
 			"advisor-notes",
@@ -1230,6 +1238,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"monthly-close",
 			"other-asset-custody-note",
 			"policy-number",
+			"private-business-k1",
 			"property-cost-basis",
 			"property-utilities",
 			"quote",
@@ -1237,6 +1246,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"source-record",
 			"sync-coverage",
 			"tax-documents",
+			"tax-year-position",
 		},
 		planning.ViewScopeCPA: {
 			"advisor-notes",
@@ -1285,6 +1295,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"other-asset-custody-note",
 			"ownership-edge",
 			"policy-number",
+			"private-business-k1",
 			"property-cost-basis",
 			"property-utilities",
 			"quote",
@@ -1292,6 +1303,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"source-record",
 			"sync-coverage",
 			"tax-documents",
+			"tax-year-position",
 		},
 	}
 

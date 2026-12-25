@@ -302,6 +302,8 @@ func TestOperationPython(t *testing.T) {
 				"householdGoals: ",
 				"householdLifeEvents: ",
 				"baselinePlans: ",
+				"taxYearPositions: ",
+				"privateBusinessK1s: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
@@ -348,6 +350,8 @@ func TestOperationPython(t *testing.T) {
 				`"baseline-plan"`,
 				`"household-goal"`,
 				`"household-life-event"`,
+				`"private-business-k1"`,
+				`"tax-year-position"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)

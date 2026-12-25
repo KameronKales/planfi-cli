@@ -39,9 +39,9 @@ type auditLogSource struct {
 
 // auditLogSources is the authoritative static registry of every C0-format
 // revision collection landed across C0 (#771), C1 (#772), C2 (#773), C3
-// (#774), C4 (#775), C5 (#776), C6 (#777), C7 (#778), A1 (#928), and C10
-// (#936), ordered canonically by public domain ID. Non-envelope collections
-// are intentionally excluded without fabricating history.
+// (#774), C4 (#775), C5 (#776), C6 (#777), C7 (#778), A1 (#928), C10 (#936),
+// and C11 (#942), ordered canonically by public domain ID. Non-envelope
+// collections are intentionally excluded without fabricating history.
 var auditLogSources = []auditLogSource{
 	{
 		domain:             "advisor-contact",
@@ -158,6 +158,12 @@ var auditLogSources = []auditLogSource{
 		targetVersion:      ownershipSchemaVersion,
 	},
 	{
+		domain:             "private-business-k1",
+		revisionCollection: privateBusinessK1RevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      PrivateBusinessK1SchemaVersion,
+	},
+	{
 		domain:             "quote",
 		revisionCollection: quoteRevisionCollection,
 		keyPartNames:       []string{"symbol"},
@@ -186,6 +192,12 @@ var auditLogSources = []auditLogSource{
 		revisionCollection: syncCoverageRevisionCollection,
 		keyPartNames:       []string{"id"},
 		targetVersion:      SyncCoverageSchemaVersion,
+	},
+	{
+		domain:             "tax-year-position",
+		revisionCollection: taxYearPositionRevisionCollection,
+		keyPartNames:       []string{"taxYear"},
+		targetVersion:      TaxYearPositionSchemaVersion,
 	},
 }
 
@@ -708,7 +720,7 @@ func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Tim
 }
 
 // AuditLog deterministically queries immutable C0 revision envelopes across
-// every registered C0, C1, C2, C3, C4, C5, C6, C7, A1, and C10 household
+// every registered C0, C1, C2, C3, C4, C5, C6, C7, A1, C10, and C11 household
 // domain inside one read-only snapshot transaction.
 //
 // Results apply all supplied filters conjunctively (verbatim targetRef,

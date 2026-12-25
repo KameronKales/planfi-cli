@@ -1085,6 +1085,8 @@ func makeSubsetCapabilityStateToken(t *testing.T, state planning.HouseholdState,
 		{"householdGoals", state.HouseholdGoals.Digest},
 		{"householdLifeEvents", state.HouseholdLifeEvents.Digest},
 		{"baselinePlans", state.BaselinePlans.Digest},
+		{"taxYearPositions", state.TaxYearPositions.Digest},
+		{"privateBusinessK1s", state.PrivateBusinessK1s.Digest},
 	}
 	overall := sha256.New()
 	for _, d := range ordered {
@@ -1203,7 +1205,7 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				t.Fatal(err)
 			}
 
-			// Authentic pre-C5, pre-C6, pre-C7, pre-A1, pre-C10 tokens all return FullResyncRequired: false, ChangedDomains: [].
+			// Authentic pre-C5, pre-C6, pre-C7, pre-A1, pre-C10, pre-C11 tokens all return FullResyncRequired: false, ChangedDomains: [].
 			legacyTokens := []struct {
 				name  string
 				token planning.HouseholdState
@@ -1213,6 +1215,7 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				{"pre-C7", makePreC7LegacyStateToken(t, baseState)},
 				{"pre-A1", makePreA1LegacyStateToken(t, baseState)},
 				{"pre-C10", makePreC10LegacyStateToken(t, baseState)},
+				{"pre-C11", makePreC11LegacyStateToken(t, baseState)},
 			}
 			for _, tc := range legacyTokens {
 				got, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
@@ -1457,6 +1460,103 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				t.Fatal(err)
 			}
 			assertEmptyChanges(t, "forged token omitting non-optional base domain budget", gotForgedMissingBase, true)
+
+			// 7. C11 out-of-order capability token and incremental delta tracking for TaxYearPositions and PrivateBusinessK1s.
+			var hC11 *planning.Household
+			if backend == "memory" {
+				hC11, err = planning.WithStore(memory.New())
+			} else {
+				hC11, err = planning.Open(ctx, filepath.Join(t.TempDir(), "c11-ooo.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer hC11.Close()
+
+			bizVal := planning.USDFromCents(250_000_00)
+			if _, err := hC11.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+				EffectiveAt: "2026-01-15",
+				Payload: planning.OtherAsset{
+					ID:           "biz-ooo",
+					Kind:         planning.OtherAssetPrivateBusiness,
+					Name:         "OutOfOrder LLC",
+					ValuationUSD: &bizVal,
+					ValuedAsOf:   "2026-01-15",
+				},
+			}); err != nil {
+				t.Fatalf("SaveOtherAsset(C11): %v", err)
+			}
+			beforeTax, err := hC11.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preC11Token := makePreC11LegacyStateToken(t, beforeTax)
+
+			if _, err := hC11.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+				EffectiveAt: "2026-04-15",
+				Payload: planning.TaxYearPosition{
+					TaxYear:      2026,
+					FilingStatus: planning.TaxYearFilingStatusMarriedJoint,
+				},
+			}); err != nil {
+				t.Fatalf("SaveTaxYearPosition(C11): %v", err)
+			}
+			afterTYP, err := hC11.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &beforeTax})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterTYP.FullResyncRequired {
+				t.Fatalf("expected incremental taxYearPositions delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "SaveTaxYearPosition domains", afterTYP.ChangedDomains, []string{"taxYearPositions"})
+
+			if _, err := hC11.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+				EffectiveAt: "2026-04-15",
+				Payload: planning.PrivateBusinessK1{
+					ID:           "k1-ooo-2026",
+					AssetID:      "biz-ooo",
+					TaxYear:      2026,
+					EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+					Status:       planning.PrivateBusinessK1StatusFinal,
+					ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+				},
+			}); err != nil {
+				t.Fatalf("SavePrivateBusinessK1(C11): %v", err)
+			}
+			afterK1, err := hC11.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterTYP.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterK1.FullResyncRequired {
+				t.Fatalf("expected incremental privateBusinessK1s delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "SavePrivateBusinessK1 domains", afterK1.ChangedDomains, []string{"privateBusinessK1s"})
+
+			// Pre-C11 token reports both C11 domains in sorted order without full resync.
+			fromPreC11, err := hC11.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC11Token})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fromPreC11.FullResyncRequired {
+				t.Fatalf("pre-C11 token after C11 writes: got fullResyncRequired")
+			}
+			assertStringSlice(t, "pre-C11 token after C11 writes", fromPreC11.ChangedDomains, []string{"privateBusinessK1s", "taxYearPositions"})
+
+			// Synthetic out-of-order token with C11 populated while C10 + monthlyCloses omitted reconciles cleanly.
+			c11OutOfOrder := makeSubsetCapabilityStateToken(t, afterK1.State, "monthlyCloses", "householdGoals", "baselinePlans")
+			gotC11OOO, err := hC11.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &c11OutOfOrder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "C11 out-of-order token (C11 populated, C10+monthlyCloses omitted)", gotC11OOO, false)
+
+			flippedC11OOO := c11OutOfOrder
+			flippedC11OOO.Digest = flipFirstHexChar(t, c11OutOfOrder.Digest)
+			gotFlippedC11OOO, err := hC11.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedC11OOO})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped C11 out-of-order token", gotFlippedC11OOO, true)
 		})
 	}
 }
