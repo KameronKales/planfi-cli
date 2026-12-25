@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -64,11 +65,14 @@ type EvaluateTaxLossHarvestingRequest struct {
 	FilingStatus                   string             `json:"filingStatus"`
 	OrdinaryIncome                 USD                `json:"ordinaryIncome"`
 	RealizedShortTermGains         USD                `json:"realizedShortTermGains,omitempty"`
+	RealizedShortTermLosses        USD                `json:"realizedShortTermLosses,omitempty"`
 	RealizedLongTermGains          USD                `json:"realizedLongTermGains,omitempty"`
+	RealizedLongTermLosses         USD                `json:"realizedLongTermLosses,omitempty"`
 	PriorShortTermLossCarryforward USD                `json:"priorShortTermLossCarryforward,omitempty"`
 	PriorLongTermLossCarryforward  USD                `json:"priorLongTermLossCarryforward,omitempty"`
 	OtherNetInvestmentIncome       USD                `json:"otherNetInvestmentIncome,omitempty"`
 	AsOf                           string             `json:"asOf,omitempty"`
+	UseTaxYearPosition             bool               `json:"useTaxYearPosition,omitempty"`
 	Lots                           []TLHEvaluationLot `json:"lots,omitempty"`
 	RequiredTaxTreatments          []string           `json:"requiredTaxTreatments,omitempty"`
 }
@@ -79,11 +83,14 @@ func (q *EvaluateTaxLossHarvestingRequest) UnmarshalJSON(raw []byte) error {
 		FilingStatus                   string             `json:"filingStatus"`
 		OrdinaryIncome                 USD                `json:"ordinaryIncome"`
 		RealizedShortTermGains         USD                `json:"realizedShortTermGains,omitempty"`
+		RealizedShortTermLosses        USD                `json:"realizedShortTermLosses,omitempty"`
 		RealizedLongTermGains          USD                `json:"realizedLongTermGains,omitempty"`
+		RealizedLongTermLosses         USD                `json:"realizedLongTermLosses,omitempty"`
 		PriorShortTermLossCarryforward USD                `json:"priorShortTermLossCarryforward,omitempty"`
 		PriorLongTermLossCarryforward  USD                `json:"priorLongTermLossCarryforward,omitempty"`
 		OtherNetInvestmentIncome       USD                `json:"otherNetInvestmentIncome,omitempty"`
 		AsOf                           *string            `json:"asOf,omitempty"`
+		UseTaxYearPosition             bool               `json:"useTaxYearPosition,omitempty"`
 		Lots                           []TLHEvaluationLot `json:"lots,omitempty"`
 		RequiredTaxTreatments          []string           `json:"requiredTaxTreatments,omitempty"`
 	}
@@ -103,11 +110,14 @@ func (q *EvaluateTaxLossHarvestingRequest) UnmarshalJSON(raw []byte) error {
 		FilingStatus:                   w.FilingStatus,
 		OrdinaryIncome:                 w.OrdinaryIncome,
 		RealizedShortTermGains:         w.RealizedShortTermGains,
+		RealizedShortTermLosses:        w.RealizedShortTermLosses,
 		RealizedLongTermGains:          w.RealizedLongTermGains,
+		RealizedLongTermLosses:         w.RealizedLongTermLosses,
 		PriorShortTermLossCarryforward: w.PriorShortTermLossCarryforward,
 		PriorLongTermLossCarryforward:  w.PriorLongTermLossCarryforward,
 		OtherNetInvestmentIncome:       w.OtherNetInvestmentIncome,
 		AsOf:                           asOf,
+		UseTaxYearPosition:             w.UseTaxYearPosition,
 		Lots:                           w.Lots,
 		RequiredTaxTreatments:          w.RequiredTaxTreatments,
 	}
@@ -160,24 +170,25 @@ type TLHTaxSavings struct {
 // EvaluateTaxLossHarvestingResult returns cent-exact federal TLH netting,
 // ordinary deduction cap, carryforward, wash-sale treatment, and NIIT savings.
 type EvaluateTaxLossHarvestingResult struct {
-	Status                    string               `json:"status"`
-	TaxYear                   int                  `json:"taxYear"`
-	FilingStatus              string               `json:"filingStatus"`
-	RulesVersion              string               `json:"rulesVersion"`
-	OrdinaryLossDeductionCap  USD                  `json:"ordinaryLossDeductionCap"`
-	Exclusions                []string             `json:"exclusions"`
-	Issues                    []TLHEvaluationIssue `json:"issues"`
-	GrossHarvestedLoss        USD                  `json:"grossHarvestedLoss"`
-	DisallowedWashSaleLoss    USD                  `json:"disallowedWashSaleLoss"`
-	AllowedShortTermLoss      USD                  `json:"allowedShortTermLoss"`
-	AllowedLongTermLoss       USD                  `json:"allowedLongTermLoss"`
-	TotalBasisAdjustment      USD                  `json:"totalBasisAdjustment"`
-	Baseline                  *TLHNettingPath      `json:"baseline,omitempty"`
-	WithHarvest               *TLHNettingPath      `json:"withHarvest,omitempty"`
-	TaxSavings                *TLHTaxSavings       `json:"taxSavings,omitempty"`
-	Lots                      []TLHEvaluatedLot    `json:"lots"`
-	HouseholdValuationStatus  string               `json:"householdValuationStatus,omitempty"`
-	HouseholdPurchaseCoverage string               `json:"householdPurchaseCoverage,omitempty"`
+	Status                    string                        `json:"status"`
+	TaxYear                   int                           `json:"taxYear"`
+	FilingStatus              string                        `json:"filingStatus"`
+	RulesVersion              string                        `json:"rulesVersion"`
+	OrdinaryLossDeductionCap  USD                           `json:"ordinaryLossDeductionCap"`
+	Exclusions                []string                      `json:"exclusions"`
+	Issues                    []TLHEvaluationIssue          `json:"issues"`
+	GrossHarvestedLoss        USD                           `json:"grossHarvestedLoss"`
+	DisallowedWashSaleLoss    USD                           `json:"disallowedWashSaleLoss"`
+	AllowedShortTermLoss      USD                           `json:"allowedShortTermLoss"`
+	AllowedLongTermLoss       USD                           `json:"allowedLongTermLoss"`
+	TotalBasisAdjustment      USD                           `json:"totalBasisAdjustment"`
+	Baseline                  *TLHNettingPath               `json:"baseline,omitempty"`
+	WithHarvest               *TLHNettingPath               `json:"withHarvest,omitempty"`
+	TaxSavings                *TLHTaxSavings                `json:"taxSavings,omitempty"`
+	Lots                      []TLHEvaluatedLot             `json:"lots"`
+	HouseholdValuationStatus  string                        `json:"householdValuationStatus,omitempty"`
+	HouseholdPurchaseCoverage string                        `json:"householdPurchaseCoverage,omitempty"`
+	TaxYearPositionApplied    *TaxYearPositionHydrationInfo `json:"taxYearPositionApplied,omitempty"`
 }
 
 // EvaluateTaxLossHarvesting computes cent-exact standalone federal TLH benefit
@@ -185,6 +196,9 @@ type EvaluateTaxLossHarvestingResult struct {
 func EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateTaxLossHarvestingRequest) (EvaluateTaxLossHarvestingResult, error) {
 	if err := ctx.Err(); err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
+	}
+	if req.UseTaxYearPosition {
+		return EvaluateTaxLossHarvestingResult{}, contractjson.At("useTaxYearPosition", errors.New("useTaxYearPosition requires a Household; use (*Household).EvaluateTaxLossHarvesting"))
 	}
 	if req.AsOf != "" {
 		return EvaluateTaxLossHarvestingResult{}, contractjson.At("asOf", errors.New("household-backed asOf screening requires a Household; use (*Household).EvaluateTaxLossHarvesting"))
@@ -197,7 +211,10 @@ func EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateTaxLossHarvestin
 
 // EvaluateTaxLossHarvesting computes cent-exact federal TLH benefit from either
 // inline lots or saved household brokerage lots screened at req.AsOf in one
-// read-only transaction.
+// read-only transaction. When req.UseTaxYearPosition is true, it projects
+// TaxYearPositionProjection inside the same single read-only snapshot, hydrates
+// omitted/zero YTD realized ST/LT gains or losses and prior-year carryforwards,
+// and populates TaxYearPositionApplied provenance.
 func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateTaxLossHarvestingRequest) (EvaluateTaxLossHarvestingResult, error) {
 	if err := ctx.Err(); err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
@@ -207,6 +224,9 @@ func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateT
 	}
 	if req.AsOf == "" {
 		return evaluateTLHCore(ctx, req, nil)
+	}
+	if h == nil || h.db == nil {
+		return EvaluateTaxLossHarvestingResult{}, contractjson.Invalid(errors.New("household store is required"))
 	}
 	if len(req.Lots) > 0 {
 		return EvaluateTaxLossHarvestingResult{}, contractjson.Invalid(errors.New("supply either asOf or inline lots, not both"))
@@ -223,13 +243,111 @@ func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateT
 		return unsupported, nil
 	}
 
-	screened, err := transaction(ctx, h.db.View, func(tx household.Reader) (ScreenTaxLossHarvestingResult, error) {
-		return screenTaxLossHarvestingTx(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
+	type tlhSnapshot struct {
+		screened   ScreenTaxLossHarvestingResult
+		taxProj    TaxYearPositionProjection
+		hasTaxProj bool
+	}
+	snap, err := transaction(ctx, h.db.View, func(tx household.Reader) (tlhSnapshot, error) {
+		screened, err := screenTaxLossHarvestingTx(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
+		if err != nil {
+			return tlhSnapshot{}, err
+		}
+		out := tlhSnapshot{screened: screened}
+		if req.UseTaxYearPosition {
+			proj, err := projectTaxYearPositionTx(ctx, tx, req.TaxYear, req.AsOf)
+			if err != nil {
+				return tlhSnapshot{}, err
+			}
+			out.taxProj = proj
+			out.hasTaxProj = true
+		}
+		return out, nil
 	})
 	if err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
 	}
-	return evaluateTLHCore(ctx, req, &screened)
+
+	effectiveReq := req
+	var taxYearApplied *TaxYearPositionHydrationInfo
+	if snap.hasTaxProj {
+		taxYearApplied, err = hydrateTLHFromTaxYearPosition(&effectiveReq, snap.taxProj)
+		if err != nil {
+			return EvaluateTaxLossHarvestingResult{}, err
+		}
+	}
+
+	res, err := evaluateTLHCore(ctx, effectiveReq, &snap.screened)
+	if err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
+	if res.Status == "complete" {
+		res.TaxYearPositionApplied = taxYearApplied
+	}
+	return res, nil
+}
+
+func hydrateTLHFromTaxYearPosition(
+	req *EvaluateTaxLossHarvestingRequest,
+	proj TaxYearPositionProjection,
+) (*TaxYearPositionHydrationInfo, error) {
+	hydratedFields := make([]string, 0, 6)
+	cg := proj.CapitalGains
+
+	if req.RealizedShortTermGains.Cents() == 0 && req.RealizedShortTermLosses.Cents() == 0 {
+		if st := cg.CombinedShortTermNetGain.Cents(); st > 0 {
+			req.RealizedShortTermGains = USDFromCents(st)
+			hydratedFields = append(hydratedFields, "realizedShortTermGains")
+		} else if st < 0 {
+			if st == math.MinInt64 {
+				return nil, errors.New("combined short-term net loss overflows int64 cents")
+			}
+			req.RealizedShortTermLosses = USDFromCents(-st)
+			hydratedFields = append(hydratedFields, "realizedShortTermLosses")
+		}
+	}
+
+	if req.RealizedLongTermGains.Cents() == 0 && req.RealizedLongTermLosses.Cents() == 0 {
+		if lt := cg.CombinedLongTermNetGain.Cents(); lt > 0 {
+			req.RealizedLongTermGains = USDFromCents(lt)
+			hydratedFields = append(hydratedFields, "realizedLongTermGains")
+		} else if lt < 0 {
+			if lt == math.MinInt64 {
+				return nil, errors.New("combined long-term net loss overflows int64 cents")
+			}
+			req.RealizedLongTermLosses = USDFromCents(-lt)
+			hydratedFields = append(hydratedFields, "realizedLongTermLosses")
+		}
+	}
+
+	if req.PriorShortTermLossCarryforward.Cents() == 0 {
+		if val, known := cg.PriorShortTermLossCarryforward.Value(); known && val.Cents() > 0 {
+			req.PriorShortTermLossCarryforward = val
+			hydratedFields = append(hydratedFields, "priorShortTermLossCarryforward")
+		}
+	}
+
+	if req.PriorLongTermLossCarryforward.Cents() == 0 {
+		if val, known := cg.PriorLongTermLossCarryforward.Value(); known && val.Cents() > 0 {
+			req.PriorLongTermLossCarryforward = val
+			hydratedFields = append(hydratedFields, "priorLongTermLossCarryforward")
+		}
+	}
+
+	if len(hydratedFields) == 0 {
+		return nil, nil
+	}
+	applied, err := (TaxYearPositionHydrationInfo{
+		TaxYear:        proj.TaxYear,
+		AsOf:           proj.AsOf,
+		Revision:       proj.PositionRevision,
+		Completeness:   proj.Completeness,
+		HydratedFields: hydratedFields,
+	}).Canonical()
+	if err != nil {
+		return nil, err
+	}
+	return &applied, nil
 }
 
 func computeProportionalDisallowed(grossLossCents int64, lotShares, replShares ShareQuantity) int64 {
@@ -253,13 +371,19 @@ func computeProportionalDisallowed(grossLossCents int64, lotShares, replShares S
 }
 
 func computeTLHPath(
-	ordinaryIncomeCents, realizedSTCents, realizedLTCents int64,
+	ordinaryIncomeCents, realizedSTGainCents, realizedSTLossCents, realizedLTGainCents, realizedLTLossCents int64,
 	priorSTCF, priorLTCF, harvestedSTCents, harvestedLTCents int64,
 	otherNIICents int64,
 	rules specialist.TaxRulesYear,
 ) (TLHNettingPath, error) {
-	// Step 1 & 2: Net ST and Net LT independently.
-	netST, err := checkedSub64(realizedSTCents, priorSTCF)
+	// Step 1 & 2: Net ST and Net LT independently (current-year realized gains
+	// minus current-year realized losses, prior-year §1212(b) carryforwards,
+	// and newly harvested losses).
+	netST, err := checkedSub64(realizedSTGainCents, realizedSTLossCents)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	netST, err = checkedSub64(netST, priorSTCF)
 	if err != nil {
 		return TLHNettingPath{}, err
 	}
@@ -267,7 +391,11 @@ func computeTLHPath(
 	if err != nil {
 		return TLHNettingPath{}, err
 	}
-	netLT, err := checkedSub64(realizedLTCents, priorLTCF)
+	netLT, err := checkedSub64(realizedLTGainCents, realizedLTLossCents)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	netLT, err = checkedSub64(netLT, priorLTCF)
 	if err != nil {
 		return TLHNettingPath{}, err
 	}
@@ -405,8 +533,14 @@ func validateEvaluateTLHRequest(req EvaluateTaxLossHarvestingRequest) error {
 	if req.RealizedShortTermGains.Cents() < 0 {
 		return contractjson.At("realizedShortTermGains", errors.New("realizedShortTermGains must be nonnegative"))
 	}
+	if req.RealizedShortTermLosses.Cents() < 0 {
+		return contractjson.At("realizedShortTermLosses", errors.New("realizedShortTermLosses must be nonnegative"))
+	}
 	if req.RealizedLongTermGains.Cents() < 0 {
 		return contractjson.At("realizedLongTermGains", errors.New("realizedLongTermGains must be nonnegative"))
+	}
+	if req.RealizedLongTermLosses.Cents() < 0 {
+		return contractjson.At("realizedLongTermLosses", errors.New("realizedLongTermLosses must be nonnegative"))
 	}
 	if req.PriorShortTermLossCarryforward.Cents() < 0 {
 		return contractjson.At("priorShortTermLossCarryforward", errors.New("priorShortTermLossCarryforward must be nonnegative"))
@@ -416,6 +550,9 @@ func validateEvaluateTLHRequest(req EvaluateTaxLossHarvestingRequest) error {
 	}
 	if req.OtherNetInvestmentIncome.Cents() < 0 {
 		return contractjson.At("otherNetInvestmentIncome", errors.New("otherNetInvestmentIncome must be nonnegative"))
+	}
+	if req.UseTaxYearPosition && req.AsOf == "" {
+		return contractjson.At("asOf", errors.New("asOf is required when useTaxYearPosition is true"))
 	}
 	seenReq := map[string]bool{}
 	for i, code := range req.RequiredTaxTreatments {
@@ -684,7 +821,9 @@ func evaluateTLHCore(
 	baseline, err := computeTLHPath(
 		req.OrdinaryIncome.Cents(),
 		req.RealizedShortTermGains.Cents(),
+		req.RealizedShortTermLosses.Cents(),
 		req.RealizedLongTermGains.Cents(),
+		req.RealizedLongTermLosses.Cents(),
 		req.PriorShortTermLossCarryforward.Cents(),
 		req.PriorLongTermLossCarryforward.Cents(),
 		0, 0,
@@ -697,7 +836,9 @@ func evaluateTLHCore(
 	withHarvest, err := computeTLHPath(
 		req.OrdinaryIncome.Cents(),
 		req.RealizedShortTermGains.Cents(),
+		req.RealizedShortTermLosses.Cents(),
 		req.RealizedLongTermGains.Cents(),
+		req.RealizedLongTermLosses.Cents(),
 		req.PriorShortTermLossCarryforward.Cents(),
 		req.PriorLongTermLossCarryforward.Cents(),
 		allowedST, allowedLT,

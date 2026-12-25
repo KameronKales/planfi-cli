@@ -1,14 +1,18 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -268,6 +272,31 @@ func runBrokerageOperationContracts(h *contractHarness) {
 		}
 	}
 	h.run("evaluate-tax-loss-harvesting", h.examples["evaluate-tax-loss-harvesting"])
+	h.run("evaluate-tax-loss-harvesting", object{
+		"taxYear":                 2026,
+		"filingStatus":            "married_joint",
+		"ordinaryIncome":          object{"currency": "USD", "amount": "200000.00"},
+		"realizedShortTermLosses": object{"currency": "USD", "amount": "2000.00"},
+		"realizedLongTermGains":   object{"currency": "USD", "amount": "16000.00"},
+		"lots": []object{
+			{
+				"id":          "lot-lt",
+				"symbol":      "VXUS",
+				"term":        "long",
+				"costBasis":   object{"currency": "USD", "amount": "15000.00"},
+				"marketValue": object{"currency": "USD", "amount": "10000.00"},
+			},
+		},
+	})
+	for _, badTLH := range []object{
+		{"taxYear": 2026, "filingStatus": "married_joint", "ordinaryIncome": object{"currency": "USD", "amount": "200000.00"}, "useTaxYearPosition": true},
+		{"taxYear": 2026, "filingStatus": "married_joint", "ordinaryIncome": object{"currency": "USD", "amount": "200000.00"}, "realizedShortTermLosses": object{"currency": "USD", "amount": "-1.00"}},
+		{"taxYear": 2026, "filingStatus": "married_joint", "ordinaryIncome": object{"currency": "USD", "amount": "200000.00"}, "realizedLongTermLosses": object{"currency": "USD", "amount": "-1.00"}},
+	} {
+		if err := h.validateRequest("evaluate-tax-loss-harvesting", badTLH); err == nil {
+			t.Fatalf("evaluate-tax-loss-harvesting schema accepted invalid request %+v", badTLH)
+		}
+	}
 	cfComplete := h.run("project-capital-loss-carryforward", h.examples["project-capital-loss-carryforward"]).(object)
 	cfMFS := h.run("project-capital-loss-carryforward", object{
 		"startTaxYear":         2026,
@@ -752,5 +781,231 @@ func TestRebalanceWithAccountsMandateHydrationCLI(t *testing.T) {
 	}
 	if _, hasMandate := explicitVal["mandateApplied"]; hasMandate {
 		t.Fatalf("expected mandateApplied omitted on full explicit override, got %s", explicitRaw)
+	}
+}
+
+func TestEvaluateTaxLossHarvestingTaxYearHydrationCLIAndSchema(t *testing.T) {
+	cfg := cli.Config{}
+	reqSchema, resSchema := resolveOpSchemas(t, cfg, "evaluate-tax-loss-harvesting")
+
+	memStore := memory.New()
+	h, err := planning.WithStore(memStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usd := func(raw string) planning.USD {
+		v, err := planning.ParseUSD(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	usdPtr := func(raw string) *planning.USD {
+		v := usd(raw)
+		return &v
+	}
+
+	// Seed Worked Case 3 household (adjacent net ST loss control: brokerage +$8,000 ST,
+	// inherited +$12,000 LT, K-1 -$10,000 ST / +$5,000 LT, carryforwards ST $3,500 / LT $1,000).
+	lotVXUS := &planning.BrokerageLot{ID: "lot-vxus-loss", Acquired: "2024-05-01", Shares: 100}
+	lotVXUS.SetQuantity(planning.WholeShares(100))
+	acct, err := h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "acct-brok", Name: "Joint Brokerage", Owners: []string{"Alice"}, Institution: "Vanguard", Kind: "brokerage", AsOf: "2026-01-15",
+			Balance: planning.KnownBalance(usd("30000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Cash", AssetClass: "cash", Value: usd("15000.00")},
+				{Name: "VXUS", Symbol: "VXUS", AssetClass: "us_equity", Value: usd("15000.00"), CostBasis: usdPtr("15000.00"), Lot: lotVXUS},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buyST := planning.BrokerageTrade{ID: "lot-st-vti", Date: "2026-02-01", Side: "buy", Symbol: "VTI", Price: usd("100.00")}
+	buyST.SetQuantity(planning.WholeShares(100))
+	acct, err = h.PostBrokerageTrade(t.Context(), planning.PostBrokerageTradeRequest{Account: acct.Account.ID, Revision: acct.Revision, Trade: buyST})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sellST := planning.BrokerageTrade{ID: "sell-st-vti", Date: "2026-08-01", Side: "sell", Symbol: "VTI", LotID: "lot-st-vti", Price: usd("180.00")}
+	sellST.SetQuantity(planning.WholeShares(100))
+	acct, err = h.PostBrokerageTrade(t.Context(), planning.PostBrokerageTradeRequest{Account: acct.Account.ID, Revision: acct.Revision, Trade: sellST})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{
+		Revision: acct.Revision,
+		Account: planning.InvestmentAccount{
+			ID: "acct-brok", Name: "Joint Brokerage", Owners: []string{"Alice"}, Institution: "Vanguard", Kind: "brokerage", AsOf: "2026-11-15",
+			Balance: planning.KnownBalance(usd("33000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Cash", AssetClass: "cash", Value: usd("23000.00")},
+				{Name: "VXUS", Symbol: "VXUS", AssetClass: "us_equity", Value: usd("10000.00"), CostBasis: usdPtr("15000.00"), Lot: lotVXUS},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	lotInh := &planning.BrokerageLot{ID: "lot-inh-voo", Acquired: "2026-09-01", AcquisitionType: planning.BrokerageInherited, Shares: 100}
+	lotInh.SetQuantity(planning.WholeShares(100))
+	inhAcct, err := h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "acct-inh", Name: "Inherited Brokerage", Owners: []string{"Alice"}, Institution: "Fidelity", Kind: "brokerage", AsOf: "2026-09-01",
+			Balance: planning.KnownBalance(usd("20000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Cash", AssetClass: "cash", Value: usd("0.00")},
+				{Name: "VOO", Symbol: "VOO", AssetClass: "us_equity", Value: usd("20000.00"), CostBasis: usdPtr("20000.00"), Lot: lotInh},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sellInh := planning.BrokerageTrade{ID: "sell-inh-voo", Date: "2026-10-15", Side: "sell", Symbol: "VOO", LotID: "lot-inh-voo", Price: usd("320.00")}
+	sellInh.SetQuantity(planning.WholeShares(100))
+	inhAcct, err = h.PostBrokerageTrade(t.Context(), planning.PostBrokerageTradeRequest{Account: inhAcct.Account.ID, Revision: inhAcct.Revision, Trade: sellInh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{
+		Revision: inhAcct.Revision,
+		Account: planning.InvestmentAccount{
+			ID: "acct-inh", Name: "Inherited Brokerage", Owners: []string{"Alice"}, Institution: "Fidelity", Kind: "brokerage", AsOf: "2026-11-15",
+			Balance:  planning.KnownBalance(usd("32000.00")),
+			Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: usd("32000.00")}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	vxusPrice, err := planning.ParseUnitPrice("100.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(t.Context(), []planning.QuoteObservation{
+		{Symbol: "VXUS", Price: vxusPrice, AsOf: time.Date(2026, 11, 15, 21, 0, 0, 0, time.UTC), Source: "synthetic"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveOtherAsset(t.Context(), planning.SaveOtherAssetRequest{
+		EffectiveAt: "2026-01-01",
+		Payload:     planning.OtherAsset{ID: "oak-fund-lp", Kind: planning.OtherAssetPrivateBusiness, Name: "Oak Fund LP"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SavePrivateBusinessK1(t.Context(), planning.SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-11-10",
+		Payload: planning.PrivateBusinessK1{
+			ID: "k1-oak-2026", AssetID: "oak-fund-lp", TaxYear: 2026,
+			EntityForm: planning.PrivateBusinessK1EntityFormPartnership1065, Status: planning.PrivateBusinessK1StatusFinal, ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			Items: planning.PrivateBusinessK1Items{
+				NetShortTermCapitalGain: usd("-10000.00"),
+				NetLongTermCapitalGain:  usd("5000.00"),
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	savedPos, err := h.SaveTaxYearPosition(t.Context(), planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-11-15",
+		Payload: planning.TaxYearPosition{
+			TaxYear: 2026, FilingStatus: planning.TaxYearFilingStatusMarriedJoint,
+			PriorYearSafeHarbor:            &planning.PriorYearSafeHarborAnchor{ReturnFiled: true, AGI: usd("200000.00"), TotalTax: usd("32000.00")},
+			EstimatedCurrentYearFederalTax: usdPtr("36000.00"),
+			Carryforwards: &planning.TaxYearCarryforwards{
+				ShortTermCapitalLoss: usdPtr("3500.00"),
+				LongTermCapitalLoss:  usdPtr("1000.00"),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const testScheme = "tlhtyp990"
+	t.Cleanup(func() { _ = memStore.Close() })
+	_ = planning.RegisterStore(testScheme, func(context.Context, string) (household.Store, error) {
+		return noopCloseStore{Store: memStore}, nil
+	})
+	dsn := testScheme + "://household"
+
+	reqJSON := `{"taxYear":2026,"filingStatus":"married_joint","ordinaryIncome":{"currency":"USD","amount":"260000.00"},"asOf":"2026-11-15","useTaxYearPosition":true}`
+	var reqAny any
+	if err := json.Unmarshal([]byte(reqJSON), &reqAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := reqSchema.Validate(reqAny); err != nil {
+		t.Fatalf("evaluate-tax-loss-harvesting request schema rejected useTaxYearPosition=true: %v", err)
+	}
+
+	raw := mustCommand(t, cfg, dsn, reqJSON, "ops", "evaluate-tax-loss-harvesting")
+	var resAny any
+	if err := json.Unmarshal(raw, &resAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(resAny); err != nil {
+		t.Fatalf("evaluate-tax-loss-harvesting result schema rejected hydrated response: %v", err)
+	}
+
+	var res planning.EvaluateTaxLossHarvestingResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "complete" || res.Baseline == nil ||
+		res.Baseline.TaxableShortTermGain != usd("0.00") ||
+		res.Baseline.TaxableLongTermGain != usd("10500.00") {
+		t.Fatalf("unexpected CLI Worked Case 3 adjacent result: %+v", res)
+	}
+	if res.TaxYearPositionApplied == nil ||
+		res.TaxYearPositionApplied.Revision != savedPos.Revision ||
+		!slices.Equal(res.TaxYearPositionApplied.HydratedFields, []string{
+			"priorLongTermLossCarryforward",
+			"priorShortTermLossCarryforward",
+			"realizedLongTermGains",
+			"realizedShortTermLosses",
+		}) {
+		t.Fatalf("unexpected CLI TLH taxYearPositionApplied: %+v", res.TaxYearPositionApplied)
+	}
+
+	// Explicit override via CLI beats hydrated realizedLongTermGains.
+	overrideJSON := `{"taxYear":2026,"filingStatus":"married_joint","ordinaryIncome":{"currency":"USD","amount":"260000.00"},"realizedLongTermGains":{"currency":"USD","amount":"25000.00"},"asOf":"2026-11-15","useTaxYearPosition":true}`
+	overrideRaw := mustCommand(t, cfg, dsn, overrideJSON, "ops", "evaluate-tax-loss-harvesting")
+	var overrideRes planning.EvaluateTaxLossHarvestingResult
+	if err := json.Unmarshal(overrideRaw, &overrideRes); err != nil {
+		t.Fatal(err)
+	}
+	if overrideRes.Baseline == nil || overrideRes.Baseline.TaxableLongTermGain != usd("18500.00") {
+		t.Fatalf("CLI override Baseline.TaxableLongTermGain = %+v, want $18,500.00 ($25,000 - $1,000 LT CF - $5,500 net ST loss)", overrideRes.Baseline)
+	}
+	if overrideRes.TaxYearPositionApplied == nil || slices.Contains(overrideRes.TaxYearPositionApplied.HydratedFields, "realizedLongTermGains") {
+		t.Fatalf("expected realizedLongTermGains excluded from hydratedFields on override, got %+v", overrideRes.TaxYearPositionApplied)
+	}
+
+	// useTaxYearPosition=true without --db or PLANFI_DB fails cleanly.
+	t.Setenv("PLANFI_DB", "")
+	if reply, err := command(t, cfg, "", reqJSON, "ops", "evaluate-tax-loss-harvesting"); err == nil || reply.Error == nil {
+		t.Fatalf("expected error for evaluate-tax-loss-harvesting useTaxYearPosition=true without DB, got err=%v reply=%+v", err, reply)
+	}
+
+	// TypeScript and Python SDK codegen include the new additive TLH fields.
+	var tsOut strings.Builder
+	if err := cfg.Run(t.Context(), []string{"ops", "typescript", "evaluate-tax-loss-harvesting"}, strings.NewReader(""), &tsOut); err != nil {
+		t.Fatalf("ops typescript evaluate-tax-loss-harvesting: %v", err)
+	}
+	for _, want := range []string{"realizedShortTermLosses", "realizedLongTermLosses", "useTaxYearPosition", "taxYearPositionApplied", "hydratedFields"} {
+		if !strings.Contains(tsOut.String(), want) {
+			t.Errorf("evaluate-tax-loss-harvesting TypeScript SDK missing %q", want)
+		}
+	}
+	var pyOut strings.Builder
+	if err := cfg.Run(t.Context(), []string{"ops", "python", "evaluate-tax-loss-harvesting"}, strings.NewReader(""), &pyOut); err != nil {
+		t.Fatalf("ops python evaluate-tax-loss-harvesting: %v", err)
+	}
+	for _, want := range []string{"realizedShortTermLosses", "realizedLongTermLosses", "useTaxYearPosition", "taxYearPositionApplied", "hydratedFields"} {
+		if !strings.Contains(pyOut.String(), want) {
+			t.Errorf("evaluate-tax-loss-harvesting Python SDK missing %q", want)
+		}
 	}
 }

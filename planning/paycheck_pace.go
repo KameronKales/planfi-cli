@@ -27,6 +27,19 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 			return empty, err
 		}
 	}
+	if req.UseTaxYearPosition {
+		return empty, contractjson.At("useTaxYearPosition", errors.New("useTaxYearPosition requires a Household; use (*Household).CheckPaycheckPace"))
+	}
+	return checkPaycheckPaceCore(ctx, req, nil)
+}
+
+func checkPaycheckPaceCore(ctx context.Context, req PaycheckPaceRequest, extraWarnings []PaycheckWarning) (PaycheckPaceResult, error) {
+	var empty PaycheckPaceResult
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+	}
 
 	limits, err := specialist.ResolvePaycheckLimits2026()
 	if err != nil {
@@ -52,8 +65,9 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 		return empty, err
 	}
 
-	warnings := make([]PaycheckWarning, 0, len(hsaEval.warnings)+len(req.Earners))
+	warnings := make([]PaycheckWarning, 0, len(hsaEval.warnings)+len(req.Earners)+len(extraWarnings))
 	warnings = append(warnings, hsaEval.warnings...)
+	warnings = append(warnings, extraWarnings...)
 
 	earnerResults := make([]PaycheckEarnerResult, len(req.Earners))
 	earnerGrossCents := make([]int64, len(req.Earners))
@@ -579,14 +593,19 @@ func CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPa
 }
 
 // CheckPaycheckPace evaluates a U.S. W-2 household's mid-year paycheck pace
-// against the household's optional active HouseholdMandate inside a read-only
-// view transaction. When AlertMaterialityUSD and/or TaxPriorityOrder are
-// omitted in req and an active HouseholdMandate exists, CheckPaycheckPace
-// hydrates the omitted fields from the active mandate, populates
-// MandateGuidance, and records MandateApplied provenance. Explicit request
-// overrides (including $0.00 alertMaterialityUsd) take 100% precedence with
-// zero mandate leakage. Statutory IRS §6654/§402(g)/§223 math is identical to
-// stateless CheckPaycheckPace.
+// against the household's optional active HouseholdMandate and optional opt-in
+// TaxYearPosition projection inside a single read-only view transaction.
+//
+// When AlertMaterialityUSD and/or TaxPriorityOrder are omitted in req and an
+// active HouseholdMandate exists, CheckPaycheckPace hydrates the omitted fields
+// from the active mandate, populates MandateGuidance, and records MandateApplied
+// provenance. When req.UseTaxYearPosition is true, CheckPaycheckPace projects
+// TaxYearPositionProjection as of req.AsOf inside the same read-only snapshot,
+// hydrates omitted/zero safe-harbor, estimated-payment, deduction/credit, and
+// investment-income fields without NIIT double-counting, and records
+// TaxYearPositionApplied provenance. Explicit request overrides always take
+// 100% precedence. When req.UseTaxYearPosition is false (default), behavior is
+// byte-identical to pre-existing mandate-only hydration.
 func (h *Household) CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest) (PaycheckPaceResult, error) {
 	var empty PaycheckPaceResult
 	if h == nil || h.db == nil {
@@ -611,46 +630,275 @@ func (h *Household) CheckPaycheckPace(ctx context.Context, req PaycheckPaceReque
 	}
 
 	effectiveReq := req
-	var mandateApplied *MandateHydrationInfo
-	if req.AlertMaterialityUSD == nil || req.TaxPriorityOrder == nil {
-		mandateEnv, err := transaction(ctx, h.db.View, func(tx household.Reader) (*VersionedEnvelope[HouseholdMandate], error) {
-			env, ok, err := readActiveMandateTx(tx)
-			if err != nil || !ok {
-				return nil, err
+	needMandate := req.AlertMaterialityUSD == nil || req.TaxPriorityOrder == nil
+	needTaxYear := req.UseTaxYearPosition
+
+	type hydrationSnapshot struct {
+		mandateEnv *VersionedEnvelope[HouseholdMandate]
+		taxProj    TaxYearPositionProjection
+		hasTaxProj bool
+	}
+	var snap hydrationSnapshot
+	if needMandate || needTaxYear {
+		snap, err = transaction(ctx, h.db.View, func(tx household.Reader) (hydrationSnapshot, error) {
+			var out hydrationSnapshot
+			if needMandate {
+				env, ok, err := readActiveMandateTx(tx)
+				if err != nil {
+					return hydrationSnapshot{}, err
+				}
+				if ok {
+					out.mandateEnv = env
+				}
 			}
-			return env, nil
+			if needTaxYear {
+				proj, err := projectTaxYearPositionTx(ctx, tx, taxYear, req.AsOf)
+				if err != nil {
+					return hydrationSnapshot{}, err
+				}
+				out.taxProj = proj
+				out.hasTaxProj = true
+			}
+			return out, nil
 		})
 		if err != nil {
 			return empty, err
 		}
-		if mandateEnv != nil {
-			hydratedFields := make([]string, 0, 2)
-			if effectiveReq.AlertMaterialityUSD == nil {
-				mat := mandateEnv.Payload.AlertMaterialityUSD
-				effectiveReq.AlertMaterialityUSD = &mat
-				hydratedFields = append(hydratedFields, "alertMaterialityUsd")
-			}
-			if effectiveReq.TaxPriorityOrder == nil {
-				effectiveReq.TaxPriorityOrder = slices.Clone(mandateEnv.Payload.TaxPriorityOrder)
-				hydratedFields = append(hydratedFields, "taxPriorityOrder")
-			}
-			if len(hydratedFields) > 0 {
-				slices.Sort(hydratedFields)
-				mandateApplied = &MandateHydrationInfo{
-					Revision:       mandateEnv.Revision,
-					EffectiveAt:    mandateEnv.EffectiveAt,
-					HydratedFields: hydratedFields,
-				}
+	}
+
+	var mandateApplied *MandateHydrationInfo
+	if snap.mandateEnv != nil {
+		hydratedFields := make([]string, 0, 2)
+		if effectiveReq.AlertMaterialityUSD == nil {
+			mat := snap.mandateEnv.Payload.AlertMaterialityUSD
+			effectiveReq.AlertMaterialityUSD = &mat
+			hydratedFields = append(hydratedFields, "alertMaterialityUsd")
+		}
+		if effectiveReq.TaxPriorityOrder == nil {
+			effectiveReq.TaxPriorityOrder = slices.Clone(snap.mandateEnv.Payload.TaxPriorityOrder)
+			hydratedFields = append(hydratedFields, "taxPriorityOrder")
+		}
+		if len(hydratedFields) > 0 {
+			slices.Sort(hydratedFields)
+			mandateApplied = &MandateHydrationInfo{
+				Revision:       snap.mandateEnv.Revision,
+				EffectiveAt:    snap.mandateEnv.EffectiveAt,
+				HydratedFields: hydratedFields,
 			}
 		}
 	}
 
-	res, err := CheckPaycheckPace(ctx, effectiveReq)
+	var (
+		taxYearApplied *TaxYearPositionHydrationInfo
+		extraWarnings  []PaycheckWarning
+	)
+	if snap.hasTaxProj {
+		taxYearApplied, extraWarnings, err = hydratePaycheckPaceFromTaxYearPosition(&effectiveReq, snap.taxProj)
+		if err != nil {
+			return empty, err
+		}
+	}
+
+	res, err := checkPaycheckPaceCore(ctx, effectiveReq, extraWarnings)
 	if err != nil {
 		return empty, err
 	}
 	res.MandateApplied = mandateApplied
+	res.TaxYearPositionApplied = taxYearApplied
 	return res, nil
+}
+
+func hydratePaycheckPaceFromTaxYearPosition(
+	req *PaycheckPaceRequest,
+	proj TaxYearPositionProjection,
+) (*TaxYearPositionHydrationInfo, []PaycheckWarning, error) {
+	hydratedFields := make([]string, 0, 10)
+	warnings := make([]PaycheckWarning, 0, 2)
+
+	// 1. Prior-year IRC §6654 safe-harbor anchor (explicit caller PriorYear wins).
+	if req.PriorYear == nil && proj.SafeHarbor.PriorYearSafeHarbor != nil {
+		req.PriorYear = &PaycheckPriorYearInput{
+			ReturnFiled: proj.SafeHarbor.PriorYearSafeHarbor.ReturnFiled,
+			TotalTax:    proj.SafeHarbor.PriorYearSafeHarbor.TotalTax,
+			AGI:         proj.SafeHarbor.PriorYearSafeHarbor.AGI,
+		}
+		hydratedFields = append(hydratedFields, "priorYear")
+	}
+
+	// 2. Federal estimated tax payments made as of asOf (paymentDate <= asOf).
+	if req.EstimatedTaxPaymentsMade.Cents() == 0 && proj.Payments.FederalEstimatedTotal.Cents() > 0 {
+		req.EstimatedTaxPaymentsMade = proj.Payments.FederalEstimatedTotal
+		hydratedFields = append(hydratedFields, "estimatedTaxPaymentsMade")
+	}
+
+	// 3. Attested deductions and credits (never double-counting real-estate
+	// property-tax escrow disbursements into SALT).
+	if d := proj.DeductionsAndCredits; d != nil {
+		if req.AboveTheLineDeductions.Cents() == 0 && d.AboveTheLineDeductions != nil && d.AboveTheLineDeductions.Cents() > 0 {
+			req.AboveTheLineDeductions = *d.AboveTheLineDeductions
+			hydratedFields = append(hydratedFields, "aboveTheLineDeductions")
+		}
+		if req.StateAndLocalTaxesPaid.Cents() == 0 && d.StateAndLocalTaxesPaid != nil && d.StateAndLocalTaxesPaid.Cents() > 0 {
+			req.StateAndLocalTaxesPaid = *d.StateAndLocalTaxesPaid
+			hydratedFields = append(hydratedFields, "stateAndLocalTaxesPaid")
+		}
+		if req.OtherItemizedDeductions.Cents() == 0 && d.OtherItemizedDeductions != nil && d.OtherItemizedDeductions.Cents() > 0 {
+			req.OtherItemizedDeductions = *d.OtherItemizedDeductions
+			hydratedFields = append(hydratedFields, "otherItemizedDeductions")
+		}
+		if req.NonrefundableTaxCredits.Cents() == 0 && d.NonrefundableTaxCredits != nil && d.NonrefundableTaxCredits.Cents() > 0 {
+			req.NonrefundableTaxCredits = *d.NonrefundableTaxCredits
+			hydratedFields = append(hydratedFields, "nonrefundableTaxCredits")
+		}
+		if req.RefundableTaxCredits.Cents() == 0 && d.RefundableTaxCredits != nil && d.RefundableTaxCredits.Cents() > 0 {
+			req.RefundableTaxCredits = *d.RefundableTaxCredits
+			hydratedFields = append(hydratedFields, "refundableTaxCredits")
+		}
+	}
+
+	// 4. Detect K-1 complex items (passive, rental, IRC §1231, §179, §199A QBI,
+	// or negative non-passive business loss) and emit an explicit warning rather
+	// than silently approximating Form 8582 or Form 8995.
+	hasComplexK1 := slices.Contains(proj.UnsupportedBoundaries, TaxYearUnsupportedPassiveActivityLimits) ||
+		slices.Contains(proj.UnsupportedBoundaries, TaxYearUnsupportedSection1231And179) ||
+		slices.Contains(proj.UnsupportedBoundaries, TaxYearUnsupportedSection199AQBI)
+	for _, entry := range proj.PrivateBusinesses.Assets {
+		if entry.ActivityType == PrivateBusinessK1ActivityPassive {
+			hasComplexK1 = true
+		}
+		if entry.Items != nil {
+			if entry.Items.NetRentalRealEstateIncome.Cents() != 0 ||
+				entry.Items.OtherNetRentalIncome.Cents() != 0 ||
+				entry.Items.Section1231Gain.Cents() != 0 ||
+				entry.Items.Section179Deduction.Cents() > 0 ||
+				(entry.Items.QBISection199AIncome != nil && entry.Items.QBISection199AIncome.Cents() != 0) ||
+				(entry.ActivityType == PrivateBusinessK1ActivityNonPassive && entry.Items.OrdinaryBusinessIncome.Cents() < 0) {
+				hasComplexK1 = true
+			}
+		}
+	}
+	nonPassiveK1Cents, err := checkedAdd64(
+		proj.PrivateBusinesses.Totals.NonPassiveOrdinaryBusinessIncome.Cents(),
+		proj.PrivateBusinesses.Totals.GuaranteedPayments.Cents(),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if nonPassiveK1Cents < 0 {
+		hasComplexK1 = true
+		nonPassiveK1Cents = 0
+	}
+	if hasComplexK1 {
+		warnings = append(warnings, PaycheckWarning{
+			Code:     PaycheckWarningTaxYearK1ComplexItemsExcluded,
+			Severity: PaycheckWarningSeverityWarning,
+			Message:  "Persisted Schedule K-1 contains passive, rental, IRC §1231, §179, §199A QBI, or negative business loss items excluded from paycheck-pace hydration rather than silently approximated under Form 8582 or Form 8995.",
+		})
+	}
+
+	// 5. Capital gains, dividends, interest, and non-passive K-1 ordinary income.
+	// Strictly exclude ltcgGross and qualifiedDividends from
+	// OtherNetInvestmentIncome because checkPaycheckPaceCore computes
+	// nii = ltcgGross + otherNetInvestmentIncome (zero NIIT double-counting).
+	cg := proj.CapitalGains
+	if cg.NetShortTermAfterCarryforward != nil && cg.NetLongTermAfterCarryforward != nil {
+		netST := cg.NetShortTermAfterCarryforward.Cents()
+		netLT := cg.NetLongTermAfterCarryforward.Cents()
+		if netST < 0 || netLT < 0 {
+			warnings = append(warnings, PaycheckWarning{
+				Code:     PaycheckWarningTaxYearNetCapitalLossPresent,
+				Severity: PaycheckWarningSeverityWarning,
+				Message:  "Persisted tax-year position has a post-IRC §1222 net capital loss; capital gains and investment income were not hydrated into paycheck pace to avoid silently approximating IRC §1211(b) loss caps or Form 8960 NIIT reductions.",
+			})
+		} else {
+			totalQualDiv, err := checkedAdd64(
+				proj.Brokerage.QualifiedDividends.Cents(),
+				proj.PrivateBusinesses.Totals.QualifiedDividends.Cents(),
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+			k1NonQualDiv, err := checkedSub64(
+				proj.PrivateBusinesses.Totals.OrdinaryDividends.Cents(),
+				proj.PrivateBusinesses.Totals.QualifiedDividends.Cents(),
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+			if k1NonQualDiv < 0 {
+				k1NonQualDiv = 0
+			}
+			brokNonQualDiv, err := checkedAdd64(
+				proj.Brokerage.OrdinaryDividends.Cents(),
+				proj.Brokerage.UnknownDividends.Cents(),
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+			totalNonQualDiv, err := checkedAdd64(brokNonQualDiv, k1NonQualDiv)
+			if err != nil {
+				return nil, nil, err
+			}
+			totalInterest, err := checkedAdd64(
+				proj.Brokerage.BrokerageInterest.Cents(),
+				proj.PrivateBusinesses.Totals.InterestIncome.Cents(),
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			ltcgHydrate, err := checkedAdd64(max(int64(0), netLT), totalQualDiv)
+			if err != nil {
+				return nil, nil, err
+			}
+			otherNIIHydrate, err := checkedAdd64(max(int64(0), netST), totalInterest)
+			if err != nil {
+				return nil, nil, err
+			}
+			otherNIIHydrate, err = checkedAdd64(otherNIIHydrate, totalNonQualDiv)
+			if err != nil {
+				return nil, nil, err
+			}
+			otherOrdHydrate, err := checkedAdd64(otherNIIHydrate, nonPassiveK1Cents)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			if req.LongTermCapitalGains.Cents() == 0 && ltcgHydrate > 0 {
+				req.LongTermCapitalGains = USDFromCents(ltcgHydrate)
+				hydratedFields = append(hydratedFields, "longTermCapitalGains")
+			}
+			if req.OtherOrdinaryIncome.Cents() == 0 && otherOrdHydrate > 0 {
+				req.OtherOrdinaryIncome = USDFromCents(otherOrdHydrate)
+				hydratedFields = append(hydratedFields, "otherOrdinaryIncome")
+			}
+			if req.OtherNetInvestmentIncome.Cents() == 0 && otherNIIHydrate > 0 {
+				req.OtherNetInvestmentIncome = USDFromCents(otherNIIHydrate)
+				hydratedFields = append(hydratedFields, "otherNetInvestmentIncome")
+			}
+		}
+	} else if combined, err := checkedAdd64(cg.CombinedShortTermNetGain.Cents(), cg.CombinedLongTermNetGain.Cents()); err == nil && combined < 0 {
+		warnings = append(warnings, PaycheckWarning{
+			Code:     PaycheckWarningTaxYearNetCapitalLossPresent,
+			Severity: PaycheckWarningSeverityWarning,
+			Message:  "Persisted tax-year position has a combined YTD net capital loss with omitted prior-year carryforwards; capital gains and investment income were not hydrated into paycheck pace to avoid silently approximating IRC §1211(b) loss caps or Form 8960 NIIT reductions.",
+		})
+	}
+
+	if len(hydratedFields) == 0 {
+		return nil, warnings, nil
+	}
+	applied, err := (TaxYearPositionHydrationInfo{
+		TaxYear:        proj.TaxYear,
+		AsOf:           proj.AsOf,
+		Revision:       proj.PositionRevision,
+		Completeness:   proj.Completeness,
+		HydratedFields: hydratedFields,
+	}).Canonical()
+	if err != nil {
+		return nil, nil, err
+	}
+	return &applied, warnings, nil
 }
 
 func buildPaycheckMandateGuidance(

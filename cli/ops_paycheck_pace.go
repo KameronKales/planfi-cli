@@ -29,6 +29,12 @@ func dispatchPaycheckPaceOp(ctx context.Context, path string, op string, raw []b
 		if err := json.Unmarshal(raw, &q); err != nil {
 			return nil, contractjson.Invalid(err), true
 		}
+		if q.UseTaxYearPosition {
+			res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
+				return h.CheckPaycheckPace(ctx, q)
+			})
+			return res, err, true
+		}
 		target, useHousehold, err := paycheckPaceHouseholdTarget(path)
 		if err != nil {
 			return nil, err, true

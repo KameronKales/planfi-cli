@@ -38,6 +38,8 @@ const (
 	PaycheckWarningHSAMFJFamilyCoverageElevation    = "hsa_mfj_family_coverage_elevation"
 	PaycheckWarningProjectedHSAExcessContribution   = "projected_hsa_excess_contribution"
 	PaycheckWarningNoRemainingPayPeriodsWithholding = "no_remaining_pay_periods_for_withholding"
+	PaycheckWarningTaxYearNetCapitalLossPresent     = "tax_year_net_capital_loss_present"
+	PaycheckWarningTaxYearK1ComplexItemsExcluded    = "tax_year_k1_complex_items_excluded"
 
 	PaycheckTreatmentStateTax               = "state_tax"
 	PaycheckTreatmentAMT                    = "amt"
@@ -98,6 +100,8 @@ type PaycheckPaceRequest struct {
 	RequiredTaxTreatments       []string                `json:"requiredTaxTreatments,omitempty"`
 	AlertMaterialityUSD         *USD                    `json:"alertMaterialityUsd,omitempty"`
 	TaxPriorityOrder            []string                `json:"taxPriorityOrder,omitempty"`
+	UseTaxYearPosition          bool                    `json:"useTaxYearPosition,omitempty"`
+	AsOf                        string                  `json:"asOf,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a PaycheckPaceRequest, rejecting unknown or
@@ -123,6 +127,8 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 		RequiredTaxTreatments       []string                `json:"requiredTaxTreatments,omitempty"`
 		AlertMaterialityUSD         *USD                    `json:"alertMaterialityUsd,omitempty"`
 		TaxPriorityOrder            json.RawMessage         `json:"taxPriorityOrder,omitempty"`
+		UseTaxYearPosition          bool                    `json:"useTaxYearPosition,omitempty"`
+		AsOf                        *string                 `json:"asOf,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -141,6 +147,13 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 		if err != nil {
 			return contractjson.At("taxPriorityOrder", err)
 		}
+	}
+	asOf := ""
+	if wire.AsOf != nil {
+		if strings.TrimSpace(*wire.AsOf) == "" {
+			return contractjson.At("asOf", errors.New("use YYYY-MM-DD format"))
+		}
+		asOf = *wire.AsOf
 	}
 	*r = PaycheckPaceRequest{
 		TaxYear:                     taxYear,
@@ -161,6 +174,8 @@ func (r *PaycheckPaceRequest) UnmarshalJSON(raw []byte) error {
 		RequiredTaxTreatments:       wire.RequiredTaxTreatments,
 		AlertMaterialityUSD:         wire.AlertMaterialityUSD,
 		TaxPriorityOrder:            taxPriorityOrder,
+		UseTaxYearPosition:          wire.UseTaxYearPosition,
+		AsOf:                        asOf,
 	}
 	return nil
 }
@@ -426,20 +441,21 @@ func (p *PaycheckPriorYearInput) UnmarshalJSON(raw []byte) error {
 // IRC §6654 safe-harbor, 401(k) pace/match, and HSA pace evaluation, or a
 // fail-closed unsupported response when out-of-scope treatments are required.
 type PaycheckPaceResult struct {
-	Status               string                        `json:"status"`
-	TaxYear              int                           `json:"taxYear"`
-	FilingStatus         string                        `json:"filingStatus"`
-	RulesVersion         string                        `json:"rulesVersion"`
-	FederalTax           *PaycheckTaxSummary           `json:"federalTax,omitempty"`
-	SafeHarbor           *PaycheckSafeHarborSummary    `json:"safeHarbor,omitempty"`
-	Earners              []PaycheckEarnerResult        `json:"earners,omitempty"`
-	HouseholdHSA         *PaycheckHouseholdHSASummary  `json:"householdHsa,omitempty"`
-	Warnings             []PaycheckWarning             `json:"warnings"`
-	Exclusions           []string                      `json:"exclusions,omitempty"`
-	Assumptions          []string                      `json:"assumptions,omitempty"`
-	UnsupportedElections []PaycheckUnsupportedElection `json:"unsupportedElections"`
-	MandateGuidance      *PaycheckMandateGuidance      `json:"mandateGuidance,omitempty"`
-	MandateApplied       *MandateHydrationInfo         `json:"mandateApplied,omitempty"`
+	Status                 string                        `json:"status"`
+	TaxYear                int                           `json:"taxYear"`
+	FilingStatus           string                        `json:"filingStatus"`
+	RulesVersion           string                        `json:"rulesVersion"`
+	FederalTax             *PaycheckTaxSummary           `json:"federalTax,omitempty"`
+	SafeHarbor             *PaycheckSafeHarborSummary    `json:"safeHarbor,omitempty"`
+	Earners                []PaycheckEarnerResult        `json:"earners,omitempty"`
+	HouseholdHSA           *PaycheckHouseholdHSASummary  `json:"householdHsa,omitempty"`
+	Warnings               []PaycheckWarning             `json:"warnings"`
+	Exclusions             []string                      `json:"exclusions,omitempty"`
+	Assumptions            []string                      `json:"assumptions,omitempty"`
+	UnsupportedElections   []PaycheckUnsupportedElection `json:"unsupportedElections"`
+	MandateGuidance        *PaycheckMandateGuidance      `json:"mandateGuidance,omitempty"`
+	MandateApplied         *MandateHydrationInfo         `json:"mandateApplied,omitempty"`
+	TaxYearPositionApplied *TaxYearPositionHydrationInfo `json:"taxYearPositionApplied,omitempty"`
 }
 
 // PaycheckMandateGuidance surfaces optional HouseholdMandate-informed
@@ -788,6 +804,17 @@ func validatePaycheckPaceRequest(req PaycheckPaceRequest, limits specialist.Payc
 		if _, err := canonicalizeTaxPriorityOrder("taxPriorityOrder", req.TaxPriorityOrder); err != nil {
 			return 0, err
 		}
+	}
+
+	if req.UseTaxYearPosition {
+		if req.AsOf == "" {
+			return 0, contractjson.At("asOf", errors.New("asOf is required when useTaxYearPosition is true"))
+		}
+		if err := (ProjectTaxYearPositionRequest{TaxYear: taxYear, AsOf: req.AsOf}).Validate(); err != nil {
+			return 0, err
+		}
+	} else if req.AsOf != "" {
+		return 0, contractjson.At("asOf", errors.New("asOf is only valid when useTaxYearPosition is true"))
 	}
 
 	return taxYear, nil

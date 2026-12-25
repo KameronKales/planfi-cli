@@ -822,6 +822,11 @@ func TestPaycheckPaceOperationSDKCodegen(t *testing.T) {
 		"prioritizedPayrollBuckets",
 		"mandateApplied",
 		"hydratedFields",
+		"useTaxYearPosition",
+		"asOf",
+		"taxYearPositionApplied",
+		`"tax_year_net_capital_loss_present"`,
+		`"tax_year_k1_complex_items_excluded"`,
 		`"below_1000_threshold"`,
 		`"current_year_90"`,
 		`"prior_year_100"`,
@@ -858,6 +863,11 @@ func TestPaycheckPaceOperationSDKCodegen(t *testing.T) {
 		"prioritizedPayrollBuckets",
 		"mandateApplied",
 		"hydratedFields",
+		"useTaxYearPosition",
+		"asOf",
+		"taxYearPositionApplied",
+		`"tax_year_net_capital_loss_present"`,
+		`"tax_year_k1_complex_items_excluded"`,
 		`Literal["complete"]`,
 		`Literal["unsupported"]`,
 		`"below_1000_threshold"`,
@@ -1128,3 +1138,222 @@ func TestPaycheckPaceCLIMandateHydrationZeroDBAndOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestPaycheckPaceTaxYearPositionHydrationCLIAndSchema(t *testing.T) {
+	cfg := cli.Config{}
+	reqSchema, resSchema := loadPaycheckPaceContract(t, cfg)
+
+	baseObj := map[string]any{
+		"taxYear":      2026,
+		"filingStatus": "married_joint",
+		"earners": []any{
+			map[string]any{
+				"id":                                   "primary",
+				"age":                                  42,
+				"remainingPayPeriods":                  10,
+				"grossPerPaycheck":                     map[string]any{"currency": "USD", "amount": "15000.00"},
+				"ytdGross":                             map[string]any{"currency": "USD", "amount": "150000.00"},
+				"ytdFederalWithholding":                map[string]any{"currency": "USD", "amount": "24000.00"},
+				"currentFederalWithholdingPerPaycheck": map[string]any{"currency": "USD", "amount": "2400.00"},
+			},
+		},
+	}
+
+	// 1. Draft 2020-12 request schema validation for useTaxYearPosition <-> asOf coupling.
+	validHydrateObj := map[string]any{}
+	for k, v := range baseObj {
+		validHydrateObj[k] = v
+	}
+	validHydrateObj["useTaxYearPosition"] = true
+	validHydrateObj["asOf"] = "2026-07-01"
+	if err := reqSchema.Validate(validHydrateObj); err != nil {
+		t.Fatalf("schema rejected valid useTaxYearPosition+asOf request: %v", err)
+	}
+
+	missingAsOfObj := map[string]any{}
+	for k, v := range baseObj {
+		missingAsOfObj[k] = v
+	}
+	missingAsOfObj["useTaxYearPosition"] = true
+	if err := reqSchema.Validate(missingAsOfObj); err == nil {
+		t.Fatal("schema accepted useTaxYearPosition=true without asOf")
+	}
+
+	strayAsOfObj := map[string]any{}
+	for k, v := range baseObj {
+		strayAsOfObj[k] = v
+	}
+	strayAsOfObj["asOf"] = "2026-07-01"
+	if err := reqSchema.Validate(strayAsOfObj); err == nil {
+		t.Fatal("schema accepted asOf without useTaxYearPosition=true")
+	}
+
+	falseWithAsOfObj := map[string]any{}
+	for k, v := range baseObj {
+		falseWithAsOfObj[k] = v
+	}
+	falseWithAsOfObj["useTaxYearPosition"] = false
+	falseWithAsOfObj["asOf"] = "2026-07-01"
+	if err := reqSchema.Validate(falseWithAsOfObj); err == nil {
+		t.Fatal("schema accepted asOf when useTaxYearPosition=false")
+	}
+
+	// 2. End-to-end Worked Case 4 via CLI over a registered in-memory household store
+	// (works identically under both default and planfi_nosqlite builds).
+	memStore := memory.New()
+	h, err := planning.WithStore(memStore)
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	usd := func(raw string) planning.USD {
+		v, err := planning.ParseUSD(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	usdPtr := func(raw string) *planning.USD {
+		v := usd(raw)
+		return &v
+	}
+
+	savedPos, err := h.SaveTaxYearPosition(t.Context(), planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-07-01",
+		Payload: planning.TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: planning.TaxYearFilingStatusMarriedJoint,
+			PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+				ReturnFiled: true,
+				AGI:         usd("300000.00"),
+				TotalTax:    usd("55000.00"),
+			},
+			Carryforwards: &planning.TaxYearCarryforwards{
+				ShortTermCapitalLoss: usdPtr("0.00"),
+				LongTermCapitalLoss:  usdPtr("0.00"),
+			},
+			EstimatedCurrentYearFederalTax: usdPtr("65000.00"),
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{ID: "fed-q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-15", Amount: usd("4000.00")},
+				{ID: "fed-q2", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 2, PaymentDate: "2026-06-15", Amount: usd("4000.00")},
+				{ID: "fed-q3", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 3, PaymentDate: "2026-09-15", Amount: usd("4000.00")},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveTaxYearPosition: %v", err)
+	}
+	lotLT := &planning.BrokerageLot{ID: "lot-voo-2024", Acquired: "2024-01-10", Shares: 100}
+	lotLT.SetQuantity(planning.WholeShares(100))
+	acct, err := h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "wc4-brok", Name: "Joint Brokerage", Owners: []string{"Alex"}, Institution: "Vanguard", Kind: "brokerage", AsOf: "2026-01-15",
+			Balance: planning.KnownBalance(usd("25000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Cash", AssetClass: "cash", Value: usd("5000.00")},
+				{Name: "VOO", Symbol: "VOO", AssetClass: "us_equity", Value: usd("20000.00"), CostBasis: usdPtr("20000.00"), Lot: lotLT},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sellLT := planning.BrokerageTrade{ID: "sell-voo-lt", Date: "2026-06-10", Side: "sell", Symbol: "VOO", LotID: "lot-voo-2024", Price: usd("300.00")}
+	sellLT.SetQuantity(planning.WholeShares(100))
+	acct, err = h.PostBrokerageTrade(t.Context(), planning.PostBrokerageTradeRequest{Account: acct.Account.ID, Revision: acct.Revision, Trade: sellLT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct, err = h.PostBrokerageDividend(t.Context(), planning.PostBrokerageDividendRequest{
+		Account: acct.Account.ID, Revision: acct.Revision,
+		Dividend: planning.BrokerageDividend{ID: "div-qual", Date: "2026-06-20", Symbol: "VOO", Amount: usd("2000.00"), TaxCharacter: "qualified"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct, err = h.PostBrokerageDividend(t.Context(), planning.PostBrokerageDividendRequest{
+		Account: acct.Account.ID, Revision: acct.Revision,
+		Dividend: planning.BrokerageDividend{ID: "div-ord", Date: "2026-06-20", Symbol: "BND", Amount: usd("500.00"), TaxCharacter: "ordinary"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PostBrokerageInterest(t.Context(), planning.PostBrokerageInterestRequest{
+		Account: acct.Account.ID, Revision: acct.Revision,
+		Interest: planning.BrokerageInterest{ID: "int-sweep", Date: "2026-06-25", Amount: usd("1500.00")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const testScheme = "paychecktyp990"
+	t.Cleanup(func() { _ = memStore.Close() })
+	_ = planning.RegisterStore(testScheme, func(context.Context, string) (household.Store, error) {
+		return noopCloseStore{Store: memStore}, nil
+	})
+	dsn := testScheme + "://household"
+
+	reqBytes, err := json.Marshal(validHydrateObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRaw := mustCommand(t, cfg, dsn, string(reqBytes), "ops", "check-paycheck-pace")
+	if err := resSchema.Validate(decodeAnyJSON(t, cliRaw)); err != nil {
+		t.Fatalf("CLI hydrated check-paycheck-pace failed Draft 2020-12 result schema: %v", err)
+	}
+	var cliRes planning.PaycheckPaceResult
+	if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+		t.Fatal(err)
+	}
+	if cliRes.FederalTax == nil ||
+		cliRes.FederalTax.EstimatedTaxPaymentsMade != usd("8000.00") ||
+		cliRes.FederalTax.NIITTax != usd("532.00") ||
+		cliRes.SafeHarbor == nil || cliRes.SafeHarbor.PriorYearTarget == nil ||
+		*cliRes.SafeHarbor.PriorYearTarget != usd("60500.00") {
+		t.Fatalf("unexpected CLI Worked Case 4 result: tax=%+v sh=%+v", cliRes.FederalTax, cliRes.SafeHarbor)
+	}
+	if cliRes.TaxYearPositionApplied == nil ||
+		cliRes.TaxYearPositionApplied.Revision != savedPos.Revision ||
+		!slices.Equal(cliRes.TaxYearPositionApplied.HydratedFields, []string{
+			"estimatedTaxPaymentsMade",
+			"longTermCapitalGains",
+			"otherNetInvestmentIncome",
+			"otherOrdinaryIncome",
+			"priorYear",
+		}) {
+		t.Fatalf("unexpected CLI taxYearPositionApplied: %+v", cliRes.TaxYearPositionApplied)
+	}
+
+	// 3. Explicit override via CLI ($9,500.00) beats hydrated $8,000.00.
+	overrideObj := map[string]any{}
+	for k, v := range validHydrateObj {
+		overrideObj[k] = v
+	}
+	overrideObj["estimatedTaxPaymentsMade"] = map[string]any{"currency": "USD", "amount": "9500.00"}
+	overrideBytes, err := json.Marshal(overrideObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overrideRaw := mustCommand(t, cfg, dsn, string(overrideBytes), "ops", "check-paycheck-pace")
+	if err := resSchema.Validate(decodeAnyJSON(t, overrideRaw)); err != nil {
+		t.Fatalf("CLI override check-paycheck-pace failed result schema: %v", err)
+	}
+	var overrideRes planning.PaycheckPaceResult
+	if err := json.Unmarshal(overrideRaw, &overrideRes); err != nil {
+		t.Fatal(err)
+	}
+	if overrideRes.FederalTax.EstimatedTaxPaymentsMade != usd("9500.00") {
+		t.Fatalf("CLI override estimatedTaxPaymentsMade = %s, want $9,500.00", overrideRes.FederalTax.EstimatedTaxPaymentsMade)
+	}
+
+	// 4. useTaxYearPosition=true without --db or PLANFI_DB fails cleanly.
+	t.Setenv("PLANFI_DB", "")
+	reply, err := command(t, cfg, "", string(reqBytes), "ops", "check-paycheck-pace")
+	if err == nil || reply.Error == nil {
+		t.Fatalf("expected error for check-paycheck-pace useTaxYearPosition=true without DB, got err=%v reply=%+v", err, reply)
+	}
+}
+
+type noopCloseStore struct {
+	household.Store
+}
+
+func (noopCloseStore) Close() error { return nil }
