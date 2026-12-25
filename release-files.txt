@@ -1438,6 +1438,8 @@ planning/ingest_portfolio_valuations.go
 planning/ingest_portfolio_test.go
 planning/adapter_conformance.go
 planning/adapter_conformance_test.go
+planning/evidence_types.go
+planning/evidence_types_test.go
 planning/view_scope.go
 planning/view_scope_redact.go
 planning/view_scope_export_test.go
