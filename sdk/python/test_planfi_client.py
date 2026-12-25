@@ -1222,7 +1222,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 231
+        assert len(c6.catalog(exclude_deprecated=True)) == 234
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
