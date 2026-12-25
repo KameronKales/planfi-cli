@@ -817,7 +817,7 @@ func opportunityBriefWithPathTx(
 		}
 	}
 
-	sections := make([]OpportunitySectionSummary, 0, 13)
+	sections := make([]OpportunitySectionSummary, 0, 14)
 	var work []opportunityWork
 
 	// 1. cash_calendar
@@ -924,6 +924,14 @@ func opportunityBriefWithPathTx(
 	}
 	sections = append(sections, secGoals)
 	work = append(work, goalItems...)
+
+	// 14. tax_year_position
+	secTaxYear, taxYearItems, err := briefTaxYearPosition(ctx, tx, asOfDate.Year(), req.AsOf)
+	if err != nil {
+		return empty, err
+	}
+	sections = append(sections, secTaxYear)
+	work = append(work, taxYearItems...)
 
 	sortOpportunityWork(work)
 
@@ -2786,8 +2794,13 @@ func sortOpportunityWork(items []opportunityWork) {
 			return cmp.Compare(a.item.ID, b.item.ID)
 		case 4:
 			taxBucket := func(w opportunityWork) int {
-				if w.item.Kind == "roth_conversion_headroom" {
+				switch w.item.Kind {
+				case "roth_conversion_headroom":
 					return 0
+				case "tax_year_k1_pending":
+					return 3
+				case "tax_year_missing_anchors":
+					return 4
 				}
 				if !w.tlhHasConflicts {
 					return 1
@@ -2797,10 +2810,24 @@ func sortOpportunityWork(items []opportunityWork) {
 			if c := cmp.Compare(taxBucket(a), taxBucket(b)); c != 0 {
 				return c
 			}
-			va, _ := a.item.Metric.Value.Value()
-			vb, _ := b.item.Metric.Value.Value()
-			if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
-				return c
+			va, oka := a.item.Metric.Value.Value()
+			vb, okb := b.item.Metric.Value.Value()
+			if oka != okb {
+				if oka {
+					return -1
+				}
+				return 1
+			}
+			if oka && okb {
+				absVal := func(v int64) int64 {
+					if v < 0 && v != math.MinInt64 {
+						return -v
+					}
+					return v
+				}
+				if c := cmp.Compare(absVal(vb.Cents()), absVal(va.Cents())); c != 0 {
+					return c
+				}
 			}
 			return cmp.Compare(a.item.ID, b.item.ID)
 		case 5:

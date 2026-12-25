@@ -84,6 +84,7 @@ func TestReviewHTMLCLILiveKnownZeroUnavailableAndArchived(t *testing.T) {
 		`data-section="healthcare_bridge"`,
 		`data-section="household_risk"`,
 		`data-section="goal_feasibility"`,
+		`data-section="tax_year_position"`,
 	} {
 		if !strings.Contains(htmlMissing, want) {
 			t.Fatalf("missing-cash HTML missing %q", want)
@@ -162,7 +163,7 @@ func TestReviewHTMLCLILiveKnownZeroUnavailableAndArchived(t *testing.T) {
 		`id="archived-banner"`,
 		`Archived Snapshot View (-show 2024-11-15)`,
 		`Live monthly cash flow and 30-day reserve health queries are omitted`,
-		`Live 13-domain opportunity brief is omitted for archived review snapshots`,
+		`Live 14-domain opportunity brief is omitted for archived review snapshots`,
 	} {
 		if !strings.Contains(showHTML, want) {
 			t.Fatalf("-show HTML missing %q", want)
@@ -283,7 +284,7 @@ func TestReviewHTMLCLIHouseholdRiskBrief(t *testing.T) {
 	htmlOut := c.must("", "review", "--html", "-as-of", "2026-06-15")
 	for _, want := range []string{
 		reviewHTMLStrictCSP,
-		`Live 13-Domain Opportunity Brief`,
+		`Live 14-Domain Opportunity Brief`,
 		`data-priority-tier="liquidity_risk"`,
 		`data-priority-tier="risk_protection"`,
 		`<strong>Risk Protection</strong>`,

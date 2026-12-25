@@ -517,6 +517,7 @@ type CPAPacket struct {
 	EquityComp           CPAEquityCompSection           `json:"equityComp"`
 	RealEstate           CPARealEstateSection           `json:"realEstate"`
 	PaycheckAndTax       CPAPaycheckAndTaxSection       `json:"paycheckAndTax"`
+	TaxYearPosition      *TaxYearPositionProjection     `json:"taxYearPosition,omitempty"`
 	Documents            []ProjectedDocumentRef         `json:"documents"`
 	Complete             bool                           `json:"complete"`
 	MissingInputs        []string                       `json:"missingInputs"`
@@ -1429,6 +1430,29 @@ func assembleCPAPacketTx(
 		})
 	}
 
+	// (g-tax-year-position): Embed URI-free, scope-redacted TaxYearPositionProjection
+	// when the viewScope permits tax-year-position and private-business-k1 (full,
+	// spouse, cpa) and persisted tax-year position or private-business/K-1 data exists.
+	if ScopeAllowsAuditDomain(scope, "tax-year-position") && ScopeAllowsAuditDomain(scope, "private-business-k1") {
+		hasTaxData, err := hasTaxYearBriefDataTx(ctx, tx, taxYear, req.AsOf)
+		if err != nil {
+			return CPAPacket{}, err
+		}
+		if hasTaxData {
+			proj, err := projectTaxYearPositionTx(ctx, tx, taxYear, req.AsOf)
+			if err != nil {
+				return CPAPacket{}, err
+			}
+			for _, pb := range proj.PrivateBusinesses.Assets {
+				if ScopeAllowsOtherAsset(scope, OtherAssetPrivateBusiness) {
+					visibleRefs[pb.AssetRef] = struct{}{}
+				}
+			}
+			proj.Documents = redactTaxYearDocumentSummaries(proj.Documents, scope, visibleRefs)
+			packet.TaxYearPosition = &proj
+		}
+	}
+
 	// (h) Explicit MissingInputs (never fabricating $0.00 taxable income).
 	if ScopeAllowsDocumentRef(scope, DocumentKindW2, "") && !hasW2Doc {
 		packet.MissingInputs = append(packet.MissingInputs, "document:w2")
@@ -1483,4 +1507,30 @@ func computeCPAPacketDigest(packet CPAPacket) (string, error) {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+func redactTaxYearDocumentSummaries(
+	docs []TaxYearDocumentSummary,
+	scope ViewScope,
+	visibleRefs map[AssetRef]struct{},
+) []TaxYearDocumentSummary {
+	out := make([]TaxYearDocumentSummary, 0, len(docs))
+	for _, doc := range docs {
+		if doc.Kind == DocumentKindPOA {
+			if scope != ViewScopeFull && scope != ViewScopeSpouse && scope != ViewScopeExecutor {
+				continue
+			}
+		} else if !ScopeAllowsDocumentRef(scope, doc.Kind, "") {
+			continue
+		}
+		filteredRefs := make([]AssetRef, 0, len(doc.LinkedRefs))
+		for _, ref := range doc.LinkedRefs {
+			if _, ok := visibleRefs[ref]; ok {
+				filteredRefs = append(filteredRefs, ref)
+			}
+		}
+		doc.LinkedRefs = filteredRefs
+		out = append(out, doc)
+	}
+	return out
 }

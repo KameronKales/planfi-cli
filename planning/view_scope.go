@@ -685,7 +685,10 @@ func ScopeAllowsDocumentRef(scope ViewScope, kind DocumentKind, poaType POAType)
 			DocumentKindCapitalImprovement,
 			DocumentKindStatement,
 			DocumentKindTrust,
-			DocumentKindDeed:
+			DocumentKindDeed,
+			DocumentKindK1,
+			DocumentKind1099,
+			DocumentKindEstimatedTaxReceipt:
 			return true
 		default:
 			return false

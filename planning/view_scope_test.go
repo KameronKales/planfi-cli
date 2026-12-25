@@ -293,15 +293,21 @@ func TestViewScopePolicyMatrix(t *testing.T) {
 		{planning.DocumentKindPaystub, ""},
 		{planning.DocumentKindStatement, ""},
 		{planning.DocumentKindCapitalImprovement, ""},
+		{planning.DocumentKindK1, ""},
+		{planning.DocumentKind1099, ""},
+		{planning.DocumentKindEstimatedTaxReceipt, ""},
 	}
 	cpaDocs := map[planning.DocumentKind]bool{
-		planning.DocumentKind1040:               true,
-		planning.DocumentKindW2:                 true,
-		planning.DocumentKindPaystub:            true,
-		planning.DocumentKindCapitalImprovement: true,
-		planning.DocumentKindStatement:          true,
-		planning.DocumentKindTrust:              true,
-		planning.DocumentKindDeed:               true,
+		planning.DocumentKind1040:                true,
+		planning.DocumentKindW2:                  true,
+		planning.DocumentKindPaystub:             true,
+		planning.DocumentKindCapitalImprovement:  true,
+		planning.DocumentKindStatement:           true,
+		planning.DocumentKindTrust:               true,
+		planning.DocumentKindDeed:                true,
+		planning.DocumentKindK1:                  true,
+		planning.DocumentKind1099:                true,
+		planning.DocumentKindEstimatedTaxReceipt: true,
 	}
 	attorneyDocs := map[planning.DocumentKind]bool{
 		planning.DocumentKindTrust:     true,

@@ -1085,3 +1085,113 @@ func TestPacketsCompactSchemaResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestExportCPAPacketTaxYearPositionJSONAndHTML(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "cpa-tax-year.sqlite")
+	ctx := t.Context()
+
+	var contract struct {
+		ResultSchema json.RawMessage `json:"resultSchema"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "export-packet"), &contract); err != nil {
+		t.Fatalf("ops schema export-packet: %v", err)
+	}
+	var resS jsonschema.Schema
+	if err := json.Unmarshal(contract.ResultSchema, &resS); err != nil {
+		t.Fatalf("unmarshal resultSchema: %v", err)
+	}
+	resSchema, err := resS.Resolve(nil)
+	if err != nil {
+		t.Fatalf("resolve resultSchema: %v", err)
+	}
+
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	val := planning.USDFromCents(200_000_00)
+	if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: planning.OtherAsset{
+			ID:           "cedar-lp",
+			Name:         "Cedar <script>alert(1)</script> LP",
+			Kind:         planning.OtherAssetPrivateBusiness,
+			ValuationUSD: &val,
+			ValuedAsOf:   "2026-01-01",
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-04-15",
+		Payload: planning.PrivateBusinessK1{
+			ID:           "k1-cedar-2026",
+			AssetID:      "cedar-lp",
+			TaxYear:      2026,
+			EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+			Status:       planning.PrivateBusinessK1StatusFinal,
+			ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			Items: planning.PrivateBusinessK1Items{
+				OrdinaryBusinessIncome: planning.USDFromCents(48_250_50),
+				Distributions:          planning.USDFromCents(15_000_00),
+			},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if _, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-01-15",
+		Payload: planning.TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: planning.TaxYearFilingStatusSingle,
+			PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+				ReturnFiled: true,
+				AGI:         planning.USDFromCents(120_000_00),
+				TotalTax:    planning.USDFromCents(20_000_00),
+			},
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-14", Amount: planning.USDFromCents(5_000_00)},
+			},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	_ = h.Close()
+
+	// JSON export validates against Draft 2020-12 schema and embeds taxYearPosition.
+	jsonRaw := mustCommand(t, cfg, db, `{"kind":"cpa","asOf":"2026-06-20","taxYear":2026,"format":"json"}`, "ops", "export-packet")
+	var jsonAny any
+	if err := json.Unmarshal(jsonRaw, &jsonAny); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(jsonAny); err != nil {
+		t.Fatalf("export-packet(cpa, json) with taxYearPosition failed schema: %v\n%s", err, jsonRaw)
+	}
+	var res planning.ExportPacketResult
+	if err := json.Unmarshal(jsonRaw, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.CPA == nil || res.CPA.TaxYearPosition == nil || res.CPA.TaxYearPosition.Payments.FederalEstimatedTotal.Cents() != 5_000_00 {
+		t.Fatalf("unexpected CPA TaxYearPosition in export-packet JSON: %+v", res.CPA)
+	}
+
+	// HTML export renders escaped tax-year position section with strict CSP and zero <script>.
+	htmlRaw := mustCommand(t, cfg, db, `{"kind":"cpa","asOf":"2026-06-20","taxYear":2026,"format":"html"}`, "ops", "export-packet")
+	var htmlRes planning.ExportPacketResult
+	if err := json.Unmarshal(htmlRaw, &htmlRes); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(htmlRes.HTML, `id="tax-year-position"`) ||
+		!strings.Contains(htmlRes.HTML, `$5,000.00`) ||
+		!strings.Contains(htmlRes.HTML, `Cedar &lt;script&gt;alert(1)&lt;/script&gt; LP`) {
+		t.Fatalf("CPA HTML missing expected tax-year position content")
+	}
+	if strings.Contains(strings.ToLower(htmlRes.HTML), "<script") {
+		t.Fatalf("CPA HTML contained unescaped <script> tag")
+	}
+}

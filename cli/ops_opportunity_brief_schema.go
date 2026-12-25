@@ -231,7 +231,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"roth_conversion", "debt_payoff", "mortgage_refinance",
 		"rmd_qcd", "social_security", "education_529",
 		"hsa_strategy", "healthcare_bridge", "household_risk",
-		"goal_feasibility",
+		"goal_feasibility", "tax_year_position",
 	}
 	sectionStatuses := []string{
 		"ready", "incomplete", "insufficient_input",
@@ -246,6 +246,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"emergency_runway_shortfall", "term_life_expiring_coverage", "life_coverage_gap",
 		"umbrella_liability_gap", "concentrated_equity_exposure",
 		"goal_expected_shortfall", "goal_monthly_capacity_shortfall",
+		"tax_year_safe_harbor_shortfall", "tax_year_k1_continuity_delta",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
@@ -259,6 +260,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"umbrella_liability_gap", "concentrated_equity_exposure",
 		"goal_expected_shortfall", "goal_monthly_capacity_shortfall",
 		"goal_funding_conflict", "goal_stale_assumptions",
+		"tax_year_safe_harbor_shortfall", "tax_year_k1_continuity_delta",
+		"tax_year_k1_pending", "tax_year_missing_anchors",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
@@ -272,6 +275,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"risk_life_coverage_gap", "risk_umbrella_liability_gap",
 		"risk_equity_concentration",
 		"goal_funding_shortfall", "goal_conflict", "goal_stale_assumptions",
+		"tax_year_safe_harbor_shortfall", "tax_year_k1_continuity_mismatch",
+		"tax_year_k1_pending", "tax_year_missing_anchors",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",
@@ -282,8 +287,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	fields["snapshotDigest"] = schema{"type": "string", "pattern": "^[0-9a-f]{64}$"}
 
 	sectionsSchema := fields["sections"].(schema)
-	sectionsSchema["minItems"] = 13
-	sectionsSchema["maxItems"] = 13
+	sectionsSchema["minItems"] = 14
+	sectionsSchema["maxItems"] = 14
 	secFields := sectionsSchema["items"].(schema)["properties"].(schema)
 	secFields["section"] = schema{"type": "string", "enum": sectionNames}
 	secFields["status"] = schema{"type": "string", "enum": sectionStatuses}

@@ -1772,3 +1772,350 @@ func formatGoalFeasibilityBriefResult(res GoalFeasibilityResult) (OpportunitySec
 	sec.OpportunityCount = len(items)
 	return sec, items
 }
+
+const taxYearBriefMaxK1Items = 8
+
+func hasTaxYearBriefDataTx(ctx context.Context, tx household.Reader, taxYear int, asOf string) (bool, error) {
+	if _, _, err := readActiveTaxYearPosition(tx, taxYear); err == nil {
+		return true, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return false, err
+	}
+	otherAssets, err := loadOtherAssetsAsOf(ctx, tx, asOf)
+	if err != nil {
+		return false, err
+	}
+	for _, oa := range otherAssets {
+		if oa.Kind == OtherAssetPrivateBusiness {
+			return true, nil
+		}
+	}
+	k1s, err := listActivePrivateBusinessK1sTx(tx, ListPrivateBusinessK1sRequest{TaxYear: taxYear})
+	if err != nil {
+		return false, err
+	}
+	return len(k1s) > 0, nil
+}
+
+func briefTaxYearPosition(
+	ctx context.Context,
+	tx household.Reader,
+	taxYear int,
+	asOf string,
+) (OpportunitySectionSummary, []opportunityWork, error) {
+	hasData, err := hasTaxYearBriefDataTx(ctx, tx, taxYear, asOf)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, err
+	}
+	if !hasData {
+		return OpportunitySectionSummary{
+			Section:          "tax_year_position",
+			Status:           "not_applicable",
+			OpportunityCount: 0,
+			DetailOp:         "project-tax-year-position",
+			Diagnostics: []OpportunityDiagnostic{{
+				Code:    "no_tax_year_position",
+				Message: fmt.Sprintf("No active %d tax-year position or private-business asset exists as of %s.", taxYear, asOf),
+			}},
+		}, nil, nil
+	}
+
+	proj, err := projectTaxYearPositionTx(ctx, tx, taxYear, asOf)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, err
+	}
+	sec, items := formatTaxYearPositionBriefResult(proj)
+	return sec, items, nil
+}
+
+func nextTaxYearEstimatedDueDate(quarters []TaxYearQuarterEstimatedPayments, asOf string) string {
+	for _, q := range quarters {
+		if q.DueDate >= asOf {
+			return q.DueDate
+		}
+	}
+	if len(quarters) > 0 {
+		return quarters[len(quarters)-1].DueDate
+	}
+	return ""
+}
+
+func absInt64Saturating(v int64) int64 {
+	if v < 0 {
+		if v == -1<<63 {
+			return 1<<63 - 1
+		}
+		return -v
+	}
+	return v
+}
+
+func formatTaxYearPositionBriefResult(proj TaxYearPositionProjection) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "tax_year_position",
+		DetailOp:    "project-tax-year-position",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if proj.Completeness == TaxYearCompletenessComplete {
+		sec.Status = "ready"
+	} else {
+		sec.Status = "incomplete"
+	}
+
+	seenDiag := make(map[string]struct{}, len(proj.Diagnostics))
+	for _, d := range proj.Diagnostics {
+		key := d.Code + "\x00" + d.Message
+		if _, dup := seenDiag[key]; dup {
+			continue
+		}
+		seenDiag[key] = struct{}{}
+		sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+			Code:    d.Code,
+			Message: d.Message,
+		})
+	}
+
+	var (
+		items             []opportunityWork
+		headlineShortfall *OpportunityMetric
+		headlineK1Delta   *OpportunityMetric
+		maxAbsDeltaCents  int64
+	)
+
+	// 1. Federal IRC §6654 safe-harbor shortfall (Rank 2 statutory_deadline).
+	if proj.SafeHarbor.SafeHarborShortfall != nil && proj.SafeHarbor.SafeHarborShortfall.Cents() > 0 {
+		shortfall := *proj.SafeHarbor.SafeHarborShortfall
+		var target USD
+		switch {
+		case proj.SafeHarbor.RequiredAnnualPayment != nil:
+			target = *proj.SafeHarbor.RequiredAnnualPayment
+		case proj.SafeHarbor.PriorYearTarget != nil:
+			target = *proj.SafeHarbor.PriorYearTarget
+		}
+		caveats := []string{"federal_irc_6654_only"}
+		switch proj.SafeHarbor.Status {
+		case TaxYearSafeHarborStatusPriorYearOnly:
+			caveats = append(caveats, "prior_year_target_only")
+		case TaxYearSafeHarborStatusCurrentYearOnly:
+			caveats = append(caveats, "current_year_target_only")
+		}
+		dueDate := nextTaxYearEstimatedDueDate(proj.Payments.FederalEstimatedByQuarter, proj.AsOf)
+		metric := OpportunityMetric{
+			Kind:  "tax_year_safe_harbor_shortfall",
+			Value: KnownBalance(shortfall),
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:safe_harbor_shortfall:%04d", proj.TaxYear),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_safe_harbor_shortfall",
+				PriorityTier: "statutory_deadline",
+				PriorityRank: 2,
+				Title:        fmt.Sprintf("%d federal IRC §6654 safe-harbor shortfall", proj.TaxYear),
+				Summary:      fmt.Sprintf("Federal tax payments (%s through %s) are %s below the %s safe-harbor target (%s).", formatBriefUSD(proj.Payments.TotalFederalPayments), proj.AsOf, formatBriefUSD(shortfall), formatBriefUSD(target), proj.SafeHarbor.BindingMethod),
+				Metric:       metric,
+				Date:         dueDate,
+				Caveats:      caveats,
+				DetailOp:     "project-tax-year-position",
+			},
+		})
+		headlineShortfall = &metric
+	}
+
+	// 2. K-1 capital-account continuity mismatches (bounded, materiality-aware signed USD delta).
+	var continuityMismatches []TaxYearPrivateBusinessEntry
+	var pendingK1s []TaxYearPrivateBusinessEntry
+	for _, entry := range proj.PrivateBusinesses.Assets {
+		if entry.CapitalContinuityDelta != nil && entry.CapitalContinuityDelta.Cents() != 0 {
+			continuityMismatches = append(continuityMismatches, entry)
+			absDelta := absInt64Saturating(entry.CapitalContinuityDelta.Cents())
+			if headlineK1Delta == nil || absDelta > maxAbsDeltaCents {
+				maxAbsDeltaCents = absDelta
+				m := OpportunityMetric{
+					Kind:  "tax_year_k1_continuity_delta",
+					Value: KnownBalance(*entry.CapitalContinuityDelta),
+				}
+				headlineK1Delta = &m
+			}
+		}
+		if entry.Status == TaxYearK1StatusMissing || entry.Status == PrivateBusinessK1StatusEstimated {
+			pendingK1s = append(pendingK1s, entry)
+		}
+	}
+
+	emitContinuityLimit := len(continuityMismatches)
+	continuityOverflow := 0
+	if emitContinuityLimit > taxYearBriefMaxK1Items {
+		emitContinuityLimit = taxYearBriefMaxK1Items - 1
+		continuityOverflow = len(continuityMismatches) - emitContinuityLimit
+	}
+	for _, entry := range continuityMismatches[:emitContinuityLimit] {
+		delta := *entry.CapitalContinuityDelta
+		priorEnding := USD{}
+		if entry.PriorYearEndingCapital != nil {
+			priorEnding = *entry.PriorYearEndingCapital
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:k1_continuity:%04d:%s", proj.TaxYear, entry.AssetID),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_k1_continuity_mismatch",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        fmt.Sprintf("%d K-1 capital-account continuity mismatch: %s", proj.TaxYear, entry.AssetName),
+				Summary:      fmt.Sprintf("Schedule K-1 %s (%s) beginning capital differs from %d ending capital (%s) by %s.", entry.K1ID, entry.AssetRef, proj.TaxYear-1, formatBriefUSD(priorEnding), formatSignedBriefUSD(delta)),
+				Metric: OpportunityMetric{
+					Kind:  "tax_year_k1_continuity_delta",
+					Value: KnownBalance(delta),
+				},
+				Caveats:  []string{"capital_account_rollforward_discrepancy"},
+				DetailOp: "project-tax-year-position",
+			},
+		})
+	}
+	if continuityOverflow > 0 {
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:k1_continuity_more:%04d", proj.TaxYear),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_k1_continuity_mismatch",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        fmt.Sprintf("%d additional K-1 capital-account continuity mismatches (%d)", continuityOverflow, proj.TaxYear),
+				Summary:      fmt.Sprintf("%d additional private-business Schedule K-1 records have beginning-to-prior-ending capital-account discrepancies in %d.", continuityOverflow, proj.TaxYear),
+				Metric: OpportunityMetric{
+					Kind:  "tax_year_k1_continuity_delta",
+					Value: Balance{},
+				},
+				Caveats:  []string{"capital_account_rollforward_discrepancy", "bounded_summary"},
+				DetailOp: "project-tax-year-position",
+			},
+		})
+	}
+
+	// 3. Missing or estimated K-1s (bounded, unknown metric — never fabricating $0.00).
+	emitPendingLimit := len(pendingK1s)
+	pendingOverflow := 0
+	if emitPendingLimit > taxYearBriefMaxK1Items {
+		emitPendingLimit = taxYearBriefMaxK1Items - 1
+		pendingOverflow = len(pendingK1s) - emitPendingLimit
+	}
+	for _, entry := range pendingK1s[:emitPendingLimit] {
+		var title, summary, caveat string
+		if entry.Status == TaxYearK1StatusMissing {
+			title = fmt.Sprintf("Missing %d Schedule K-1: %s", proj.TaxYear, entry.AssetName)
+			summary = fmt.Sprintf("No active %d Schedule K-1 is recorded for private business %s (%s).", proj.TaxYear, entry.AssetName, entry.AssetRef)
+			caveat = TaxYearDiagK1Missing
+		} else {
+			title = fmt.Sprintf("Estimated %d Schedule K-1 pending final: %s", proj.TaxYear, entry.AssetName)
+			summary = fmt.Sprintf("Schedule K-1 %s for %s (%s) is still marked estimated; record the final or amended K-1 when received.", entry.K1ID, entry.AssetName, entry.AssetRef)
+			caveat = TaxYearDiagK1Estimated
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:k1_pending:%04d:%s", proj.TaxYear, entry.AssetID),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_k1_pending",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        title,
+				Summary:      summary,
+				Metric: OpportunityMetric{
+					Kind:  "tax_year_k1_pending",
+					Value: Balance{},
+				},
+				Caveats:  []string{caveat},
+				DetailOp: "project-tax-year-position",
+			},
+		})
+	}
+	if pendingOverflow > 0 {
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:k1_pending_more:%04d", proj.TaxYear),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_k1_pending",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        fmt.Sprintf("%d additional pending %d Schedule K-1s", pendingOverflow, proj.TaxYear),
+				Summary:      fmt.Sprintf("%d additional private-business Schedule K-1 records are missing or still estimated for %d.", pendingOverflow, proj.TaxYear),
+				Metric: OpportunityMetric{
+					Kind:  "tax_year_k1_pending",
+					Value: Balance{},
+				},
+				Caveats:  []string{"bounded_summary"},
+				DetailOp: "project-tax-year-position",
+			},
+		})
+	}
+
+	// 4. Missing carryforwards or safe-harbor anchors (single bounded item per tax year).
+	var anchorCodes []string
+	var anchorLabels []string
+	anchorSeen := make(map[string]struct{})
+	for _, d := range proj.Diagnostics {
+		var label string
+		switch d.Code {
+		case TaxYearDiagPositionNotFound:
+			label = "tax-year position record"
+		case TaxYearDiagMissingFilingStatus:
+			label = "filing status"
+		case TaxYearDiagMissingPriorYearSafeHarbor:
+			label = "prior-year IRC §6654 safe-harbor anchor"
+		case TaxYearDiagMissingEstimatedCurrentYearTax:
+			label = "estimated current-year federal tax"
+		case TaxYearDiagMissingCapitalLossCarryforward:
+			label = "prior-year capital-loss carryforwards"
+		default:
+			continue
+		}
+		if _, dup := anchorSeen[d.Code]; dup {
+			continue
+		}
+		anchorSeen[d.Code] = struct{}{}
+		anchorCodes = append(anchorCodes, d.Code)
+		anchorLabels = append(anchorLabels, label)
+	}
+	if len(anchorCodes) > 0 {
+		slices.Sort(anchorCodes)
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_year_position:missing_anchors:%04d", proj.TaxYear),
+				Section:      "tax_year_position",
+				Kind:         "tax_year_missing_anchors",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        fmt.Sprintf("Incomplete %d tax-year anchors or carryforwards", proj.TaxYear),
+				Summary:      fmt.Sprintf("Tax year %d projection is missing %s; record known values (or explicit $0.00 where applicable) to complete safe-harbor and IRC §1222 netting.", proj.TaxYear, strings.Join(anchorLabels, ", ")),
+				Metric: OpportunityMetric{
+					Kind:  "tax_year_missing_anchors",
+					Value: Balance{},
+				},
+				Caveats:  anchorCodes,
+				DetailOp: "project-tax-year-position",
+			},
+		})
+	}
+
+	// Headline metric precedence (never summing heterogeneous metrics):
+	// safe-harbor shortfall > K-1 continuity delta > known $0.00 shortfall > unknown.
+	switch {
+	case headlineShortfall != nil:
+		sec.HeadlineMetric = headlineShortfall
+	case headlineK1Delta != nil:
+		sec.HeadlineMetric = headlineK1Delta
+	case proj.SafeHarbor.SafeHarborShortfall != nil:
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "tax_year_safe_harbor_shortfall",
+			Value: KnownBalance(USDFromCents(0)),
+		}
+	default:
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "tax_year_safe_harbor_shortfall",
+			Value: Balance{},
+		}
+	}
+
+	sec.OpportunityCount = len(items)
+	return sec, items
+}

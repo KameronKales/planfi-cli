@@ -93,8 +93,8 @@ func runScenariosOperationContracts(h *contractHarness) {
 	}
 
 	briefRes := h.run("household-opportunity-brief", h.examples["household-opportunity-brief"]).(object)
-	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 13 {
-		t.Fatalf("expected 13 opportunity brief sections, got %+v", briefRes)
+	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 14 {
+		t.Fatalf("expected 14 opportunity brief sections, got %+v", briefRes)
 	}
 	if _, hasMandate := briefRes["mandateApplied"]; hasMandate {
 		t.Fatalf("expected mandateApplied omitted without mandate: %+v", briefRes)
@@ -382,7 +382,7 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 	}
 
 	// Mode 2: Active mandate hydrates all 4 fields, tags $300 cash breach belowMateriality=true without dropping it,
-	// scales umbrella gap to $2,000,000 (above $500 materiality -> belowMateriality omitted), keeps 13 sections.
+	// scales umbrella gap to $2,000,000 (above $500 materiality -> belowMateriality omitted), keeps 14 sections.
 	hydRaw := mustCommand(t, cfg, db, baseReq, "ops", "household-opportunity-brief")
 	var hydAny map[string]any
 	if err := json.Unmarshal(hydRaw, &hydAny); err != nil {
@@ -395,8 +395,8 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 	if err := json.Unmarshal(hydRaw, &hydRes); err != nil {
 		t.Fatal(err)
 	}
-	if len(hydRes.Sections) != 13 {
-		t.Fatalf("sections len = %d, want 13", len(hydRes.Sections))
+	if len(hydRes.Sections) != 14 {
+		t.Fatalf("sections len = %d, want 14", len(hydRes.Sections))
 	}
 	if hydRes.MandateApplied == nil || hydRes.MandateApplied.Revision != "1" || hydRes.MandateApplied.EffectiveAt != "2026-06-01" ||
 		!slices.Equal(hydRes.MandateApplied.HydratedFields, []string{
@@ -465,5 +465,122 @@ func TestOpportunityBriefMandateHydrationCLI(t *testing.T) {
 	}
 	if len(overrideRes.Opportunities) != 0 {
 		t.Fatalf("expected 0 opportunities with $0 floor and 0 bps umbrella ratio, got %+v", overrideRes.Opportunities)
+	}
+}
+
+func TestOpportunityBriefTaxYearPositionDraft202012Schema(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "brief-tax-year.sqlite")
+	ctx := t.Context()
+
+	var contract struct {
+		ResultSchema json.RawMessage `json:"resultSchema"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "household-opportunity-brief"), &contract); err != nil {
+		t.Fatalf("ops schema household-opportunity-brief: %v", err)
+	}
+	var resS jsonschema.Schema
+	if err := json.Unmarshal(contract.ResultSchema, &resS); err != nil {
+		t.Fatalf("unmarshal resultSchema: %v", err)
+	}
+	resSchema, err := resS.Resolve(nil)
+	if err != nil {
+		t.Fatalf("resolve resultSchema: %v", err)
+	}
+
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	val := planning.USDFromCents(150_000_00)
+	if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: planning.OtherAsset{
+			ID:           "cedar-lp",
+			Name:         "Cedar Partners LP",
+			Kind:         planning.OtherAssetPrivateBusiness,
+			ValuationUSD: &val,
+			ValuedAsOf:   "2026-01-01",
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-03-01",
+		Payload: planning.PrivateBusinessK1{
+			ID:           "k1-cedar-2025",
+			AssetID:      "cedar-lp",
+			TaxYear:      2025,
+			EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+			Status:       planning.PrivateBusinessK1StatusFinal,
+			ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			CapitalAccount: &planning.PrivateBusinessCapitalAccount{
+				Method:           planning.PrivateBusinessCapitalMethodTaxBasis,
+				BeginningCapital: planning.USDFromCents(100_000_00),
+				EndingCapital:    planning.USDFromCents(100_000_00),
+			},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-06-15",
+		Payload: planning.PrivateBusinessK1{
+			ID:           "k1-cedar-2026",
+			AssetID:      "cedar-lp",
+			TaxYear:      2026,
+			EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+			Status:       planning.PrivateBusinessK1StatusEstimated,
+			ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			CapitalAccount: &planning.PrivateBusinessCapitalAccount{
+				Method:           planning.PrivateBusinessCapitalMethodTaxBasis,
+				BeginningCapital: planning.USDFromCents(100_000_01),
+				EndingCapital:    planning.USDFromCents(100_000_01),
+			},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	if _, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-01-15",
+		Payload: planning.TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: planning.TaxYearFilingStatusSingle,
+			PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+				ReturnFiled: true,
+				AGI:         planning.USDFromCents(120_000_00),
+				TotalTax:    planning.USDFromCents(20_000_00),
+			},
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-14", Amount: planning.USDFromCents(5_000_00)},
+			},
+		},
+	}); err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	_ = h.Close()
+
+	raw := mustCommand(t, cfg, db, `{"asOf":"2026-06-20","alertMaterialityUsd":{"currency":"USD","amount":"100.00"},"quietMode":true,"includeSuppressed":true}`, "ops", "household-opportunity-brief")
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(obj); err != nil {
+		t.Fatalf("tax_year_position opportunity brief failed Draft 2020-12 schema: %v\n%s", err, raw)
+	}
+	var res planning.OpportunityBriefResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Sections) != 14 || res.Sections[13].Section != "tax_year_position" || res.Sections[13].Status != "incomplete" {
+		t.Fatalf("unexpected sections[13]: %+v", res.Sections)
+	}
+	if res.QuietSummary == nil || res.QuietSummary.SuppressedByMateriality != 1 {
+		t.Fatalf("expected +$0.01 K-1 continuity delta suppressed by materiality, got %+v", res.QuietSummary)
 	}
 }

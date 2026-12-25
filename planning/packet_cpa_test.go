@@ -1387,3 +1387,172 @@ func TestCPAPacketFilingSeasonDocsRoundTripAndRestrictedScopes(t *testing.T) {
 		t.Fatalf("expected doc-w2-future-verify in 2026-06-15 packet")
 	}
 }
+
+func TestCPAPacketTaxYearPositionEmbeddingAndScopeRedaction(t *testing.T) {
+	ctx := context.Background()
+	h := cpaNewHousehold(t)
+
+	// Without TaxYearPosition or OtherAssetPrivateBusiness, TaxYearPosition is omitted (nil).
+	emptyPkt, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:    "2026-06-20",
+		TaxYear: 2026,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(empty): %v", err)
+	}
+	if emptyPkt.TaxYearPosition != nil {
+		t.Fatalf("expected nil TaxYearPosition when unused, got %+v", emptyPkt.TaxYearPosition)
+	}
+
+	// Seed entity, hidden policy, private business, K-1, tax-year docs (with local URI & hidden policy ref),
+	// and a 2026 TaxYearPosition.
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2024-01-01",
+		Payload:     planning.HouseholdEntity{ID: "alice", Kind: planning.HouseholdEntityPerson, DisplayName: "Alice Rivera"},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: planning.InsurancePolicy{
+			ID:              "pol-hidden",
+			Kind:            planning.InsurancePolicyTermLife,
+			Carrier:         "Beacon Life",
+			PolicyNumber:    "POL-HIDDEN-999",
+			InsuredEntityID: "alice",
+			OwnerEntityID:   "alice",
+			CoverageAmount:  cpaUSD(t, "1000000.00"),
+			Deductible:      cpaUSD(t, "0.00"),
+			AnnualPremium:   cpaUSD(t, "1200.00"),
+			RenewalDate:     "2027-01-01",
+			TermEndDate:     "2040-01-01",
+		},
+	}); err != nil {
+		t.Fatalf("SaveInsurancePolicy: %v", err)
+	}
+	val := cpaUSD(t, "250000.00")
+	if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: planning.OtherAsset{
+			ID:           "cedar-lp",
+			Name:         "Cedar Partners LP",
+			Kind:         planning.OtherAssetPrivateBusiness,
+			ValuationUSD: &val,
+			ValuedAsOf:   "2026-01-01",
+			CustodyNote:  "CANARY_TAX_CUSTODY_NOTE",
+		},
+	}); err != nil {
+		t.Fatalf("SaveOtherAsset: %v", err)
+	}
+	sha := strings.Repeat("d", 64)
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt: "2026-04-15",
+		Payload: planning.DocumentRef{
+			ID:            "doc-k1-2026",
+			Kind:          planning.DocumentKindK1,
+			Title:         "2026 Cedar LP K-1",
+			URI:           "file:///Users/alice/vault/CANARY_K1_URI.pdf",
+			SHA256:        sha,
+			EffectiveDate: "2026-04-15",
+			TaxYear:       2026,
+			LinkedRefs:    []planning.AssetRef{"other:cedar-lp", "policy:pol-hidden"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDocumentRef(k1): %v", err)
+	}
+	if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-04-15",
+		Payload: planning.PrivateBusinessK1{
+			ID:           "k1-cedar-2026",
+			AssetID:      "cedar-lp",
+			TaxYear:      2026,
+			EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+			Status:       planning.PrivateBusinessK1StatusFinal,
+			ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			Items: planning.PrivateBusinessK1Items{
+				OrdinaryBusinessIncome: cpaUSD(t, "48250.50"),
+				Distributions:          cpaUSD(t, "15000.00"),
+			},
+			DocumentRefIDs: []string{"doc-k1-2026"},
+		},
+	}); err != nil {
+		t.Fatalf("SavePrivateBusinessK1: %v", err)
+	}
+	zero := cpaUSD(t, "0.00")
+	if _, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-01-15",
+		Payload: planning.TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: planning.TaxYearFilingStatusSingle,
+			PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+				ReturnFiled: true,
+				AGI:         cpaUSD(t, "120000.00"),
+				TotalTax:    cpaUSD(t, "20000.00"),
+			},
+			Carryforwards: &planning.TaxYearCarryforwards{
+				ShortTermCapitalLoss: &zero,
+				LongTermCapitalLoss:  &zero,
+			},
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{
+					ID:           "fed-q1",
+					Jurisdiction: planning.TaxJurisdictionFederal,
+					Quarter:      1,
+					PaymentDate:  "2026-04-14",
+					Amount:       cpaUSD(t, "5000.00"),
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveTaxYearPosition: %v", err)
+	}
+
+	cpaPkt, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:      "2026-06-20",
+		TaxYear:   2026,
+		ViewScope: planning.ViewScopeCPA,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(cpa): %v", err)
+	}
+	if cpaPkt.TaxYearPosition == nil {
+		t.Fatalf("expected embedded TaxYearPosition in CPA packet")
+	}
+	if cpaPkt.TaxYearPosition.Payments.FederalEstimatedTotal != cpaUSD(t, "5000.00") {
+		t.Fatalf("TaxYearPosition.Payments.FederalEstimatedTotal = %s, want 5000.00", cpaPkt.TaxYearPosition.Payments.FederalEstimatedTotal)
+	}
+	if len(cpaPkt.TaxYearPosition.PrivateBusinesses.Assets) != 1 ||
+		cpaPkt.TaxYearPosition.PrivateBusinesses.Totals.OrdinaryBusinessIncome != cpaUSD(t, "48250.50") {
+		t.Fatalf("unexpected PrivateBusinesses in CPA packet: %+v", cpaPkt.TaxYearPosition.PrivateBusinesses)
+	}
+	rawCPA, err := json.Marshal(cpaPkt)
+	if err != nil {
+		t.Fatalf("Marshal(cpaPkt): %v", err)
+	}
+	for _, secret := range []string{"CANARY_K1_URI", "pol-hidden", "POL-HIDDEN-999", "CANARY_TAX_CUSTODY_NOTE"} {
+		if bytes.Contains(rawCPA, []byte(secret)) {
+			t.Fatalf("CPA packet leaked redacted value %q: %s", secret, string(rawCPA))
+		}
+	}
+	// Verify K-1 doc retained allowed other:cedar-lp ref while stripping hidden policy:pol-hidden ref.
+	if len(cpaPkt.TaxYearPosition.Documents) != 1 || len(cpaPkt.TaxYearPosition.Documents[0].LinkedRefs) != 1 ||
+		cpaPkt.TaxYearPosition.Documents[0].LinkedRefs[0] != "other:cedar-lp" {
+		t.Fatalf("unexpected redacted TaxYearPosition.Documents: %+v", cpaPkt.TaxYearPosition.Documents)
+	}
+
+	// Restricted scopes where tax-year-position & private-business-k1 are policy-omitted must
+	// omit TaxYearPosition completely (zero-existence-oracle).
+	for _, scope := range []planning.ViewScope{planning.ViewScopeInsuranceBroker, planning.ViewScopeEstateAttorney, planning.ViewScopeExecutor} {
+		rpkt, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+			AsOf:      "2026-06-20",
+			TaxYear:   2026,
+			ViewScope: scope,
+		})
+		if err != nil {
+			t.Fatalf("BuildCPAPacket(%s): %v", scope, err)
+		}
+		if rpkt.TaxYearPosition != nil {
+			t.Fatalf("scope %q leaked TaxYearPosition: %+v", scope, rpkt.TaxYearPosition)
+		}
+	}
+}

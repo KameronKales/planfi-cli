@@ -910,6 +910,74 @@ footer.packet-footer{
     {{end}}
   </section>
 
+  {{if .TaxYearPosition}}
+  <section class="panel" id="tax-year-position" aria-labelledby="heading-tax-year-position">
+    <h2 id="heading-tax-year-position">Tax-Year Position &amp; Private-Business K-1 Summary <span class="badge badge-muted">{{.TaxYearPosition.Completeness}}</span></h2>
+    <div class="cards cards-5">
+      <div class="card">
+        <div class="card-label">IRC §6654 Safe-Harbor Target</div>
+        <div class="card-value" data-metric="safe-harbor-target">{{.TaxYearPosition.RequiredAnnualPayment}}</div>
+        <p class="card-sub">{{.TaxYearPosition.SafeHarborStatus}}{{if .TaxYearPosition.SafeHarborBindingMethod}} · {{.TaxYearPosition.SafeHarborBindingMethod}}{{end}}</p>
+      </div>
+      <div class="card">
+        <div class="card-label">Federal Withholding</div>
+        <div class="card-value" data-metric="federal-withholding">{{.TaxYearPosition.FederalWithholdingTotal}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Federal Estimated Paid</div>
+        <div class="card-value" data-metric="federal-estimated">{{.TaxYearPosition.FederalEstimatedTotal}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Federal Payments</div>
+        <div class="card-value" data-metric="total-federal-payments">{{.TaxYearPosition.TotalFederalPayments}}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Safe-Harbor Shortfall</div>
+        <div class="card-value" data-metric="safe-harbor-shortfall">{{.TaxYearPosition.SafeHarborShortfall}}</div>
+        {{if ne .TaxYearPosition.SafeHarborSurplus "—"}}<p class="card-sub">Surplus: {{.TaxYearPosition.SafeHarborSurplus}}</p>{{end}}
+      </div>
+    </div>
+
+    {{if or .TaxYearPosition.NetShortTermAfterCarry .TaxYearPosition.NetLongTermAfterCarry}}
+    <p class="note">Post-IRC §1222 / §1212(b) net capital gains: ST <strong>{{if .TaxYearPosition.NetShortTermAfterCarry}}{{.TaxYearPosition.NetShortTermAfterCarry}}{{else}}Unavailable{{end}}</strong> · LT <strong>{{if .TaxYearPosition.NetLongTermAfterCarry}}{{.TaxYearPosition.NetLongTermAfterCarry}}{{else}}Unavailable{{end}}</strong> (before wash-sale adjustments).</p>
+    {{end}}
+
+    {{if .TaxYearPosition.PrivateBusinesses}}
+    <h3>Private-Business Schedule K-1s</h3>
+    <div class="table-wrap" role="region" aria-label="Private-business Schedule K-1s">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Business</th>
+            <th scope="col">Form</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="num">Ordinary Income/Loss</th>
+            <th scope="col" class="num">Distributions</th>
+            <th scope="col" class="num">Capital Continuity Delta</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .TaxYearPosition.PrivateBusinesses}}
+          <tr>
+            <td><strong>{{.AssetName}}</strong><br><small class="note"><code>{{.AssetRef}}</code></small></td>
+            <td>{{if .EntityForm}}<code>{{.EntityForm}}</code>{{else}}—{{end}}</td>
+            <td><span class="badge badge-muted">{{.Status}}</span></td>
+            <td class="num">{{.OrdinaryBusinessIncome}}</td>
+            <td class="num">{{.Distributions}}</td>
+            <td class="num">{{.CapitalContinuityDelta}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+
+    {{if .TaxYearPosition.UnsupportedBoundaries}}
+    <p class="note">Unsupported boundaries: {{range $i, $u := .TaxYearPosition.UnsupportedBoundaries}}{{if $i}}, {{end}}<code>{{$u}}</code>{{end}}.</p>
+    {{end}}
+  </section>
+  {{end}}
+
   <section class="panel" id="documents" aria-labelledby="heading-documents">
     <h2 id="heading-documents">Tax &amp; Supporting Documents</h2>
     <p class="note">Filtered by <code>RedactDocumentRef</code> under scope <code>{{.Scope}}</code>. Local file URIs are omitted on every restricted scope.</p>

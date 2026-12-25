@@ -3248,7 +3248,7 @@
           },
           "absent": [
             "/sections/12/headlineMetric",
-            "/sections/13"
+            "/sections/14"
           ]
         },
         {
@@ -3963,7 +3963,7 @@
             "/quietSummary/suppressedCount": 1
           },
           "absent": [
-            "/sections/13"
+            "/sections/14"
           ],
           "contains": {
             "/suppressedOpportunities": [

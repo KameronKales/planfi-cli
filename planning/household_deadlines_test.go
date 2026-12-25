@@ -1155,3 +1155,302 @@ func loadDeadlineSamplePlan(t *testing.T) Plan {
 	}
 	return p
 }
+
+func TestHouseholdDeadlinesWorkedCase5EstimatedTaxReconciliation(t *testing.T) {
+	ctx := context.Background()
+
+	runStore := func(t *testing.T, h *Household) {
+		// 1. Backward compatibility: household WITHOUT TaxYearPosition omits paidAmount,
+		// remainingAmount, and paymentStatus on all federal estimated-tax deadlines.
+		baseRes, err := h.HouseholdDeadlines(ctx, HouseholdDeadlinesRequest{
+			From:       "2026-01-01",
+			Through:    "2027-01-31",
+			AsOf:       "2026-06-20",
+			Categories: []string{DeadlineCategoryEstimatedTax},
+		})
+		if err != nil {
+			t.Fatalf("HouseholdDeadlines(no taxYearPosition): %v", err)
+		}
+		if err := baseRes.Validate(); err != nil {
+			t.Fatalf("Validate(base): %v", err)
+		}
+		baseRaw, err := json.Marshal(baseRes)
+		if err != nil {
+			t.Fatalf("Marshal(base): %v", err)
+		}
+		for _, field := range []string{`"paidAmount"`, `"remainingAmount"`, `"paymentStatus"`} {
+			if strings.Contains(string(baseRaw), field) {
+				t.Fatalf("without TaxYearPosition, JSON unexpectedly contained %s: %s", field, baseRaw)
+			}
+		}
+
+		// 2. Worked Case 5: single, priorYearSafeHarbor ($120,000 AGI, $20,000 totalTax -> $5,000/qtr),
+		// zero withholding, Q1 $5,000.00 paid 2026-04-14, Q2 $3,250.00 paid 2026-06-15, asOf 2026-06-20.
+		posEnv, err := h.SaveTaxYearPosition(ctx, SaveTaxYearPositionRequest{
+			EffectiveAt: "2026-01-15",
+			Payload: TaxYearPosition{
+				TaxYear:      2026,
+				FilingStatus: TaxYearFilingStatusSingle,
+				PriorYearSafeHarbor: &PriorYearSafeHarborAnchor{
+					ReturnFiled: true,
+					AGI:         USDFromCents(120_000_00),
+					TotalTax:    USDFromCents(20_000_00),
+				},
+				EstimatedTaxPayments: []EstimatedTaxPaymentRecord{
+					{
+						ID:           "fed-q1",
+						Jurisdiction: TaxJurisdictionFederal,
+						Quarter:      1,
+						PaymentDate:  "2026-04-14",
+						Amount:       USDFromCents(5_000_00),
+					},
+					{
+						ID:           "fed-q2",
+						Jurisdiction: TaxJurisdictionFederal,
+						Quarter:      2,
+						PaymentDate:  "2026-06-15",
+						Amount:       USDFromCents(3_250_00),
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveTaxYearPosition(Worked Case 5): %v", err)
+		}
+
+		res, err := h.HouseholdDeadlines(ctx, HouseholdDeadlinesRequest{
+			From:       "2026-01-01",
+			Through:    "2027-01-31",
+			AsOf:       "2026-06-20",
+			Categories: []string{DeadlineCategoryEstimatedTax},
+		})
+		if err != nil {
+			t.Fatalf("HouseholdDeadlines(Worked Case 5): %v", err)
+		}
+		if err := res.Validate(); err != nil {
+			t.Fatalf("Validate(Worked Case 5): %v", err)
+		}
+		// Strict JSON round-trip validation of reconciled result.
+		raw, err := json.Marshal(res)
+		if err != nil {
+			t.Fatalf("Marshal(Worked Case 5): %v", err)
+		}
+		var roundTrip HouseholdDeadlinesResult
+		if err := json.Unmarshal(raw, &roundTrip); err != nil {
+			t.Fatalf("Unmarshal(Worked Case 5): %v", err)
+		}
+
+		byID := make(map[string]HouseholdDeadlineItem, len(res.Deadlines))
+		for _, item := range res.Deadlines {
+			byID[item.ID] = item
+		}
+
+		checkQuarter := func(id, wantStatus, wantPayStatus, wantSeverity string, wantTargetCents, wantPaidCents, wantRemCents int64) {
+			t.Helper()
+			item, ok := byID[id]
+			if !ok {
+				t.Fatalf("missing deadline %q in %v", id, byID)
+			}
+			if item.Status != wantStatus {
+				t.Errorf("%s status = %q, want %q", id, item.Status, wantStatus)
+			}
+			if item.PaymentStatus != wantPayStatus {
+				t.Errorf("%s paymentStatus = %q, want %q", id, item.PaymentStatus, wantPayStatus)
+			}
+			if item.Severity != wantSeverity {
+				t.Errorf("%s severity = %q, want %q", id, item.Severity, wantSeverity)
+			}
+			amt, known := item.Amount.Value()
+			if !known || amt.Cents() != wantTargetCents {
+				t.Errorf("%s amount = (%v, %v), want %d cents", id, amt, known, wantTargetCents)
+			}
+			if item.PaidAmount == nil || item.PaidAmount.Cents() != wantPaidCents {
+				t.Errorf("%s paidAmount = %v, want %d cents", id, item.PaidAmount, wantPaidCents)
+			}
+			if item.RemainingAmount == nil || item.RemainingAmount.Cents() != wantRemCents {
+				t.Errorf("%s remainingAmount = %v, want %d cents", id, item.RemainingAmount, wantRemCents)
+			}
+		}
+
+		checkQuarter("estimated-tax:2026-q1", DeadlineStatusOverdue, DeadlinePaymentStatusPaid, DeadlineSeverityInfo, 5_000_00, 5_000_00, 0)
+		checkQuarter("estimated-tax:2026-q2", DeadlineStatusOverdue, DeadlinePaymentStatusPartial, DeadlineSeverityCritical, 5_000_00, 3_250_00, 1_750_00)
+		checkQuarter("estimated-tax:2026-q3", DeadlineStatusUpcoming, DeadlinePaymentStatusUnpaid, DeadlineSeverityWarning, 5_000_00, 0, 5_000_00)
+		checkQuarter("estimated-tax:2026-q4", DeadlineStatusUpcoming, DeadlinePaymentStatusUnpaid, DeadlineSeverityWarning, 5_000_00, 0, 5_000_00)
+
+		// 2025 Q4 (due 2026-01-15) has NO active 2025 TaxYearPosition -> payment fields omitted.
+		if q4Prev, ok := byID["estimated-tax:2025-q4"]; ok {
+			if q4Prev.PaymentStatus != "" || q4Prev.PaidAmount != nil || q4Prev.RemainingAmount != nil {
+				t.Fatalf("2025 Q4 without 2025 TaxYearPosition should omit payment fields: %+v", q4Prev)
+			}
+		}
+
+		// Adjacent asOf cutoff (2026-06-14 excludes Q2 payment dated 2026-06-15).
+		resBeforeQ2, err := h.HouseholdDeadlines(ctx, HouseholdDeadlinesRequest{
+			From:       "2026-01-01",
+			Through:    "2027-01-31",
+			AsOf:       "2026-06-14",
+			Categories: []string{DeadlineCategoryEstimatedTax},
+		})
+		if err != nil {
+			t.Fatalf("HouseholdDeadlines(2026-06-14): %v", err)
+		}
+		for _, item := range resBeforeQ2.Deadlines {
+			if item.ID == "estimated-tax:2026-q2" {
+				if item.Status != DeadlineStatusUpcoming || item.PaymentStatus != DeadlinePaymentStatusUnpaid ||
+					item.Severity != DeadlineSeverityWarning || item.PaidAmount == nil || item.PaidAmount.Cents() != 0 ||
+					item.RemainingAmount == nil || item.RemainingAmount.Cents() != 5_000_00 {
+					t.Fatalf("2026-06-14 adjacent cutoff Q2 = %+v, want upcoming/unpaid/warning $0 paid/$5,000 remaining", item)
+				}
+			}
+		}
+
+		// 3. Non-divisible quarterly residual ceilDiv + federal withholding subtraction:
+		// annualTarget $20,000.01 - withholding $10,000.00 = $10,000.01 -> ceilDiv(1000001, 4) = $2,500.01/qtr.
+		posEnv2, err := h.SaveTaxYearPosition(ctx, SaveTaxYearPositionRequest{
+			EffectiveAt:      "2026-06-20",
+			ExpectedRevision: posEnv.Revision,
+			Payload: TaxYearPosition{
+				TaxYear:      2026,
+				FilingStatus: TaxYearFilingStatusSingle,
+				PriorYearSafeHarbor: &PriorYearSafeHarborAnchor{
+					ReturnFiled: true,
+					AGI:         USDFromCents(120_000_00),
+					TotalTax:    USDFromCents(20_000_01),
+				},
+				WithholdingSnapshots: []TaxWithholdingSnapshot{
+					{
+						ID:           "w2-fed",
+						Source:       TaxWithholdingSourceW2,
+						Jurisdiction: TaxJurisdictionFederal,
+						AsOf:         "2026-06-15",
+						TaxWithheld:  USDFromCents(10_000_00),
+					},
+				},
+				EstimatedTaxPayments: []EstimatedTaxPaymentRecord{
+					{
+						ID:           "fed-q1",
+						Jurisdiction: TaxJurisdictionFederal,
+						Quarter:      1,
+						PaymentDate:  "2026-04-14",
+						Amount:       USDFromCents(2_500_01),
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveTaxYearPosition(ceilDiv): %v", err)
+		}
+		resCeil, err := h.HouseholdDeadlines(ctx, HouseholdDeadlinesRequest{
+			From:       "2026-01-01",
+			Through:    "2027-01-31",
+			AsOf:       "2026-06-20",
+			Categories: []string{DeadlineCategoryEstimatedTax},
+		})
+		if err != nil {
+			t.Fatalf("HouseholdDeadlines(ceilDiv): %v", err)
+		}
+		for _, item := range resCeil.Deadlines {
+			if item.ID == "estimated-tax:2026-q1" {
+				amt, ok := item.Amount.Value()
+				if !ok || amt.Cents() != 2_500_01 || item.PaymentStatus != DeadlinePaymentStatusPaid || item.Severity != DeadlineSeverityInfo {
+					t.Fatalf("ceilDiv Q1 = %+v, want target=$2,500.01 paid/info", item)
+				}
+			}
+			if item.ID == "estimated-tax:2026-q3" {
+				amt, ok := item.Amount.Value()
+				if !ok || amt.Cents() != 2_500_01 || item.PaymentStatus != DeadlinePaymentStatusUnpaid || item.RemainingAmount.Cents() != 2_500_01 {
+					t.Fatalf("ceilDiv Q3 = %+v, want target=$2,500.01 unpaid/$2,500.01 remaining", item)
+				}
+			}
+		}
+
+		// 4. Unknown-target control: active TaxYearPosition with NO priorYearSafeHarbor,
+		// NO estimatedCurrentYearFederalTax, and NO scenario EstimatedTax, with Q1 $5,000.00 paid.
+		if _, err := h.SaveTaxYearPosition(ctx, SaveTaxYearPositionRequest{
+			EffectiveAt:      "2026-06-20",
+			ExpectedRevision: posEnv2.Revision,
+			Payload: TaxYearPosition{
+				TaxYear: 2026,
+				EstimatedTaxPayments: []EstimatedTaxPaymentRecord{
+					{
+						ID:           "fed-q1-unknown-target",
+						Jurisdiction: TaxJurisdictionFederal,
+						Quarter:      1,
+						PaymentDate:  "2026-04-14",
+						Amount:       USDFromCents(5_000_00),
+					},
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SaveTaxYearPosition(unknown target): %v", err)
+		}
+
+		resUnknown, err := h.HouseholdDeadlines(ctx, HouseholdDeadlinesRequest{
+			From:       "2026-01-01",
+			Through:    "2027-01-31",
+			AsOf:       "2026-06-20",
+			Categories: []string{DeadlineCategoryEstimatedTax},
+		})
+		if err != nil {
+			t.Fatalf("HouseholdDeadlines(unknown target): %v", err)
+		}
+		if err := resUnknown.Validate(); err != nil {
+			t.Fatalf("Validate(unknown target): %v", err)
+		}
+		for _, item := range resUnknown.Deadlines {
+			switch item.ID {
+			case "estimated-tax:2026-q1":
+				if _, known := item.Amount.Value(); known {
+					t.Fatalf("unknown target Q1 fabricated known Amount: %+v", item.Amount)
+				}
+				if item.PaymentStatus != DeadlinePaymentStatusRecordedTargetUnknown {
+					t.Fatalf("unknown target Q1 paymentStatus = %q, want recorded_target_unknown", item.PaymentStatus)
+				}
+				if item.PaidAmount == nil || item.PaidAmount.Cents() != 5_000_00 {
+					t.Fatalf("unknown target Q1 paidAmount = %v, want $5,000.00", item.PaidAmount)
+				}
+				if item.RemainingAmount != nil {
+					t.Fatalf("unknown target Q1 fabricated remainingAmount = %v, want nil", item.RemainingAmount)
+				}
+				if item.Status != DeadlineStatusOverdue || item.Severity != DeadlineSeverityCritical {
+					t.Fatalf("unknown target Q1 status/severity = %q/%q, want overdue/critical", item.Status, item.Severity)
+				}
+			case "estimated-tax:2026-q2", "estimated-tax:2026-q3", "estimated-tax:2026-q4":
+				if item.PaymentStatus != "" || item.PaidAmount != nil || item.RemainingAmount != nil {
+					t.Fatalf("unknown target unpaid %s should omit payment fields, got %+v", item.ID, item)
+				}
+			}
+		}
+
+		// Negative validation controls on HouseholdDeadlineItem payment fields.
+		for _, badJSON := range []string{
+			`{"id":"x","category":"estimated_tax","dueDate":"2026-04-15","status":"overdue","severity":"critical","title":"T","amount":{"status":"unknown"},"paymentStatus":"bogus","paidAmount":{"currency":"USD","amount":"1.00"}}`,
+			`{"id":"x","category":"estimated_tax","dueDate":"2026-04-15","status":"overdue","severity":"critical","title":"T","amount":{"status":"unknown"},"paymentStatus":"recorded_target_unknown","paidAmount":{"currency":"USD","amount":"1.00"},"remainingAmount":{"currency":"USD","amount":"0.00"}}`,
+			`{"id":"x","category":"estimated_tax","dueDate":"2026-04-15","status":"overdue","severity":"critical","title":"T","amount":{"status":"unknown"},"paidAmount":{"currency":"USD","amount":"1.00"}}`,
+			`{"id":"x","category":"estimated_tax","dueDate":"2026-04-15","status":"overdue","severity":"info","title":"T","amount":{"status":"known","value":{"currency":"USD","amount":"10.00"}},"paymentStatus":"paid","paidAmount":{"currency":"USD","amount":"10.00"},"remainingAmount":{"currency":"USD","amount":"1.00"}}`,
+		} {
+			var bad HouseholdDeadlineItem
+			if err := json.Unmarshal([]byte(badJSON), &bad); err == nil {
+				t.Errorf("expected UnmarshalJSON error for invalid deadline item: %s", badJSON)
+			}
+		}
+	}
+
+	t.Run("memory", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		runStore(t, h)
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		requireSQLite(t)
+		h, err := Open(ctx, filepath.Join(t.TempDir(), "deadlines-wc5.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		runStore(t, h)
+	})
+}

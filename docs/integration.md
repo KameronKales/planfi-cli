@@ -205,7 +205,7 @@ To enable write operations (including `commit-change-proposal`), append `"--allo
 
 ### Quiet OpportunityBrief filtering (`quietMode`)
 
-Pass `quietMode: true` (and optionally `includeSuppressed: true` to inspect suppressed items with their exact reasons) to `planfi_opportunity_brief` or `ops household-opportunity-brief` to suppress acknowledged, resolved, or actively snoozed `ExceptionState` alerts (`asOf < snoozedUntil`; expired snoozes automatically wake up on `asOf >= snoozedUntil`) and sub-materiality items below `alertMaterialityUsd` (hydrated from an active `HouseholdMandate` or supplied explicitly). Projected cash overdrafts (`lowestCash < $0.00`) are never suppressed by `alertMaterialityUsd`—only by an explicit `ExceptionState`. Omitting `quietMode` (or passing `quietMode: false`) returns the unfiltered 12-domain brief with `quietSummary` and `suppressedOpportunities` omitted.
+Pass `quietMode: true` (and optionally `includeSuppressed: true` to inspect suppressed items with their exact reasons) to `planfi_opportunity_brief` or `ops household-opportunity-brief` to suppress acknowledged, resolved, or actively snoozed `ExceptionState` alerts (`asOf < snoozedUntil`; expired snoozes automatically wake up on `asOf >= snoozedUntil`) and sub-materiality items below `alertMaterialityUsd` (hydrated from an active `HouseholdMandate` or supplied explicitly). Projected cash overdrafts (`lowestCash < $0.00`) are never suppressed by `alertMaterialityUsd`—only by an explicit `ExceptionState`. Omitting `quietMode` (or passing `quietMode: false`) returns the unfiltered 14-domain brief with `quietSummary` and `suppressedOpportunities` omitted.
 
 ## Validate external Go adapters offline (`planning.VerifyAdapterContract`)
 

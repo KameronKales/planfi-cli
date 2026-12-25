@@ -472,6 +472,7 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 				{Section: "healthcare_bridge", Status: "not_connected", DetailOp: "compare-healthcare-bridge"},
 				{Section: "household_risk", Status: "ready", OpportunityCount: 1, HeadlineMetric: &planning.OpportunityMetric{Kind: "umbrella_liability_gap", Value: planning.KnownBalance(planning.USDFromCents(100000000))}, DetailOp: "assess-household-risk"},
 				{Section: "goal_feasibility", Status: "ready", OpportunityCount: 1, HeadlineMetric: &planning.OpportunityMetric{Kind: "goal_expected_shortfall", Value: planning.KnownBalance(planning.USDFromCents(2500000))}, DetailOp: "evaluate-goal-feasibility"},
+				{Section: "tax_year_position", Status: "not_applicable", OpportunityCount: 0, DetailOp: "project-tax-year-position"},
 			},
 		},
 	}
@@ -502,7 +503,7 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 		`Review College Fund (partially funded). Shortfall of $8,000.00.`,
 		// Collapsible 13-section checklist
 		`<details class="completeness" id="domain-completeness">`,
-		`Domain Completeness Checklist (7 of 13 ready)`,
+		`Domain Completeness Checklist (7 of 14 ready)`,
 		`<strong>Household Risk</strong>`,
 		`<strong>Risk Protection</strong>`,
 		`<strong>Goal Feasibility</strong>`,
@@ -544,12 +545,12 @@ func TestReviewHTMLAllFiveSectionsPriorityTiersAndChecklist(t *testing.T) {
 		prevIdx = idx
 	}
 
-	// Verify all 13 sections appear in the checklist.
+	// Verify all 14 sections appear in the checklist.
 	for _, sec := range []string{
 		"cash_calendar", "bill_variance", "tax_loss_harvesting", "roth_conversion",
 		"debt_payoff", "mortgage_refinance", "rmd_qcd", "social_security",
 		"education_529", "hsa_strategy", "healthcare_bridge", "household_risk",
-		"goal_feasibility",
+		"goal_feasibility", "tax_year_position",
 	} {
 		if !strings.Contains(out, `data-section="`+sec+`"`) {
 			t.Fatalf("checklist missing domain section %q", sec)
@@ -580,7 +581,7 @@ func TestReviewHTMLArchivedAndNoBriefModes(t *testing.T) {
 			`id="archived-banner"`,
 			`Archived Snapshot View (-show 2024-10-31)`,
 			`Live monthly cash flow and 30-day reserve health queries are omitted`,
-			`Live 13-domain opportunity brief is omitted for archived review snapshots`,
+			`Live 14-domain opportunity brief is omitted for archived review snapshots`,
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("archived -show missing %q", want)

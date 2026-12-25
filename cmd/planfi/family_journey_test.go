@@ -1023,8 +1023,8 @@ func TestFamilyJourney12MonthLifecycle(t *testing.T) {
 	if goBrief.SnapshotDigest != goState.Digest {
 		t.Fatalf("OpportunityBrief.SnapshotDigest = %q, want %q", goBrief.SnapshotDigest, goState.Digest)
 	}
-	if len(goBrief.Sections) != 13 {
-		t.Fatalf("OpportunityBrief sections = %d, want 13", len(goBrief.Sections))
+	if len(goBrief.Sections) != 14 {
+		t.Fatalf("OpportunityBrief sections = %d, want 14", len(goBrief.Sections))
 	}
 
 	wantStatuses := map[string]string{
@@ -1041,6 +1041,7 @@ func TestFamilyJourney12MonthLifecycle(t *testing.T) {
 		"healthcare_bridge":   "ready",
 		"household_risk":      "insufficient_input",
 		"goal_feasibility":    "insufficient_input",
+		"tax_year_position":   "not_applicable",
 	}
 	for secName, wantStatus := range wantStatuses {
 		sec := findSectionByName(t, goBrief, secName)
