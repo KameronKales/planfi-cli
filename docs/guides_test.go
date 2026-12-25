@@ -307,6 +307,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(evaluate-goal-feasibility, true) missing household-goals-baseline-plan")
 	}
 
+	exReconciliation, err := Search("reconcile-household", true)
+	if err != nil {
+		t.Fatalf("Search(reconcile-household, true): %v", err)
+	}
+	if !hasTopic(exReconciliation, "household-reconciliation") {
+		t.Fatalf("Search(reconcile-household, true) missing household-reconciliation")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)
@@ -883,5 +891,59 @@ func TestTaxYearPositionGuide(t *testing.T) {
 	}
 	if decoded != doc {
 		t.Fatalf("ShowJSON(tax-year-position) = %+v, want %+v", decoded, doc)
+	}
+}
+
+func TestHouseholdReconciliationWalkthrough(t *testing.T) {
+	doc, err := Read("household-reconciliation", true)
+	if err != nil {
+		t.Fatalf("Read(household-reconciliation, true) failed: %v", err)
+	}
+	wantTitle := "Reconcile a whole household, verify 10-state completeness, and close with the 7th gate offline"
+	if doc.Kind != "example" || doc.Topic != "household-reconciliation" || doc.Title != wantTitle {
+		t.Fatalf("Read(household-reconciliation, true) metadata = %+v, want kind=example topic=household-reconciliation title=%q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(household-reconciliation, true) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("household-reconciliation.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"assess-financial-completeness",
+		"preview-household-reconciliation",
+		"reconcile-household",
+		"requireFinancialCompleteness",
+		"financial_completeness",
+		"missing_coverage",
+		"complete_reconciled",
+		"closedMonthsProtected",
+		"write_not_permitted",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("household-reconciliation.md missing required token %q", tok)
+		}
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"example", "household-reconciliation"}, &plain); err != nil {
+		t.Fatalf("Show([example household-reconciliation]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(example household-reconciliation) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"example", "household-reconciliation"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([example household-reconciliation]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(example household-reconciliation): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(example household-reconciliation) = %+v, want %+v", decoded, doc)
 	}
 }
