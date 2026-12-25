@@ -3839,6 +3839,12 @@ var (
 	}
 	c6ExceptionStateAllowedFields = map[string]struct{}{
 		"fingerprint": {}, "status": {}, "snoozedUntil": {}, "note": {}, "updatedBy": {},
+		"financial": {},
+	}
+	c6FinancialExceptionDetailAllowedFields = map[string]struct{}{
+		"category": {}, "domain": {}, "severity": {}, "closeBlocking": {},
+		"financialImpact": {}, "period": {}, "affectedTargets": {},
+		"evidenceSummary": {}, "sourceRule": {}, "autoResolved": {}, "resolvedReason": {},
 	}
 )
 
@@ -5498,6 +5504,340 @@ func validateExceptionStatePayload(receipt string, parts []string, rawPayload []
 				Message:    fmt.Sprintf("%s %s has invalid updatedBy", receipt, formatRecordKey(parts)),
 			})
 		}
+	}
+
+	if rawFinancial, ok := rawFields["financial"]; ok && !nullField["financial"] {
+		issues = append(issues, validateC6FinancialExceptionDetail(receipt, parts, statusValid, status, rawFinancial)...)
+	}
+
+	return issues
+}
+
+func isValidC6FinancialExceptionCategory(category string) bool {
+	switch category {
+	case "unreconciled_balance",
+		"missing_sync_coverage",
+		"stale_sync_coverage",
+		"awaiting_settlement",
+		"awaiting_sync",
+		"ambiguous_transfer",
+		"unmatched_transfer_leg",
+		"payroll_mismatch",
+		"position_mismatch",
+		"loan_payment_discrepancy",
+		"budget_unreconciled",
+		"merchant_rule_conflict",
+		"unsupported_domain":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateC6FinancialExceptionDetail(
+	receipt string,
+	parts []string,
+	statusValid bool,
+	status string,
+	rawFinancial json.RawMessage,
+) []IntegrityIssue {
+	var ff map[string]json.RawMessage
+	if err := json.Unmarshal(rawFinancial, &ff); err != nil || ff == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial",
+			Message:    fmt.Sprintf("%s %s field financial must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	ffNull, issues := checkC6ObjectFields(receipt, parts, "financial", ff, c6FinancialExceptionDetailAllowedFields)
+
+	if rawCat, ok := ff["category"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.category",
+			Message:    fmt.Sprintf("%s %s missing required field financial.category", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["category"] {
+		var cat string
+		if err := json.Unmarshal(rawCat, &cat); err != nil || !isValidC6FinancialExceptionCategory(cat) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.category",
+				Message:    fmt.Sprintf("%s %s has invalid financial.category", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawDom, ok := ff["domain"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.domain",
+			Message:    fmt.Sprintf("%s %s missing required field financial.domain", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["domain"] {
+		var dom string
+		if err := json.Unmarshal(rawDom, &dom); err != nil || !isValidA1DataSourceID(dom) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.domain",
+				Message:    fmt.Sprintf("%s %s has invalid financial.domain", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawSev, ok := ff["severity"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.severity",
+			Message:    fmt.Sprintf("%s %s missing required field financial.severity", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["severity"] {
+		var sev string
+		if err := json.Unmarshal(rawSev, &sev); err != nil || (sev != "info" && sev != "warning" && sev != "blocking") {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.severity",
+				Message:    fmt.Sprintf("%s %s has invalid financial.severity", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawBlock, ok := ff["closeBlocking"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.closeBlocking",
+			Message:    fmt.Sprintf("%s %s missing required field financial.closeBlocking", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["closeBlocking"] {
+		var b bool
+		if err := json.Unmarshal(rawBlock, &b); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.closeBlocking",
+				Message:    fmt.Sprintf("%s %s field financial.closeBlocking must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawImpact, ok := ff["financialImpact"]; ok && !ffNull["financialImpact"] {
+		if _, err := parseStoredSignedUSD(rawImpact); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.financialImpact",
+				Message:    fmt.Sprintf("%s %s has invalid financial.financialImpact: %v", receipt, formatRecordKey(parts), err),
+			})
+		}
+	}
+
+	if rawPeriod, ok := ff["period"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.period",
+			Message:    fmt.Sprintf("%s %s missing required field financial.period", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["period"] {
+		var pm map[string]json.RawMessage
+		if err := json.Unmarshal(rawPeriod, &pm); err != nil || pm == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.period",
+				Message:    fmt.Sprintf("%s %s field financial.period must be a JSON object", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			pmNull, pmIssues := checkC6ObjectFields(receipt, parts, "financial.period", pm, a1DateRangeAllowedFields)
+			issues = append(issues, pmIssues...)
+			var fromDate, throughDate string
+			fromOK, throughOK := false, false
+			if rawFrom, ok := pm["from"]; !ok {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "financial.period.from",
+					Message:    fmt.Sprintf("%s %s missing required field financial.period.from", receipt, formatRecordKey(parts)),
+				})
+			} else if !pmNull["from"] {
+				d, iss := validateC6CivilDate(receipt, parts, "financial.period.from", rawFrom)
+				if iss != nil {
+					issues = append(issues, *iss)
+				} else {
+					fromDate = d
+					fromOK = true
+				}
+			}
+			if rawThrough, ok := pm["through"]; !ok {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "financial.period.through",
+					Message:    fmt.Sprintf("%s %s missing required field financial.period.through", receipt, formatRecordKey(parts)),
+				})
+			} else if !pmNull["through"] {
+				d, iss := validateC6CivilDate(receipt, parts, "financial.period.through", rawThrough)
+				if iss != nil {
+					issues = append(issues, *iss)
+				} else {
+					throughDate = d
+					throughOK = true
+				}
+			}
+			if fromOK && throughOK && fromDate > throughDate {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "financial.period.through",
+					Message:    fmt.Sprintf("%s %s financial.period.through precedes from", receipt, formatRecordKey(parts)),
+				})
+			}
+		}
+	}
+
+	if rawTargets, ok := ff["affectedTargets"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.affectedTargets",
+			Message:    fmt.Sprintf("%s %s missing required field financial.affectedTargets", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["affectedTargets"] {
+		var items []json.RawMessage
+		if err := json.Unmarshal(rawTargets, &items); err != nil || items == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.affectedTargets",
+				Message:    fmt.Sprintf("%s %s field financial.affectedTargets must be a JSON array", receipt, formatRecordKey(parts)),
+			})
+		} else if len(items) > 64 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.affectedTargets",
+				Message:    fmt.Sprintf("%s %s field financial.affectedTargets exceeds 64 entries", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			for i, item := range items {
+				var tr string
+				if err := json.Unmarshal(item, &tr); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      fmt.Sprintf("financial.affectedTargets.%d", i),
+						Message:    fmt.Sprintf("%s %s financial.affectedTargets[%d] must be a string", receipt, formatRecordKey(parts), i),
+					})
+					continue
+				}
+				if _, _, err := parseCanonicalA1SourceTargetRef(tr); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      fmt.Sprintf("financial.affectedTargets.%d", i),
+						Message:    fmt.Sprintf("%s %s financial.affectedTargets[%d] invalid: %v", receipt, formatRecordKey(parts), i, err),
+					})
+				}
+			}
+		}
+	}
+
+	if rawEvidence, ok := ff["evidenceSummary"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.evidenceSummary",
+			Message:    fmt.Sprintf("%s %s missing required field financial.evidenceSummary", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["evidenceSummary"] {
+		if iss := validateC6TextField(receipt, parts, "financial.evidenceSummary", rawEvidence, 512); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
+
+	if rawRule, ok := ff["sourceRule"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.sourceRule",
+			Message:    fmt.Sprintf("%s %s missing required field financial.sourceRule", receipt, formatRecordKey(parts)),
+		})
+	} else if !ffNull["sourceRule"] {
+		var rule string
+		if err := json.Unmarshal(rawRule, &rule); err != nil || !isValidC6DocumentID(rule) || len(rule) > 128 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.sourceRule",
+				Message:    fmt.Sprintf("%s %s has invalid financial.sourceRule", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	autoResolved := false
+	if rawAuto, ok := ff["autoResolved"]; ok && !ffNull["autoResolved"] {
+		if err := json.Unmarshal(rawAuto, &autoResolved); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.autoResolved",
+				Message:    fmt.Sprintf("%s %s field financial.autoResolved must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		} else if autoResolved && statusValid && status != "resolved" {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "financial.autoResolved",
+				Message:    fmt.Sprintf("%s %s financial.autoResolved requires exception status resolved", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	if rawReason, ok := ff["resolvedReason"]; ok && !ffNull["resolvedReason"] {
+		if iss := validateC6TextField(receipt, parts, "financial.resolvedReason", rawReason, 256); iss != nil {
+			issues = append(issues, *iss)
+		}
+	} else if autoResolved {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "financial.resolvedReason",
+			Message:    fmt.Sprintf("%s %s requires financial.resolvedReason when financial.autoResolved is true", receipt, formatRecordKey(parts)),
+		})
 	}
 
 	return issues

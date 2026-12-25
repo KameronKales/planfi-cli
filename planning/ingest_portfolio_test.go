@@ -1592,3 +1592,195 @@ func TestIngestPortfolioConcurrencyRace(t *testing.T) {
 	}
 	verifyStoreIntegrityForTest(t, ctx, store)
 }
+
+func TestIngestNormalizedBatchPayrollPopulatesBreakdownAndLegacyCompat(t *testing.T) {
+	for _, useSQLite := range []bool{false, true} {
+		name := "memory"
+		if useSQLite {
+			name = "sqlite"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			h, store := openIngestTestHousehold(t, useSQLite)
+
+			savePortfolioTestEntity(t, h, "alex", "Alex Rivera")
+			saveIngestTestSource(t, h, "adp-payroll", DataSourceKindPayrollExport, ValuationPolicyObserved,
+				[]DataSourceDomain{DataSourceDomainPayroll},
+				[]AccountSourceBinding{{
+					TargetRef:         "entity:alex",
+					ExternalAccountID: "emp-alex",
+					SupportedDomains:  []DataSourceDomain{DataSourceDomainPayroll},
+					DomainAuthority:   map[DataSourceDomain]int{DataSourceDomainPayroll: 10},
+				}},
+			)
+			saveIngestTestSource(t, h, "agg-payroll", DataSourceKindAggregator, ValuationPolicyEstimated,
+				[]DataSourceDomain{DataSourceDomainPayroll},
+				[]AccountSourceBinding{{
+					TargetRef:         "entity:alex",
+					ExternalAccountID: "agg-alex",
+					SupportedDomains:  []DataSourceDomain{DataSourceDomainPayroll},
+					DomainAuthority:   map[DataSourceDomain]int{DataSourceDomainPayroll: 20},
+				}},
+			)
+
+			// 1. Seed a legacy payroll SourceRecord without PayrollBreakdown and verify
+			// it loads and validates identically alongside new records.
+			legacyID, err := FormatSourceRecordID("adp-payroll", DataSourceDomainPayroll, "pay-legacy-2026-05-15")
+			if err != nil {
+				t.Fatalf("FormatSourceRecordID: %v", err)
+			}
+			legacyAmt := USDFromCents(310_000)
+			if err := store.Update(ctx, func(tx household.Writer) error {
+				_, err := writeSourceRecordTx(tx, time.Date(2026, 5, 15, 12, 0, 0, 0, time.UTC), SourceRecord{
+					ID:                 legacyID,
+					SourceID:           "adp-payroll",
+					ExternalRecordID:   "pay-legacy-2026-05-15",
+					TargetRef:          "entity:alex",
+					Domain:             DataSourceDomainPayroll,
+					LifecycleState:     SourceRecordStatePosted,
+					EffectiveDate:      "2026-05-15",
+					ObservedAt:         "2026-05-15T12:00:00Z",
+					ImportedAt:         "2026-05-15T12:00:00Z",
+					ValuationPolicy:    ValuationPolicyObserved,
+					AuthorityRank:      10,
+					Amount:             &legacyAmt,
+					CanonicalRecordRef: "source-record:" + legacyID,
+					PayloadDigest:      "1111111111111111111111111111111111111111111111111111111111111111",
+				}, sourceRecordWriteMeta{EffectiveAt: "2026-05-15"})
+				return err
+			}); err != nil {
+				t.Fatalf("seed legacy payroll SourceRecord: %v", err)
+			}
+
+			// 2. Ingest itemized payroll observation with preTaxRetirement, rothRetirement,
+			// and hsaContribution -> SourceRecord.PayrollBreakdown is populated with exact cents.
+			obs := NormalizedPayrollObservation{
+				ExternalRecordID:   "pay-2026-06-05",
+				TargetRef:          "entity:alex",
+				EffectiveDate:      "2026-06-05",
+				Employer:           "  Acme Corp  ",
+				GrossPay:           USDFromCents(500_000), // $5,000.00
+				NetPay:             USDFromCents(321_548), // $3,215.48
+				FederalTaxWithheld: portfolioUSDPtr(55_000),
+				StateTaxWithheld:   portfolioUSDPtr(20_000),
+				SocialSecurityTax:  portfolioUSDPtr(31_000),
+				MedicareTax:        portfolioUSDPtr(7_250),
+				PreTaxRetirement:   portfolioUSDPtr(40_000), // $400.00
+				RothRetirement:     portfolioUSDPtr(10_000), // $100.00
+				HSAContribution:    portfolioUSDPtr(10_000), // $100.00
+				HealthInsurance:    portfolioUSDPtr(5_202),  // $52.02
+				ObservedAt:         "2026-06-05T12:00:00Z",
+			}
+			res, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+				SourceID:            "adp-payroll",
+				PayrollObservations: []NormalizedPayrollObservation{obs},
+			})
+			if err != nil || !res.Ready || !res.Applied || res.AppliedCount != 1 {
+				t.Fatalf("payroll ingest failed: res=%+v err=%v", res, err)
+			}
+
+			// 3. Second payroll source corroborates identical payload -> corroborated record
+			// also retains exact PayrollBreakdown.
+			corrObs := obs
+			corrObs.ExternalRecordID = "agg-pay-2026-06-05"
+			corrRes, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+				SourceID:            "agg-payroll",
+				PayrollObservations: []NormalizedPayrollObservation{corrObs},
+			})
+			if err != nil || !corrRes.Ready || !corrRes.Applied || corrRes.CorroboratedCount != 1 {
+				t.Fatalf("payroll corroboration failed: res=%+v err=%v", corrRes, err)
+			}
+
+			// 4. Lower-authority source posts 2026-06-19, then higher-authority source supersedes
+			// with authoritative_supersedes -> superseding SourceRecord retains exact PayrollBreakdown.
+			lowObs := NormalizedPayrollObservation{
+				ExternalRecordID:   "agg-pay-2026-06-19",
+				TargetRef:          "entity:alex",
+				EffectiveDate:      "2026-06-19",
+				Employer:           "Acme Corp",
+				GrossPay:           USDFromCents(500_000),
+				NetPay:             USDFromCents(320_000),
+				FederalTaxWithheld: portfolioUSDPtr(180_000),
+				ObservedAt:         "2026-06-19T12:00:00Z",
+			}
+			if lowRes, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+				SourceID:            "agg-payroll",
+				PayrollObservations: []NormalizedPayrollObservation{lowObs},
+			}); err != nil || !lowRes.Ready || !lowRes.Applied {
+				t.Fatalf("lower-authority payroll ingest failed: res=%+v err=%v", lowRes, err)
+			}
+			highObs := NormalizedPayrollObservation{
+				ExternalRecordID:   "adp-pay-2026-06-19",
+				TargetRef:          "entity:alex",
+				EffectiveDate:      "2026-06-19",
+				Employer:           "Acme Corp",
+				GrossPay:           USDFromCents(500_000),
+				NetPay:             USDFromCents(321_548),
+				FederalTaxWithheld: portfolioUSDPtr(55_000),
+				StateTaxWithheld:   portfolioUSDPtr(20_000),
+				SocialSecurityTax:  portfolioUSDPtr(31_000),
+				MedicareTax:        portfolioUSDPtr(7_250),
+				PreTaxRetirement:   portfolioUSDPtr(40_000),
+				RothRetirement:     portfolioUSDPtr(10_000),
+				HSAContribution:    portfolioUSDPtr(10_000),
+				HealthInsurance:    portfolioUSDPtr(5_202),
+				ObservedAt:         "2026-06-19T13:00:00Z",
+			}
+			supRes, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+				SourceID:            "adp-payroll",
+				ConflictPolicy:      IngestConflictPolicyAuthoritativeSupersedes,
+				PayrollObservations: []NormalizedPayrollObservation{highObs},
+			})
+			if err != nil || !supRes.Ready || !supRes.Applied || supRes.AppliedCount != 1 {
+				t.Fatalf("authoritative_supersedes payroll ingest failed: res=%+v err=%v", supRes, err)
+			}
+
+			// Verify persisted SourceRecords across applied, corroborated, superseded, and legacy rows.
+			if err := store.View(ctx, func(tx household.Reader) error {
+				checkBreakdown := func(sourceID, extID string) error {
+					_, env, ok, err := loadSourceRecordByPartsTx(tx, sourceID, DataSourceDomainPayroll, extID)
+					if err != nil || !ok {
+						return fmt.Errorf("load %s/%s: ok=%v err=%v", sourceID, extID, ok, err)
+					}
+					pb := env.Payload.PayrollBreakdown
+					if pb == nil {
+						return fmt.Errorf("%s/%s missing PayrollBreakdown", sourceID, extID)
+					}
+					if pb.Employer != "Acme Corp" ||
+						pb.GrossPay.Cents() != 500_000 ||
+						pb.NetPay.Cents() != 321_548 ||
+						pb.PreTaxRetirement == nil || pb.PreTaxRetirement.Cents() != 40_000 ||
+						pb.RothRetirement == nil || pb.RothRetirement.Cents() != 10_000 ||
+						pb.HSAContribution == nil || pb.HSAContribution.Cents() != 10_000 ||
+						pb.HealthInsurance == nil || pb.HealthInsurance.Cents() != 5_202 ||
+						pb.OtherDeductions != nil {
+						return fmt.Errorf("%s/%s unexpected PayrollBreakdown: %+v", sourceID, extID, pb)
+					}
+					return nil
+				}
+				for _, tc := range [][2]string{
+					{"adp-payroll", "pay-2026-06-05"},
+					{"agg-payroll", "agg-pay-2026-06-05"},
+					{"adp-payroll", "adp-pay-2026-06-19"},
+				} {
+					if err := checkBreakdown(tc[0], tc[1]); err != nil {
+						return err
+					}
+				}
+				// Legacy record without PayrollBreakdown remains readable and valid.
+				_, legEnv, ok, err := loadSourceRecordTx(tx, legacyID)
+				if err != nil || !ok {
+					return fmt.Errorf("load legacy record: ok=%v err=%v", ok, err)
+				}
+				if legEnv.Payload.PayrollBreakdown != nil || legEnv.Payload.Amount == nil || legEnv.Payload.Amount.Cents() != 310_000 {
+					return fmt.Errorf("unexpected legacy record: %+v", legEnv.Payload)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			verifyStoreIntegrityForTest(t, ctx, store)
+		})
+	}
+}

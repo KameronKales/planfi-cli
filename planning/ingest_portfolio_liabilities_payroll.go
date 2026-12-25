@@ -474,6 +474,20 @@ payrollLoop:
 		}
 
 		amt := USDFromCents(item.NetPay.Cents())
+		payrollBreakdown := &PayrollSourceBreakdown{
+			Employer:           employer,
+			GrossPay:           item.GrossPay,
+			NetPay:             item.NetPay,
+			FederalTaxWithheld: cloneOtherAssetUSD(item.FederalTaxWithheld),
+			StateTaxWithheld:   cloneOtherAssetUSD(item.StateTaxWithheld),
+			SocialSecurityTax:  cloneOtherAssetUSD(item.SocialSecurityTax),
+			MedicareTax:        cloneOtherAssetUSD(item.MedicareTax),
+			PreTaxRetirement:   cloneOtherAssetUSD(item.PreTaxRetirement),
+			RothRetirement:     cloneOtherAssetUSD(item.RothRetirement),
+			HSAContribution:    cloneOtherAssetUSD(item.HSAContribution),
+			HealthInsurance:    cloneOtherAssetUSD(item.HealthInsurance),
+			OtherDeductions:    cloneOtherAssetUSD(item.OtherDeductions),
+		}
 		if len(otherSourcePosted) > 0 {
 			for _, other := range otherSourcePosted {
 				if other.PayloadDigest == digest {
@@ -494,6 +508,7 @@ payrollLoop:
 						CanonicalRecordRef: other.CanonicalRecordRef,
 						PayloadDigest:      digest,
 						FieldProvenance:    prov,
+						PayrollBreakdown:   payrollBreakdown,
 					}
 					eval.overlay.stage(rec)
 					eval.recordOutcome(IngestItemOutcome{
@@ -541,6 +556,7 @@ payrollLoop:
 						CanonicalRecordRef: canonRef,
 						PayloadDigest:      digest,
 						FieldProvenance:    prov,
+						PayrollBreakdown:   payrollBreakdown,
 					}
 					eval.overlay.stage(rec)
 					eval.recordOutcome(IngestItemOutcome{
@@ -628,6 +644,7 @@ payrollLoop:
 			CanonicalRecordRef: canonRef,
 			PayloadDigest:      digest,
 			FieldProvenance:    prov,
+			PayrollBreakdown:   payrollBreakdown,
 		}
 		eval.overlay.stage(rec)
 		eval.recordOutcome(IngestItemOutcome{

@@ -885,3 +885,240 @@ func TestDataSourceTypesSourceRecordConflictAndIngestBatch(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput for >2000 items, got %v", err)
 	}
 }
+
+func TestSourceRecordPayrollBreakdownValidationAndCompat(t *testing.T) {
+	t.Parallel()
+
+	digest := strings.Repeat("b", 64)
+	basePayrollRecord := func(amountCents int64, breakdown *PayrollSourceBreakdown) SourceRecord {
+		amt := USDFromCents(amountCents)
+		return SourceRecord{
+			ID:               "adp-payroll|payroll|pay-2026-06-05",
+			SourceID:         "adp-payroll",
+			ExternalRecordID: "pay-2026-06-05",
+			TargetRef:        "entity:alex",
+			Domain:           DataSourceDomainPayroll,
+			LifecycleState:   SourceRecordStatePosted,
+			EffectiveDate:    "2026-06-05",
+			ObservedAt:       "2026-06-05T12:00:00Z",
+			ImportedAt:       "2026-06-05T12:01:00Z",
+			ValuationPolicy:  ValuationPolicyObserved,
+			AuthorityRank:    10,
+			Amount:           &amt,
+			PayloadDigest:    digest,
+			PayrollBreakdown: breakdown,
+		}
+	}
+
+	// 1. Legacy payroll SourceRecord without PayrollBreakdown decodes, validates,
+	// and omits "payrollBreakdown" from JSON identically.
+	legacyJSON := `{
+		"id": "adp-payroll|payroll|pay-legacy-1",
+		"sourceId": "adp-payroll",
+		"externalRecordId": "pay-legacy-1",
+		"targetRef": "entity:alex",
+		"domain": "payroll",
+		"lifecycleState": "posted",
+		"effectiveDate": "2026-06-05",
+		"observedAt": "2026-06-05T12:00:00Z",
+		"importedAt": "2026-06-05T12:01:00Z",
+		"valuationPolicy": "observed",
+		"authorityRank": 10,
+		"amount": {"currency": "USD", "amount": "3215.48"},
+		"payloadDigest": "` + digest + `"
+	}`
+	var legacy SourceRecord
+	if err := json.Unmarshal([]byte(legacyJSON), &legacy); err != nil {
+		t.Fatalf("legacy payroll SourceRecord unmarshal failed: %v", err)
+	}
+	if legacy.PayrollBreakdown != nil {
+		t.Fatalf("expected nil PayrollBreakdown on legacy record, got %+v", legacy.PayrollBreakdown)
+	}
+	legacyRaw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("legacy payroll SourceRecord marshal failed: %v", err)
+	}
+	if strings.Contains(string(legacyRaw), "payrollBreakdown") {
+		t.Fatalf("legacy record unexpectedly serialized payrollBreakdown: %s", legacyRaw)
+	}
+
+	// 2. Valid itemized PayrollBreakdown (Case 1 exact cents with preTaxRetirement,
+	// rothRetirement, and hsaContribution) trims employer, clones pointers, and
+	// round-trips inside C0 VersionedEnvelope[SourceRecord] at schemaVersion=1.
+	fed := USDFromCents(55_000)
+	state := USDFromCents(20_000)
+	ss := USDFromCents(31_000)
+	med := USDFromCents(7_250)
+	preTax := USDFromCents(40_000)
+	roth := USDFromCents(10_000)
+	hsa := USDFromCents(10_000)
+	health := USDFromCents(5_202)
+	itemized := basePayrollRecord(321_548, &PayrollSourceBreakdown{
+		Employer:           "  Acme Corp  ",
+		GrossPay:           USDFromCents(500_000),
+		NetPay:             USDFromCents(321_548),
+		FederalTaxWithheld: &fed,
+		StateTaxWithheld:   &state,
+		SocialSecurityTax:  &ss,
+		MedicareTax:        &med,
+		PreTaxRetirement:   &preTax,
+		RothRetirement:     &roth,
+		HSAContribution:    &hsa,
+		HealthInsurance:    &health,
+	})
+	canon, err := itemized.Canonical()
+	if err != nil {
+		t.Fatalf("itemized SourceRecord.Canonical() failed: %v", err)
+	}
+	if canon.PayrollBreakdown == nil || canon.PayrollBreakdown.Employer != "Acme Corp" {
+		t.Fatalf("expected trimmed employer, got %+v", canon.PayrollBreakdown)
+	}
+	// Mutating original pointer must not mutate canonical copy.
+	preTax = USDFromCents(99_999)
+	if canon.PayrollBreakdown.PreTaxRetirement.Cents() != 40_000 {
+		t.Fatalf("Canonical() did not deep-clone PreTaxRetirement pointer")
+	}
+
+	env := VersionedEnvelope[SourceRecord]{
+		SchemaVersion: SourceRecordSchemaVersion,
+		Revision:      Revision("1"),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   "2026-06-05",
+		RecordedAt:    "2026-06-05T12:01:00Z",
+		Payload:       canon,
+	}
+	enc, err := EncodeEnvelope(env)
+	if err != nil {
+		t.Fatalf("EncodeEnvelope[SourceRecord] failed: %v", err)
+	}
+	decEnv, err := DecodeVersioned[SourceRecord](enc, SourceRecordSchemaVersion, nil)
+	if err != nil {
+		t.Fatalf("DecodeVersioned[SourceRecord] failed: %v", err)
+	}
+	gotPB := decEnv.Payload.PayrollBreakdown
+	if gotPB == nil ||
+		gotPB.GrossPay.Cents() != 500_000 ||
+		gotPB.NetPay.Cents() != 321_548 ||
+		gotPB.PreTaxRetirement == nil || gotPB.PreTaxRetirement.Cents() != 40_000 ||
+		gotPB.RothRetirement == nil || gotPB.RothRetirement.Cents() != 10_000 ||
+		gotPB.HSAContribution == nil || gotPB.HSAContribution.Cents() != 10_000 ||
+		gotPB.OtherDeductions != nil {
+		t.Fatalf("unexpected round-tripped PayrollBreakdown: %+v", gotPB)
+	}
+
+	// 3. Valid non-itemized PayrollBreakdown (netPay <= grossPay).
+	nonItemized := basePayrollRecord(321_548, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(321_548),
+	})
+	if err := nonItemized.Validate(); err != nil {
+		t.Fatalf("non-itemized PayrollBreakdown failed validation: %v", err)
+	}
+
+	// 4. Validation rejections with exact RFC 6901 JSON Pointers.
+	nonPayroll := basePayrollRecord(321_548, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(321_548),
+	})
+	nonPayroll.Domain = DataSourceDomainTransactions
+	nonPayroll.ID = "adp-payroll|transactions|pay-2026-06-05"
+	assertDataSourceInvalidPointer(t, nonPayroll.Validate(), "/payrollBreakdown")
+
+	noAmt := basePayrollRecord(321_548, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(321_548),
+	})
+	noAmt.Amount = nil
+	assertDataSourceInvalidPointer(t, noAmt.Validate(), "/payrollBreakdown/netPay")
+
+	mismatchAmt := basePayrollRecord(321_549, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(321_548),
+	})
+	assertDataSourceInvalidPointer(t, mismatchAmt.Validate(), "/payrollBreakdown/netPay")
+
+	negGross := basePayrollRecord(0, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(-1),
+		NetPay:   USDFromCents(0),
+	})
+	assertDataSourceInvalidPointer(t, negGross.Validate(), "/payrollBreakdown/grossPay")
+
+	negNet := basePayrollRecord(-1, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(100),
+		NetPay:   USDFromCents(-1),
+	})
+	assertDataSourceInvalidPointer(t, negNet.Validate(), "/payrollBreakdown/netPay")
+
+	negDed := USDFromCents(-100)
+	negRet := basePayrollRecord(500_100, &PayrollSourceBreakdown{
+		Employer:         "Acme Corp",
+		GrossPay:         USDFromCents(500_000),
+		NetPay:           USDFromCents(500_100),
+		PreTaxRetirement: &negDed,
+	})
+	assertDataSourceInvalidPointer(t, negRet.Validate(), "/payrollBreakdown/preTaxRetirement")
+
+	ded2500 := USDFromCents(250_000)
+	offByCentHigh := basePayrollRecord(250_001, &PayrollSourceBreakdown{
+		Employer:           "Acme Corp",
+		GrossPay:           USDFromCents(500_000),
+		NetPay:             USDFromCents(250_001),
+		FederalTaxWithheld: &ded2500,
+	})
+	assertDataSourceInvalidPointer(t, offByCentHigh.Validate(), "/payrollBreakdown/netPay")
+
+	offByCentLow := basePayrollRecord(249_999, &PayrollSourceBreakdown{
+		Employer:           "Acme Corp",
+		GrossPay:           USDFromCents(500_000),
+		NetPay:             USDFromCents(249_999),
+		FederalTaxWithheld: &ded2500,
+	})
+	assertDataSourceInvalidPointer(t, offByCentLow.Validate(), "/payrollBreakdown/netPay")
+
+	netOverGross := basePayrollRecord(500_001, &PayrollSourceBreakdown{
+		Employer: "Acme Corp",
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(500_001),
+	})
+	assertDataSourceInvalidPointer(t, netOverGross.Validate(), "/payrollBreakdown/netPay")
+
+	secretEmployer := "https://alice:supersecret@payroll.example.com"
+	badSecret := basePayrollRecord(321_548, &PayrollSourceBreakdown{
+		Employer: secretEmployer,
+		GrossPay: USDFromCents(500_000),
+		NetPay:   USDFromCents(321_548),
+	})
+	secretErr := badSecret.Validate()
+	assertDataSourceInvalidPointer(t, secretErr, "/payrollBreakdown/employer")
+	if strings.Contains(secretErr.Error(), "supersecret") {
+		t.Fatalf("employer secret leaked in error: %v", secretErr)
+	}
+
+	// 5. Strict contractjson rejection on PayrollSourceBreakdown.
+	var pb PayrollSourceBreakdown
+	assertDataSourceInvalidPointer(t, json.Unmarshal([]byte(`{"employer":"Acme","grossPay":{"currency":"USD","amount":"100.00"},"netPay":{"currency":"USD","amount":"100.00"},"extra":1}`), &pb), "/extra")
+	assertDataSourceInvalidPointer(t, json.Unmarshal([]byte(`{"employer":"Acme","grossPay":{"currency":"USD","amount":"100.00"},"netPay":{"currency":"USD","amount":"100.00"},"hsaContribution":null}`), &pb), "/hsaContribution")
+	var recNull SourceRecord
+	assertDataSourceInvalidPointer(t, json.Unmarshal([]byte(`{
+		"id": "adp-payroll|payroll|pay-null",
+		"sourceId": "adp-payroll",
+		"externalRecordId": "pay-null",
+		"targetRef": "entity:alex",
+		"domain": "payroll",
+		"lifecycleState": "posted",
+		"effectiveDate": "2026-06-05",
+		"observedAt": "2026-06-05T12:00:00Z",
+		"importedAt": "2026-06-05T12:01:00Z",
+		"valuationPolicy": "observed",
+		"authorityRank": 10,
+		"amount": {"currency": "USD", "amount": "3215.48"},
+		"payloadDigest": "`+digest+`",
+		"payrollBreakdown": null
+	}`), &recNull), "/payrollBreakdown")
+}
