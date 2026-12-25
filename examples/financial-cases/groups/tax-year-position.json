@@ -1,0 +1,3925 @@
+{
+  "groups": [
+    {
+      "id": "tax_year_position",
+      "kind": "statute",
+      "edition": "PlanFi C11 TaxYearPosition/v1, PrivateBusinessK1/v1, ProjectTaxYearPosition/v1, opt-in hydration, and estimated-tax deadline reconciliation (2026 tax year)",
+      "scope": "End-to-end decision conformance across all 5 independently derived Worked Cases and negative controls for capability #942 (slice #992): Worked Case 1 (IRC \u00a76654 1-cent AGI boundary $150,000.01 vs $150,000.00 and Q4 2026-12-31 / 2027-01-14 / 2027-01-15 cutoffs), Worked Case 2 (Form 1065 Item L exact-cent rollforward $155,750.00, 1-cent mismatch rejection, prior-year +$0.01 continuity mismatch, partnership negative capital vs IRC \u00a71367 S-corp stock-basis floor, IRC \u00a7707(c)/\u00a71(h)(11)/Form 1041 constraints, CA state unsupported boundary, and URI-free projection), Worked Case 3 (combined brokerage ST + IRC \u00a71223(9) inherited LT + K-1 IRC \u00a71222 netting, adjacent net ST loss $10,500.00, EvaluateTaxLossHarvesting opt-in hydration exact parity, and known-$0 vs omitted carryforward fidelity), Worked Case 4 (CheckPaycheckPace opt-in hydration without IRC \u00a71411 NIIT double-counting $14,000.00 -> $532.00, Q3 cutoff exclusion, explicit override precedence, byte-identical default, and asOf coupling negative controls), and Worked Case 5 (HouseholdDeadlines paid/partial/unpaid/recorded_target_unknown reconciliation and OpportunityBrief sections[13] tax_year_position + quietMode).",
+      "authority": [
+        "IRC \u00a76654(d)(1)(B)-(C) federal estimated-tax safe harbor (90% current year vs 100%/110% prior year at $150,000.00 AGI boundary for MFJ)",
+        "IRC \u00a77503 timely mailing/performance on weekends and District of Columbia legal holidays",
+        "IRS Form 1065 Schedule K-1 Item L tax-basis capital account rollforward, IRC \u00a7707(c) guaranteed payments, IRC \u00a71(h)(11) qualified dividends, IRC \u00a71367(a)(2) S-corp stock-basis $0 floor",
+        "IRC \u00a71222, \u00a71212(b), and \u00a71223(9) capital-gain netting, loss carryforwards, and inherited long-term holding period",
+        "IRC \u00a71411 3.8% Net Investment Income Tax (NIIT) base without double-counting qualified dividends or long-term capital gains",
+        "PlanFi capability #942 Sections 5-6 (Worked Cases 1-5, AC-6) and slice #992"
+      ],
+      "assumptions": "Synthetic U.S. households for tax year 2026 evaluated offline against isolated temporary SQLite databases via typed CLI ops. Federal tax rules use PlanFi's embedded 2026 statutory tables; state income-tax liability, external cross-account wash-sale reconstruction, and IRC \u00a7469/\u00a7199A/\u00a755/\u00a71401 schedules are explicitly marked unsupported.",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM-DD civil dates, 4-digit tax years, basis points (10000 = 100%), and canonical string C0 revisions.",
+      "derivation": "WC1: 90% * $52,000.00 = $46,800.00; $52,000.00 - $34,000.00 = $18,000.00. At AGI $150,000.01 (> $150,000.00): 110% * $40,000.00 = $44,000.00 (binding prior_year_110); asOf 2026-12-31 and 2027-01-14 count Q1-Q3 = $9,000.00 -> total $43,000.00 -> $1,000.00 shortfall; asOf 2027-01-15 adds Q4 $1,000.00 -> $44,000.00 -> met ($0.00 shortfall/surplus). At AGI $150,000.00: 100% * $40,000.00 = $40,000.00 (prior_year_100) -> $43,000.00 paid -> met with $3,000.00 surplus. WC2: $125,000.00 + $10,000.00 + $56,200.75 - $450.75 - $35,000.00 = $155,750.00 (delta $0.00); +$0.01 ending rejected; +$0.01 beginning & ending saves and yields capitalContinuityDelta = +$0.01 (incomplete); CA withholding $800.00 emits state_tax_liability_unsupported. WC3: brokerage +$8,000 ST / +$12,000 inherited LT + K-1 -$2,000 ST / +$5,000 LT = +$6,000 ST / +$17,000 LT; minus carryforwards ($3,500 ST / $1,000 LT) = +$2,500 ST / +$16,000 LT (and with $5,000 harvested LT loss -> $11,000 LT). Adjacent K-1 ST -$10,000 -> combined -$2,000 ST; after carryforwards (-$5,500 ST, +$16,000 LT) and \u00a71222 cross-netting -> $0.00 ST, +$10,500.00 LT. WC4: 110% * $55,000 = $60,500 priorYearTarget; Q1+Q2 ($4,000 + $4,000) = $8,000 (Q3 $4,000 on 2026-09-15 excluded at 2026-07-01); LTCG = $10,000 gain + $2,000 qual div = $12,000; OtherOrd = $500 non-qual div + $1,500 interest = $2,000; OtherNII = $2,000; total NII = $12,000 + $2,000 = $14,000 -> 3.8% NIIT = $532.00. WC5: single $120,000 AGI, $20,000 prior tax -> $5,000/qtr; asOf 2026-06-20 with Q1 $5,000 (paid/info/$0 rem), Q2 $3,250 (partial/critical/$1,750 rem), Q3 & Q4 $0 (unpaid/warning/$5,000 rem); unknown target with Q1 $5,000 paid -> recorded_target_unknown, amount unknown, remainingAmount omitted.",
+      "command": [
+        "ops",
+        "project-tax-year-position"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "asOf": "2026-12-31"
+      },
+      "cases": [
+        {
+          "id": "wc1-high-income-2026-12-31",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2027-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "150000.01"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "40000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "52000.00"
+                  },
+                  "withholdingSnapshots": [
+                    {
+                      "id": "w2-2026-dec",
+                      "source": "w2",
+                      "jurisdiction": "federal",
+                      "asOf": "2026-12-31",
+                      "taxWithheld": {
+                        "currency": "USD",
+                        "amount": "34000.00"
+                      }
+                    }
+                  ],
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q4",
+                      "jurisdiction": "federal",
+                      "quarter": 4,
+                      "paymentDate": "2027-01-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/taxYear": 2026,
+            "/asOf": "2026-12-31",
+            "/activityThrough": "2026-12-31",
+            "/completeness": "complete",
+            "/positionFound": true,
+            "/positionRevision": "1",
+            "/safeHarbor/status": "complete",
+            "/safeHarbor/currentYear90Target/amount": "46800.00",
+            "/safeHarbor/priorYearPctBps": 11000,
+            "/safeHarbor/priorYearHighIncomeThreshold/amount": "150000.00",
+            "/safeHarbor/priorYearTarget/amount": "44000.00",
+            "/safeHarbor/requiredAnnualPayment/amount": "44000.00",
+            "/safeHarbor/bindingMethod": "prior_year_110",
+            "/safeHarbor/taxMinusWithholding/amount": "18000.00",
+            "/safeHarbor/safeHarborMet": false,
+            "/safeHarbor/safeHarborShortfall/amount": "1000.00",
+            "/safeHarbor/safeHarborSurplus/amount": "0.00",
+            "/payments/federalWithholdingTotal/amount": "34000.00",
+            "/payments/federalEstimatedTotal/amount": "9000.00",
+            "/payments/totalFederalPayments/amount": "43000.00",
+            "/payments/federalEstimatedByQuarter/3/quarter": 4,
+            "/payments/federalEstimatedByQuarter/3/dueDate": "2027-01-15",
+            "/payments/federalEstimatedByQuarter/3/paymentCount": 0,
+            "/payments/federalEstimatedByQuarter/3/amountPaid/amount": "0.00"
+          }
+        },
+        {
+          "id": "wc1-high-income-2027-01-14-adjacent",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2027-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "150000.01"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "40000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "52000.00"
+                  },
+                  "withholdingSnapshots": [
+                    {
+                      "id": "w2-2026-dec",
+                      "source": "w2",
+                      "jurisdiction": "federal",
+                      "asOf": "2026-12-31",
+                      "taxWithheld": {
+                        "currency": "USD",
+                        "amount": "34000.00"
+                      }
+                    }
+                  ],
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q4",
+                      "jurisdiction": "federal",
+                      "quarter": 4,
+                      "paymentDate": "2027-01-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2027-01-14"
+          },
+          "expected": {
+            "/asOf": "2027-01-14",
+            "/activityThrough": "2026-12-31",
+            "/completeness": "complete",
+            "/safeHarbor/currentYear90Target/amount": "46800.00",
+            "/safeHarbor/priorYearPctBps": 11000,
+            "/safeHarbor/priorYearTarget/amount": "44000.00",
+            "/safeHarbor/requiredAnnualPayment/amount": "44000.00",
+            "/safeHarbor/bindingMethod": "prior_year_110",
+            "/safeHarbor/taxMinusWithholding/amount": "18000.00",
+            "/safeHarbor/safeHarborMet": false,
+            "/safeHarbor/safeHarborShortfall/amount": "1000.00",
+            "/safeHarbor/safeHarborSurplus/amount": "0.00",
+            "/payments/federalEstimatedTotal/amount": "9000.00",
+            "/payments/totalFederalPayments/amount": "43000.00",
+            "/payments/federalEstimatedByQuarter/3/paymentCount": 0
+          }
+        },
+        {
+          "id": "wc1-high-income-2027-01-15-q4-cutoff",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2027-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "150000.01"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "40000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "52000.00"
+                  },
+                  "withholdingSnapshots": [
+                    {
+                      "id": "w2-2026-dec",
+                      "source": "w2",
+                      "jurisdiction": "federal",
+                      "asOf": "2026-12-31",
+                      "taxWithheld": {
+                        "currency": "USD",
+                        "amount": "34000.00"
+                      }
+                    }
+                  ],
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q4",
+                      "jurisdiction": "federal",
+                      "quarter": 4,
+                      "paymentDate": "2027-01-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2027-01-15"
+          },
+          "expected": {
+            "/asOf": "2027-01-15",
+            "/activityThrough": "2026-12-31",
+            "/completeness": "complete",
+            "/safeHarbor/currentYear90Target/amount": "46800.00",
+            "/safeHarbor/priorYearPctBps": 11000,
+            "/safeHarbor/priorYearTarget/amount": "44000.00",
+            "/safeHarbor/requiredAnnualPayment/amount": "44000.00",
+            "/safeHarbor/bindingMethod": "prior_year_110",
+            "/safeHarbor/taxMinusWithholding/amount": "18000.00",
+            "/safeHarbor/safeHarborMet": true,
+            "/safeHarbor/safeHarborShortfall/amount": "0.00",
+            "/safeHarbor/safeHarborSurplus/amount": "0.00",
+            "/payments/federalEstimatedTotal/amount": "10000.00",
+            "/payments/totalFederalPayments/amount": "44000.00",
+            "/payments/federalEstimatedByQuarter/3/paymentCount": 1,
+            "/payments/federalEstimatedByQuarter/3/amountPaid/amount": "1000.00"
+          }
+        },
+        {
+          "id": "wc1-adjacent-agi-150000-00",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2027-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "40000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "52000.00"
+                  },
+                  "withholdingSnapshots": [
+                    {
+                      "id": "w2-2026-dec",
+                      "source": "w2",
+                      "jurisdiction": "federal",
+                      "asOf": "2026-12-31",
+                      "taxWithheld": {
+                        "currency": "USD",
+                        "amount": "34000.00"
+                      }
+                    }
+                  ],
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q4",
+                      "jurisdiction": "federal",
+                      "quarter": 4,
+                      "paymentDate": "2027-01-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-12-31",
+            "/completeness": "complete",
+            "/safeHarbor/currentYear90Target/amount": "46800.00",
+            "/safeHarbor/priorYearPctBps": 10000,
+            "/safeHarbor/priorYearTarget/amount": "40000.00",
+            "/safeHarbor/requiredAnnualPayment/amount": "40000.00",
+            "/safeHarbor/bindingMethod": "prior_year_100",
+            "/safeHarbor/taxMinusWithholding/amount": "18000.00",
+            "/safeHarbor/safeHarborMet": true,
+            "/safeHarbor/safeHarborShortfall/amount": "0.00",
+            "/safeHarbor/safeHarborSurplus/amount": "3000.00",
+            "/payments/federalEstimatedTotal/amount": "9000.00",
+            "/payments/totalFederalPayments/amount": "43000.00"
+          }
+        },
+        {
+          "id": "wc2-k1-item-l-exact-rollforward-and-ca-boundary",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "cedar-lp",
+                  "kind": "private_business",
+                  "name": "Cedar Operating LP",
+                  "valuationUsd": {
+                    "currency": "USD",
+                    "amount": "500000.00"
+                  },
+                  "valuedAsOf": "2025-12-31"
+                }
+              }
+            },
+            {
+              "operation": "save-document-ref",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "doc-k1-cedar-2026",
+                  "kind": "k1",
+                  "title": "Cedar Operating LP 2026 Schedule K-1",
+                  "uri": "file:///vault/private/cedar-2026-k1.pdf",
+                  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "effectiveDate": "2027-03-15",
+                  "taxYear": 2026,
+                  "linkedRefs": [
+                    "other:cedar-lp"
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-12-31",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "40000.00"
+                  },
+                  "documentRefIds": [
+                    "doc-k1-cedar-2026"
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-03-15",
+                "payload": {
+                  "id": "k1-cedar-2025",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2025,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "ordinaryBusinessIncome": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    }
+                  },
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "110000.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "125000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-cedar-2026",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "ordinaryBusinessIncome": {
+                      "currency": "USD",
+                      "amount": "48250.50"
+                    },
+                    "guaranteedPayments": {
+                      "currency": "USD",
+                      "amount": "12000.00"
+                    },
+                    "interestIncome": {
+                      "currency": "USD",
+                      "amount": "410.25"
+                    },
+                    "ordinaryDividends": {
+                      "currency": "USD",
+                      "amount": "1200.00"
+                    },
+                    "qualifiedDividends": {
+                      "currency": "USD",
+                      "amount": "950.00"
+                    },
+                    "netLongTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "6340.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    },
+                    "federalTaxWithheld": {
+                      "currency": "USD",
+                      "amount": "1500.00"
+                    },
+                    "stateTaxWithheld": {
+                      "currency": "USD",
+                      "amount": "800.00"
+                    },
+                    "stateCode": "CA"
+                  },
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "125000.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "10000.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "56200.75"
+                    },
+                    "otherIncreaseDecrease": {
+                      "currency": "USD",
+                      "amount": "-450.75"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "155750.00"
+                    }
+                  },
+                  "documentRefIds": [
+                    "doc-k1-cedar-2026"
+                  ]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2027-03-15"
+          },
+          "expected": {
+            "/completeness": "complete",
+            "/privateBusinesses/assets/0/assetId": "cedar-lp",
+            "/privateBusinesses/assets/0/assetRef": "other:cedar-lp",
+            "/privateBusinesses/assets/0/k1Id": "k1-cedar-2026",
+            "/privateBusinesses/assets/0/status": "final",
+            "/privateBusinesses/assets/0/capitalAccount/endingCapital/amount": "155750.00",
+            "/privateBusinesses/assets/0/priorYearEndingCapital/amount": "125000.00",
+            "/privateBusinesses/assets/0/capitalContinuityDelta/amount": "0.00",
+            "/privateBusinesses/totals/ordinaryBusinessIncome/amount": "48250.50",
+            "/privateBusinesses/totals/nonPassiveOrdinaryBusinessIncome/amount": "48250.50",
+            "/privateBusinesses/totals/guaranteedPayments/amount": "12000.00",
+            "/privateBusinesses/totals/interestIncome/amount": "410.25",
+            "/privateBusinesses/totals/ordinaryDividends/amount": "1200.00",
+            "/privateBusinesses/totals/qualifiedDividends/amount": "950.00",
+            "/privateBusinesses/totals/netLongTermCapitalGain/amount": "6340.00",
+            "/privateBusinesses/totals/distributions/amount": "35000.00",
+            "/privateBusinesses/totals/federalTaxWithheld/amount": "1500.00",
+            "/privateBusinesses/totals/stateTaxWithheld/amount": "800.00",
+            "/payments/federalWithholdingTotal/amount": "1500.00",
+            "/payments/federalWithholdingBySource/k1/amount": "1500.00",
+            "/payments/statePaymentsByState/CA/stateCode": "CA",
+            "/payments/statePaymentsByState/CA/withholding/amount": "800.00",
+            "/payments/statePaymentsByState/CA/estimatedPayments/amount": "0.00",
+            "/payments/statePaymentsByState/CA/total/amount": "800.00",
+            "/payments/statePaymentsByState/CA/paymentCount": 1,
+            "/unsupportedBoundaries": [
+              "state_tax_liability_unsupported"
+            ],
+            "/documents/0/id": "doc-k1-cedar-2026",
+            "/documents/0/kind": "k1",
+            "/documents/0/taxYear": 2026
+          },
+          "not_contains": {
+            "": [
+              "file:///",
+              "secret-local-path",
+              "cedar-2026-k1.pdf"
+            ]
+          }
+        },
+        {
+          "id": "wc2-neg-rollforward-1cent-mismatch",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "cedar-lp",
+                  "kind": "private_business",
+                  "name": "Cedar Operating LP"
+                }
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "save-private-business-k1"
+          ],
+          "input": {
+            "effectiveAt": "2027-03-15",
+            "payload": {
+              "id": "k1-cedar-2026-bad",
+              "assetId": "cedar-lp",
+              "taxYear": 2026,
+              "entityForm": "partnership_1065",
+              "status": "final",
+              "activityType": "non_passive",
+              "items": {
+                "distributions": {
+                  "currency": "USD",
+                  "amount": "35000.00"
+                }
+              },
+              "capitalAccount": {
+                "method": "tax_basis",
+                "beginningCapital": {
+                  "currency": "USD",
+                  "amount": "125000.00"
+                },
+                "contributions": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "currentYearNetIncomeLoss": {
+                  "currency": "USD",
+                  "amount": "56200.75"
+                },
+                "otherIncreaseDecrease": {
+                  "currency": "USD",
+                  "amount": "-450.75"
+                },
+                "distributions": {
+                  "currency": "USD",
+                  "amount": "35000.00"
+                },
+                "endingCapital": {
+                  "currency": "USD",
+                  "amount": "155750.01"
+                }
+              }
+            }
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/payload/capitalAccount/endingCapital"
+          }
+        },
+        {
+          "id": "wc2-neg-prior-year-continuity-plus-1cent",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "cedar-lp",
+                  "kind": "private_business",
+                  "name": "Cedar Operating LP"
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-12-31",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "40000.00"
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-03-15",
+                "payload": {
+                  "id": "k1-cedar-2025",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2025,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "ordinaryBusinessIncome": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    }
+                  },
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "110000.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "125000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-cedar-2026",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    }
+                  },
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "125000.01"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "10000.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "56200.75"
+                    },
+                    "otherIncreaseDecrease": {
+                      "currency": "USD",
+                      "amount": "-450.75"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "35000.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "155750.01"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2027-03-15"
+          },
+          "expected": {
+            "/completeness": "incomplete",
+            "/privateBusinesses/assets/0/priorYearEndingCapital/amount": "125000.00",
+            "/privateBusinesses/assets/0/capitalContinuityDelta/amount": "0.01",
+            "/diagnostics/0/code": "k1_capital_account_continuity_mismatch",
+            "/diagnostics/0/subjectRef": "other:cedar-lp"
+          }
+        },
+        {
+          "id": "wc2-partnership-negative-capital-and-entity-form-guards",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "cedar-lp",
+                  "kind": "private_business",
+                  "name": "Cedar Operating LP"
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "maple-scorp",
+                  "kind": "private_business",
+                  "name": "Maple Services Inc"
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "elm-trust",
+                  "kind": "private_business",
+                  "name": "Elm Family Business Trust"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-scorp-neg-basis",
+                  "assetId": "maple-scorp",
+                  "taxYear": 2026,
+                  "entityForm": "s_corp_1120s",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "100.01"
+                    }
+                  },
+                  "capitalAccount": {
+                    "method": "scorp_stock_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "100.01"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "-0.01"
+                    }
+                  }
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/capitalAccount/endingCapital"
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-scorp-gp",
+                  "assetId": "maple-scorp",
+                  "taxYear": 2026,
+                  "entityForm": "s_corp_1120s",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "guaranteedPayments": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    }
+                  }
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/items/guaranteedPayments"
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-trust-gp",
+                  "assetId": "elm-trust",
+                  "taxYear": 2026,
+                  "entityForm": "trust_estate_1041",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "guaranteedPayments": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    }
+                  }
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/items/guaranteedPayments"
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-trust-cap",
+                  "assetId": "elm-trust",
+                  "taxYear": 2026,
+                  "entityForm": "trust_estate_1041",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {},
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  }
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/capitalAccount"
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2027-03-15",
+                "payload": {
+                  "id": "k1-bad-qual-div",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "ordinaryDividends": {
+                      "currency": "USD",
+                      "amount": "1200.00"
+                    },
+                    "qualifiedDividends": {
+                      "currency": "USD",
+                      "amount": "1200.01"
+                    }
+                  }
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/payload/items/qualifiedDividends"
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "save-private-business-k1"
+          ],
+          "input": {
+            "effectiveAt": "2027-03-15",
+            "payload": {
+              "id": "k1-cedar-neg-capital",
+              "assetId": "cedar-lp",
+              "taxYear": 2026,
+              "entityForm": "partnership_1065",
+              "status": "final",
+              "activityType": "non_passive",
+              "items": {
+                "ordinaryBusinessIncome": {
+                  "currency": "USD",
+                  "amount": "-10000.00"
+                },
+                "distributions": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                }
+              },
+              "capitalAccount": {
+                "method": "tax_basis",
+                "beginningCapital": {
+                  "currency": "USD",
+                  "amount": "5000.00"
+                },
+                "contributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "currentYearNetIncomeLoss": {
+                  "currency": "USD",
+                  "amount": "-10000.00"
+                },
+                "distributions": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                },
+                "endingCapital": {
+                  "currency": "USD",
+                  "amount": "-20000.00"
+                }
+              }
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/revision": "1",
+            "/status": "active",
+            "/payload/id": "k1-cedar-neg-capital",
+            "/payload/entityForm": "partnership_1065",
+            "/payload/capitalAccount/endingCapital/amount": "-20000.00"
+          }
+        },
+        {
+          "id": "wc3-combined-brokerage-k1-section-1222-netting",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "brok1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "lot-st-vti",
+                  "date": "2026-02-01",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok2"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "sell-st-vti",
+                  "date": "2026-08-01",
+                  "side": "sell",
+                  "symbol": "VTI",
+                  "lotId": "lot-st-vti",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "180.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok2",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-09-01",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "20000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-inh-voo",
+                        "acquired": "2026-09-01",
+                        "acquisitionType": "inherited",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "inh1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-inh",
+                "trade": {
+                  "id": "sell-inh-voo",
+                  "date": "2026-10-15",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-inh-voo",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "320.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh1",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "oak-fund-lp",
+                  "kind": "private_business",
+                  "name": "Oak Fund LP"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-11-10",
+                "payload": {
+                  "id": "k1-oak-2026",
+                  "assetId": "oak-fund-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "netShortTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "-2000.00"
+                    },
+                    "netLongTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "5000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "18000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "22000.00"
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "3500.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-11-15"
+          },
+          "expected": {
+            "/completeness": "complete",
+            "/brokerage/lotSaleCount": 2,
+            "/brokerage/shortTermNetGain/amount": "8000.00",
+            "/brokerage/longTermNetGain/amount": "12000.00",
+            "/brokerage/totalNetProceeds/amount": "50000.00",
+            "/brokerage/totalAllocatedBasis/amount": "30000.00",
+            "/brokerage/totalNetRealizedGain/amount": "20000.00",
+            "/brokerage/washSaleStatus": "before_wash_sale_adjustments",
+            "/capitalGains/combinedShortTermNetGain/amount": "6000.00",
+            "/capitalGains/combinedLongTermNetGain/amount": "17000.00",
+            "/capitalGains/netShortTermAfterCarryforward/amount": "2500.00",
+            "/capitalGains/netLongTermAfterCarryforward/amount": "16000.00",
+            "/unsupportedBoundaries": [
+              "external_wash_sales_unsupported"
+            ]
+          }
+        },
+        {
+          "id": "wc3-adjacent-net-st-loss-cross-netting",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "brok1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "lot-st-vti",
+                  "date": "2026-02-01",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok2"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "sell-st-vti",
+                  "date": "2026-08-01",
+                  "side": "sell",
+                  "symbol": "VTI",
+                  "lotId": "lot-st-vti",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "180.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok2",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-09-01",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "20000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-inh-voo",
+                        "acquired": "2026-09-01",
+                        "acquisitionType": "inherited",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "inh1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-inh",
+                "trade": {
+                  "id": "sell-inh-voo",
+                  "date": "2026-10-15",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-inh-voo",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "320.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh1",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "oak-fund-lp",
+                  "kind": "private_business",
+                  "name": "Oak Fund LP"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-11-10",
+                "payload": {
+                  "id": "k1-oak-2026",
+                  "assetId": "oak-fund-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "netShortTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "-10000.00"
+                    },
+                    "netLongTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "5000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "18000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "22000.00"
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "3500.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-11-15"
+          },
+          "expected": {
+            "/completeness": "complete",
+            "/capitalGains/combinedShortTermNetGain/amount": "-2000.00",
+            "/capitalGains/combinedLongTermNetGain/amount": "17000.00",
+            "/capitalGains/netShortTermAfterCarryforward/amount": "0.00",
+            "/capitalGains/netLongTermAfterCarryforward/amount": "10500.00"
+          }
+        },
+        {
+          "id": "wc3-tlh-hydration-exact-parity",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      }
+                    },
+                    {
+                      "name": "VXUS",
+                      "symbol": "VXUS",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "lot": {
+                        "id": "lot-vxus-loss",
+                        "acquired": "2024-05-01",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "brok1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "lot-st-vti",
+                  "date": "2026-02-01",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok2"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "sell-st-vti",
+                  "date": "2026-08-01",
+                  "side": "sell",
+                  "symbol": "VTI",
+                  "lotId": "lot-st-vti",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "180.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok2",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok3"
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-11-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "33000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "23000.00"
+                      }
+                    },
+                    {
+                      "name": "VXUS",
+                      "symbol": "VXUS",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "10000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "lot": {
+                        "id": "lot-vxus-loss",
+                        "acquired": "2024-05-01",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok3",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-09-01",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "20000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-inh-voo",
+                        "acquired": "2026-09-01",
+                        "acquisitionType": "inherited",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "inh1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-inh",
+                "trade": {
+                  "id": "sell-inh-voo",
+                  "date": "2026-10-15",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-inh-voo",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "320.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "inh2"
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-11-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "32000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "32000.00"
+                      }
+                    }
+                  ]
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh2",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VXUS",
+                    "price": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    },
+                    "asOf": "2026-11-15T21:00:00Z",
+                    "source": "synthetic"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "oak-fund-lp",
+                  "kind": "private_business",
+                  "name": "Oak Fund LP"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-11-10",
+                "payload": {
+                  "id": "k1-oak-2026",
+                  "assetId": "oak-fund-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "netShortTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "-2000.00"
+                    },
+                    "netLongTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "5000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "32000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "36000.00"
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "3500.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "evaluate-tax-loss-harvesting",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "ordinaryIncome": {
+                  "currency": "USD",
+                  "amount": "260000.00"
+                },
+                "asOf": "2026-11-15",
+                "realizedShortTermGains": {
+                  "currency": "USD",
+                  "amount": "6000.00"
+                },
+                "realizedLongTermGains": {
+                  "currency": "USD",
+                  "amount": "17000.00"
+                },
+                "priorShortTermLossCarryforward": {
+                  "currency": "USD",
+                  "amount": "3500.00"
+                },
+                "priorLongTermLossCarryforward": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "saveAs": "manual_tlh"
+            }
+          ],
+          "command": [
+            "ops",
+            "evaluate-tax-loss-harvesting"
+          ],
+          "input": {
+            "taxYear": 2026,
+            "filingStatus": "married_joint",
+            "ordinaryIncome": {
+              "currency": "USD",
+              "amount": "260000.00"
+            },
+            "asOf": "2026-11-15",
+            "useTaxYearPosition": true
+          },
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/baseline/taxableShortTermGain/amount": "2500.00",
+            "/baseline/taxableLongTermGain/amount": "16000.00",
+            "/withHarvest/taxableShortTermGain/amount": "2500.00",
+            "/withHarvest/taxableLongTermGain/amount": "11000.00",
+            "/taxYearPositionApplied/taxYear": 2026,
+            "/taxYearPositionApplied/asOf": "2026-11-15",
+            "/taxYearPositionApplied/completeness": "complete",
+            "/taxYearPositionApplied/hydratedFields": [
+              "priorLongTermLossCarryforward",
+              "priorShortTermLossCarryforward",
+              "realizedLongTermGains",
+              "realizedShortTermGains"
+            ]
+          },
+          "equals_saved": {
+            "manual_tlh": {
+              "/baseline": "/baseline",
+              "/withHarvest": "/withHarvest"
+            }
+          }
+        },
+        {
+          "id": "wc3-tlh-hydration-adjacent-st-loss",
+          "setup": [
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "30000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      }
+                    },
+                    {
+                      "name": "VXUS",
+                      "symbol": "VXUS",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "lot": {
+                        "id": "lot-vxus-loss",
+                        "acquired": "2024-05-01",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "brok1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "lot-st-vti",
+                  "date": "2026-02-01",
+                  "side": "buy",
+                  "symbol": "VTI",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok2"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-brok",
+                "trade": {
+                  "id": "sell-st-vti",
+                  "date": "2026-08-01",
+                  "side": "sell",
+                  "symbol": "VTI",
+                  "lotId": "lot-st-vti",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "180.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok2",
+                  "/revision"
+                ]
+              },
+              "saveAs": "brok3"
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-11-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "33000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "23000.00"
+                      }
+                    },
+                    {
+                      "name": "VXUS",
+                      "symbol": "VXUS",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "10000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "15000.00"
+                      },
+                      "lot": {
+                        "id": "lot-vxus-loss",
+                        "acquired": "2024-05-01",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "brok3",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-09-01",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "20000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "0.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-inh-voo",
+                        "acquired": "2026-09-01",
+                        "acquisitionType": "inherited",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "inh1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "acct-inh",
+                "trade": {
+                  "id": "sell-inh-voo",
+                  "date": "2026-10-15",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-inh-voo",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "320.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "inh2"
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "acct-inh",
+                  "name": "Inherited Brokerage",
+                  "owners": [
+                    "Alice"
+                  ],
+                  "institution": "Fidelity",
+                  "kind": "brokerage",
+                  "asOf": "2026-11-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "32000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "32000.00"
+                      }
+                    }
+                  ]
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "inh2",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VXUS",
+                    "price": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    },
+                    "asOf": "2026-11-15T21:00:00Z",
+                    "source": "synthetic"
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2026-01-01",
+                "payload": {
+                  "id": "oak-fund-lp",
+                  "kind": "private_business",
+                  "name": "Oak Fund LP"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-11-10",
+                "payload": {
+                  "id": "k1-oak-2026",
+                  "assetId": "oak-fund-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {
+                    "netShortTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "-10000.00"
+                    },
+                    "netLongTermCapitalGain": {
+                      "currency": "USD",
+                      "amount": "5000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "200000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "32000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "36000.00"
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "3500.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "evaluate-tax-loss-harvesting",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "ordinaryIncome": {
+                  "currency": "USD",
+                  "amount": "260000.00"
+                },
+                "asOf": "2026-11-15",
+                "realizedShortTermLosses": {
+                  "currency": "USD",
+                  "amount": "2000.00"
+                },
+                "realizedLongTermGains": {
+                  "currency": "USD",
+                  "amount": "17000.00"
+                },
+                "priorShortTermLossCarryforward": {
+                  "currency": "USD",
+                  "amount": "3500.00"
+                },
+                "priorLongTermLossCarryforward": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "saveAs": "manual_tlh_st_loss"
+            }
+          ],
+          "command": [
+            "ops",
+            "evaluate-tax-loss-harvesting"
+          ],
+          "input": {
+            "taxYear": 2026,
+            "filingStatus": "married_joint",
+            "ordinaryIncome": {
+              "currency": "USD",
+              "amount": "260000.00"
+            },
+            "asOf": "2026-11-15",
+            "useTaxYearPosition": true
+          },
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/baseline/taxableShortTermGain/amount": "0.00",
+            "/baseline/taxableLongTermGain/amount": "10500.00",
+            "/withHarvest/taxableLongTermGain/amount": "5500.00",
+            "/taxYearPositionApplied/hydratedFields": [
+              "priorLongTermLossCarryforward",
+              "priorShortTermLossCarryforward",
+              "realizedLongTermGains",
+              "realizedShortTermLosses"
+            ]
+          },
+          "equals_saved": {
+            "manual_tlh_st_loss": {
+              "/baseline": "/baseline",
+              "/withHarvest": "/withHarvest"
+            }
+          }
+        },
+        {
+          "id": "wc3-omitted-carryforwards-incomplete",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "18000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "22000.00"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-11-15"
+          },
+          "expected": {
+            "/completeness": "incomplete",
+            "/capitalGains/priorShortTermLossCarryforward/status": "unknown",
+            "/capitalGains/priorLongTermLossCarryforward/status": "unknown",
+            "/diagnostics/0/code": "missing_capital_loss_carryforward"
+          },
+          "absent": [
+            "/capitalGains/netShortTermAfterCarryforward",
+            "/capitalGains/netLongTermAfterCarryforward"
+          ]
+        },
+        {
+          "id": "wc3-explicit-zero-carryforwards-known",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-11-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "18000.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "22000.00"
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/asOf": "2026-11-15"
+          },
+          "expected": {
+            "/completeness": "complete",
+            "/capitalGains/priorShortTermLossCarryforward/status": "known",
+            "/capitalGains/priorShortTermLossCarryforward/value/amount": "0.00",
+            "/capitalGains/priorLongTermLossCarryforward/status": "known",
+            "/capitalGains/priorLongTermLossCarryforward/value/amount": "0.00",
+            "/capitalGains/netShortTermAfterCarryforward/amount": "0.00",
+            "/capitalGains/netLongTermAfterCarryforward/amount": "0.00",
+            "/diagnostics": []
+          }
+        },
+        {
+          "id": "wc4-paycheck-pace-hydration-no-niit-double-count",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "300000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "55000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "65000.00"
+                  },
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "wc4-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alex",
+                    "Jordan"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "25000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "5000.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-voo-2024",
+                        "acquired": "2024-01-10",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "acct1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "wc4-brok",
+                "trade": {
+                  "id": "sell-voo-lt",
+                  "date": "2026-06-10",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-voo-2024",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "300.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct2"
+            },
+            {
+              "operation": "post-brokerage-dividend",
+              "input": {
+                "account": "wc4-brok",
+                "dividend": {
+                  "id": "div-qual",
+                  "date": "2026-06-20",
+                  "symbol": "VOO",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "2000.00"
+                  },
+                  "taxCharacter": "qualified"
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct2",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct3"
+            },
+            {
+              "operation": "post-brokerage-dividend",
+              "input": {
+                "account": "wc4-brok",
+                "dividend": {
+                  "id": "div-ord",
+                  "date": "2026-06-20",
+                  "symbol": "BND",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "taxCharacter": "ordinary"
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct3",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct4"
+            },
+            {
+              "operation": "post-brokerage-interest",
+              "input": {
+                "account": "wc4-brok",
+                "interest": {
+                  "id": "int-sweep",
+                  "date": "2026-06-25",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1500.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct4",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "check-paycheck-pace",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "earners": [
+                  {
+                    "id": "primary",
+                    "age": 42,
+                    "remainingPayPeriods": 10,
+                    "grossPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "ytdGross": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "ytdFederalWithholding": {
+                      "currency": "USD",
+                      "amount": "24000.00"
+                    },
+                    "currentFederalWithholdingPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "2400.00"
+                    }
+                  }
+                ],
+                "priorYear": {
+                  "returnFiled": true,
+                  "agi": {
+                    "currency": "USD",
+                    "amount": "300000.00"
+                  },
+                  "totalTax": {
+                    "currency": "USD",
+                    "amount": "55000.00"
+                  }
+                },
+                "estimatedTaxPaymentsMade": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                },
+                "longTermCapitalGains": {
+                  "currency": "USD",
+                  "amount": "12000.00"
+                },
+                "otherOrdinaryIncome": {
+                  "currency": "USD",
+                  "amount": "2000.00"
+                },
+                "otherNetInvestmentIncome": {
+                  "currency": "USD",
+                  "amount": "2000.00"
+                }
+              },
+              "saveAs": "manual_paycheck"
+            }
+          ],
+          "command": [
+            "ops",
+            "check-paycheck-pace"
+          ],
+          "input": {
+            "taxYear": 2026,
+            "filingStatus": "married_joint",
+            "useTaxYearPosition": true,
+            "asOf": "2026-07-01",
+            "earners": [
+              {
+                "id": "primary",
+                "age": 42,
+                "remainingPayPeriods": 10,
+                "grossPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                },
+                "ytdGross": {
+                  "currency": "USD",
+                  "amount": "150000.00"
+                },
+                "ytdFederalWithholding": {
+                  "currency": "USD",
+                  "amount": "24000.00"
+                },
+                "currentFederalWithholdingPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "2400.00"
+                }
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/safeHarbor/priorYearTarget/amount": "60500.00",
+            "/federalTax/estimatedTaxPaymentsMade/amount": "8000.00",
+            "/federalTax/projectedAgi/amount": "314000.00",
+            "/federalTax/ltcgTaxableIncome/amount": "12000.00",
+            "/federalTax/niitTax/amount": "532.00",
+            "/taxYearPositionApplied/taxYear": 2026,
+            "/taxYearPositionApplied/asOf": "2026-07-01",
+            "/taxYearPositionApplied/completeness": "complete",
+            "/taxYearPositionApplied/hydratedFields": [
+              "estimatedTaxPaymentsMade",
+              "longTermCapitalGains",
+              "otherNetInvestmentIncome",
+              "otherOrdinaryIncome",
+              "priorYear"
+            ]
+          },
+          "equals_saved": {
+            "manual_paycheck": {
+              "/federalTax": "/federalTax",
+              "/safeHarbor": "/safeHarbor"
+            }
+          }
+        },
+        {
+          "id": "wc4-paycheck-pace-override-default-and-asof-controls",
+          "setup": [
+            {
+              "operation": "check-paycheck-pace",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "earners": [
+                  {
+                    "id": "primary",
+                    "age": 42,
+                    "remainingPayPeriods": 10,
+                    "grossPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "ytdGross": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "ytdFederalWithholding": {
+                      "currency": "USD",
+                      "amount": "24000.00"
+                    },
+                    "currentFederalWithholdingPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "2400.00"
+                    }
+                  }
+                ]
+              },
+              "saveAs": "stateless_default"
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "300000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "55000.00"
+                    }
+                  },
+                  "carryforwards": {
+                    "shortTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "longTermCapitalLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  },
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "65000.00"
+                  },
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q3",
+                      "jurisdiction": "federal",
+                      "quarter": 3,
+                      "paymentDate": "2026-09-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "wc4-brok",
+                  "name": "Joint Brokerage",
+                  "owners": [
+                    "Alex",
+                    "Jordan"
+                  ],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-01-15",
+                  "balance": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "25000.00"
+                    }
+                  },
+                  "holdings": [
+                    {
+                      "name": "Cash",
+                      "assetClass": "cash",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "5000.00"
+                      }
+                    },
+                    {
+                      "name": "VOO",
+                      "symbol": "VOO",
+                      "assetClass": "us_equity",
+                      "value": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "costBasis": {
+                        "currency": "USD",
+                        "amount": "20000.00"
+                      },
+                      "lot": {
+                        "id": "lot-voo-2024",
+                        "acquired": "2024-01-10",
+                        "shares": 100
+                      }
+                    }
+                  ]
+                }
+              },
+              "saveAs": "acct1"
+            },
+            {
+              "operation": "post-brokerage-trade",
+              "input": {
+                "account": "wc4-brok",
+                "trade": {
+                  "id": "sell-voo-lt",
+                  "date": "2026-06-10",
+                  "side": "sell",
+                  "symbol": "VOO",
+                  "lotId": "lot-voo-2024",
+                  "shares": 100,
+                  "price": {
+                    "currency": "USD",
+                    "amount": "300.00"
+                  },
+                  "commission": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct1",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct2"
+            },
+            {
+              "operation": "post-brokerage-dividend",
+              "input": {
+                "account": "wc4-brok",
+                "dividend": {
+                  "id": "div-qual",
+                  "date": "2026-06-20",
+                  "symbol": "VOO",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "2000.00"
+                  },
+                  "taxCharacter": "qualified"
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct2",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct3"
+            },
+            {
+              "operation": "post-brokerage-dividend",
+              "input": {
+                "account": "wc4-brok",
+                "dividend": {
+                  "id": "div-ord",
+                  "date": "2026-06-20",
+                  "symbol": "BND",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "taxCharacter": "ordinary"
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct3",
+                  "/revision"
+                ]
+              },
+              "saveAs": "acct4"
+            },
+            {
+              "operation": "post-brokerage-interest",
+              "input": {
+                "account": "wc4-brok",
+                "interest": {
+                  "id": "int-sweep",
+                  "date": "2026-06-25",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1500.00"
+                  }
+                }
+              },
+              "fromSaved": {
+                "revision": [
+                  "acct4",
+                  "/revision"
+                ]
+              }
+            },
+            {
+              "operation": "check-paycheck-pace",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "useTaxYearPosition": true,
+                "earners": [
+                  {
+                    "id": "primary",
+                    "age": 42,
+                    "remainingPayPeriods": 10,
+                    "grossPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "ytdGross": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "ytdFederalWithholding": {
+                      "currency": "USD",
+                      "amount": "24000.00"
+                    },
+                    "currentFederalWithholdingPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "2400.00"
+                    }
+                  }
+                ]
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/asOf"
+              }
+            },
+            {
+              "operation": "check-paycheck-pace",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "asOf": "2026-07-01",
+                "earners": [
+                  {
+                    "id": "primary",
+                    "age": 42,
+                    "remainingPayPeriods": 10,
+                    "grossPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "ytdGross": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "ytdFederalWithholding": {
+                      "currency": "USD",
+                      "amount": "24000.00"
+                    },
+                    "currentFederalWithholdingPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "2400.00"
+                    }
+                  }
+                ]
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/asOf"
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "check-paycheck-pace"
+          ],
+          "input": {
+            "taxYear": 2026,
+            "filingStatus": "married_joint",
+            "useTaxYearPosition": true,
+            "asOf": "2026-07-01",
+            "estimatedTaxPaymentsMade": {
+              "currency": "USD",
+              "amount": "9500.00"
+            },
+            "earners": [
+              {
+                "id": "primary",
+                "age": 42,
+                "remainingPayPeriods": 10,
+                "grossPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                },
+                "ytdGross": {
+                  "currency": "USD",
+                  "amount": "150000.00"
+                },
+                "ytdFederalWithholding": {
+                  "currency": "USD",
+                  "amount": "24000.00"
+                },
+                "currentFederalWithholdingPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "2400.00"
+                }
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/federalTax/estimatedTaxPaymentsMade/amount": "9500.00",
+            "/federalTax/niitTax/amount": "532.00",
+            "/taxYearPositionApplied/hydratedFields": [
+              "longTermCapitalGains",
+              "otherNetInvestmentIncome",
+              "otherOrdinaryIncome",
+              "priorYear"
+            ]
+          }
+        },
+        {
+          "id": "wc4-paycheck-pace-default-byte-identical",
+          "setup": [
+            {
+              "operation": "check-paycheck-pace",
+              "input": {
+                "taxYear": 2026,
+                "filingStatus": "married_joint",
+                "earners": [
+                  {
+                    "id": "primary",
+                    "age": 42,
+                    "remainingPayPeriods": 10,
+                    "grossPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "15000.00"
+                    },
+                    "ytdGross": {
+                      "currency": "USD",
+                      "amount": "150000.00"
+                    },
+                    "ytdFederalWithholding": {
+                      "currency": "USD",
+                      "amount": "24000.00"
+                    },
+                    "currentFederalWithholdingPerPaycheck": {
+                      "currency": "USD",
+                      "amount": "2400.00"
+                    }
+                  }
+                ]
+              },
+              "saveAs": "before_tax_year_pos"
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "300000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "55000.00"
+                    }
+                  },
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "check-paycheck-pace"
+          ],
+          "input": {
+            "taxYear": 2026,
+            "filingStatus": "married_joint",
+            "earners": [
+              {
+                "id": "primary",
+                "age": 42,
+                "remainingPayPeriods": 10,
+                "grossPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                },
+                "ytdGross": {
+                  "currency": "USD",
+                  "amount": "150000.00"
+                },
+                "ytdFederalWithholding": {
+                  "currency": "USD",
+                  "amount": "24000.00"
+                },
+                "currentFederalWithholdingPerPaycheck": {
+                  "currency": "USD",
+                  "amount": "2400.00"
+                }
+              }
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/federalTax/estimatedTaxPaymentsMade/amount": "0.00"
+          },
+          "absent": [
+            "/taxYearPositionApplied"
+          ],
+          "equals_saved": {
+            "before_tax_year_pos": {
+              "": ""
+            }
+          }
+        },
+        {
+          "id": "wc5-deadlines-paid-partial-unpaid-reconciliation",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "single",
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "120000.00"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "20000.00"
+                    }
+                  },
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-14",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "5000.00"
+                      }
+                    },
+                    {
+                      "id": "fed-q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "3250.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "household-deadlines"
+          ],
+          "input": {
+            "from": "2026-01-01",
+            "through": "2027-01-31",
+            "asOf": "2026-06-20",
+            "categories": [
+              "estimated_tax"
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/deadlines/0/id": "estimated-tax:2025-q4",
+            "/deadlines/1/id": "estimated-tax:2026-q1",
+            "/deadlines/1/dueDate": "2026-04-15",
+            "/deadlines/1/status": "overdue",
+            "/deadlines/1/severity": "info",
+            "/deadlines/1/amount/status": "known",
+            "/deadlines/1/amount/value/amount": "5000.00",
+            "/deadlines/1/paidAmount/amount": "5000.00",
+            "/deadlines/1/remainingAmount/amount": "0.00",
+            "/deadlines/1/paymentStatus": "paid",
+            "/deadlines/2/id": "estimated-tax:2026-q2",
+            "/deadlines/2/dueDate": "2026-06-15",
+            "/deadlines/2/status": "overdue",
+            "/deadlines/2/severity": "critical",
+            "/deadlines/2/amount/value/amount": "5000.00",
+            "/deadlines/2/paidAmount/amount": "3250.00",
+            "/deadlines/2/remainingAmount/amount": "1750.00",
+            "/deadlines/2/paymentStatus": "partial",
+            "/deadlines/3/id": "estimated-tax:2026-q3",
+            "/deadlines/3/dueDate": "2026-09-15",
+            "/deadlines/3/status": "upcoming",
+            "/deadlines/3/severity": "warning",
+            "/deadlines/3/amount/value/amount": "5000.00",
+            "/deadlines/3/paidAmount/amount": "0.00",
+            "/deadlines/3/remainingAmount/amount": "5000.00",
+            "/deadlines/3/paymentStatus": "unpaid",
+            "/deadlines/4/id": "estimated-tax:2026-q4",
+            "/deadlines/4/dueDate": "2027-01-15",
+            "/deadlines/4/status": "upcoming",
+            "/deadlines/4/severity": "warning",
+            "/deadlines/4/amount/value/amount": "5000.00",
+            "/deadlines/4/paidAmount/amount": "0.00",
+            "/deadlines/4/remainingAmount/amount": "5000.00",
+            "/deadlines/4/paymentStatus": "unpaid"
+          },
+          "absent": [
+            "/deadlines/0/paidAmount",
+            "/deadlines/0/remainingAmount",
+            "/deadlines/0/paymentStatus"
+          ]
+        },
+        {
+          "id": "wc5-deadlines-recorded-target-unknown",
+          "setup": [
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-06-20",
+                "payload": {
+                  "taxYear": 2026,
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "fed-q1-unknown",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-14",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "5000.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "household-deadlines"
+          ],
+          "input": {
+            "from": "2026-01-01",
+            "through": "2027-01-31",
+            "asOf": "2026-06-20",
+            "categories": [
+              "estimated_tax"
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/deadlines/1/id": "estimated-tax:2026-q1",
+            "/deadlines/1/status": "overdue",
+            "/deadlines/1/severity": "critical",
+            "/deadlines/1/amount/status": "unknown",
+            "/deadlines/1/paidAmount/amount": "5000.00",
+            "/deadlines/1/paymentStatus": "recorded_target_unknown"
+          },
+          "absent": [
+            "/deadlines/1/remainingAmount",
+            "/deadlines/2/paymentStatus"
+          ]
+        },
+        {
+          "id": "wc5-opportunity-brief-tax-year-position-and-quiet-mode",
+          "setup": [
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "cedar-lp",
+                  "kind": "private_business",
+                  "name": "Cedar Partners LP",
+                  "valuationUsd": {
+                    "currency": "USD",
+                    "amount": "200000.00"
+                  },
+                  "valuedAsOf": "2026-01-01"
+                }
+              }
+            },
+            {
+              "operation": "save-other-asset",
+              "input": {
+                "effectiveAt": "2025-01-01",
+                "payload": {
+                  "id": "oak-llc",
+                  "kind": "private_business",
+                  "name": "Oak Ventures LLC",
+                  "valuationUsd": {
+                    "currency": "USD",
+                    "amount": "200000.00"
+                  },
+                  "valuedAsOf": "2026-01-01"
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-03-01",
+                "payload": {
+                  "id": "k1-cedar-2025",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2025,
+                  "entityForm": "partnership_1065",
+                  "status": "final",
+                  "activityType": "non_passive",
+                  "items": {},
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "25000.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "125000.00"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-private-business-k1",
+              "input": {
+                "effectiveAt": "2026-06-15",
+                "payload": {
+                  "id": "k1-cedar-2026",
+                  "assetId": "cedar-lp",
+                  "taxYear": 2026,
+                  "entityForm": "partnership_1065",
+                  "status": "estimated",
+                  "activityType": "non_passive",
+                  "items": {},
+                  "capitalAccount": {
+                    "method": "tax_basis",
+                    "beginningCapital": {
+                      "currency": "USD",
+                      "amount": "125000.01"
+                    },
+                    "contributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "currentYearNetIncomeLoss": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "distributions": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "endingCapital": {
+                      "currency": "USD",
+                      "amount": "125000.01"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "operation": "save-tax-year-position",
+              "input": {
+                "effectiveAt": "2026-01-15",
+                "payload": {
+                  "taxYear": 2026,
+                  "filingStatus": "married_joint",
+                  "estimatedCurrentYearFederalTax": {
+                    "currency": "USD",
+                    "amount": "52000.00"
+                  },
+                  "priorYearSafeHarbor": {
+                    "returnFiled": true,
+                    "agi": {
+                      "currency": "USD",
+                      "amount": "150000.01"
+                    },
+                    "totalTax": {
+                      "currency": "USD",
+                      "amount": "40000.00"
+                    }
+                  },
+                  "withholdingSnapshots": [
+                    {
+                      "id": "w2-fed",
+                      "source": "w2",
+                      "jurisdiction": "federal",
+                      "asOf": "2026-06-30",
+                      "taxWithheld": {
+                        "currency": "USD",
+                        "amount": "34000.00"
+                      }
+                    }
+                  ],
+                  "estimatedTaxPayments": [
+                    {
+                      "id": "q1",
+                      "jurisdiction": "federal",
+                      "quarter": 1,
+                      "paymentDate": "2026-04-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4500.00"
+                      }
+                    },
+                    {
+                      "id": "q2",
+                      "jurisdiction": "federal",
+                      "quarter": 2,
+                      "paymentDate": "2026-06-15",
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "4500.00"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-exception-state",
+              "input": {
+                "effectiveAt": "2026-07-01",
+                "payload": {
+                  "fingerprint": "tax_year_position:k1_pending:2026:oak-llc",
+                  "status": "snoozed",
+                  "snoozedUntil": "2026-09-01",
+                  "note": "Waiting on Oak LLC K-1 extension"
+                }
+              }
+            }
+          ],
+          "command": [
+            "ops",
+            "household-opportunity-brief"
+          ],
+          "input": {
+            "asOf": "2026-07-01",
+            "alertMaterialityUsd": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "quietMode": true,
+            "includeSuppressed": true
+          },
+          "changes": {},
+          "expected": {
+            "/sections/13/section": "tax_year_position",
+            "/sections/13/status": "incomplete",
+            "/sections/13/detailOp": "project-tax-year-position",
+            "/sections/13/headlineMetric/kind": "tax_year_safe_harbor_shortfall",
+            "/sections/13/headlineMetric/value/status": "known",
+            "/sections/13/headlineMetric/value/value/amount": "1000.00",
+            "/sections/13/opportunityCount": 3,
+            "/quietSummary/suppressedBySnooze": 1,
+            "/quietSummary/suppressedByMateriality": 1
+          }
+        },
+        {
+          "id": "wc5-opportunity-brief-unused-not-applicable",
+          "command": [
+            "ops",
+            "household-opportunity-brief"
+          ],
+          "input": {
+            "asOf": "2026-07-01"
+          },
+          "changes": {},
+          "expected": {
+            "/sections/13/section": "tax_year_position",
+            "/sections/13/status": "not_applicable",
+            "/sections/13/detailOp": "project-tax-year-position",
+            "/sections/13/opportunityCount": 0,
+            "/sections/13/diagnostics/0/code": "no_tax_year_position"
+          },
+          "absent": [
+            "/sections/13/headlineMetric"
+          ]
+        },
+        {
+          "id": "unsupported-state-income-tax-liability",
+          "unsupported": "State income-tax liability and state safe-harbor calculations across 50 states",
+          "expected_behavior": "State withholding and state estimated payments are tracked as per-state evidence in statePaymentsByState while emitting state_tax_liability_unsupported in unsupportedBoundaries; state tax liability computation is tracked in #451."
+        },
+        {
+          "id": "unsupported-irc-469-199a-amt-se",
+          "unsupported": "Automated IRC \u00a7469 Form 8582 passive loss limits, \u00a7199A Form 8995 QBI deduction, \u00a755 AMT, and \u00a71401 Schedule SE computation",
+          "expected_behavior": "Pass-through Schedule K-1 items are stored verbatim and aggregated in exact cents while emitting explicit irc_469_passive_activity_unsupported, irc_199a_qbi_unsupported, and irc_1231_section_179_unsupported tokens in unsupportedBoundaries."
+        }
+      ]
+    }
+  ]
+}
