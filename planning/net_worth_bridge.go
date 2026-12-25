@@ -362,6 +362,17 @@ func netWorthBridgeTx(
 				continue
 			}
 			operatingCashFlowBig.Add(operatingCashFlowBig, big.NewInt(r.Cents))
+			if r.CrossAccountLink != nil {
+				switch r.CrossAccountLink.Kind {
+				case budget.CrossAccountLinkInvestmentContribution, budget.CrossAccountLinkInvestmentWithdrawal:
+					if r.CrossAccountLink.FeeCents > 0 {
+						recordCashTaxOrFee("transfer-fee", r.CrossAccountLink.FeeCents)
+					}
+					continue
+				case budget.CrossAccountLinkPayrollNetDeposit:
+					continue
+				}
+			}
 			if r.LoanPayment != nil {
 				// Escrow is restricted cash inside the Cash sleeve; adding it back
 				// leaves P&I as the cash outflow so +debtPrincipalPaydown leaves net interest.

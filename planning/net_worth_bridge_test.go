@@ -10,6 +10,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
@@ -1518,4 +1519,280 @@ func TestNetWorthBridgeSavedCloseEndToEndWithCloseMonth(t *testing.T) {
 	if res.UnexplainedResidual.Cents() != 0 {
 		t.Fatalf("UnexplainedResidual = %s, want $0.00 (breakdown=%+v)", res.UnexplainedResidual, res.ResidualBreakdown)
 	}
+}
+
+func TestNetWorthBridgeCrossAccountLinkCase3AndPayroll(t *testing.T) {
+	ctx := t.Context()
+
+	seedCase3 := func(t *testing.T, withPayroll, withStaleFeeAlloc bool) *Household {
+		t.Helper()
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+
+		// Checking opening: $20,000.00 on 2026-05-01, reconciled 2026-05 close = $20,000.00.
+		if _, err := h.SetOpeningCash(ctx, "2026-05-01", USDFromCents(2000000), ""); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		if _, err := h.ReconcileMonth(ctx, "2026-05", USDFromCents(2000000), ""); err != nil {
+			t.Fatalf("ReconcileMonth(2026-05): %v", err)
+		}
+
+		// Brokerage vanguard-taxable opening: $30,000.00 on 2026-05-31.
+		brokMay, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "vanguard-taxable",
+				Name:        "Vanguard Taxable",
+				Owners:      []string{"household"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-05-31",
+				Balance:     KnownBalance(USDFromCents(3000000)),
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveInvestmentAccount(May): %v", err)
+		}
+
+		// Outbound wire 2026-06-12: -$5,025.00 checking ($5,000.00 principal + $25.00 fee),
+		// brokerage InvestmentFlow 2026-06-13 +$5,000.00.
+		if _, err := h.SaveInvestmentFlow(ctx, InvestmentFlow{
+			ID:        "flow-wire-out",
+			Date:      "2026-06-13",
+			ToAccount: "vanguard-taxable",
+			Amount:    USDFromCents(500000),
+		}); err != nil {
+			t.Fatalf("SaveInvestmentFlow(out): %v", err)
+		}
+		// Inbound wire 2026-06-20/22: brokerage InvestmentFlow -$2,000.00,
+		// checking credit +$1,980.00 ($2,000.00 principal - $20.00 fee).
+		if _, err := h.SaveInvestmentFlow(ctx, InvestmentFlow{
+			ID:          "flow-wire-in",
+			Date:        "2026-06-20",
+			FromAccount: "vanguard-taxable",
+			Amount:      USDFromCents(200000),
+		}); err != nil {
+			t.Fatalf("SaveInvestmentFlow(in): %v", err)
+		}
+		// Brokerage closing (0% market return): $30,000 + $5,000 - $2,000 = $33,000.00.
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Revision: brokMay.Revision,
+			Account: InvestmentAccount{
+				ID:          "vanguard-taxable",
+				Name:        "Vanguard Taxable",
+				Owners:      []string{"household"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-30",
+				Balance:     KnownBalance(USDFromCents(3300000)),
+			},
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(June): %v", err)
+		}
+
+		outPosting := budget.BankPosting{
+			Bank:        "chk-bank",
+			Account:     "chk-acct",
+			Destination: "checking",
+			FITID:       "wire-out-1",
+			Key:         "checking/wire-out-1",
+			Date:        "2026-06-12",
+			Name:        "Vanguard Wire",
+			Cents:       -502500,
+			CrossAccountLink: &budget.CrossAccountLink{
+				Kind:             budget.CrossAccountLinkInvestmentContribution,
+				LinkID:           "xlink-wire-out",
+				TargetRef:        "account:vanguard-taxable",
+				InvestmentFlowID: "flow-wire-out",
+				PrincipalCents:   500000,
+				FeeCents:         2500,
+			},
+		}
+		if withStaleFeeAlloc {
+			// Legacy fee allocation on the posting must not double-count transfer-fee.
+			outPosting.Allocations = []budget.PostingAllocation{{Category: "fees", Cents: 502500}}
+		}
+		inPosting := budget.BankPosting{
+			Bank:        "chk-bank",
+			Account:     "chk-acct",
+			Destination: "checking",
+			FITID:       "wire-in-1",
+			Key:         "checking/wire-in-1",
+			Date:        "2026-06-22",
+			Name:        "Vanguard Wire",
+			Cents:       198000,
+			CrossAccountLink: &budget.CrossAccountLink{
+				Kind:             budget.CrossAccountLinkInvestmentWithdrawal,
+				LinkID:           "xlink-wire-in",
+				TargetRef:        "account:vanguard-taxable",
+				InvestmentFlowID: "flow-wire-in",
+				PrincipalCents:   200000,
+				FeeCents:         2000,
+			},
+		}
+
+		if err := h.db.Update(ctx, func(tx household.Writer) error {
+			if err := budget.SaveBankPosting(ctx, tx, outPosting); err != nil {
+				return err
+			}
+			if err := budget.SaveBankPosting(ctx, tx, inPosting); err != nil {
+				return err
+			}
+			if withPayroll {
+				return budget.SaveBankPosting(ctx, tx, budget.BankPosting{
+					Bank:        "chk-bank",
+					Account:     "chk-acct",
+					Destination: "checking",
+					FITID:       "payroll-jun-1",
+					Key:         "checking/payroll-jun-1",
+					Date:        "2026-06-15",
+					Name:        "Employer Payroll",
+					Cents:       350000,
+					CrossAccountLink: &budget.CrossAccountLink{
+						Kind:           budget.CrossAccountLinkPayrollNetDeposit,
+						LinkID:         "xlink-payroll-1",
+						TargetRef:      "entity:primary",
+						SourceRecordID: "src-pay-jun-1",
+						PrincipalCents: 350000,
+					},
+				})
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("seed bank postings: %v", err)
+		}
+
+		checkingClose := int64(1695500)
+		if withPayroll {
+			checkingClose += 350000
+		}
+		if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(checkingClose), ""); err != nil {
+			t.Fatalf("ReconcileMonth(2026-06): %v", err)
+		}
+		return h
+	}
+
+	t.Run("case3-wire-fees-exact-conservation", func(t *testing.T) {
+		h := seedCase3(t, false, false)
+
+		res, err := h.NetWorthBridge(ctx, NetWorthBridgeRequest{
+			FromDate: "2026-05-31",
+			ToDate:   "2026-06-30",
+		})
+		if err != nil {
+			t.Fatalf("NetWorthBridge: %v", err)
+		}
+		nwbAssertIdentity(t, res)
+
+		if !res.Complete {
+			t.Fatalf("expected Complete=true, missing=%v", res.MissingInputs)
+		}
+		if res.KnownOpeningNetWorth.Cents() != 5000000 || res.KnownClosingNetWorth.Cents() != 4995500 || res.KnownNetWorthChange.Cents() != -4500 {
+			t.Fatalf("net worth = (%s -> %s, delta=%s), want ($50,000.00 -> $49,955.00, -$45.00)",
+				res.KnownOpeningNetWorth, res.KnownClosingNetWorth, res.KnownNetWorthChange)
+		}
+		if res.Sleeves.Cash.Delta.Cents() != -304500 || res.Sleeves.Investments.Delta.Cents() != 300000 {
+			t.Fatalf("sleeve deltas = (cash=%s, inv=%s), want (-$3,045.00, $3,000.00)",
+				res.Sleeves.Cash.Delta, res.Sleeves.Investments.Delta)
+		}
+		if res.NetCashSavings.Cents() != 0 {
+			t.Fatalf("NetCashSavings = %s, want $0.00", res.NetCashSavings)
+		}
+		if res.MarketReturn.Cents() != 0 {
+			t.Fatalf("MarketReturn = %s, want $0.00", res.MarketReturn)
+		}
+		if res.TaxesAndFees.Cents() != 4500 || res.TaxesAndFeesBreakdown.CashFees.Cents() != 4500 {
+			t.Fatalf("TaxesAndFees = %s (%+v), want $45.00 cashFees", res.TaxesAndFees, res.TaxesAndFeesBreakdown)
+		}
+		if res.UnexplainedResidual.Cents() != 0 || len(res.ResidualBreakdown) != 0 {
+			t.Fatalf("UnexplainedResidual = %s (breakdown=%+v), want $0.00 with zero cash/inv residuals",
+				res.UnexplainedResidual, res.ResidualBreakdown)
+		}
+
+		// Verify BudgetMonth, CashCalendar, and ExportBankJournal agree to the exact cent.
+		bm, err := h.MonthlyBudget(ctx, "2026-06")
+		if err != nil {
+			t.Fatalf("BudgetMonth: %v", err)
+		}
+		if bm.Income.Cents() != 0 || bm.Expenses.Cents() != 4500 || bm.Transfers.Cents() != -300000 || bm.NetChange.Cents() != -304500 {
+			t.Fatalf("BudgetMonth = %+v, want Income=$0.00 Expenses=$45.00 Transfers=-$3,000.00 Net=-$3,045.00", bm)
+		}
+		cal, err := h.CashCalendar(ctx, CashCalendarPeriod{Month: "2026-06"})
+		if err != nil {
+			t.Fatalf("CashCalendar: %v", err)
+		}
+		lastDay := cal.Days[len(cal.Days)-1]
+		if closing, ok := lastDay.Closing.Value(); !ok || closing.Cents() != 1695500 {
+			t.Fatalf("CashCalendar 2026-06-30 closing = %+v, want $16,955.00", lastDay.Closing)
+		}
+		bankClose := USDFromCents(1695500)
+		j, err := h.ExportBankJournal(ctx, BankJournalRequest{
+			Destination: "checking",
+			Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(2000000)},
+			Through:     "2026-06-30",
+			BankClose:   &bankClose,
+		})
+		if err != nil {
+			t.Fatalf("ExportBankJournal: %v", err)
+		}
+		for _, want := range []string{
+			"Assets:Bank:checking  -5025.00 USD\n  Equity:Clearing:Transfers  5000.00 USD\n  Expenses:Fees  25.00 USD\n",
+			"Assets:Bank:checking  1980.00 USD\n  Equity:Clearing:Transfers  -2000.00 USD\n  Expenses:Fees  20.00 USD\n",
+		} {
+			if !strings.Contains(j.Journal, want) {
+				t.Fatalf("ExportBankJournal missing %q in:\n%s", want, j.Journal)
+			}
+		}
+	})
+
+	t.Run("case3-plus-payroll-net-deposit", func(t *testing.T) {
+		h := seedCase3(t, true, false)
+
+		res, err := h.NetWorthBridge(ctx, NetWorthBridgeRequest{
+			FromDate: "2026-05-31",
+			ToDate:   "2026-06-30",
+		})
+		if err != nil {
+			t.Fatalf("NetWorthBridge: %v", err)
+		}
+		nwbAssertIdentity(t, res)
+
+		if res.NetCashSavings.Cents() != 350000 {
+			t.Fatalf("NetCashSavings = %s, want $3,500.00", res.NetCashSavings)
+		}
+		if res.TaxesAndFees.Cents() != 4500 {
+			t.Fatalf("TaxesAndFees = %s, want $45.00", res.TaxesAndFees)
+		}
+		if res.UnexplainedResidual.Cents() != 0 || len(res.ResidualBreakdown) != 0 {
+			t.Fatalf("UnexplainedResidual = %s (breakdown=%+v), want $0.00", res.UnexplainedResidual, res.ResidualBreakdown)
+		}
+
+		bm, err := h.MonthlyBudget(ctx, "2026-06")
+		if err != nil {
+			t.Fatalf("BudgetMonth: %v", err)
+		}
+		if bm.Income.Cents() != 350000 || bm.Expenses.Cents() != 4500 || bm.Transfers.Cents() != -300000 || bm.NetChange.Cents() != 45500 {
+			t.Fatalf("BudgetMonth = %+v, want Income=$3,500.00 Expenses=$45.00 Transfers=-$3,000.00 Net=$455.00", bm)
+		}
+	})
+
+	t.Run("stale-fee-allocation-not-double-counted", func(t *testing.T) {
+		h := seedCase3(t, false, true)
+
+		res, err := h.NetWorthBridge(ctx, NetWorthBridgeRequest{
+			FromDate: "2026-05-31",
+			ToDate:   "2026-06-30",
+		})
+		if err != nil {
+			t.Fatalf("NetWorthBridge: %v", err)
+		}
+		nwbAssertIdentity(t, res)
+
+		if res.NetCashSavings.Cents() != 0 || res.TaxesAndFees.Cents() != 4500 || res.UnexplainedResidual.Cents() != 0 {
+			t.Fatalf("got savings=%s taxesAndFees=%s residual=%s, want $0.00 / $45.00 / $0.00",
+				res.NetCashSavings, res.TaxesAndFees, res.UnexplainedResidual)
+		}
+	})
 }

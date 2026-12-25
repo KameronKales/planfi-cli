@@ -112,6 +112,24 @@ func bankJournal(plan budget.Plan, q BankJournalRequest) (BankJournal, error) {
 		}
 		fmt.Fprintf(&journal, "\n  %s  %s USD\n", asset, delta)
 		switch {
+		case p.CrossAccountLink != nil:
+			if err := p.ValidateCrossAccountLink(); err != nil {
+				return BankJournal{}, err
+			}
+			switch p.CrossAccountLink.Kind {
+			case budget.CrossAccountLinkInvestmentContribution:
+				fmt.Fprintf(&journal, "  Equity:Clearing:Transfers  %s USD\n", USDFromCents(p.CrossAccountLink.PrincipalCents))
+				if p.CrossAccountLink.FeeCents > 0 {
+					fmt.Fprintf(&journal, "  Expenses:Fees  %s USD\n", USDFromCents(p.CrossAccountLink.FeeCents))
+				}
+			case budget.CrossAccountLinkInvestmentWithdrawal:
+				fmt.Fprintf(&journal, "  Equity:Clearing:Transfers  %s USD\n", USDFromCents(-p.CrossAccountLink.PrincipalCents))
+				if p.CrossAccountLink.FeeCents > 0 {
+					fmt.Fprintf(&journal, "  Expenses:Fees  %s USD\n", USDFromCents(p.CrossAccountLink.FeeCents))
+				}
+			case budget.CrossAccountLinkPayrollNetDeposit:
+				journal.WriteString("  Income:Uncategorized\n")
+			}
 		case p.LoanPayment != nil:
 			journal.WriteString("  Equity:Clearing:Loans\n")
 		case p.TransferID != "" || p.NativeTransferID != "" || p.CardPayment:

@@ -471,7 +471,7 @@ func buildForecastIndex(p Plan) *forecastIndex {
 		transfersByMonth: make(map[string][]Transfer),
 	}
 	for _, b := range p.BankPostings {
-		if b.Schedule != "" {
+		if b.Schedule != "" && b.CrossAccountLink == nil {
 			idx.matched[[2]string{b.Schedule, b.MatchedDate()}]++
 		}
 		if b.Deleted || len(b.Date) < 7 {
@@ -509,7 +509,7 @@ func periodFlowIndexed(p Plan, lo, hi time.Time, cards cardMonth, visit func(Eve
 	} else {
 		matched = make(map[[2]string]int)
 		for _, b := range p.BankPostings {
-			if b.Schedule != "" {
+			if b.Schedule != "" && b.CrossAccountLink == nil {
 				matched[[2]string{b.Schedule, b.MatchedDate()}]++
 			}
 		}
@@ -530,6 +530,71 @@ func periodFlowIndexed(p Plan, lo, hi time.Time, cards cardMonth, visit func(Eve
 		if b.CreditCard {
 			continue
 		} // Purchases and refunds affect category spending and card debt, not deposit cash.
+		if b.CrossAccountLink != nil {
+			switch b.CrossAccountLink.Kind {
+			case CrossAccountLinkInvestmentContribution:
+				flow.Transfers -= b.CrossAccountLink.PrincipalCents
+				if b.CrossAccountLink.FeeCents > 0 {
+					flow.Expenses += b.CrossAccountLink.FeeCents
+				}
+				if visit != nil {
+					visit(Event{
+						Date:     b.Date,
+						ID:       "@bank/" + b.Key,
+						Name:     b.Name,
+						Kind:     "transfer",
+						Category: "investment-transfer",
+						Amount:   -b.CrossAccountLink.PrincipalCents,
+					})
+					if b.CrossAccountLink.FeeCents > 0 {
+						visit(Event{
+							Date:     b.Date,
+							ID:       "@bank/" + b.Key + "#fee",
+							Name:     b.Name + " (transfer fee)",
+							Kind:     "expense",
+							Category: "transfer-fee",
+							Amount:   b.CrossAccountLink.FeeCents,
+						})
+					}
+				}
+				continue
+			case CrossAccountLinkInvestmentWithdrawal:
+				flow.Transfers += b.CrossAccountLink.PrincipalCents
+				if b.CrossAccountLink.FeeCents > 0 {
+					flow.Expenses += b.CrossAccountLink.FeeCents
+				}
+				if visit != nil {
+					visit(Event{
+						Date:     b.Date,
+						ID:       "@bank/" + b.Key,
+						Name:     b.Name,
+						Kind:     "transfer",
+						Category: "investment-transfer",
+						Amount:   b.CrossAccountLink.PrincipalCents,
+					})
+					if b.CrossAccountLink.FeeCents > 0 {
+						visit(Event{
+							Date:     b.Date,
+							ID:       "@bank/" + b.Key + "#fee",
+							Name:     b.Name + " (transfer fee)",
+							Kind:     "expense",
+							Category: "transfer-fee",
+							Amount:   b.CrossAccountLink.FeeCents,
+						})
+					}
+				}
+				continue
+			case CrossAccountLinkPayrollNetDeposit:
+				flow.Income += b.Cents
+				if visit != nil {
+					event.Kind = "income"
+					event.Category = "payroll"
+					event.Amount = b.Cents
+					visit(event)
+				}
+				continue
+			}
+		}
 		if b.CardPayment || b.NativeTransferID != "" {
 			flow.Transfers += b.Cents
 			if visit != nil {

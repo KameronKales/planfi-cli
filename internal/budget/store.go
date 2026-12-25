@@ -37,6 +37,9 @@ func NewBankBatch(tx storage.Writer) *BankBatch {
 }
 
 func (b *BankBatch) SavePosting(ctx context.Context, p BankPosting) error {
+	if err := p.ValidateCrossAccountLink(); err != nil {
+		return err
+	}
 	_, err := (store{b.tx}).saveWithCursor(ctx, "@bank/"+p.Key, p.Revision, p, &b.cursor)
 	return err
 }
