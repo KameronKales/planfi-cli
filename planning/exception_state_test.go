@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -947,4 +948,521 @@ func TestExceptionStateConcurrentOptimisticLocking(t *testing.T) {
 		t.Fatalf("concurrent re-adopt: wins=%d conflicts=%d", readoptWins, readoptConflicts)
 	}
 	assertStoreVerified(t, h)
+}
+
+func TestExceptionStateFinancialDetailValidationAndFingerprints(t *testing.T) {
+	t.Parallel()
+
+	period := DateRange{From: "2026-06-01", Through: "2026-06-30"}
+
+	// 1. All 13 canonical categories and 3 severities validate cleanly.
+	categories := []string{
+		FinancialExceptionCategoryUnreconciledBalance,
+		FinancialExceptionCategoryMissingSyncCoverage,
+		FinancialExceptionCategoryStaleSyncCoverage,
+		FinancialExceptionCategoryAwaitingSettlement,
+		FinancialExceptionCategoryAwaitingSync,
+		FinancialExceptionCategoryAmbiguousTransfer,
+		FinancialExceptionCategoryUnmatchedTransferLeg,
+		FinancialExceptionCategoryPayrollMismatch,
+		FinancialExceptionCategoryPositionMismatch,
+		FinancialExceptionCategoryLoanPaymentDiscrepancy,
+		FinancialExceptionCategoryBudgetUnreconciled,
+		FinancialExceptionCategoryMerchantRuleConflict,
+		FinancialExceptionCategoryUnsupportedDomain,
+	}
+	if len(categories) != 13 {
+		t.Fatalf("expected 13 categories, got %d", len(categories))
+	}
+	if FinancialExceptionSourceReconcileHousehold != "reconcile-household" {
+		t.Fatalf("unexpected FinancialExceptionSourceReconcileHousehold: %q", FinancialExceptionSourceReconcileHousehold)
+	}
+	for _, cat := range categories {
+		if !IsValidFinancialExceptionCategory(cat) {
+			t.Fatalf("category %q should be valid", cat)
+		}
+		fp, err := FormatReconciliationExceptionFingerprint(cat, period, []SourceTargetRef{"bank:checking"})
+		if err != nil {
+			t.Fatalf("FormatReconciliationExceptionFingerprint(%q) failed: %v", cat, err)
+		}
+		if err := ValidateExceptionFingerprint(fp); err != nil {
+			t.Fatalf("fingerprint %q failed ValidateExceptionFingerprint: %v", fp, err)
+		}
+		if len(fp) > ExceptionStateMaxFingerprintBytes {
+			t.Fatalf("fingerprint %q length %d > %d", fp, len(fp), ExceptionStateMaxFingerprintBytes)
+		}
+		if !strings.HasPrefix(fp, "recon:"+cat+":2026-06-01_2026-06-30:") {
+			t.Fatalf("fingerprint %q missing expected prefix", fp)
+		}
+		if strings.Contains(fp, "%") {
+			t.Fatalf("fingerprint %q must never contain '%%'", fp)
+		}
+	}
+	if IsValidFinancialExceptionCategory("bogus_category") {
+		t.Fatal("bogus_category must be invalid")
+	}
+	for _, sev := range []string{FinancialExceptionSeverityInfo, FinancialExceptionSeverityWarning, FinancialExceptionSeverityBlocking} {
+		if !IsValidFinancialExceptionSeverity(sev) {
+			t.Fatalf("severity %q should be valid", sev)
+		}
+	}
+	if IsValidFinancialExceptionSeverity("critical") {
+		t.Fatal("critical severity must be invalid")
+	}
+
+	// 2. Percent-encoded, Unicode, very long, and multi-target SourceTargetRefs
+	// produce deterministic, collision-free, <=128-byte ASCII fingerprints with zero '%'.
+	encodedBank, err := FormatSourceTargetRef(SourceTargetBank, "chase:checking 1")
+	if err != nil {
+		t.Fatalf("FormatSourceTargetRef(encodedBank): %v", err)
+	}
+	encodedEntity, err := FormatSourceTargetRef(SourceTargetEntity, "Jos\u00e9 100%")
+	if err != nil {
+		t.Fatalf("FormatSourceTargetRef(encodedEntity): %v", err)
+	}
+	longAcct, err := FormatSourceTargetRef(SourceTargetAccount, strings.Repeat("Vanguard:Taxable 100%/", 12))
+	if err != nil {
+		t.Fatalf("FormatSourceTargetRef(longAcct): %v", err)
+	}
+	for _, refs := range [][]SourceTargetRef{
+		{encodedBank},
+		{encodedEntity},
+		{longAcct},
+		{encodedBank, encodedEntity, longAcct},
+		nil,
+	} {
+		fp1, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryLoanPaymentDiscrepancy, period, refs, "leg-1")
+		if err != nil {
+			t.Fatalf("FormatReconciliationExceptionFingerprint(%v) failed: %v", refs, err)
+		}
+		fp2, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryLoanPaymentDiscrepancy, period, refs, "leg-1")
+		if err != nil || fp1 != fp2 {
+			t.Fatalf("non-deterministic fingerprint: %q vs %q (err=%v)", fp1, fp2, err)
+		}
+		if err := ValidateExceptionFingerprint(fp1); err != nil {
+			t.Fatalf("ValidateExceptionFingerprint(%q): %v", fp1, err)
+		}
+		if len(fp1) > ExceptionStateMaxFingerprintBytes || strings.Contains(fp1, "%") {
+			t.Fatalf("fingerprint %q violated length or percent invariant", fp1)
+		}
+	}
+
+	// Order invariance for multi-target fingerprints.
+	fpOrderA, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryAmbiguousTransfer, period, []SourceTargetRef{"account:roth-ira", "bank:checking"})
+	if err != nil {
+		t.Fatalf("fpOrderA: %v", err)
+	}
+	fpOrderB, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryAmbiguousTransfer, period, []SourceTargetRef{"bank:checking", "account:roth-ira", "bank:checking"})
+	if err != nil {
+		t.Fatalf("fpOrderB: %v", err)
+	}
+	if fpOrderA != fpOrderB {
+		t.Fatalf("expected order-invariant fingerprint, got %q vs %q", fpOrderA, fpOrderB)
+	}
+
+	// Collision-freedom even when sanitized slugs match (chase:checking vs chase_checking).
+	colonRef, _ := FormatSourceTargetRef(SourceTargetBank, "chase:checking")
+	underRef, _ := FormatSourceTargetRef(SourceTargetBank, "chase_checking")
+	fpColon, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryUnreconciledBalance, period, []SourceTargetRef{colonRef})
+	if err != nil {
+		t.Fatalf("fpColon: %v", err)
+	}
+	fpUnder, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryUnreconciledBalance, period, []SourceTargetRef{underRef})
+	if err != nil {
+		t.Fatalf("fpUnder: %v", err)
+	}
+	if fpColon == fpUnder {
+		t.Fatalf("expected collision-free fingerprints for %q vs %q, both got %q", colonRef, underRef, fpColon)
+	}
+
+	// Reject invalid fingerprint inputs.
+	if _, err := FormatReconciliationExceptionFingerprint("bad", period, nil); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid category, got %v", err)
+	}
+	if _, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryBudgetUnreconciled, DateRange{From: "2026-06-30", Through: "2026-06-01"}, nil); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for inverted period, got %v", err)
+	}
+	if _, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryBudgetUnreconciled, period, []SourceTargetRef{"bad:ref"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid target, got %v", err)
+	}
+	if _, err := FormatReconciliationExceptionFingerprint(FinancialExceptionCategoryBudgetUnreconciled, period, nil, "   "); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for blank qualifier, got %v", err)
+	}
+
+	// 3. FinancialExceptionDetail strict contractjson decoding, validation,
+	// secret scanning, and unknown financialImpact omission.
+	assertInvalidPtr := func(t *testing.T, err error, wantPtr string) {
+		t.Helper()
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput, got %v", err)
+		}
+		if gotPtr, ok := contractjson.Pointer(err); !ok || gotPtr != wantPtr {
+			t.Fatalf("expected pointer %q, got (%q, %v) from %v", wantPtr, gotPtr, ok, err)
+		}
+	}
+
+	validNoImpact := ExceptionState{
+		Fingerprint: fpColon,
+		Status:      ExceptionStatusOpen,
+		Financial: &FinancialExceptionDetail{
+			Category:        FinancialExceptionCategoryMissingSyncCoverage,
+			Domain:          "checking_savings",
+			Severity:        FinancialExceptionSeverityBlocking,
+			CloseBlocking:   true,
+			FinancialImpact: nil, // unknown -> omitted, never $0.00
+			Period:          period,
+			AffectedTargets: []SourceTargetRef{"bank:savings", "bank:checking", "bank:savings"},
+			EvidenceSummary: "  No active A1 DataSource binding covers checking transactions.  ",
+			SourceRule:      FinancialExceptionSourceReconcileHousehold,
+		},
+	}
+	canonNoImpact, err := validNoImpact.Canonical()
+	if err != nil {
+		t.Fatalf("validNoImpact.Canonical(): %v", err)
+	}
+	if canonNoImpact.Financial.FinancialImpact != nil {
+		t.Fatalf("expected nil FinancialImpact, got %+v", canonNoImpact.Financial.FinancialImpact)
+	}
+	if !slices.Equal(canonNoImpact.Financial.AffectedTargets, []SourceTargetRef{"bank:checking", "bank:savings"}) {
+		t.Fatalf("unexpected sorted/deduped AffectedTargets: %v", canonNoImpact.Financial.AffectedTargets)
+	}
+	if canonNoImpact.Financial.EvidenceSummary != "No active A1 DataSource binding covers checking transactions." {
+		t.Fatalf("EvidenceSummary not trimmed: %q", canonNoImpact.Financial.EvidenceSummary)
+	}
+	marshaledNoImpact, err := json.Marshal(canonNoImpact)
+	if err != nil {
+		t.Fatalf("marshal canonNoImpact: %v", err)
+	}
+	if strings.Contains(string(marshaledNoImpact), "financialImpact") {
+		t.Fatalf("unknown FinancialImpact must be omitted from JSON, got %s", marshaledNoImpact)
+	}
+	var unmarshaledNoImpact ExceptionState
+	if err := json.Unmarshal(marshaledNoImpact, &unmarshaledNoImpact); err != nil {
+		t.Fatalf("unmarshal canonNoImpact: %v", err)
+	}
+	if !reflect.DeepEqual(unmarshaledNoImpact, canonNoImpact) {
+		t.Fatalf("round-trip mismatch:\ngot:  %+v\nwant: %+v", unmarshaledNoImpact, canonNoImpact)
+	}
+
+	// autoResolved=true requires resolvedReason AND status == resolved.
+	autoMissingReason := canonNoImpact
+	autoMissingReason.Status = ExceptionStatusResolved
+	finCopy := *canonNoImpact.Financial
+	finCopy.AutoResolved = true
+	autoMissingReason.Financial = &finCopy
+	assertInvalidPtr(t, autoMissingReason.Validate(), "/financial/resolvedReason")
+
+	autoOpenStatus := canonNoImpact
+	finCopy2 := *canonNoImpact.Financial
+	finCopy2.AutoResolved = true
+	finCopy2.ResolvedReason = "Reconciled to $0.00 on 2026-07-06"
+	autoOpenStatus.Financial = &finCopy2
+	assertInvalidPtr(t, autoOpenStatus.Validate(), "/financial/autoResolved")
+
+	autoValid := autoOpenStatus
+	autoValid.Status = ExceptionStatusResolved
+	if err := autoValid.Validate(); err != nil {
+		t.Fatalf("valid auto-resolved ExceptionState failed: %v", err)
+	}
+
+	// Length bounds & secret scanning without echo.
+	overEvidence := *canonNoImpact.Financial
+	overEvidence.EvidenceSummary = strings.Repeat("e", FinancialExceptionMaxEvidenceSummaryBytes+1)
+	assertInvalidPtr(t, overEvidence.Validate(), "/evidenceSummary")
+
+	overReason := *canonNoImpact.Financial
+	overReason.AutoResolved = true
+	overReason.ResolvedReason = strings.Repeat("r", FinancialExceptionMaxResolvedReasonBytes+1)
+	assertInvalidPtr(t, overReason.Validate(), "/resolvedReason")
+
+	secretToken := "sk_live_9876543210abcdef"
+	secretEvidence := *canonNoImpact.Financial
+	secretEvidence.EvidenceSummary = "Sync failed using " + secretToken
+	secErr := secretEvidence.Validate()
+	assertInvalidPtr(t, secErr, "/evidenceSummary")
+	if strings.Contains(secErr.Error(), secretToken) {
+		t.Fatalf("secret leaked in evidenceSummary error: %v", secErr)
+	}
+
+	secretReason := *canonNoImpact.Financial
+	secretReason.AutoResolved = true
+	secretReason.ResolvedReason = "Cleared with " + secretToken
+	secReasonErr := secretReason.Validate()
+	assertInvalidPtr(t, secReasonErr, "/resolvedReason")
+	if strings.Contains(secReasonErr.Error(), secretToken) {
+		t.Fatalf("secret leaked in resolvedReason error: %v", secReasonErr)
+	}
+
+	// Strict contractjson rejections.
+	var badEx ExceptionState
+	assertInvalidPtr(t, json.Unmarshal([]byte(`{"fingerprint":"`+fpColon+`","status":"open","financial":null}`), &badEx), "/financial")
+	assertInvalidPtr(t, json.Unmarshal([]byte(`{
+		"fingerprint":"`+fpColon+`",
+		"status":"open",
+		"financial":{
+			"category":"unreconciled_balance",
+			"domain":"checking_savings",
+			"severity":"blocking",
+			"closeBlocking":true,
+			"financialImpact":null,
+			"period":{"from":"2026-06-01","through":"2026-06-30"},
+			"affectedTargets":["bank:checking"],
+			"evidenceSummary":"Off by $10.00",
+			"sourceRule":"reconcile-household"
+		}
+	}`), &badEx), "/financial/financialImpact")
+	assertInvalidPtr(t, json.Unmarshal([]byte(`{
+		"fingerprint":"`+fpColon+`",
+		"status":"open",
+		"financial":{
+			"category":"unreconciled_balance",
+			"domain":"checking_savings",
+			"severity":"blocking",
+			"closeBlocking":true,
+			"period":{"from":"2026-06-01","through":"2026-06-30"},
+			"affectedTargets":[null],
+			"evidenceSummary":"Off by $10.00",
+			"sourceRule":"reconcile-household"
+		}
+	}`), &badEx), "/financial/affectedTargets/0")
+	assertInvalidPtr(t, json.Unmarshal([]byte(`{
+		"fingerprint":"`+fpColon+`",
+		"status":"resolved",
+		"financial":{
+			"category":"unreconciled_balance",
+			"domain":"checking_savings",
+			"severity":"blocking",
+			"closeBlocking":false,
+			"period":{"from":"2026-06-01","through":"2026-06-30"},
+			"affectedTargets":["bank:checking"],
+			"evidenceSummary":"Reconciled",
+			"sourceRule":"reconcile-household",
+			"autoResolved":true,
+			"resolvedReason":""
+		}
+	}`), &badEx), "/financial/resolvedReason")
+	assertInvalidPtr(t, json.Unmarshal([]byte(`{
+		"fingerprint":"`+fpColon+`",
+		"status":"open",
+		"financial":{
+			"category":"unreconciled_balance",
+			"domain":"checking_savings",
+			"severity":"blocking",
+			"closeBlocking":true,
+			"period":{"from":"2026-06-01","through":"2026-06-30"},
+			"affectedTargets":["bank:checking"],
+			"evidenceSummary":"Off by $10.00",
+			"sourceRule":"reconcile-household",
+			"unknownField":1
+		}
+	}`), &badEx), "/financial/unknownField")
+}
+
+func TestExceptionStateFinancialRoundTripAndOpportunityBriefCompat(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			h := openExceptionStateTestHousehold(t, backend)
+
+			period := DateRange{From: "2026-06-01", Through: "2026-06-30"}
+			fp, err := FormatReconciliationExceptionFingerprint(
+				FinancialExceptionCategoryUnreconciledBalance,
+				period,
+				[]SourceTargetRef{"bank:checking"},
+			)
+			if err != nil {
+				t.Fatalf("FormatReconciliationExceptionFingerprint: %v", err)
+			}
+
+			// 1. Save rev 1 (open, $125.43 impact).
+			impact1 := USDFromCents(12_543)
+			rev1, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt: "2026-07-02",
+				Payload: ExceptionState{
+					Fingerprint: fp,
+					Status:      ExceptionStatusOpen,
+					Note:        "Missing deposit",
+					Financial: &FinancialExceptionDetail{
+						Category:        FinancialExceptionCategoryUnreconciledBalance,
+						Domain:          "checking_savings",
+						Severity:        FinancialExceptionSeverityBlocking,
+						CloseBlocking:   true,
+						FinancialImpact: &impact1,
+						Period:          period,
+						AffectedTargets: []SourceTargetRef{"bank:checking"},
+						EvidenceSummary: "Observed closing $11,392.22 differs from expected $11,517.65 by -$125.43.",
+						SourceRule:      FinancialExceptionSourceReconcileHousehold,
+					},
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveExceptionState(rev 1): %v", err)
+			}
+			if rev1.Revision != "1" || rev1.SchemaVersion != ExceptionStateSchemaVersion || rev1.Payload.Financial == nil {
+				t.Fatalf("unexpected rev1: %+v", rev1)
+			}
+
+			// Guarded idempotent no-op preserves rev 1 with zero row churn.
+			noopEnv, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt:      "2026-07-02",
+				ExpectedRevision: "1",
+				Payload:          rev1.Payload,
+			})
+			if err != nil || !reflect.DeepEqual(noopEnv, rev1) {
+				t.Fatalf("guarded no-op = (%+v, %v), want %+v", noopEnv, err, rev1)
+			}
+			if cur, revs := countExceptionStateRows(t, h); cur != 1 || revs != 1 {
+				t.Fatalf("guarded no-op churned rows: cur=%d revs=%d", cur, revs)
+			}
+
+			// 2. Update rev 2 (open, $25.43 impact).
+			impact2 := USDFromCents(2_543)
+			rev2, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt:      "2026-07-04",
+				ExpectedRevision: "1",
+				Payload: ExceptionState{
+					Fingerprint: fp,
+					Status:      ExceptionStatusOpen,
+					Financial: &FinancialExceptionDetail{
+						Category:        FinancialExceptionCategoryUnreconciledBalance,
+						Domain:          "checking_savings",
+						Severity:        FinancialExceptionSeverityBlocking,
+						CloseBlocking:   true,
+						FinancialImpact: &impact2,
+						Period:          period,
+						AffectedTargets: []SourceTargetRef{"bank:checking"},
+						EvidenceSummary: "Remaining unexplained difference is $25.43.",
+						SourceRule:      FinancialExceptionSourceReconcileHousehold,
+					},
+				},
+			})
+			if err != nil || rev2.Revision != "2" {
+				t.Fatalf("SaveExceptionState(rev 2) = (%+v, %v)", rev2, err)
+			}
+
+			// 3. Auto-resolve rev 3 (status=resolved, autoResolved=true, resolvedReason set, financialImpact omitted).
+			rev3, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt:      "2026-07-06",
+				ExpectedRevision: "2",
+				Payload: ExceptionState{
+					Fingerprint: fp,
+					Status:      ExceptionStatusResolved,
+					Financial: &FinancialExceptionDetail{
+						Category:        FinancialExceptionCategoryUnreconciledBalance,
+						Domain:          "checking_savings",
+						Severity:        FinancialExceptionSeverityInfo,
+						CloseBlocking:   false,
+						Period:          period,
+						AffectedTargets: []SourceTargetRef{"bank:checking"},
+						EvidenceSummary: "Bank reconciliation completed at $0.00 difference.",
+						SourceRule:      FinancialExceptionSourceReconcileHousehold,
+						AutoResolved:    true,
+						ResolvedReason:  "Reconciled to $0.00 with authoritative statement evidence.",
+					},
+				},
+			})
+			if err != nil || rev3.Revision != "3" || !rev3.Payload.Financial.AutoResolved || rev3.Payload.Financial.FinancialImpact != nil {
+				t.Fatalf("SaveExceptionState(rev 3) = (%+v, %v)", rev3, err)
+			}
+
+			// Active read & list round-trip Financial cleanly.
+			gotCur, err := h.GetExceptionState(ctx, GetExceptionStateRequest{Fingerprint: fp})
+			if err != nil || !reflect.DeepEqual(gotCur, rev3) {
+				t.Fatalf("GetExceptionState(current) = (%+v, %v), want %+v", gotCur, err, rev3)
+			}
+			listedCur, err := h.ListExceptionStates(ctx, ListExceptionStatesRequest{Prefix: "recon:"})
+			if err != nil || len(listedCur) != 1 || !reflect.DeepEqual(listedCur[0], rev3) {
+				t.Fatalf("ListExceptionStates(current) = (%+v, %v)", listedCur, err)
+			}
+
+			// Bi-temporal asOf read & list preserve exact historical Financial payloads.
+			gotAsOf1, err := h.GetExceptionState(ctx, GetExceptionStateRequest{Fingerprint: fp, AsOf: "2026-07-03"})
+			if err != nil || !reflect.DeepEqual(gotAsOf1, rev1) {
+				t.Fatalf("GetExceptionState(asOf=2026-07-03) = (%+v, %v), want rev1", gotAsOf1, err)
+			}
+			listedAsOf2, err := h.ListExceptionStates(ctx, ListExceptionStatesRequest{AsOf: "2026-07-05"})
+			if err != nil || len(listedAsOf2) != 1 || !reflect.DeepEqual(listedAsOf2[0], rev2) {
+				t.Fatalf("ListExceptionStates(asOf=2026-07-05) = (%+v, %v), want [rev2]", listedAsOf2, err)
+			}
+
+			// 4. Non-financial ExceptionState + OpportunityBrief quiet mode remain 100% byte-compatible.
+			legacyNonFin, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt: "2026-07-01",
+				Payload:     sampleExceptionStateSnoozed(),
+			})
+			if err != nil {
+				t.Fatalf("SaveExceptionState(non-financial): %v", err)
+			}
+			legacyBytes, err := json.Marshal(legacyNonFin.Payload)
+			if err != nil || strings.Contains(string(legacyBytes), "financial") {
+				t.Fatalf("non-financial ExceptionState must omit financial key: %s (err=%v)", legacyBytes, err)
+			}
+
+			quietTrue := true
+			includeSuppressed := true
+			briefReq := OpportunityBriefRequest{
+				AsOf:              "2026-07-05",
+				QuietMode:         &quietTrue,
+				IncludeSuppressed: &includeSuppressed,
+			}
+			briefBefore, err := h.OpportunityBrief(ctx, briefReq)
+			if err != nil {
+				t.Fatalf("OpportunityBrief(before): %v", err)
+			}
+			// Add another recon:* financial exception and verify OpportunityBrief quiet mode is byte-identical.
+			fp2, err := FormatReconciliationExceptionFingerprint(
+				FinancialExceptionCategoryMissingSyncCoverage,
+				period,
+				[]SourceTargetRef{"account:vanguard-taxable"},
+			)
+			if err != nil {
+				t.Fatalf("FormatReconciliationExceptionFingerprint(fp2): %v", err)
+			}
+			if _, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+				EffectiveAt: "2026-07-02",
+				Payload: ExceptionState{
+					Fingerprint: fp2,
+					Status:      ExceptionStatusOpen,
+					Financial: &FinancialExceptionDetail{
+						Category:        FinancialExceptionCategoryMissingSyncCoverage,
+						Domain:          "brokerage",
+						Severity:        FinancialExceptionSeverityBlocking,
+						CloseBlocking:   true,
+						Period:          period,
+						AffectedTargets: []SourceTargetRef{"account:vanguard-taxable"},
+						EvidenceSummary: "Account account:vanguard-taxable has no active A1 binding.",
+						SourceRule:      FinancialExceptionSourceReconcileHousehold,
+					},
+				},
+			}); err != nil {
+				t.Fatalf("SaveExceptionState(fp2): %v", err)
+			}
+			briefAfter, err := h.OpportunityBrief(ctx, briefReq)
+			if err != nil {
+				t.Fatalf("OpportunityBrief(after): %v", err)
+			}
+			if briefAfter.SnapshotDigest == briefBefore.SnapshotDigest {
+				t.Fatalf("expected SnapshotDigest to reflect new recon:* ExceptionState row")
+			}
+			// Compare everything except SnapshotDigest: quiet-mode filtering,
+			// sections, opportunities, and suppressedOpportunities must remain byte-identical.
+			briefBeforeNorm := briefBefore
+			briefAfterNorm := briefAfter
+			briefBeforeNorm.SnapshotDigest = ""
+			briefAfterNorm.SnapshotDigest = ""
+			beforeJSON, err := json.Marshal(briefBeforeNorm)
+			if err != nil {
+				t.Fatalf("marshal briefBefore: %v", err)
+			}
+			afterJSON, err := json.Marshal(briefAfterNorm)
+			if err != nil {
+				t.Fatalf("marshal briefAfter: %v", err)
+			}
+			if string(beforeJSON) != string(afterJSON) {
+				t.Fatalf("OpportunityBrief quiet mode changed after storing recon:* financial exception:\nbefore: %s\nafter:  %s", beforeJSON, afterJSON)
+			}
+
+			assertStoreVerified(t, h)
+		})
+	}
 }

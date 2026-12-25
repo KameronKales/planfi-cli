@@ -166,6 +166,115 @@ func (e FieldProvenanceEntry) Validate() error {
 	return nil
 }
 
+// PayrollSourceBreakdown retains itemized exact-cent payroll observation fields
+// on an A1 SourceRecord (domain == "payroll") so downstream reconciliation can
+// deterministically match net deposits and direct-from-payroll 401(k)/HSA flows.
+type PayrollSourceBreakdown struct {
+	Employer           string `json:"employer"`
+	GrossPay           USD    `json:"grossPay"`
+	NetPay             USD    `json:"netPay"`
+	FederalTaxWithheld *USD   `json:"federalTaxWithheld,omitempty"`
+	StateTaxWithheld   *USD   `json:"stateTaxWithheld,omitempty"`
+	SocialSecurityTax  *USD   `json:"socialSecurityTax,omitempty"`
+	MedicareTax        *USD   `json:"medicareTax,omitempty"`
+	PreTaxRetirement   *USD   `json:"preTaxRetirement,omitempty"`
+	RothRetirement     *USD   `json:"rothRetirement,omitempty"`
+	HSAContribution    *USD   `json:"hsaContribution,omitempty"`
+	HealthInsurance    *USD   `json:"healthInsurance,omitempty"`
+	OtherDeductions    *USD   `json:"otherDeductions,omitempty"`
+}
+
+// UnmarshalJSON strictly decodes PayrollSourceBreakdown.
+func (p *PayrollSourceBreakdown) UnmarshalJSON(raw []byte) error {
+	type wire PayrollSourceBreakdown
+	var decoded wire
+	if err := contractjson.Object(raw, &decoded); err != nil {
+		return err
+	}
+	canon, err := PayrollSourceBreakdown(decoded).Canonical()
+	if err != nil {
+		return err
+	}
+	*p = canon
+	return nil
+}
+
+// Validate checks PayrollSourceBreakdown invariants without mutating p.
+func (p PayrollSourceBreakdown) Validate() error {
+	_, err := p.Canonical()
+	return err
+}
+
+// Canonical validates p and returns a cloned copy with trimmed Employer.
+func (p PayrollSourceBreakdown) Canonical() (PayrollSourceBreakdown, error) {
+	employer, err := normalizeBoundedSingleLine("employer", p.Employer, 160)
+	if err != nil {
+		return PayrollSourceBreakdown{}, err
+	}
+	if err := ValidateNoCredentialMaterial("employer", employer); err != nil {
+		return PayrollSourceBreakdown{}, err
+	}
+	if p.GrossPay.Cents() < 0 {
+		return PayrollSourceBreakdown{}, contractjson.At("grossPay", errors.New("grossPay must be nonnegative"))
+	}
+	if p.NetPay.Cents() < 0 {
+		return PayrollSourceBreakdown{}, contractjson.At("netPay", errors.New("netPay must be nonnegative"))
+	}
+	var deductionSum USD
+	anyItemized := false
+	for _, d := range []struct {
+		field string
+		val   *USD
+	}{
+		{"federalTaxWithheld", p.FederalTaxWithheld},
+		{"stateTaxWithheld", p.StateTaxWithheld},
+		{"socialSecurityTax", p.SocialSecurityTax},
+		{"medicareTax", p.MedicareTax},
+		{"preTaxRetirement", p.PreTaxRetirement},
+		{"rothRetirement", p.RothRetirement},
+		{"hsaContribution", p.HSAContribution},
+		{"healthInsurance", p.HealthInsurance},
+		{"otherDeductions", p.OtherDeductions},
+	} {
+		if d.val == nil {
+			continue
+		}
+		if d.val.Cents() < 0 {
+			return PayrollSourceBreakdown{}, contractjson.At(d.field, fmt.Errorf("%s must be nonnegative", d.field))
+		}
+		anyItemized = true
+		deductionSum, err = addMoney(deductionSum, *d.val)
+		if err != nil {
+			return PayrollSourceBreakdown{}, contractjson.At(d.field, err)
+		}
+	}
+	if anyItemized {
+		expectedNet, err := moneyDifference(p.GrossPay, deductionSum)
+		if err != nil {
+			return PayrollSourceBreakdown{}, contractjson.At("netPay", err)
+		}
+		if expectedNet.Cents() != p.NetPay.Cents() {
+			return PayrollSourceBreakdown{}, contractjson.At("netPay", fmt.Errorf("netPay %s must equal grossPay %s minus itemized deductions %s (%s)", p.NetPay, p.GrossPay, deductionSum, expectedNet))
+		}
+	} else if p.NetPay.Cents() > p.GrossPay.Cents() {
+		return PayrollSourceBreakdown{}, contractjson.At("netPay", fmt.Errorf("netPay %s cannot exceed grossPay %s", p.NetPay, p.GrossPay))
+	}
+	return PayrollSourceBreakdown{
+		Employer:           employer,
+		GrossPay:           p.GrossPay,
+		NetPay:             p.NetPay,
+		FederalTaxWithheld: cloneOtherAssetUSD(p.FederalTaxWithheld),
+		StateTaxWithheld:   cloneOtherAssetUSD(p.StateTaxWithheld),
+		SocialSecurityTax:  cloneOtherAssetUSD(p.SocialSecurityTax),
+		MedicareTax:        cloneOtherAssetUSD(p.MedicareTax),
+		PreTaxRetirement:   cloneOtherAssetUSD(p.PreTaxRetirement),
+		RothRetirement:     cloneOtherAssetUSD(p.RothRetirement),
+		HSAContribution:    cloneOtherAssetUSD(p.HSAContribution),
+		HealthInsurance:    cloneOtherAssetUSD(p.HealthInsurance),
+		OtherDeductions:    cloneOtherAssetUSD(p.OtherDeductions),
+	}, nil
+}
+
 // SourceRecord is the v1 domain payload persisted inside a C0
 // VersionedEnvelope[SourceRecord] under v1/sourcerecord and v1/sourcerecordrev
 // keyed by "<sourceId>|<domain>|<encodedExternalRecordId>".
@@ -189,6 +298,7 @@ type SourceRecord struct {
 	CanonicalRecordRef        string                          `json:"canonicalRecordRef,omitempty"`
 	PayloadDigest             string                          `json:"payloadDigest"`
 	FieldProvenance           map[string]FieldProvenanceEntry `json:"fieldProvenance,omitempty"`
+	PayrollBreakdown          *PayrollSourceBreakdown         `json:"payrollBreakdown,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes SourceRecord.
@@ -213,6 +323,7 @@ func (r *SourceRecord) UnmarshalJSON(raw []byte) error {
 		CanonicalRecordRef        *string                    `json:"canonicalRecordRef,omitempty"`
 		PayloadDigest             string                     `json:"payloadDigest"`
 		FieldProvenance           json.RawMessage            `json:"fieldProvenance,omitempty"`
+		PayrollBreakdown          *PayrollSourceBreakdown    `json:"payrollBreakdown,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -265,6 +376,7 @@ func (r *SourceRecord) UnmarshalJSON(raw []byte) error {
 		CanonicalRecordRef:        canonRecordRef,
 		PayloadDigest:             wire.PayloadDigest,
 		FieldProvenance:           fieldProv,
+		PayrollBreakdown:          wire.PayrollBreakdown,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -377,10 +489,29 @@ func (r SourceRecord) Canonical() (SourceRecord, error) {
 		}
 	}
 
+	var payrollBreakdownOut *PayrollSourceBreakdown
+	if r.PayrollBreakdown != nil {
+		if r.Domain != DataSourceDomainPayroll {
+			return SourceRecord{}, contractjson.At("payrollBreakdown", fmt.Errorf("payrollBreakdown is only permitted when domain is %q", DataSourceDomainPayroll))
+		}
+		canonPayroll, err := r.PayrollBreakdown.Canonical()
+		if err != nil {
+			return SourceRecord{}, contractjson.At("payrollBreakdown", err)
+		}
+		if r.Amount == nil {
+			return SourceRecord{}, contractjson.At("payrollBreakdown", contractjson.At("netPay", errors.New("payrollBreakdown requires SourceRecord amount to equal netPay")))
+		}
+		if canonPayroll.NetPay.Cents() != r.Amount.Cents() {
+			return SourceRecord{}, contractjson.At("payrollBreakdown", contractjson.At("netPay", fmt.Errorf("netPay %s must equal SourceRecord amount %s", canonPayroll.NetPay, *r.Amount)))
+		}
+		payrollBreakdownOut = &canonPayroll
+	}
+
 	out := r
 	out.TargetRef = canonRef
 	out.Amount = cloneOtherAssetUSD(r.Amount)
 	out.FieldProvenance = provOut
+	out.PayrollBreakdown = payrollBreakdownOut
 	return out, nil
 }
 

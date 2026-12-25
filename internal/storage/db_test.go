@@ -5074,3 +5074,75 @@ func TestVerifyReaderPrivateBusinessK1(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyStorePayrollBreakdownAndFinancialExceptionDetail(t *testing.T) {
+	ctx := t.Context()
+	_, mem := registerMemoryStore(t)
+	t1 := time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC)
+	digest := strings.Repeat("a", 64)
+
+	validPayrollSR := `{"id":"adp-payroll|payroll|pay-ok","sourceId":"adp-payroll","externalRecordId":"pay-ok","targetRef":"entity:alex","domain":"payroll","lifecycleState":"posted","effectiveDate":"2026-06-05","observedAt":"2026-06-05T12:00:00Z","importedAt":"2026-06-05T12:01:00Z","valuationPolicy":"observed","authorityRank":10,"amount":{"currency":"USD","amount":"3215.48"},"payloadDigest":"` + digest + `","payrollBreakdown":{"employer":"Acme Corp","grossPay":{"currency":"USD","amount":"5000.00"},"netPay":{"currency":"USD","amount":"3215.48"},"federalTaxWithheld":{"currency":"USD","amount":"550.00"},"stateTaxWithheld":{"currency":"USD","amount":"200.00"},"socialSecurityTax":{"currency":"USD","amount":"310.00"},"medicareTax":{"currency":"USD","amount":"72.50"},"preTaxRetirement":{"currency":"USD","amount":"400.00"},"rothRetirement":{"currency":"USD","amount":"100.00"},"hsaContribution":{"currency":"USD","amount":"100.00"},"healthInsurance":{"currency":"USD","amount":"52.02"}}}`
+	badNonPayrollSR := `{"id":"adp-payroll|transactions|tx-bad","sourceId":"adp-payroll","externalRecordId":"tx-bad","targetRef":"bank:checking","domain":"transactions","lifecycleState":"posted","effectiveDate":"2026-06-05","observedAt":"2026-06-05T12:00:00Z","importedAt":"2026-06-05T12:01:00Z","valuationPolicy":"observed","authorityRank":10,"amount":{"currency":"USD","amount":"3215.48"},"payloadDigest":"` + digest + `","payrollBreakdown":{"employer":"Acme Corp","grossPay":{"currency":"USD","amount":"5000.00"},"netPay":{"currency":"USD","amount":"3215.48"}}}`
+	badPayrollMathSR := `{"id":"adp-payroll|payroll|pay-bad-math","sourceId":"adp-payroll","externalRecordId":"pay-bad-math","targetRef":"entity:alex","domain":"payroll","lifecycleState":"posted","effectiveDate":"2026-06-05","observedAt":"2026-06-05T12:00:00Z","importedAt":"2026-06-05T12:01:00Z","valuationPolicy":"observed","authorityRank":10,"amount":{"currency":"USD","amount":"3215.49"},"payloadDigest":"` + digest + `","payrollBreakdown":{"employer":"Acme Corp","grossPay":{"currency":"USD","amount":"5000.00"},"netPay":{"currency":"USD","amount":"3215.48"},"federalTaxWithheld":{"currency":"USD","amount":"1000.00"}}}`
+
+	validFinExc := `{"fingerprint":"recon:unreconciled_balance:2026-06-01_2026-06-30:bank_checking-0123456789ab","status":"resolved","financial":{"category":"unreconciled_balance","domain":"checking_savings","severity":"info","closeBlocking":false,"period":{"from":"2026-06-01","through":"2026-06-30"},"affectedTargets":["bank:checking"],"evidenceSummary":"Reconciled cleanly.","sourceRule":"reconcile-household","autoResolved":true,"resolvedReason":"Statement matched to $0.00."}}`
+	badFinExc := `{"fingerprint":"recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab","status":"open","financial":{"category":"bogus_category","domain":"checking_savings","severity":"blocking","closeBlocking":true,"period":{"from":"2026-06-30","through":"2026-06-01"},"affectedTargets":["bank:checking"],"evidenceSummary":"Bad.","sourceRule":"reconcile-household","autoResolved":true,"unknownFin":1}}`
+
+	if err := mem.Update(ctx, func(w household.Writer) error {
+		if err := writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", "adp-payroll|payroll|pay-ok", 1, "2026-06-05", t1, validPayrollSR); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", "adp-payroll|transactions|tx-bad", 1, "2026-06-05", t1, badNonPayrollSR); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/sourcerecord", "v1/sourcerecordrev", "adp-payroll|payroll|pay-bad-math", 1, "2026-06-05", t1, badPayrollMathSR); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/exceptionstate", "v1/exceptionstaterev", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_checking-0123456789ab", 1, "2026-06-05", t1, validFinExc); err != nil {
+			return err
+		}
+		return writeC1Dual(t, w, "v1/exceptionstate", "v1/exceptionstaterev", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", 1, "2026-06-05", t1, badFinExc)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []IntegrityIssue
+	if err := mem.View(ctx, func(r household.Reader) error {
+		var err error
+		_, got, err = VerifyReader(r, Version)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, g := range got {
+		k := formatTargetKey(g.Key)
+		if strings.HasPrefix(k, "adp-payroll|payroll|pay-ok") || strings.HasPrefix(k, "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_checking-0123456789ab") {
+			t.Fatalf("valid record produced unexpected issue: %+v", g)
+		}
+	}
+
+	hasIssue := func(collection, key, code, field string) bool {
+		for _, g := range got {
+			if g.Collection == collection && formatTargetKey(g.Key) == key && g.Code == code && g.Field == field {
+				return true
+			}
+		}
+		return false
+	}
+	for _, want := range []struct {
+		collection, key, code, field string
+	}{
+		{"source_record", "adp-payroll|transactions|tx-bad", "invalid_json", "payrollBreakdown"},
+		{"source_record", "adp-payroll|payroll|pay-bad-math", "invalid_json", "payrollBreakdown.netPay"},
+		{"exception_state", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", "invalid_json", "financial.category"},
+		{"exception_state", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", "invalid_json", "financial.period.through"},
+		{"exception_state", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", "invalid_json", "financial.autoResolved"},
+		{"exception_state", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", "invalid_json", "financial.resolvedReason"},
+		{"exception_state", "recon:unreconciled_balance:2026-06-01_2026-06-30:bank_bad-0123456789ab", "invalid_json", "financial.unknownFin"},
+	} {
+		if !hasIssue(want.collection, want.key, want.code, want.field) {
+			t.Fatalf("missing expected integrity issue %+v\nall got: %+v", want, got)
+		}
+	}
+}

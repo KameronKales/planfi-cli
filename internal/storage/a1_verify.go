@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"unicode"
@@ -61,6 +62,13 @@ var (
 		"effectiveDate": {}, "authorizedDate": {}, "observedAt": {}, "importedAt": {},
 		"sourceDocId": {}, "valuationPolicy": {}, "authorityRank": {}, "amount": {},
 		"canonicalRecordRef": {}, "payloadDigest": {}, "fieldProvenance": {},
+		"payrollBreakdown": {},
+	}
+	a1PayrollSourceBreakdownAllowedFields = map[string]struct{}{
+		"employer": {}, "grossPay": {}, "netPay": {},
+		"federalTaxWithheld": {}, "stateTaxWithheld": {}, "socialSecurityTax": {},
+		"medicareTax": {}, "preTaxRetirement": {}, "rothRetirement": {},
+		"hsaContribution": {}, "healthInsurance": {}, "otherDeductions": {},
 	}
 	a1FieldProvenanceEntryAllowedFields = map[string]struct{}{
 		"sourceId": {}, "externalRecordId": {}, "observedAt": {}, "effectiveDate": {},
@@ -1840,8 +1848,13 @@ func validateSourceRecordPayload(receipt string, parts []string, rawPayload []by
 		}
 	}
 
+	var (
+		amountCents int64
+		hasAmount   bool
+	)
 	if rawAmt, ok := rawFields["amount"]; ok && !nullField["amount"] {
-		if _, err := parseStoredSignedUSD(rawAmt); err != nil {
+		parsedAmt, err := parseStoredSignedUSD(rawAmt)
+		if err != nil {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
 				Collection: receipt,
@@ -1849,6 +1862,9 @@ func validateSourceRecordPayload(receipt string, parts []string, rawPayload []by
 				Field:      "amount",
 				Message:    fmt.Sprintf("%s %s has invalid amount: %v", receipt, formatRecordKey(parts), err),
 			})
+		} else {
+			amountCents = parsedAmt
+			hasAmount = true
 		}
 	}
 
@@ -2047,6 +2063,187 @@ func validateSourceRecordPayload(receipt string, parts []string, rawPayload []by
 					}
 				}
 			}
+		}
+	}
+
+	if rawPB, ok := rawFields["payrollBreakdown"]; ok && !nullField["payrollBreakdown"] {
+		if domainValid && domainVal != "payroll" {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown",
+				Message:    fmt.Sprintf("%s %s payrollBreakdown is only permitted for domain payroll", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			issues = append(issues, validateA1PayrollBreakdown(receipt, parts, rawPB, hasAmount, amountCents)...)
+		}
+	}
+
+	return issues
+}
+
+func validateA1PayrollBreakdown(receipt string, parts []string, rawPB json.RawMessage, hasAmount bool, amountCents int64) []IntegrityIssue {
+	var pf map[string]json.RawMessage
+	if err := json.Unmarshal(rawPB, &pf); err != nil || pf == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "payrollBreakdown",
+			Message:    fmt.Sprintf("%s %s field payrollBreakdown must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	pfNull, issues := checkC6ObjectFields(receipt, parts, "payrollBreakdown", pf, a1PayrollSourceBreakdownAllowedFields)
+
+	if rawEmp, ok := pf["employer"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "payrollBreakdown.employer",
+			Message:    fmt.Sprintf("%s %s missing required field payrollBreakdown.employer", receipt, formatRecordKey(parts)),
+		})
+	} else if !pfNull["employer"] {
+		var emp string
+		if err := json.Unmarshal(rawEmp, &emp); err != nil || !isValidA1BoundedSingleLine(emp, 160, false) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown.employer",
+				Message:    fmt.Sprintf("%s %s has invalid payrollBreakdown.employer", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	var (
+		grossCents int64
+		grossOK    bool
+		netCents   int64
+		netOK      bool
+	)
+	if rawGross, ok := pf["grossPay"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "payrollBreakdown.grossPay",
+			Message:    fmt.Sprintf("%s %s missing required field payrollBreakdown.grossPay", receipt, formatRecordKey(parts)),
+		})
+	} else if !pfNull["grossPay"] {
+		c, err := parseStoredSignedUSD(rawGross)
+		if err != nil || c < 0 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown.grossPay",
+				Message:    fmt.Sprintf("%s %s has invalid payrollBreakdown.grossPay", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			grossCents = c
+			grossOK = true
+		}
+	}
+
+	if rawNet, ok := pf["netPay"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "payrollBreakdown.netPay",
+			Message:    fmt.Sprintf("%s %s missing required field payrollBreakdown.netPay", receipt, formatRecordKey(parts)),
+		})
+	} else if !pfNull["netPay"] {
+		c, err := parseStoredSignedUSD(rawNet)
+		if err != nil || c < 0 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown.netPay",
+				Message:    fmt.Sprintf("%s %s has invalid payrollBreakdown.netPay", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			netCents = c
+			netOK = true
+			if !hasAmount || netCents != amountCents {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "payrollBreakdown.netPay",
+					Message:    fmt.Sprintf("%s %s payrollBreakdown.netPay must equal SourceRecord amount", receipt, formatRecordKey(parts)),
+				})
+			}
+		}
+	}
+
+	var deductionSum int64
+	anyItemized := false
+	deductionsOK := true
+	for _, field := range []string{
+		"federalTaxWithheld",
+		"stateTaxWithheld",
+		"socialSecurityTax",
+		"medicareTax",
+		"preTaxRetirement",
+		"rothRetirement",
+		"hsaContribution",
+		"healthInsurance",
+		"otherDeductions",
+	} {
+		rawDed, ok := pf[field]
+		if !ok || pfNull[field] {
+			continue
+		}
+		anyItemized = true
+		c, err := parseStoredSignedUSD(rawDed)
+		if err != nil || c < 0 {
+			deductionsOK = false
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown." + field,
+				Message:    fmt.Sprintf("%s %s has invalid payrollBreakdown.%s", receipt, formatRecordKey(parts), field),
+			})
+			continue
+		}
+		if c > math.MaxInt64-deductionSum {
+			deductionsOK = false
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown." + field,
+				Message:    fmt.Sprintf("%s %s payrollBreakdown deductions overflow", receipt, formatRecordKey(parts)),
+			})
+			continue
+		}
+		deductionSum += c
+	}
+
+	if grossOK && netOK && deductionsOK {
+		if anyItemized {
+			if grossCents-deductionSum != netCents {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "payrollBreakdown.netPay",
+					Message:    fmt.Sprintf("%s %s payrollBreakdown.netPay must equal grossPay minus itemized deductions", receipt, formatRecordKey(parts)),
+				})
+			}
+		} else if netCents > grossCents {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "payrollBreakdown.netPay",
+				Message:    fmt.Sprintf("%s %s payrollBreakdown.netPay cannot exceed grossPay", receipt, formatRecordKey(parts)),
+			})
 		}
 	}
 
