@@ -29,16 +29,22 @@ const (
 	MonthlyCloseStatusReady               = "ready"
 	MonthlyCloseStatusClosed              = "closed"
 
-	// Canonical MonthlyClose checklist gate codes (fixed 6-element order).
-	MonthlyCloseGateBudgetClose        = "budget_close"
-	MonthlyCloseGateBankReconciliation = "bank_reconciliation"
-	MonthlyCloseGateCardStatements     = "card_statements"
-	MonthlyCloseGateQuoteFreshness     = "quote_freshness"
-	MonthlyCloseGateSweepReview        = "sweep_review"
-	MonthlyCloseGateMandateCompliance  = "mandate_compliance"
+	// Canonical MonthlyClose checklist gate codes (fixed 6-element legacy order,
+	// plus opt-in 7th financial_completeness gate at index 6).
+	MonthlyCloseGateBudgetClose           = "budget_close"
+	MonthlyCloseGateBankReconciliation    = "bank_reconciliation"
+	MonthlyCloseGateCardStatements        = "card_statements"
+	MonthlyCloseGateQuoteFreshness        = "quote_freshness"
+	MonthlyCloseGateSweepReview           = "sweep_review"
+	MonthlyCloseGateMandateCompliance     = "mandate_compliance"
+	MonthlyCloseGateFinancialCompleteness = "financial_completeness"
 
-	// MonthlyCloseGateCount is the fixed number of canonical checklist gates.
+	// MonthlyCloseGateCount is the fixed number of canonical legacy checklist gates.
 	MonthlyCloseGateCount = 6
+
+	// MonthlyCloseGateCountWithCompleteness is the canonical checklist gate count
+	// when opt-in financial_completeness is included at index 6.
+	MonthlyCloseGateCountWithCompleteness = 7
 
 	// Canonical MonthlyClose checklist gate status tokens.
 	MonthlyCloseGateStatusPass          = "pass"
@@ -82,8 +88,9 @@ func IsValidMonthlyCloseStatus(status string) bool {
 	}
 }
 
-// IsValidMonthlyCloseGateCode reports whether code is one of the 6 canonical
-// MonthlyClose checklist gate codes.
+// IsValidMonthlyCloseGateCode reports whether code is one of the 7 canonical
+// MonthlyClose checklist gate codes (6 legacy gates plus opt-in
+// financial_completeness).
 func IsValidMonthlyCloseGateCode(code string) bool {
 	switch code {
 	case MonthlyCloseGateBudgetClose,
@@ -91,7 +98,8 @@ func IsValidMonthlyCloseGateCode(code string) bool {
 		MonthlyCloseGateCardStatements,
 		MonthlyCloseGateQuoteFreshness,
 		MonthlyCloseGateSweepReview,
-		MonthlyCloseGateMandateCompliance:
+		MonthlyCloseGateMandateCompliance,
+		MonthlyCloseGateFinancialCompleteness:
 		return true
 	default:
 		return false
@@ -552,22 +560,128 @@ func (s *MonthlyCloseReviewSummary) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// MonthlyCloseCompletenessSummary captures the compact whole-household
+// financial completeness snapshot embedded inside MonthlyCloseStatusResult
+// and persisted MonthlyClose records when opted in via includeCompleteness
+// or requireFinancialCompleteness.
+type MonthlyCloseCompletenessSummary struct {
+	Period              DateRange         `json:"period"`
+	AsOf                string            `json:"asOf"`
+	Status              string            `json:"status"`
+	CloseReady          bool              `json:"closeReady"`
+	StrictReconciled    bool              `json:"strictReconciled"`
+	OpenBlockingCount   int               `json:"openBlockingCount"`
+	AuthorizedCount     int               `json:"authorizedCount"`
+	PendingSettlements  int               `json:"pendingSettlements"`
+	MissingCoverageRefs []SourceTargetRef `json:"missingCoverageRefs"`
+}
+
+// UnmarshalJSON strictly decodes a MonthlyCloseCompletenessSummary JSON object.
+func (s *MonthlyCloseCompletenessSummary) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		Period              DateRange       `json:"period"`
+		AsOf                string          `json:"asOf"`
+		Status              string          `json:"status"`
+		CloseReady          bool            `json:"closeReady"`
+		StrictReconciled    bool            `json:"strictReconciled"`
+		OpenBlockingCount   int             `json:"openBlockingCount"`
+		AuthorizedCount     int             `json:"authorizedCount"`
+		PendingSettlements  int             `json:"pendingSettlements"`
+		MissingCoverageRefs json.RawMessage `json:"missingCoverageRefs"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	missingRefs, err := decodeStrictSlice[SourceTargetRef](wire.MissingCoverageRefs)
+	if err != nil {
+		return contractjson.At("missingCoverageRefs", err)
+	}
+	decoded := MonthlyCloseCompletenessSummary{
+		Period:              wire.Period,
+		AsOf:                wire.AsOf,
+		Status:              wire.Status,
+		CloseReady:          wire.CloseReady,
+		StrictReconciled:    wire.StrictReconciled,
+		OpenBlockingCount:   wire.OpenBlockingCount,
+		AuthorizedCount:     wire.AuthorizedCount,
+		PendingSettlements:  wire.PendingSettlements,
+		MissingCoverageRefs: missingRefs,
+	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*s = decoded
+	return nil
+}
+
+// Validate verifies structural invariants on MonthlyCloseCompletenessSummary.
+func (s MonthlyCloseCompletenessSummary) Validate() error {
+	if err := s.Period.Validate(); err != nil {
+		return contractjson.At("period", err)
+	}
+	if err := validateInsurancePolicyCivilDate("asOf", s.AsOf); err != nil {
+		return contractjson.At("asOf", err)
+	}
+	if !IsValidCompletenessStatus(s.Status) {
+		return contractjson.At("status", errors.New("status must be a canonical completeness status"))
+	}
+	wantCloseReady := IsCompletenessStatusCloseReady(s.Status)
+	if s.CloseReady != wantCloseReady {
+		return contractjson.At("closeReady", fmt.Errorf("closeReady must be %t when status is %q", wantCloseReady, s.Status))
+	}
+	wantStrict := s.Status == CompletenessStatusCompleteReconciled
+	if s.StrictReconciled != wantStrict {
+		return contractjson.At("strictReconciled", fmt.Errorf("strictReconciled must be %t when status is %q", wantStrict, s.Status))
+	}
+	if s.OpenBlockingCount < 0 {
+		return contractjson.At("openBlockingCount", errors.New("openBlockingCount must be nonnegative"))
+	}
+	if s.AuthorizedCount < 0 {
+		return contractjson.At("authorizedCount", errors.New("authorizedCount must be nonnegative"))
+	}
+	if s.PendingSettlements < 0 {
+		return contractjson.At("pendingSettlements", errors.New("pendingSettlements must be nonnegative"))
+	}
+	if s.MissingCoverageRefs == nil {
+		return contractjson.At("missingCoverageRefs", errors.New("missingCoverageRefs must be non-nil"))
+	}
+	for i, ref := range s.MissingCoverageRefs {
+		if _, err := ParseSourceTargetRef(string(ref)); err != nil {
+			return contractjson.At("missingCoverageRefs", contractjson.At(strconv.Itoa(i), err))
+		}
+	}
+	return nil
+}
+
+func cloneMonthlyCloseCompletenessSummary(s *MonthlyCloseCompletenessSummary) *MonthlyCloseCompletenessSummary {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	cp.MissingCoverageRefs = slices.Clone(s.MissingCoverageRefs)
+	if cp.MissingCoverageRefs == nil {
+		cp.MissingCoverageRefs = []SourceTargetRef{}
+	}
+	return &cp
+}
+
 // MonthlyClose is the immutable v1 domain payload persisted inside a C0
 // VersionedEnvelope[MonthlyClose] under v1/monthlyclose and v1/monthlycloserev
 // keyed by canonical Month ("YYYY-MM").
 type MonthlyClose struct {
-	Month          string                      `json:"month"`
-	MonthStart     string                      `json:"monthStart"`
-	MonthEnd       string                      `json:"monthEnd"`
-	ClosedAsOf     string                      `json:"closedAsOf"`
-	SnapshotDigest string                      `json:"snapshotDigest"`
-	DomainDigests  map[string]string           `json:"domainDigests"`
-	Gates          []MonthlyCloseGateResult    `json:"gates"`
-	BalanceSheet   MonthlyCloseBalanceSheet    `json:"balanceSheet"`
-	SweepSummary   *MonthlyCloseSweepSummary   `json:"sweepSummary,omitempty"`
-	MandateSummary *MonthlyCloseMandateSummary `json:"mandateSummary,omitempty"`
-	ReviewSummary  *MonthlyCloseReviewSummary  `json:"reviewSummary,omitempty"`
-	Notes          string                      `json:"notes,omitempty"`
+	Month               string                           `json:"month"`
+	MonthStart          string                           `json:"monthStart"`
+	MonthEnd            string                           `json:"monthEnd"`
+	ClosedAsOf          string                           `json:"closedAsOf"`
+	SnapshotDigest      string                           `json:"snapshotDigest"`
+	DomainDigests       map[string]string                `json:"domainDigests"`
+	Gates               []MonthlyCloseGateResult         `json:"gates"`
+	BalanceSheet        MonthlyCloseBalanceSheet         `json:"balanceSheet"`
+	SweepSummary        *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
+	MandateSummary      *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+	ReviewSummary       *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+	CompletenessSummary *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	Notes               string                           `json:"notes,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a MonthlyClose JSON object, rejecting unknown
@@ -575,18 +689,19 @@ type MonthlyClose struct {
 // RFC 6901 JSON Pointer errors.
 func (m *MonthlyClose) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Month          string                      `json:"month"`
-		MonthStart     string                      `json:"monthStart"`
-		MonthEnd       string                      `json:"monthEnd"`
-		ClosedAsOf     string                      `json:"closedAsOf"`
-		SnapshotDigest string                      `json:"snapshotDigest"`
-		DomainDigests  json.RawMessage             `json:"domainDigests"`
-		Gates          json.RawMessage             `json:"gates"`
-		BalanceSheet   MonthlyCloseBalanceSheet    `json:"balanceSheet"`
-		SweepSummary   *MonthlyCloseSweepSummary   `json:"sweepSummary,omitempty"`
-		MandateSummary *MonthlyCloseMandateSummary `json:"mandateSummary,omitempty"`
-		ReviewSummary  *MonthlyCloseReviewSummary  `json:"reviewSummary,omitempty"`
-		Notes          string                      `json:"notes,omitempty"`
+		Month               string                           `json:"month"`
+		MonthStart          string                           `json:"monthStart"`
+		MonthEnd            string                           `json:"monthEnd"`
+		ClosedAsOf          string                           `json:"closedAsOf"`
+		SnapshotDigest      string                           `json:"snapshotDigest"`
+		DomainDigests       json.RawMessage                  `json:"domainDigests"`
+		Gates               json.RawMessage                  `json:"gates"`
+		BalanceSheet        MonthlyCloseBalanceSheet         `json:"balanceSheet"`
+		SweepSummary        *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
+		MandateSummary      *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+		ReviewSummary       *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+		CompletenessSummary *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+		Notes               string                           `json:"notes,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -600,18 +715,19 @@ func (m *MonthlyClose) UnmarshalJSON(raw []byte) error {
 		return contractjson.At("gates", err)
 	}
 	decoded := MonthlyClose{
-		Month:          wire.Month,
-		MonthStart:     wire.MonthStart,
-		MonthEnd:       wire.MonthEnd,
-		ClosedAsOf:     wire.ClosedAsOf,
-		SnapshotDigest: wire.SnapshotDigest,
-		DomainDigests:  domainDigests,
-		Gates:          gates,
-		BalanceSheet:   wire.BalanceSheet,
-		SweepSummary:   wire.SweepSummary,
-		MandateSummary: wire.MandateSummary,
-		ReviewSummary:  wire.ReviewSummary,
-		Notes:          wire.Notes,
+		Month:               wire.Month,
+		MonthStart:          wire.MonthStart,
+		MonthEnd:            wire.MonthEnd,
+		ClosedAsOf:          wire.ClosedAsOf,
+		SnapshotDigest:      wire.SnapshotDigest,
+		DomainDigests:       domainDigests,
+		Gates:               gates,
+		BalanceSheet:        wire.BalanceSheet,
+		SweepSummary:        wire.SweepSummary,
+		MandateSummary:      wire.MandateSummary,
+		ReviewSummary:       wire.ReviewSummary,
+		CompletenessSummary: wire.CompletenessSummary,
+		Notes:               wire.Notes,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -673,6 +789,11 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 	if m.BalanceSheet.AsOf != m.MonthEnd {
 		return MonthlyClose{}, contractjson.At("balanceSheet", contractjson.At("asOf", fmt.Errorf("balanceSheet.asOf must match monthEnd %s", m.MonthEnd)))
 	}
+	if m.CompletenessSummary != nil {
+		if err := m.CompletenessSummary.Validate(); err != nil {
+			return MonthlyClose{}, contractjson.At("completenessSummary", err)
+		}
+	}
 	notes, err := normalizeMonthlyCloseNotes(m.Notes)
 	if err != nil {
 		return MonthlyClose{}, err
@@ -681,6 +802,7 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 	out := m
 	out.DomainDigests = maps.Clone(m.DomainDigests)
 	out.Gates = slices.Clone(m.Gates)
+	out.CompletenessSummary = cloneMonthlyCloseCompletenessSummary(m.CompletenessSummary)
 	out.Notes = notes
 	return out, nil
 }
@@ -688,19 +810,24 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 // MonthlyCloseStatusRequest configures a read-only single-snapshot MonthlyClose
 // readiness evaluation as of AsOf.
 type MonthlyCloseStatusRequest struct {
-	Month                     string                `json:"month"`
-	AsOf                      string                `json:"asOf"`
-	QuoteMaxAgeDays           *int                  `json:"quoteMaxAgeDays,omitempty"`
-	Scenario                  string                `json:"scenario,omitempty"`
-	RealEstateMarketValues    map[string]USD        `json:"realEstateMarketValues,omitempty"`
-	SweepThroughDate          string                `json:"sweepThroughDate,omitempty"`
-	SweepAccountID            string                `json:"sweepAccountId,omitempty"`
-	SweepReserveFloor         *USD                  `json:"sweepReserveFloor,omitempty"`
-	SweepShareBps             *int                  `json:"sweepShareBps,omitempty"`
-	SweepFundingSource        *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
-	SymbolPrices              map[string]UnitPrice  `json:"symbolPrices,omitempty"`
-	EmployerSymbols           []string              `json:"employerSymbols,omitempty"`
-	ExcludeDiversifiedSymbols []string              `json:"excludeDiversifiedSymbols,omitempty"`
+	Month                        string                `json:"month"`
+	AsOf                         string                `json:"asOf"`
+	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+	Scenario                     string                `json:"scenario,omitempty"`
+	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
+	SweepThroughDate             string                `json:"sweepThroughDate,omitempty"`
+	SweepAccountID               string                `json:"sweepAccountId,omitempty"`
+	SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+	SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+	SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+	SymbolPrices                 map[string]UnitPrice  `json:"symbolPrices,omitempty"`
+	EmployerSymbols              []string              `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols    []string              `json:"excludeDiversifiedSymbols,omitempty"`
+	IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+	RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+	AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+	CompletenessExcludedTargets  []SourceTargetRef     `json:"completenessExcludedTargets,omitempty"`
+	CompletenessExcludedDomains  []string              `json:"completenessExcludedDomains,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a MonthlyCloseStatusRequest JSON object,
@@ -709,19 +836,24 @@ type MonthlyCloseStatusRequest struct {
 // optional identifiers/dates, and out-of-range values with RFC 6901 pointers.
 func (r *MonthlyCloseStatusRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Month                     string                `json:"month"`
-		AsOf                      string                `json:"asOf"`
-		QuoteMaxAgeDays           *int                  `json:"quoteMaxAgeDays,omitempty"`
-		Scenario                  *string               `json:"scenario,omitempty"`
-		RealEstateMarketValues    json.RawMessage       `json:"realEstateMarketValues,omitempty"`
-		SweepThroughDate          *string               `json:"sweepThroughDate,omitempty"`
-		SweepAccountID            *string               `json:"sweepAccountId,omitempty"`
-		SweepReserveFloor         *USD                  `json:"sweepReserveFloor,omitempty"`
-		SweepShareBps             *int                  `json:"sweepShareBps,omitempty"`
-		SweepFundingSource        *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
-		SymbolPrices              json.RawMessage       `json:"symbolPrices,omitempty"`
-		EmployerSymbols           json.RawMessage       `json:"employerSymbols,omitempty"`
-		ExcludeDiversifiedSymbols json.RawMessage       `json:"excludeDiversifiedSymbols,omitempty"`
+		Month                        string                `json:"month"`
+		AsOf                         string                `json:"asOf"`
+		QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+		Scenario                     *string               `json:"scenario,omitempty"`
+		RealEstateMarketValues       json.RawMessage       `json:"realEstateMarketValues,omitempty"`
+		SweepThroughDate             *string               `json:"sweepThroughDate,omitempty"`
+		SweepAccountID               *string               `json:"sweepAccountId,omitempty"`
+		SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+		SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+		SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+		SymbolPrices                 json.RawMessage       `json:"symbolPrices,omitempty"`
+		EmployerSymbols              json.RawMessage       `json:"employerSymbols,omitempty"`
+		ExcludeDiversifiedSymbols    json.RawMessage       `json:"excludeDiversifiedSymbols,omitempty"`
+		IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+		RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+		AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+		CompletenessExcludedTargets  json.RawMessage       `json:"completenessExcludedTargets,omitempty"`
+		CompletenessExcludedDomains  json.RawMessage       `json:"completenessExcludedDomains,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -755,21 +887,34 @@ func (r *MonthlyCloseStatusRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return contractjson.At("excludeDiversifiedSymbols", err)
 	}
+	completenessExcludedTargets, err := decodeStrictSlice[SourceTargetRef](wire.CompletenessExcludedTargets)
+	if err != nil {
+		return contractjson.At("completenessExcludedTargets", err)
+	}
+	completenessExcludedDomains, err := decodeStrictStringSlice(wire.CompletenessExcludedDomains)
+	if err != nil {
+		return contractjson.At("completenessExcludedDomains", err)
+	}
 
 	decoded := MonthlyCloseStatusRequest{
-		Month:                     wire.Month,
-		AsOf:                      wire.AsOf,
-		QuoteMaxAgeDays:           wire.QuoteMaxAgeDays,
-		Scenario:                  scenario,
-		RealEstateMarketValues:    realEstateMarketValues,
-		SweepThroughDate:          sweepThroughDate,
-		SweepAccountID:            sweepAccountID,
-		SweepReserveFloor:         wire.SweepReserveFloor,
-		SweepShareBps:             wire.SweepShareBps,
-		SweepFundingSource:        wire.SweepFundingSource,
-		SymbolPrices:              symbolPrices,
-		EmployerSymbols:           employerSymbols,
-		ExcludeDiversifiedSymbols: excludeDiversifiedSymbols,
+		Month:                        wire.Month,
+		AsOf:                         wire.AsOf,
+		QuoteMaxAgeDays:              wire.QuoteMaxAgeDays,
+		Scenario:                     scenario,
+		RealEstateMarketValues:       realEstateMarketValues,
+		SweepThroughDate:             sweepThroughDate,
+		SweepAccountID:               sweepAccountID,
+		SweepReserveFloor:            wire.SweepReserveFloor,
+		SweepShareBps:                wire.SweepShareBps,
+		SweepFundingSource:           wire.SweepFundingSource,
+		SymbolPrices:                 symbolPrices,
+		EmployerSymbols:              employerSymbols,
+		ExcludeDiversifiedSymbols:    excludeDiversifiedSymbols,
+		IncludeCompleteness:          wire.IncludeCompleteness,
+		RequireFinancialCompleteness: wire.RequireFinancialCompleteness,
+		AllowAuthorizedExceptions:    wire.AllowAuthorizedExceptions,
+		CompletenessExcludedTargets:  completenessExcludedTargets,
+		CompletenessExcludedDomains:  completenessExcludedDomains,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -832,22 +977,44 @@ func (r MonthlyCloseStatusRequest) Canonical() (MonthlyCloseStatusRequest, error
 	if err != nil {
 		return MonthlyCloseStatusRequest{}, err
 	}
+	completenessExcludedTargets, err := canonicalizeCompletenessTargetRefs("completenessExcludedTargets", r.CompletenessExcludedTargets)
+	if err != nil {
+		return MonthlyCloseStatusRequest{}, err
+	}
+	completenessExcludedDomains, err := canonicalizeCompletenessDomains("completenessExcludedDomains", r.CompletenessExcludedDomains)
+	if err != nil {
+		return MonthlyCloseStatusRequest{}, err
+	}
 
 	return MonthlyCloseStatusRequest{
-		Month:                     r.Month,
-		AsOf:                      r.AsOf,
-		QuoteMaxAgeDays:           cloneIntPtr(r.QuoteMaxAgeDays),
-		Scenario:                  r.Scenario,
-		RealEstateMarketValues:    realEstateValues,
-		SweepThroughDate:          r.SweepThroughDate,
-		SweepAccountID:            r.SweepAccountID,
-		SweepReserveFloor:         cloneUSDPtr(r.SweepReserveFloor),
-		SweepShareBps:             cloneIntPtr(r.SweepShareBps),
-		SweepFundingSource:        cloneSurplusFundingSource(r.SweepFundingSource),
-		SymbolPrices:              symbolPrices,
-		EmployerSymbols:           employerSymbols,
-		ExcludeDiversifiedSymbols: excludeDiversifiedSymbols,
+		Month:                        r.Month,
+		AsOf:                         r.AsOf,
+		QuoteMaxAgeDays:              cloneIntPtr(r.QuoteMaxAgeDays),
+		Scenario:                     r.Scenario,
+		RealEstateMarketValues:       realEstateValues,
+		SweepThroughDate:             r.SweepThroughDate,
+		SweepAccountID:               r.SweepAccountID,
+		SweepReserveFloor:            cloneUSDPtr(r.SweepReserveFloor),
+		SweepShareBps:                cloneIntPtr(r.SweepShareBps),
+		SweepFundingSource:           cloneSurplusFundingSource(r.SweepFundingSource),
+		SymbolPrices:                 symbolPrices,
+		EmployerSymbols:              employerSymbols,
+		ExcludeDiversifiedSymbols:    excludeDiversifiedSymbols,
+		IncludeCompleteness:          r.IncludeCompleteness,
+		RequireFinancialCompleteness: r.RequireFinancialCompleteness,
+		AllowAuthorizedExceptions:    cloneBoolPtr(r.AllowAuthorizedExceptions),
+		CompletenessExcludedTargets:  completenessExcludedTargets,
+		CompletenessExcludedDomains:  completenessExcludedDomains,
 	}, nil
+}
+
+// EffectiveAllowAuthorizedExceptions returns AllowAuthorizedExceptions when
+// supplied or true by default.
+func (r MonthlyCloseStatusRequest) EffectiveAllowAuthorizedExceptions() bool {
+	if r.AllowAuthorizedExceptions != nil {
+		return *r.AllowAuthorizedExceptions
+	}
+	return true
 }
 
 // EffectiveQuoteMaxAgeDays returns QuoteMaxAgeDays when supplied or DefaultMonthlyCloseQuoteMaxAgeDays (7).
@@ -878,23 +1045,28 @@ func (r MonthlyCloseStatusRequest) EffectiveSweepThroughDate() (string, error) {
 // CloseMonthRequest atomically verifies MonthlyClose readiness and writes an
 // immutable revision-1 VersionedEnvelope[MonthlyClose] record.
 type CloseMonthRequest struct {
-	Month                     string                `json:"month"`
-	AsOf                      string                `json:"asOf"`
-	QuoteMaxAgeDays           *int                  `json:"quoteMaxAgeDays,omitempty"`
-	Scenario                  string                `json:"scenario,omitempty"`
-	RealEstateMarketValues    map[string]USD        `json:"realEstateMarketValues,omitempty"`
-	SweepThroughDate          string                `json:"sweepThroughDate,omitempty"`
-	SweepAccountID            string                `json:"sweepAccountId,omitempty"`
-	SweepReserveFloor         *USD                  `json:"sweepReserveFloor,omitempty"`
-	SweepShareBps             *int                  `json:"sweepShareBps,omitempty"`
-	SweepFundingSource        *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
-	SymbolPrices              map[string]UnitPrice  `json:"symbolPrices,omitempty"`
-	EmployerSymbols           []string              `json:"employerSymbols,omitempty"`
-	ExcludeDiversifiedSymbols []string              `json:"excludeDiversifiedSymbols,omitempty"`
-	Notes                     string                `json:"notes,omitempty"`
-	ActorEntityID             string                `json:"actorEntityId,omitempty"`
-	SourceDocID               string                `json:"sourceDocId,omitempty"`
-	ProposalID                string                `json:"proposalId,omitempty"`
+	Month                        string                `json:"month"`
+	AsOf                         string                `json:"asOf"`
+	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+	Scenario                     string                `json:"scenario,omitempty"`
+	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
+	SweepThroughDate             string                `json:"sweepThroughDate,omitempty"`
+	SweepAccountID               string                `json:"sweepAccountId,omitempty"`
+	SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+	SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+	SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+	SymbolPrices                 map[string]UnitPrice  `json:"symbolPrices,omitempty"`
+	EmployerSymbols              []string              `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols    []string              `json:"excludeDiversifiedSymbols,omitempty"`
+	IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+	RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+	AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+	CompletenessExcludedTargets  []SourceTargetRef     `json:"completenessExcludedTargets,omitempty"`
+	CompletenessExcludedDomains  []string              `json:"completenessExcludedDomains,omitempty"`
+	Notes                        string                `json:"notes,omitempty"`
+	ActorEntityID                string                `json:"actorEntityId,omitempty"`
+	SourceDocID                  string                `json:"sourceDocId,omitempty"`
+	ProposalID                   string                `json:"proposalId,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a CloseMonthRequest JSON object, rejecting
@@ -902,23 +1074,28 @@ type CloseMonthRequest struct {
 // bounds/dates, oversized notes, and secret material with RFC 6901 pointers.
 func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Month                     string                `json:"month"`
-		AsOf                      string                `json:"asOf"`
-		QuoteMaxAgeDays           *int                  `json:"quoteMaxAgeDays,omitempty"`
-		Scenario                  *string               `json:"scenario,omitempty"`
-		RealEstateMarketValues    json.RawMessage       `json:"realEstateMarketValues,omitempty"`
-		SweepThroughDate          *string               `json:"sweepThroughDate,omitempty"`
-		SweepAccountID            *string               `json:"sweepAccountId,omitempty"`
-		SweepReserveFloor         *USD                  `json:"sweepReserveFloor,omitempty"`
-		SweepShareBps             *int                  `json:"sweepShareBps,omitempty"`
-		SweepFundingSource        *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
-		SymbolPrices              json.RawMessage       `json:"symbolPrices,omitempty"`
-		EmployerSymbols           json.RawMessage       `json:"employerSymbols,omitempty"`
-		ExcludeDiversifiedSymbols json.RawMessage       `json:"excludeDiversifiedSymbols,omitempty"`
-		Notes                     string                `json:"notes,omitempty"`
-		ActorEntityID             *string               `json:"actorEntityId,omitempty"`
-		SourceDocID               *string               `json:"sourceDocId,omitempty"`
-		ProposalID                *string               `json:"proposalId,omitempty"`
+		Month                        string                `json:"month"`
+		AsOf                         string                `json:"asOf"`
+		QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+		Scenario                     *string               `json:"scenario,omitempty"`
+		RealEstateMarketValues       json.RawMessage       `json:"realEstateMarketValues,omitempty"`
+		SweepThroughDate             *string               `json:"sweepThroughDate,omitempty"`
+		SweepAccountID               *string               `json:"sweepAccountId,omitempty"`
+		SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+		SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+		SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+		SymbolPrices                 json.RawMessage       `json:"symbolPrices,omitempty"`
+		EmployerSymbols              json.RawMessage       `json:"employerSymbols,omitempty"`
+		ExcludeDiversifiedSymbols    json.RawMessage       `json:"excludeDiversifiedSymbols,omitempty"`
+		IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+		RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+		AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+		CompletenessExcludedTargets  json.RawMessage       `json:"completenessExcludedTargets,omitempty"`
+		CompletenessExcludedDomains  json.RawMessage       `json:"completenessExcludedDomains,omitempty"`
+		Notes                        string                `json:"notes,omitempty"`
+		ActorEntityID                *string               `json:"actorEntityId,omitempty"`
+		SourceDocID                  *string               `json:"sourceDocId,omitempty"`
+		ProposalID                   *string               `json:"proposalId,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -964,25 +1141,38 @@ func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return contractjson.At("excludeDiversifiedSymbols", err)
 	}
+	completenessExcludedTargets, err := decodeStrictSlice[SourceTargetRef](wire.CompletenessExcludedTargets)
+	if err != nil {
+		return contractjson.At("completenessExcludedTargets", err)
+	}
+	completenessExcludedDomains, err := decodeStrictStringSlice(wire.CompletenessExcludedDomains)
+	if err != nil {
+		return contractjson.At("completenessExcludedDomains", err)
+	}
 
 	decoded := CloseMonthRequest{
-		Month:                     wire.Month,
-		AsOf:                      wire.AsOf,
-		QuoteMaxAgeDays:           wire.QuoteMaxAgeDays,
-		Scenario:                  scenario,
-		RealEstateMarketValues:    realEstateMarketValues,
-		SweepThroughDate:          sweepThroughDate,
-		SweepAccountID:            sweepAccountID,
-		SweepReserveFloor:         wire.SweepReserveFloor,
-		SweepShareBps:             wire.SweepShareBps,
-		SweepFundingSource:        wire.SweepFundingSource,
-		SymbolPrices:              symbolPrices,
-		EmployerSymbols:           employerSymbols,
-		ExcludeDiversifiedSymbols: excludeDiversifiedSymbols,
-		Notes:                     wire.Notes,
-		ActorEntityID:             actorEntityID,
-		SourceDocID:               sourceDocID,
-		ProposalID:                proposalID,
+		Month:                        wire.Month,
+		AsOf:                         wire.AsOf,
+		QuoteMaxAgeDays:              wire.QuoteMaxAgeDays,
+		Scenario:                     scenario,
+		RealEstateMarketValues:       realEstateMarketValues,
+		SweepThroughDate:             sweepThroughDate,
+		SweepAccountID:               sweepAccountID,
+		SweepReserveFloor:            wire.SweepReserveFloor,
+		SweepShareBps:                wire.SweepShareBps,
+		SweepFundingSource:           wire.SweepFundingSource,
+		SymbolPrices:                 symbolPrices,
+		EmployerSymbols:              employerSymbols,
+		ExcludeDiversifiedSymbols:    excludeDiversifiedSymbols,
+		IncludeCompleteness:          wire.IncludeCompleteness,
+		RequireFinancialCompleteness: wire.RequireFinancialCompleteness,
+		AllowAuthorizedExceptions:    wire.AllowAuthorizedExceptions,
+		CompletenessExcludedTargets:  completenessExcludedTargets,
+		CompletenessExcludedDomains:  completenessExcludedDomains,
+		Notes:                        wire.Notes,
+		ActorEntityID:                actorEntityID,
+		SourceDocID:                  sourceDocID,
+		ProposalID:                   proposalID,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -992,23 +1182,37 @@ func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// EffectiveAllowAuthorizedExceptions returns AllowAuthorizedExceptions when
+// supplied or true by default.
+func (r CloseMonthRequest) EffectiveAllowAuthorizedExceptions() bool {
+	if r.AllowAuthorizedExceptions != nil {
+		return *r.AllowAuthorizedExceptions
+	}
+	return true
+}
+
 // StatusRequest projects the shared evaluation parameters onto a
 // MonthlyCloseStatusRequest.
 func (r CloseMonthRequest) StatusRequest() MonthlyCloseStatusRequest {
 	return MonthlyCloseStatusRequest{
-		Month:                     r.Month,
-		AsOf:                      r.AsOf,
-		QuoteMaxAgeDays:           cloneIntPtr(r.QuoteMaxAgeDays),
-		Scenario:                  r.Scenario,
-		RealEstateMarketValues:    maps.Clone(r.RealEstateMarketValues),
-		SweepThroughDate:          r.SweepThroughDate,
-		SweepAccountID:            r.SweepAccountID,
-		SweepReserveFloor:         cloneUSDPtr(r.SweepReserveFloor),
-		SweepShareBps:             cloneIntPtr(r.SweepShareBps),
-		SweepFundingSource:        cloneSurplusFundingSource(r.SweepFundingSource),
-		SymbolPrices:              maps.Clone(r.SymbolPrices),
-		EmployerSymbols:           slices.Clone(r.EmployerSymbols),
-		ExcludeDiversifiedSymbols: slices.Clone(r.ExcludeDiversifiedSymbols),
+		Month:                        r.Month,
+		AsOf:                         r.AsOf,
+		QuoteMaxAgeDays:              cloneIntPtr(r.QuoteMaxAgeDays),
+		Scenario:                     r.Scenario,
+		RealEstateMarketValues:       maps.Clone(r.RealEstateMarketValues),
+		SweepThroughDate:             r.SweepThroughDate,
+		SweepAccountID:               r.SweepAccountID,
+		SweepReserveFloor:            cloneUSDPtr(r.SweepReserveFloor),
+		SweepShareBps:                cloneIntPtr(r.SweepShareBps),
+		SweepFundingSource:           cloneSurplusFundingSource(r.SweepFundingSource),
+		SymbolPrices:                 maps.Clone(r.SymbolPrices),
+		EmployerSymbols:              slices.Clone(r.EmployerSymbols),
+		ExcludeDiversifiedSymbols:    slices.Clone(r.ExcludeDiversifiedSymbols),
+		IncludeCompleteness:          r.IncludeCompleteness,
+		RequireFinancialCompleteness: r.RequireFinancialCompleteness,
+		AllowAuthorizedExceptions:    cloneBoolPtr(r.AllowAuthorizedExceptions),
+		CompletenessExcludedTargets:  slices.Clone(r.CompletenessExcludedTargets),
+		CompletenessExcludedDomains:  slices.Clone(r.CompletenessExcludedDomains),
 	}
 }
 
@@ -1039,29 +1243,35 @@ func (r CloseMonthRequest) Canonical() (CloseMonthRequest, error) {
 		return CloseMonthRequest{}, err
 	}
 	return CloseMonthRequest{
-		Month:                     statusReq.Month,
-		AsOf:                      statusReq.AsOf,
-		QuoteMaxAgeDays:           statusReq.QuoteMaxAgeDays,
-		Scenario:                  statusReq.Scenario,
-		RealEstateMarketValues:    statusReq.RealEstateMarketValues,
-		SweepThroughDate:          statusReq.SweepThroughDate,
-		SweepAccountID:            statusReq.SweepAccountID,
-		SweepReserveFloor:         statusReq.SweepReserveFloor,
-		SweepShareBps:             statusReq.SweepShareBps,
-		SweepFundingSource:        statusReq.SweepFundingSource,
-		SymbolPrices:              statusReq.SymbolPrices,
-		EmployerSymbols:           statusReq.EmployerSymbols,
-		ExcludeDiversifiedSymbols: statusReq.ExcludeDiversifiedSymbols,
-		Notes:                     notes,
-		ActorEntityID:             r.ActorEntityID,
-		SourceDocID:               r.SourceDocID,
-		ProposalID:                r.ProposalID,
+		Month:                        statusReq.Month,
+		AsOf:                         statusReq.AsOf,
+		QuoteMaxAgeDays:              statusReq.QuoteMaxAgeDays,
+		Scenario:                     statusReq.Scenario,
+		RealEstateMarketValues:       statusReq.RealEstateMarketValues,
+		SweepThroughDate:             statusReq.SweepThroughDate,
+		SweepAccountID:               statusReq.SweepAccountID,
+		SweepReserveFloor:            statusReq.SweepReserveFloor,
+		SweepShareBps:                statusReq.SweepShareBps,
+		SweepFundingSource:           statusReq.SweepFundingSource,
+		SymbolPrices:                 statusReq.SymbolPrices,
+		EmployerSymbols:              statusReq.EmployerSymbols,
+		ExcludeDiversifiedSymbols:    statusReq.ExcludeDiversifiedSymbols,
+		IncludeCompleteness:          statusReq.IncludeCompleteness,
+		RequireFinancialCompleteness: statusReq.RequireFinancialCompleteness,
+		AllowAuthorizedExceptions:    statusReq.AllowAuthorizedExceptions,
+		CompletenessExcludedTargets:  statusReq.CompletenessExcludedTargets,
+		CompletenessExcludedDomains:  statusReq.CompletenessExcludedDomains,
+		Notes:                        notes,
+		ActorEntityID:                r.ActorEntityID,
+		SourceDocID:                  r.SourceDocID,
+		ProposalID:                   r.ProposalID,
 	}, nil
 }
 
 // MonthlyCloseStatusResult reports deterministic MonthlyClose readiness across
-// all 4 states, the fixed 6-gate checklist, exact-cent balance sheet, optional
-// sweep/mandate/review summaries, persisted close record, and post-close drift.
+// all 4 states, the canonical 6-gate (or opt-in 7-gate) checklist, exact-cent
+// balance sheet, optional sweep/mandate/review/completeness summaries,
+// persisted close record, and post-close drift.
 type MonthlyCloseStatusResult struct {
 	Month                    string                           `json:"month"`
 	MonthStart               string                           `json:"monthStart"`
@@ -1075,6 +1285,7 @@ type MonthlyCloseStatusResult struct {
 	SweepSummary             *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
 	MandateSummary           *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
 	ReviewSummary            *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+	CompletenessSummary      *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
 	ClosedRecord             *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
 	RecentClosedMonths       []string                         `json:"recentClosedMonths"`
 	CurrentSnapshotDigest    string                           `json:"currentSnapshotDigest"`
@@ -1097,6 +1308,7 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 		SweepSummary             *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
 		MandateSummary           *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
 		ReviewSummary            *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+		CompletenessSummary      *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
 		ClosedRecord             *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
 		RecentClosedMonths       json.RawMessage                  `json:"recentClosedMonths"`
 		CurrentSnapshotDigest    string                           `json:"currentSnapshotDigest"`
@@ -1169,6 +1381,7 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 		SweepSummary:             wire.SweepSummary,
 		MandateSummary:           wire.MandateSummary,
 		ReviewSummary:            wire.ReviewSummary,
+		CompletenessSummary:      wire.CompletenessSummary,
 		ClosedRecord:             wire.ClosedRecord,
 		RecentClosedMonths:       recentClosedMonths,
 		CurrentSnapshotDigest:    wire.CurrentSnapshotDigest,
@@ -1179,18 +1392,22 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 }
 
 func validateMonthlyCloseGates(gates []MonthlyCloseGateResult) error {
-	if len(gates) != MonthlyCloseGateCount {
-		return contractjson.At("gates", fmt.Errorf("gates must contain exactly %d canonical entries", MonthlyCloseGateCount))
+	if len(gates) != MonthlyCloseGateCount && len(gates) != MonthlyCloseGateCountWithCompleteness {
+		return contractjson.At("gates", fmt.Errorf("gates must contain either %d or %d canonical entries", MonthlyCloseGateCount, MonthlyCloseGateCountWithCompleteness))
 	}
 	order := monthlyCloseCanonicalGateOrder()
 	for i, gate := range gates {
 		idx := strconv.Itoa(i)
-		if gate.Code != order[i] {
-			return contractjson.At("gates", contractjson.At(idx, contractjson.At("code", fmt.Errorf("expected canonical gate %q at index %d", order[i], i))))
-		}
-		wantBlocking := i < 4
-		if gate.Blocking != wantBlocking {
-			return contractjson.At("gates", contractjson.At(idx, contractjson.At("blocking", fmt.Errorf("gate %q must have blocking=%t", gate.Code, wantBlocking))))
+		if i < MonthlyCloseGateCount {
+			if gate.Code != order[i] {
+				return contractjson.At("gates", contractjson.At(idx, contractjson.At("code", fmt.Errorf("expected canonical gate %q at index %d", order[i], i))))
+			}
+			wantBlocking := i < 4
+			if gate.Blocking != wantBlocking {
+				return contractjson.At("gates", contractjson.At(idx, contractjson.At("blocking", fmt.Errorf("gate %q must have blocking=%t", gate.Code, wantBlocking))))
+			}
+		} else if gate.Code != MonthlyCloseGateFinancialCompleteness {
+			return contractjson.At("gates", contractjson.At(idx, contractjson.At("code", fmt.Errorf("expected canonical gate %q at index %d", MonthlyCloseGateFinancialCompleteness, i))))
 		}
 		if !IsValidMonthlyCloseGateStatus(gate.Status) {
 			return contractjson.At("gates", contractjson.At(idx, contractjson.At("status", errors.New("status must be pass, fail, warn, or not_applicable"))))

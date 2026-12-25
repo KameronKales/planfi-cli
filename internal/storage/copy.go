@@ -5847,7 +5847,7 @@ var (
 	c7MonthlyCloseAllowedFields = map[string]struct{}{
 		"month": {}, "monthStart": {}, "monthEnd": {}, "closedAsOf": {},
 		"snapshotDigest": {}, "domainDigests": {}, "gates": {}, "balanceSheet": {},
-		"sweepSummary": {}, "mandateSummary": {}, "reviewSummary": {}, "notes": {},
+		"sweepSummary": {}, "mandateSummary": {}, "reviewSummary": {}, "completenessSummary": {}, "notes": {},
 	}
 	c7MonthlyCloseGateAllowedFields = map[string]struct{}{
 		"code": {}, "blocking": {}, "status": {}, "message": {}, "details": {},
@@ -5880,7 +5880,24 @@ var (
 		"scenario": {}, "asOf": {}, "cashSource": {}, "engineVersion": {},
 		"netWorth": {}, "liquidNetWorth": {}, "cash": {}, "stocks": {}, "warnings": {},
 	}
-	c7CanonicalGateOrder = [6]string{
+	c7CompletenessSummaryAllowedFields = map[string]struct{}{
+		"period": {}, "asOf": {}, "status": {}, "closeReady": {}, "strictReconciled": {},
+		"openBlockingCount": {}, "authorizedCount": {}, "pendingSettlements": {}, "missingCoverageRefs": {},
+	}
+	c7CompletenessStatuses = map[string]struct{}{
+		"complete_reconciled":                 {},
+		"complete_with_authorized_exceptions": {},
+		"awaiting_settlement":                 {},
+		"awaiting_sync":                       {},
+		"missing_coverage":                    {},
+		"stale":                               {},
+		"unreconciled":                        {},
+		"ambiguous":                           {},
+		"unsupported":                         {},
+		"policy_excluded":                     {},
+	}
+	c7MonthlyCloseGateFinancialCompleteness = "financial_completeness"
+	c7CanonicalGateOrder                    = [6]string{
 		"budget_close",
 		"bank_reconciliation",
 		"card_statements",
@@ -7115,6 +7132,267 @@ func validateC7ReviewSummary(receipt string, parts []string, raw json.RawMessage
 	return issues
 }
 
+func validateC7CompletenessSummary(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary",
+			Message:    fmt.Sprintf("%s %s field completenessSummary must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "completenessSummary", fields, c7CompletenessSummaryAllowedFields)
+
+	if rawPeriod, ok := fields["period"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.period",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.period", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["period"] {
+		var pm map[string]json.RawMessage
+		if err := json.Unmarshal(rawPeriod, &pm); err != nil || pm == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.period",
+				Message:    fmt.Sprintf("%s %s field completenessSummary.period must be a JSON object", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			pmNull, pmIssues := checkC6ObjectFields(receipt, parts, "completenessSummary.period", pm, a1DateRangeAllowedFields)
+			issues = append(issues, pmIssues...)
+			var fromDate, throughDate string
+			fromOK, throughOK := false, false
+			if rawFrom, ok := pm["from"]; !ok {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary.period.from",
+					Message:    fmt.Sprintf("%s %s missing required field completenessSummary.period.from", receipt, formatRecordKey(parts)),
+				})
+			} else if !pmNull["from"] {
+				d, iss := validateC6CivilDate(receipt, parts, "completenessSummary.period.from", rawFrom)
+				if iss != nil {
+					issues = append(issues, *iss)
+				} else {
+					fromDate = d
+					fromOK = true
+				}
+			}
+			if rawThrough, ok := pm["through"]; !ok {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary.period.through",
+					Message:    fmt.Sprintf("%s %s missing required field completenessSummary.period.through", receipt, formatRecordKey(parts)),
+				})
+			} else if !pmNull["through"] {
+				d, iss := validateC6CivilDate(receipt, parts, "completenessSummary.period.through", rawThrough)
+				if iss != nil {
+					issues = append(issues, *iss)
+				} else {
+					throughDate = d
+					throughOK = true
+				}
+			}
+			if fromOK && throughOK && fromDate > throughDate {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary.period.through",
+					Message:    fmt.Sprintf("%s %s completenessSummary.period.through precedes from", receipt, formatRecordKey(parts)),
+				})
+			}
+		}
+	}
+
+	if rawAsOf, ok := fields["asOf"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.asOf",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.asOf", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["asOf"] {
+		if _, iss := validateC7CivilDate(receipt, parts, "completenessSummary.asOf", rawAsOf); iss != nil {
+			issues = append(issues, *iss)
+		}
+	}
+
+	var status string
+	statusValid := false
+	if rawStatus, ok := fields["status"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.status",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.status", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["status"] {
+		if err := json.Unmarshal(rawStatus, &status); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.status",
+				Message:    fmt.Sprintf("%s %s field completenessSummary.status must be a string", receipt, formatRecordKey(parts)),
+			})
+		} else if _, ok := c7CompletenessStatuses[status]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.status",
+				Message:    fmt.Sprintf("%s %s has invalid completenessSummary.status %q", receipt, formatRecordKey(parts), status),
+			})
+		} else {
+			statusValid = true
+		}
+	}
+
+	if rawCR, ok := fields["closeReady"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.closeReady",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.closeReady", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["closeReady"] {
+		var closeReady bool
+		if err := json.Unmarshal(rawCR, &closeReady); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.closeReady",
+				Message:    fmt.Sprintf("%s %s field completenessSummary.closeReady must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		} else if statusValid {
+			wantCR := status == "complete_reconciled" || status == "complete_with_authorized_exceptions" || status == "policy_excluded"
+			if closeReady != wantCR {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary.closeReady",
+					Message:    fmt.Sprintf("%s %s completenessSummary.closeReady must be %t for status %q", receipt, formatRecordKey(parts), wantCR, status),
+				})
+			}
+		}
+	}
+
+	if rawSR, ok := fields["strictReconciled"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.strictReconciled",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.strictReconciled", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["strictReconciled"] {
+		var strictReconciled bool
+		if err := json.Unmarshal(rawSR, &strictReconciled); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.strictReconciled",
+				Message:    fmt.Sprintf("%s %s field completenessSummary.strictReconciled must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		} else if statusValid {
+			wantSR := status == "complete_reconciled"
+			if strictReconciled != wantSR {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary.strictReconciled",
+					Message:    fmt.Sprintf("%s %s completenessSummary.strictReconciled must be %t for status %q", receipt, formatRecordKey(parts), wantSR, status),
+				})
+			}
+		}
+	}
+
+	for _, countField := range []string{"openBlockingCount", "authorizedCount", "pendingSettlements"} {
+		if rawCnt, ok := fields[countField]; !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary." + countField,
+				Message:    fmt.Sprintf("%s %s missing required field completenessSummary.%s", receipt, formatRecordKey(parts), countField),
+			})
+		} else if !nullField[countField] {
+			if _, err := parseExactNonNegativeInt64(rawCnt); err != nil {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "completenessSummary." + countField,
+					Message:    fmt.Sprintf("%s %s field completenessSummary.%s must be a non-negative integer", receipt, formatRecordKey(parts), countField),
+				})
+			}
+		}
+	}
+
+	if rawRefs, ok := fields["missingCoverageRefs"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "completenessSummary.missingCoverageRefs",
+			Message:    fmt.Sprintf("%s %s missing required field completenessSummary.missingCoverageRefs", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["missingCoverageRefs"] {
+		var items []json.RawMessage
+		if err := json.Unmarshal(rawRefs, &items); err != nil || items == nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "completenessSummary.missingCoverageRefs",
+				Message:    fmt.Sprintf("%s %s field completenessSummary.missingCoverageRefs must be a JSON array", receipt, formatRecordKey(parts)),
+			})
+		} else {
+			for i, item := range items {
+				var tr string
+				if bytes.Equal(bytes.TrimSpace(item), []byte("null")) || json.Unmarshal(item, &tr) != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      fmt.Sprintf("completenessSummary.missingCoverageRefs.%d", i),
+						Message:    fmt.Sprintf("%s %s completenessSummary.missingCoverageRefs[%d] must be a string", receipt, formatRecordKey(parts), i),
+					})
+					continue
+				}
+				if _, _, err := parseCanonicalA1SourceTargetRef(tr); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      fmt.Sprintf("completenessSummary.missingCoverageRefs.%d", i),
+						Message:    fmt.Sprintf("%s %s completenessSummary.missingCoverageRefs[%d] invalid: %v", receipt, formatRecordKey(parts), i, err),
+					})
+				}
+			}
+		}
+	}
+
+	return issues
+}
+
 func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
 	var rawFields map[string]json.RawMessage
 	if err := json.Unmarshal(rawPayload, &rawFields); err != nil || rawFields == nil {
@@ -7342,13 +7620,13 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 				Field:      "gates",
 				Message:    fmt.Sprintf("%s %s field gates must be an array", receipt, formatRecordKey(parts)),
 			})
-		} else if len(gateItems) != len(c7CanonicalGateOrder) {
+		} else if len(gateItems) != len(c7CanonicalGateOrder) && len(gateItems) != len(c7CanonicalGateOrder)+1 {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
 				Collection: receipt,
 				Key:        parts,
 				Field:      "gates",
-				Message:    fmt.Sprintf("%s %s field gates must contain exactly %d canonical entries", receipt, formatRecordKey(parts), len(c7CanonicalGateOrder)),
+				Message:    fmt.Sprintf("%s %s field gates must contain either %d or %d canonical entries", receipt, formatRecordKey(parts), len(c7CanonicalGateOrder), len(c7CanonicalGateOrder)+1),
 			})
 		} else {
 			for i, gRaw := range gateItems {
@@ -7377,6 +7655,10 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 				gfNull, gfIssues := checkC6ObjectFields(receipt, parts, gPrefix, gf, c7MonthlyCloseGateAllowedFields)
 				issues = append(issues, gfIssues...)
 
+				wantCode := c7MonthlyCloseGateFinancialCompleteness
+				if i < len(c7CanonicalGateOrder) {
+					wantCode = c7CanonicalGateOrder[i]
+				}
 				if rawCode, ok := gf["code"]; !ok {
 					issues = append(issues, IntegrityIssue{
 						Code:       "invalid_json",
@@ -7387,13 +7669,13 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 					})
 				} else if !gfNull["code"] {
 					var code string
-					if err := json.Unmarshal(rawCode, &code); err != nil || code != c7CanonicalGateOrder[i] {
+					if err := json.Unmarshal(rawCode, &code); err != nil || code != wantCode {
 						issues = append(issues, IntegrityIssue{
 							Code:       "invalid_json",
 							Collection: receipt,
 							Key:        parts,
 							Field:      gPrefix + ".code",
-							Message:    fmt.Sprintf("%s %s expected canonical gate %q at %s.code", receipt, formatRecordKey(parts), c7CanonicalGateOrder[i], gPrefix),
+							Message:    fmt.Sprintf("%s %s expected canonical gate %q at %s.code", receipt, formatRecordKey(parts), wantCode, gPrefix),
 						})
 					}
 				}
@@ -7408,15 +7690,25 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 					})
 				} else if !gfNull["blocking"] {
 					var blocking bool
-					wantBlocking := i < 4
-					if err := json.Unmarshal(rawBlocking, &blocking); err != nil || blocking != wantBlocking {
+					if err := json.Unmarshal(rawBlocking, &blocking); err != nil {
 						issues = append(issues, IntegrityIssue{
 							Code:       "invalid_json",
 							Collection: receipt,
 							Key:        parts,
 							Field:      gPrefix + ".blocking",
-							Message:    fmt.Sprintf("%s %s gate %s must have blocking=%t", receipt, formatRecordKey(parts), c7CanonicalGateOrder[i], wantBlocking),
+							Message:    fmt.Sprintf("%s %s field %s.blocking must be a boolean", receipt, formatRecordKey(parts), gPrefix),
 						})
+					} else if i < len(c7CanonicalGateOrder) {
+						wantBlocking := i < 4
+						if blocking != wantBlocking {
+							issues = append(issues, IntegrityIssue{
+								Code:       "invalid_json",
+								Collection: receipt,
+								Key:        parts,
+								Field:      gPrefix + ".blocking",
+								Message:    fmt.Sprintf("%s %s gate %s must have blocking=%t", receipt, formatRecordKey(parts), wantCode, wantBlocking),
+							})
+						}
 					}
 				}
 
@@ -7497,6 +7789,9 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 	}
 	if rawReview, ok := rawFields["reviewSummary"]; ok && !nullField["reviewSummary"] {
 		issues = append(issues, validateC7ReviewSummary(receipt, parts, rawReview)...)
+	}
+	if rawCompleteness, ok := rawFields["completenessSummary"]; ok && !nullField["completenessSummary"] {
+		issues = append(issues, validateC7CompletenessSummary(receipt, parts, rawCompleteness)...)
 	}
 
 	if rawNotes, ok := rawFields["notes"]; ok && !nullField["notes"] {
