@@ -525,8 +525,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 67 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 67 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 71 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 71 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -536,8 +536,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 67 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 71 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -780,8 +780,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 67 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 67 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 71 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 71 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC2Collections(t, ctx, srcMem)
 
@@ -791,8 +791,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 67 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 71 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -1421,7 +1421,7 @@ func TestSnapshotAndCopyC5HouseholdMandateRoundTripAndLegacyPreV18Import(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["household_mandate"] != 1 || expReceipt.Records["household_mandate_revision"] != 2 {
 		t.Fatalf("unexpected C5 export receipt: %+v", expReceipt)
 	}
@@ -1755,7 +1755,7 @@ func TestSnapshotAndCopyC6GovernanceRoundTripAndLegacyPreV19Import(t *testing.T)
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["change_proposal"] != 1 || expReceipt.Records["change_proposal_revision"] != 4 ||
 		expReceipt.Records["decision_record"] != 1 || expReceipt.Records["decision_record_revision"] != 4 ||
 		expReceipt.Records["exception_state"] != 1 || expReceipt.Records["exception_state_revision"] != 4 {
@@ -2054,7 +2054,7 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["monthly_close"] != 1 || expReceipt.Records["monthly_close_revision"] != 4 {
 		t.Fatalf("unexpected C7 export receipt: %+v", expReceipt)
 	}
@@ -2407,7 +2407,7 @@ func TestSnapshotA1RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["data_source"] != 1 || expReceipt.Records["data_source_revision"] != 4 ||
 		expReceipt.Records["sync_coverage"] != 1 || expReceipt.Records["sync_coverage_revision"] != 4 ||
 		expReceipt.Records["source_record"] != 1 || expReceipt.Records["source_record_revision"] != 4 {
@@ -2741,7 +2741,7 @@ func TestSnapshotC10RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["household_goal"] != 1 || expReceipt.Records["household_goal_revision"] != 4 ||
 		expReceipt.Records["household_life_event"] != 1 || expReceipt.Records["household_life_event_revision"] != 4 ||
 		expReceipt.Records["baseline_plan"] != 1 || expReceipt.Records["baseline_plan_revision"] != 4 {
@@ -3034,7 +3034,7 @@ func TestCopySnapshotVerifyTaxYearPosition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["tax_year_position"] != 1 || expReceipt.Records["tax_year_position_revision"] != 4 ||
 		expReceipt.Records["document_ref"] != 2 || expReceipt.Records["document_ref_revision"] != 2 {
 		t.Fatalf("unexpected TaxYearPosition export receipt: %+v", expReceipt)
@@ -3326,7 +3326,7 @@ func TestCopySnapshotVerifyPrivateBusinessK1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 67 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
 		expReceipt.Records["private_business_k1"] != 1 || expReceipt.Records["private_business_k1_revision"] != 4 {
 		t.Fatalf("unexpected PrivateBusinessK1 export receipt: %+v", expReceipt)
 	}
@@ -3511,6 +3511,304 @@ func TestCopySnapshotVerifyPrivateBusinessK1(t *testing.T) {
 		dst, _ := registerMemoryStore(t)
 		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(mutateK1Snap(`Partner tax-basis capital account.`, `mnemonic: abandon ability`))); err == nil {
 			t.Fatal("expected snapshot with secret material in PrivateBusinessK1 notes to be rejected")
+		}
+	})
+}
+
+func TestSnapshotC11EvidenceAndIntakeRoundTripAndLegacyCompatibility(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
+	shaA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	shaB := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+	evActiveV1 := `{"id":"ev-policy-2026","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1500000.00"}},"canonicalValue":"usd:150000000","documentRefId":"doc-policy-dec-2026","documentSha256":"` + shaA + `","locator":{"pageStart":1,"pageEnd":2,"section":"Declarations","lineOrBox":"Box 4","characterSpan":"10:42"},"effectiveDate":"2026-03-15","observedAt":"2026-03-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified","authorityRank":20,"modelConfidenceBps":9600,"extractionAgent":"local-ocr-v1","intakeId":"intake-policy-2026","evidenceDigest":"` + shaB + `","notes":"Initial declarations OCR extraction."}`
+	evActiveV2 := `{"id":"ev-policy-2026","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1500000.00"}},"canonicalValue":"usd:150000000","documentRefId":"doc-policy-dec-2026","documentSha256":"` + shaA + `","locator":{"pageStart":1,"pageEnd":2,"section":"Declarations","lineOrBox":"Box 4","characterSpan":"10:42"},"effectiveDate":"2026-03-15","observedAt":"2026-03-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"authoritative_observed","verificationStatus":"verified","authorityRank":10,"modelConfidenceBps":9600,"extractionAgent":"local-ocr-v1","intakeId":"intake-policy-2026","verifiedAt":"2026-09-15T12:00:00Z","verifiedByEntityId":"entity-alex","verificationNote":"Verified against declarations.","relatedRevisions":[{"targetRef":{"domain":"insurance-policy","keyParts":["term-20y"]},"revision":"1"}],"evidenceDigest":"` + shaB + `","notes":"Verified declarations page."}`
+	evOld := `{"id":"ev-old-tax-2025","targetRef":"tax:2025%2Fentity-alex","fieldPath":"/agi","value":{"kind":"currency_amount","currencyAmount":{"currency":"EUR","amount":"85000.50"}},"canonicalValue":"currency:EUR:8500050","effectiveDate":"2025-12-31","observedAt":"2026-01-15T08:00:00Z","extractionMethod":"manual_entry","qualityState":"manual_attested","verificationStatus":"verified","verifiedAt":"2026-01-15T08:05:00Z","verifiedByEntityId":"entity-alex","evidenceDigest":"` + shaA + `"}`
+
+	intakeActiveV1 := `{"id":"intake-policy-2026","documentRefId":"doc-policy-dec-2026","documentSha256":"` + shaA + `","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"partial","contentDigest":"` + shaB + `","extractedEvidenceIds":["ev-policy-2026"],"unextractedFields":["/rider/waiver"],"conflictCount":0,"warnings":["Page 3 lightly faded"],"observedAt":"2026-03-15T12:00:00Z","notes":"First OCR pass."}`
+	intakeActiveV2 := `{"id":"intake-policy-2026","documentRefId":"doc-policy-dec-2026","documentSha256":"` + shaA + `","documentProfile":"insurance_policy","extractionMethod":"hybrid_extraction","extractionAgent":"local-hybrid-v2","completeness":"complete","contentDigest":"` + shaA + `","extractedEvidenceIds":["ev-policy-2026"],"stagedProposalId":"prop-policy-2026","conflictCount":1,"observedAt":"2026-09-15T12:00:00Z","notes":"Complete re-extraction."}`
+	intakeOld := `{"id":"intake-old-2025","documentRefId":"doc-trust-2025","documentSha256":"` + shaB + `","documentProfile":"trust","extractionMethod":"manual_entry","extractionAgent":"manual-review-v1","completeness":"complete","contentDigest":"` + shaB + `","extractedEvidenceIds":["ev-old-tax-2025"],"conflictCount":0,"observedAt":"2025-12-31T10:00:00Z"}`
+
+	srcTarget, srcMem := registerMemoryStore(t)
+	if err := srcMem.Update(ctx, func(w household.Writer) error {
+		if err := writeC1Dual(t, w, "v1/evidenceref", "v1/evidencerefrev", "ev-policy-2026", 1, "2026-03-15", t1, evActiveV1); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/evidenceref", "v1/evidencerefrev", "ev-policy-2026", 2, "2026-09-15", t2, evActiveV2); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/evidenceref", "v1/evidencerefrev", "ev-old-tax-2025", 1, "2025-12-31", t1, evOld); err != nil {
+			return err
+		}
+		if err := TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/evidenceref",
+			RevisionCollection: "v1/evidencerefrev",
+			EntityParts:        []string{"ev-old-tax-2025"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-09-15",
+			RecordedAt:         t2,
+		}); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/extractionintake", "v1/extractionintakerev", "intake-policy-2026", 1, "2026-03-15", t1, intakeActiveV1); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/extractionintake", "v1/extractionintakerev", "intake-policy-2026", 2, "2026-09-15", t2, intakeActiveV2); err != nil {
+			return err
+		}
+		if err := writeC1Dual(t, w, "v1/extractionintake", "v1/extractionintakerev", "intake-old-2025", 1, "2025-12-31", t1, intakeOld); err != nil {
+			return err
+		}
+		return TombstoneDual(w, DualWriteRequest{
+			CurrentCollection:  "v1/extractionintake",
+			RevisionCollection: "v1/extractionintakerev",
+			EntityParts:        []string{"intake-old-2025"},
+			SchemaVersion:      1,
+			Revision:           2,
+			EffectiveAt:        "2026-09-15",
+			RecordedAt:         t2,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dumpC11 := func(t *testing.T, st household.Store) map[string][]string {
+		t.Helper()
+		out := map[string][]string{}
+		if err := st.View(ctx, func(r household.Reader) error {
+			for _, col := range []string{"v1/evidenceref", "v1/evidencerefrev", "v1/extractionintake", "v1/extractionintakerev"} {
+				rows, err := r.Scan(col, household.ScanOptions{})
+				if err != nil {
+					return err
+				}
+				items := make([]string, 0, len(rows))
+				for _, row := range rows {
+					var norm any
+					if err := json.Unmarshal(row.Value, &norm); err != nil {
+						return err
+					}
+					canon, err := json.Marshal(norm)
+					if err != nil {
+						return err
+					}
+					items = append(items, strings.Join(row.Parts, "/")+"="+string(canon))
+				}
+				out[col] = items
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	wantDump := dumpC11(t, srcMem)
+
+	// 1. Copy and Snapshot round-trip active + tombstoned C11 envelopes across Memory and SQLite.
+	var snapBuf bytes.Buffer
+	expReceipt, err := ExportSnapshot(ctx, srcTarget, &snapBuf)
+	if err != nil {
+		t.Fatalf("ExportSnapshot: %v", err)
+	}
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 71 ||
+		expReceipt.Records["evidence_ref"] != 1 || expReceipt.Records["evidence_ref_revision"] != 4 ||
+		expReceipt.Records["extraction_intake"] != 1 || expReceipt.Records["extraction_intake_revision"] != 4 {
+		t.Fatalf("unexpected C11 export receipt: %+v", expReceipt)
+	}
+
+	memCopyDst, memCopyStore := registerMemoryStore(t)
+	if err := Copy(ctx, srcTarget, memCopyDst); err != nil {
+		t.Fatalf("Copy memory->memory: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, memCopyDst); err != nil ||
+		ver.Records["evidence_ref"] != 1 || ver.Records["evidence_ref_revision"] != 4 ||
+		ver.Records["extraction_intake"] != 1 || ver.Records["extraction_intake_revision"] != 4 {
+		t.Fatalf("VerifyStore(memCopyDst): err=%v records=%+v", err, ver.Records)
+	}
+	if !reflect.DeepEqual(dumpC11(t, memCopyStore), wantDump) {
+		t.Fatalf("memory Copy mismatch:\ngot  %+v\nwant %+v", dumpC11(t, memCopyStore), wantDump)
+	}
+
+	memSnapDst, memSnapStore := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, memSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+		t.Fatalf("ImportSnapshot(memory): %v", err)
+	}
+	if !reflect.DeepEqual(dumpC11(t, memSnapStore), wantDump) {
+		t.Fatalf("memory Snapshot mismatch:\ngot  %+v\nwant %+v", dumpC11(t, memSnapStore), wantDump)
+	}
+
+	if sqliteEnabled {
+		sqlCopyDst := filepath.Join(t.TempDir(), "copy-v25-c11.sqlite")
+		if err := Copy(ctx, srcTarget, sqlCopyDst); err != nil {
+			t.Fatalf("Copy memory->sqlite: %v", err)
+		}
+		if ver, err := Verify(ctx, sqlCopyDst); err != nil ||
+			ver.Records["evidence_ref"] != 1 || ver.Records["evidence_ref_revision"] != 4 ||
+			ver.Records["extraction_intake"] != 1 || ver.Records["extraction_intake_revision"] != 4 {
+			t.Fatalf("Verify(sqlCopyDst): err=%v records=%+v", err, ver.Records)
+		}
+		st, err := OpenStore(ctx, sqlCopyDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQLCopy := dumpC11(t, st)
+		st.Close()
+		if !reflect.DeepEqual(gotSQLCopy, wantDump) {
+			t.Fatalf("sqlite Copy mismatch:\ngot  %+v\nwant %+v", gotSQLCopy, wantDump)
+		}
+
+		sqlSnapDst := filepath.Join(t.TempDir(), "snap-v25-c11.sqlite")
+		if _, err := ImportSnapshot(ctx, sqlSnapDst, bytes.NewReader(snapBuf.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot(sqlite): %v", err)
+		}
+		st, err = OpenStore(ctx, sqlSnapDst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotSQLSnap := dumpC11(t, st)
+		st.Close()
+		if !reflect.DeepEqual(gotSQLSnap, wantDump) {
+			t.Fatalf("sqlite Snapshot mismatch:\ngot  %+v\nwant %+v", gotSQLSnap, wantDump)
+		}
+	}
+
+	// 2. Pre-v25 (schemaVersion 24) snapshot omitting all 4 C11 collections imports cleanly as empty.
+	var legacySnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &legacySnap); err != nil {
+		t.Fatal(err)
+	}
+	legacySnap.SchemaVersion = 24
+	filtered := make([]SnapshotCollection, 0, len(legacySnap.Collections))
+	for _, sc := range legacySnap.Collections {
+		if sc.Name != "evidenceref" && sc.Name != "evidencerefrev" && sc.Name != "extractionintake" && sc.Name != "extractionintakerev" {
+			filtered = append(filtered, sc)
+		}
+	}
+	legacySnap.Collections = filtered
+	legacyRaw := resignSnapshot(t, legacySnap)
+
+	legacyMemDst, _ := registerMemoryStore(t)
+	if _, err := ImportSnapshot(ctx, legacyMemDst, bytes.NewReader(legacyRaw)); err != nil {
+		t.Fatalf("ImportSnapshot pre-v25 into memory failed: %v", err)
+	}
+	if ver, err := VerifyStore(ctx, legacyMemDst); err != nil ||
+		ver.Records["evidence_ref"] != 0 || ver.Records["evidence_ref_revision"] != 0 ||
+		ver.Records["extraction_intake"] != 0 || ver.Records["extraction_intake_revision"] != 0 {
+		t.Fatalf("VerifyStore after pre-v25 import: err=%v records=%+v", err, ver.Records)
+	}
+	if sqliteEnabled {
+		legacySQLDst := filepath.Join(t.TempDir(), "legacy-pre-v25.sqlite")
+		if _, err := ImportSnapshot(ctx, legacySQLDst, bytes.NewReader(legacyRaw)); err != nil {
+			t.Fatalf("ImportSnapshot pre-v25 into sqlite failed: %v", err)
+		}
+		if ver, err := Verify(ctx, legacySQLDst); err != nil ||
+			ver.Records["evidence_ref"] != 0 || ver.Records["evidence_ref_revision"] != 0 ||
+			ver.Records["extraction_intake"] != 0 || ver.Records["extraction_intake_revision"] != 0 {
+			t.Fatalf("Verify sqlite after pre-v25 import: err=%v records=%+v", err, ver.Records)
+		}
+	}
+
+	// 3. Fail-closed negative controls on C11 snapshot import.
+	var baseSnap Snapshot
+	if err := json.Unmarshal(snapBuf.Bytes(), &baseSnap); err != nil {
+		t.Fatal(err)
+	}
+	mutateC11Snap := func(targetCol, oldText, newText string) []byte {
+		bad := baseSnap
+		bad.Collections = make([]SnapshotCollection, len(baseSnap.Collections))
+		for i, sc := range baseSnap.Collections {
+			cp := sc
+			if targetCol == "" || sc.Name == targetCol {
+				cp.Records = make([]SnapshotRecord, len(sc.Records))
+				for j, rec := range sc.Records {
+					cp.Records[j] = SnapshotRecord{
+						Parts: rec.Parts,
+						Value: json.RawMessage(bytes.ReplaceAll(rec.Value, []byte(oldText), []byte(newText))),
+					}
+				}
+			}
+			bad.Collections[i] = cp
+		}
+		return resignSnapshot(t, bad)
+	}
+
+	for _, pair := range []struct{ cur, rev string }{
+		{"evidenceref", "evidencerefrev"},
+		{"extractionintake", "extractionintakerev"},
+	} {
+		t.Run("rejects_missing_companion_"+pair.rev, func(t *testing.T) {
+			bad := baseSnap
+			bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+			for _, sc := range baseSnap.Collections {
+				if sc.Name == pair.rev {
+					continue
+				}
+				bad.Collections = append(bad.Collections, sc)
+			}
+			dst, _ := registerMemoryStore(t)
+			if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+				t.Fatalf("expected snapshot missing %s to be rejected", pair.rev)
+			}
+		})
+		t.Run("rejects_empty_current_missing_companion_"+pair.rev, func(t *testing.T) {
+			bad := baseSnap
+			bad.Collections = make([]SnapshotCollection, 0, len(baseSnap.Collections))
+			for _, sc := range baseSnap.Collections {
+				if sc.Name == pair.rev {
+					continue
+				}
+				if sc.Name == pair.cur {
+					sc.Records = []SnapshotRecord{}
+				}
+				bad.Collections = append(bad.Collections, sc)
+			}
+			dst, _ := registerMemoryStore(t)
+			if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(resignSnapshot(t, bad))); err == nil {
+				t.Fatalf("expected snapshot with empty %s missing %s to be rejected", pair.cur, pair.rev)
+			}
+		})
+	}
+
+	for _, col := range []string{"evidenceref", "evidencerefrev", "extractionintake", "extractionintakerev"} {
+		t.Run("rejects_future_schemaVersion_"+col, func(t *testing.T) {
+			dst, _ := registerMemoryStore(t)
+			if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(mutateC11Snap(col, `\"schemaVersion\":1`, `\"schemaVersion\":2`))); !errors.Is(err, ErrUnsupportedSchemaVersion) {
+				t.Fatalf("%s future schemaVersion err = %v, want ErrUnsupportedSchemaVersion", col, err)
+			}
+		})
+	}
+
+	t.Run("rejects_1cent_canonicalValue_tamper", func(t *testing.T) {
+		dst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(mutateC11Snap("evidenceref", `\"usd:150000000\"`, `\"usd:150000001\"`))); err == nil {
+			t.Fatal("expected snapshot with 1-cent canonicalValue tamper to be rejected")
+		}
+	})
+	t.Run("rejects_unverified_extraction_marked_verified", func(t *testing.T) {
+		dst, _ := registerMemoryStore(t)
+		bad := mutateC11Snap("evidencerefrev", `\"qualityState\":\"unverified_extraction\",\"verificationStatus\":\"unverified\"`, `\"qualityState\":\"unverified_extraction\",\"verificationStatus\":\"verified\"`)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(bad)); err == nil {
+			t.Fatal("expected snapshot with unverified_extraction marked verified to be rejected")
+		}
+	})
+	t.Run("rejects_raw_binary_unknown_field", func(t *testing.T) {
+		dst, _ := registerMemoryStore(t)
+		bad := mutateC11Snap("extractionintake", `\"notes\":\"Complete re-extraction.\"`, `\"notes\":\"Complete re-extraction.\",\"rawPdfBase64\":\"JVBERi0xLjQ=\"`)
+		if _, err := ImportSnapshot(ctx, dst, bytes.NewReader(bad)); err == nil {
+			t.Fatal("expected snapshot with rawPdfBase64 unknown field to be rejected")
+		}
+	})
+	t.Run("rejects_credential_material_without_echo", func(t *testing.T) {
+		secretTok := "sk_live_51SuperSecretStripeKey98765"
+		dst, _ := registerMemoryStore(t)
+		bad := mutateC11Snap("evidenceref", `Verified declarations page.`, secretTok)
+		_, err := ImportSnapshot(ctx, dst, bytes.NewReader(bad))
+		if err == nil {
+			t.Fatal("expected snapshot with credential material in notes to be rejected")
+		}
+		if strings.Contains(err.Error(), secretTok) {
+			t.Fatalf("error echoed secret token: %v", err)
 		}
 	})
 }

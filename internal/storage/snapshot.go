@@ -125,6 +125,10 @@ var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
 	"taxyearpositionrev":    {{field: "envelope_json"}},
 	"privatebusinessk1":     {{field: "envelope_json"}},
 	"privatebusinessk1rev":  {{field: "envelope_json"}},
+	"evidenceref":           {{field: "envelope_json"}},
+	"evidencerefrev":        {{field: "envelope_json"}},
+	"extractionintake":      {{field: "envelope_json"}},
+	"extractionintakerev":   {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -513,6 +517,8 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"baselineplan":       {},
 		"taxyearposition":    {},
 		"privatebusinessk1":  {},
+		"evidenceref":        {},
+		"extractionintake":   {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":    {},
@@ -535,6 +541,8 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"baselineplan":       {},
 		"taxyearposition":    {},
 		"privatebusinessk1":  {},
+		"evidenceref":        {},
+		"extractionintake":   {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -552,7 +560,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						return nil, fmt.Errorf("malformed %s: %s", c.name, revIssues[0].Message)
 					}
 				} else if _, parentPresent := byName[revSpec.parentName]; parentPresent &&
-					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev") {
+					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") {
 					return nil, fmt.Errorf("malformed %s: snapshot contains %s without companion %s", c.name, revSpec.parentName, c.name)
 				}
 			}
@@ -650,7 +658,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						if (c.name == "insurancepolicyrev" || c.name == "householdmandaterev" ||
 							c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" ||
 							c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" ||
-							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev") && revInfo.schemaVersion > 1 {
+							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") && revInfo.schemaVersion > 1 {
 							return nil, fmt.Errorf("malformed %s record %d: %w: schemaVersion %d (max supported 1)", c.name, idx, ErrUnsupportedSchemaVersion, revInfo.schemaVersion)
 						}
 						if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
@@ -692,6 +700,10 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 								revPayloadIssues = validateTaxYearPositionPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "privatebusinessk1rev":
 								revPayloadIssues = validatePrivateBusinessK1Payload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "evidencerefrev":
+								revPayloadIssues = validateEvidenceRefPayload(c.receipt, rec.Parts, revInfo.rawPayload)
+							case "extractionintakerev":
+								revPayloadIssues = validateExtractionIntakePayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							}
 							if len(revPayloadIssues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)
@@ -712,14 +724,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {
 					if (c.name == "insurancepolicy" || c.name == "householdmandate" ||
 						c.name == "changeproposal" || c.name == "decisionrecord" || c.name == "exceptionstate" || c.name == "monthlyclose" ||
 						c.name == "datasource" || c.name == "synccoverage" || c.name == "sourcerecord" ||
-						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1") && curState.schemaVersion > 1 {
+						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1" || c.name == "evidenceref" || c.name == "extractionintake") && curState.schemaVersion > 1 {
 						return nil, fmt.Errorf("malformed %s record %d: %w: %s", c.name, idx, ErrUnsupportedSchemaVersion, curIssues[0].Message)
 					}
 					return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, curIssues[0].Message)

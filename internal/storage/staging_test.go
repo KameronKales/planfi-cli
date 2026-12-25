@@ -1423,3 +1423,182 @@ func TestStagingPrivateBusinessK1WriteDenial(t *testing.T) {
 		})
 	}
 }
+
+func TestStagingC11EvidenceAndIntakeWriteDenial(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v25",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v25-c11.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	shaA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	shaB := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	evPayload := json.RawMessage(`{"id":"ev-stage-1","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1000000.00"}},"canonicalValue":"usd:100000000","documentRefId":"doc-pol-1","documentSha256":"` + shaA + `","locator":{"pageStart":1},"effectiveDate":"2026-06-01","observedAt":"2026-06-01T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified","evidenceDigest":"` + shaB + `"}`)
+	intakePayload := json.RawMessage(`{"id":"intake-stage-1","documentRefId":"doc-pol-1","documentSha256":"` + shaA + `","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"complete","contentDigest":"` + shaB + `","extractedEvidenceIds":["ev-stage-1"],"conflictCount":0,"observedAt":"2026-06-01T12:00:00Z"}`)
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-c11-rb","status":"pending"}`))
+			evRow1 := stagingEnvelopeRow(t, 1, evPayload)
+			evRow2 := stagingEnvelopeRow(t, 2, evPayload)
+			inRow1 := stagingEnvelopeRow(t, 1, intakePayload)
+			inRow2 := stagingEnvelopeRow(t, 2, intakePayload)
+
+			// Seed all 4 C11 collections via full store.
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("evidenceref", "ev-stage-1"), evRow1); err != nil {
+					return err
+				}
+				if err := tx.Put(K("evidencerefrev", "ev-stage-1", FormatRevisionKey(1)), evRow1); err != nil {
+					return err
+				}
+				if err := tx.Put(K("extractionintake", "intake-stage-1"), inRow1); err != nil {
+					return err
+				}
+				return tx.Put(K("extractionintakerev", "intake-stage-1", FormatRevisionKey(1)), inRow1)
+			}); err != nil {
+				t.Fatalf("seed C11 rows: %v", err)
+			}
+
+			// 1. View permits reads of all 4 C11 collections.
+			var beforeEvCur, beforeEvRev, beforeInCur, beforeInRev []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				var err error
+				if beforeEvCur, err = r.Get(K("evidenceref", "ev-stage-1")); err != nil {
+					return err
+				}
+				if beforeEvRev, err = r.Get(K("evidencerefrev", "ev-stage-1", FormatRevisionKey(1))); err != nil {
+					return err
+				}
+				if beforeInCur, err = r.Get(K("extractionintake", "intake-stage-1")); err != nil {
+					return err
+				}
+				if beforeInRev, err = r.Get(K("extractionintakerev", "intake-stage-1", FormatRevisionKey(1))); err != nil {
+					return err
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View C11 collections failed: %v", err)
+			}
+
+			// 2. Direct Put and Delete fail closed with ErrWriteNotPermitted on all 4 C11 collections.
+			for _, tc := range []struct {
+				key Key
+				val []byte
+			}{
+				{K("evidenceref", "ev-stage-1"), evRow2},
+				{K("evidenceref", "ev-stage-new"), evRow1},
+				{K("evidencerefrev", "ev-stage-1", FormatRevisionKey(2)), evRow2},
+				{K("extractionintake", "intake-stage-1"), inRow2},
+				{K("extractionintake", "intake-stage-new"), inRow1},
+				{K("extractionintakerev", "intake-stage-1", FormatRevisionKey(2)), inRow2},
+			} {
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(tc.key, tc.val)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Delete(tc.key)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+			}
+
+			// 3. Mixed allowed changeproposal Put + forbidden C11 Put/Delete (with swallowed error) rolls back atomically.
+			for _, tc := range []struct {
+				label string
+				op    func(tx Writer) error
+			}{
+				{"put_ev_cur", func(tx Writer) error { return tx.Put(K("evidenceref", "ev-stage-new"), evRow1) }},
+				{"put_ev_rev", func(tx Writer) error {
+					return tx.Put(K("evidencerefrev", "ev-stage-new", FormatRevisionKey(1)), evRow1)
+				}},
+				{"del_ev_cur", func(tx Writer) error { return tx.Delete(K("evidenceref", "ev-stage-1")) }},
+				{"del_ev_rev", func(tx Writer) error {
+					return tx.Delete(K("evidencerefrev", "ev-stage-1", FormatRevisionKey(1)))
+				}},
+				{"put_in_cur", func(tx Writer) error { return tx.Put(K("extractionintake", "intake-stage-new"), inRow1) }},
+				{"put_in_rev", func(tx Writer) error {
+					return tx.Put(K("extractionintakerev", "intake-stage-new", FormatRevisionKey(1)), inRow1)
+				}},
+				{"del_in_cur", func(tx Writer) error { return tx.Delete(K("extractionintake", "intake-stage-1")) }},
+				{"del_in_rev", func(tx Writer) error {
+					return tx.Delete(K("extractionintakerev", "intake-stage-1", FormatRevisionKey(1)))
+				}},
+			} {
+				propID := "prop-c11-" + tc.label
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+						return err
+					}
+					if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+						return err
+					}
+					_ = tc.op(tx) // intentionally swallow error; wrapper must still fail closed and roll back
+					return nil
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("%s swallowed err = %v, want ErrWriteNotPermitted", tc.label, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked changeproposal %s: err=%v", tc.label, propID, err)
+					}
+					if _, err := r.Get(K("evidenceref", "ev-stage-new")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked evidenceref: err=%v", tc.label, err)
+					}
+					if _, err := r.Get(K("extractionintake", "intake-stage-new")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked extractionintake: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("evidenceref", "ev-stage-1")); err != nil || string(got) != string(beforeEvCur) {
+						return fmt.Errorf("%s mutated evidenceref: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("evidencerefrev", "ev-stage-1", FormatRevisionKey(1))); err != nil || string(got) != string(beforeEvRev) {
+						return fmt.Errorf("%s mutated evidencerefrev: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("extractionintake", "intake-stage-1")); err != nil || string(got) != string(beforeInCur) {
+						return fmt.Errorf("%s mutated extractionintake: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("extractionintakerev", "intake-stage-1", FormatRevisionKey(1))); err != nil || string(got) != string(beforeInRev) {
+						return fmt.Errorf("%s mutated extractionintakerev: err=%v", tc.label, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after %s: %v", tc.label, err)
+				}
+			}
+		})
+	}
+}

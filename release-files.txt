@@ -563,6 +563,8 @@ internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/backup_crypto.go
 internal/storage/backup_crypto_test.go
+internal/storage/c11_verify.go
+internal/storage/c11_verify_test.go
 internal/storage/copy.go
 internal/storage/007.sql
 internal/storage/008.sql
@@ -582,6 +584,7 @@ internal/storage/021.sql
 internal/storage/022.sql
 internal/storage/023.sql
 internal/storage/024.sql
+internal/storage/025.sql
 internal/storage/a1_verify.go
 internal/storage/architecture_test.go
 internal/storage/as_of.go
@@ -1440,6 +1443,7 @@ planning/adapter_conformance.go
 planning/adapter_conformance_test.go
 planning/evidence_types.go
 planning/evidence_types_test.go
+planning/c11_storage_parity_test.go
 planning/view_scope.go
 planning/view_scope_redact.go
 planning/view_scope_export_test.go
