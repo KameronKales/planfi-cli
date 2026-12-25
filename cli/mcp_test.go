@@ -2270,7 +2270,7 @@ func TestMCPDocumentsDiscoveryAndWriteControls(t *testing.T) {
 	}
 	auditCall, auditObj := decodeCallToolResult(t, roResps[12])
 	auditResult := auditObj["result"].(map[string]any)
-	if len(auditResult["entries"].([]any)) != 1 || len(auditResult["coveredDomains"].([]any)) != 26 {
+	if len(auditResult["entries"].([]any)) != 1 || len(auditResult["coveredDomains"].([]any)) != 28 {
 		t.Fatalf("MCP audit-log result = %+v", auditResult)
 	}
 	for _, txt := range []string{checkCall.Content[0].Text, auditCall.Content[0].Text} {

@@ -1568,7 +1568,7 @@ func TestMonthlyClose_Case5_C10PlanningDriftIsolation(t *testing.T) {
 			if len(closedEnv.Payload.DomainDigests) != 21 {
 				t.Fatalf("len(closedEnv.Payload.DomainDigests) = %d, want 21", len(closedEnv.Payload.DomainDigests))
 			}
-			for _, excluded := range []string{"monthlyCloses", "dataSources", "syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans", "taxYearPositions", "privateBusinessK1s"} {
+			for _, excluded := range []string{"monthlyCloses", "dataSources", "syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans", "taxYearPositions", "privateBusinessK1s", "evidenceRefs", "extractionIntakes"} {
 				if _, ok := closedEnv.Payload.DomainDigests[excluded]; ok {
 					t.Fatalf("closedEnv.Payload.DomainDigests unexpectedly contains %q", excluded)
 				}
@@ -1686,6 +1686,267 @@ func TestMonthlyClose_Case5_C10PlanningDriftIsolation(t *testing.T) {
 			}
 			if !bytes.Equal(closedBytesBefore, closedBytesAfter) {
 				t.Fatalf("closedRecord mutated after C10 writes + backdated bank posting")
+			}
+		})
+	}
+}
+
+// TestMonthlyClose_C11EvidenceDriftIsolation_FinancialCase6 verifies Financial
+// Case 6: C7 MonthlyClose retains strictly 21 frozen canonical financial
+// domains (excluding C11 evidenceRefs and extractionIntakes). Writing,
+// updating, verifying, and tombstoning C11 evidence_ref / extraction_intake
+// records in 2026-07 advances HouseholdState while leaving closed 2026-06 at
+// changedSinceClose=false with 0-cent drift, whereas mutating canonical
+// insurance policy policy:term-20y ($1,000,000.00 -> $1,500,000.00) immediately
+// flips changedSinceClose=true with changedDomainsSinceClose=["insurancePolicies"].
+func TestMonthlyClose_C11EvidenceDriftIsolation_FinancialCase6(t *testing.T) {
+	ctx := context.Background()
+	t1 := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 7, 6, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+
+	writeC11 := func(t *testing.T, h *Household, curCol, revCol, key string, rev int64, effectiveAt string, recordedAt time.Time, payload string) {
+		t.Helper()
+		rawPayload := json.RawMessage(payload)
+		envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+			SchemaVersion: 1,
+			Revision:      strconv.FormatInt(rev, 10),
+			Status:        storage.EnvelopeStatusActive,
+			EffectiveAt:   effectiveAt,
+			RecordedAt:    recordedAt.UTC().Format(time.RFC3339Nano),
+			Payload:       rawPayload,
+		})
+		if err != nil {
+			t.Fatalf("EncodeEnvelope(%s): %v", curCol, err)
+		}
+		curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+		if err != nil {
+			t.Fatalf("Marshal(%s): %v", curCol, err)
+		}
+		if err := h.db.Update(ctx, func(w household.Writer) error {
+			return storage.WriteDual(w, storage.DualWriteRequest{
+				CurrentCollection:  curCol,
+				RevisionCollection: revCol,
+				EntityParts:        []string{key},
+				CurrentValue:       curBytes,
+				SchemaVersion:      1,
+				Revision:           rev,
+				EffectiveAt:        effectiveAt,
+				RecordedAt:         recordedAt,
+				Payload:            rawPayload,
+			})
+		}); err != nil {
+			t.Fatalf("WriteDual(%s rev %d): %v", curCol, rev, err)
+		}
+	}
+
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			seedWorkedCase1Household(t, h)
+
+			// Seed active InsurancePolicy policy:term-20y ($1,000,000.00 coverage) prior to closing 2026-06.
+			savedPol, err := h.SaveInsurancePolicy(ctx, SaveInsurancePolicyRequest{
+				EffectiveAt:   "2026-06-01",
+				ActorEntityID: "person-alex",
+				Payload: InsurancePolicy{
+					ID:                "term-20y",
+					Kind:              InsurancePolicyTermLife,
+					Carrier:           "Pacific Mutual",
+					PolicyNumber:      "TERM-2026-001",
+					EmployerSponsored: false,
+					InsuredEntityID:   "person-alex",
+					OwnerEntityID:     "person-alex",
+					CoverageAmount:    USDFromCents(1_000_000_00),
+					Deductible:        USDFromCents(0),
+					AnnualPremium:     USDFromCents(1200_00),
+					RenewalDate:       "2027-06-01",
+					TermEndDate:       "2046-06-01",
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveInsurancePolicy(term-20y): %v", err)
+			}
+
+			// Satisfy all blocking gates for 2026-06 and close the month.
+			saveTestQuote(t, h, "VTI", "250.00", "2026-06-30T20:00:00Z")
+			checkingClose := USDFromCents(970000)
+			if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+				Destination: "checking-1",
+				Date:        "2026-06-30",
+				Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(1000000)},
+				BankClose:   &checkingClose,
+			}); err != nil {
+				t.Fatalf("FinishBankReconciliation: %v", err)
+			}
+			if _, err := h.SaveCardStatement(ctx, SaveCardStatementRequest{
+				CardID:       "card-1",
+				PaymentMonth: "2026-07",
+				Amount:       USDFromCents(0),
+			}); err != nil {
+				t.Fatalf("SaveCardStatement: %v", err)
+			}
+			if _, err := h.ReconcileMonth(ctx, "2026-06", USDFromCents(970000), ""); err != nil {
+				t.Fatalf("ReconcileMonth(2026-06): %v", err)
+			}
+
+			closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:         "2026-06",
+				AsOf:          "2026-07-02",
+				ActorEntityID: "person-alex",
+				SourceDocID:   "doc-june-close-2026",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth(2026-06): %v", err)
+			}
+			if len(closedEnv.Payload.DomainDigests) != 21 {
+				t.Fatalf("len(closedEnv.Payload.DomainDigests) = %d, want 21", len(closedEnv.Payload.DomainDigests))
+			}
+			for _, excluded := range []string{"evidenceRefs", "extractionIntakes"} {
+				if _, ok := closedEnv.Payload.DomainDigests[excluded]; ok {
+					t.Fatalf("closedEnv.Payload.DomainDigests unexpectedly contains %q", excluded)
+				}
+			}
+
+			closedBytesBefore, err := json.Marshal(closedEnv)
+			if err != nil {
+				t.Fatalf("json.Marshal(closedEnv): %v", err)
+			}
+			prevState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatalf("StateSummary(at close): %v", err)
+			}
+
+			assertNoDrift := func(stage string) {
+				t.Helper()
+				st, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+					Month: "2026-06",
+					AsOf:  "2026-07-16",
+				})
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(%s): %v", stage, err)
+				}
+				if st.Status != MonthlyCloseStatusClosed {
+					t.Fatalf("%s: status = %q, want closed", stage, st.Status)
+				}
+				if st.ChangedSinceClose || len(st.ChangedDomainsSinceClose) != 0 {
+					t.Fatalf("%s: unexpected post-close drift: changed=%v domains=%v", stage, st.ChangedSinceClose, st.ChangedDomainsSinceClose)
+				}
+				if st.CurrentSnapshotDigest != closedEnv.Payload.SnapshotDigest {
+					t.Fatalf("%s: currentSnapshotDigest = %q, want %q", stage, st.CurrentSnapshotDigest, closedEnv.Payload.SnapshotDigest)
+				}
+				gotClosedBytes, err := json.Marshal(st.ClosedRecord)
+				if err != nil {
+					t.Fatalf("%s: json.Marshal(st.ClosedRecord): %v", stage, err)
+				}
+				if !bytes.Equal(closedBytesBefore, gotClosedBytes) {
+					t.Fatalf("%s: closedRecord mutated", stage)
+				}
+			}
+			assertNoDrift("immediately after close")
+
+			// Step 1: Write rev 1 to v1/evidenceref and v1/extractionintake -> HouseholdState advances, closed 2026-06 has ZERO drift.
+			writeC11(t, h, EvidenceRefCollection, EvidenceRefRevisionCollection, "ev-term-20y", 1, "2026-07-05", t1,
+				`{"id":"ev-term-20y","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1000000.00"}},"documentRefId":"doc-june-close-2026","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","effectiveDate":"2026-06-01","observedAt":"2026-07-05T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}`)
+			writeC11(t, h, ExtractionIntakeCollection, ExtractionIntakeRevisionCollection, "intake-term-20y", 1, "2026-07-05", t1,
+				`{"id":"intake-term-20y","documentRefId":"doc-june-close-2026","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"complete","contentDigest":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","extractedEvidenceIds":["ev-term-20y"],"unextractedFields":[],"conflictCount":0,"warnings":[],"observedAt":"2026-07-05T12:00:00Z"}`)
+			afterRev1, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterRev1.Digest == prevState.Digest || afterRev1.EvidenceRefs.Count != 1 || afterRev1.ExtractionIntakes.Count != 1 {
+				t.Fatalf("expected HouseholdState to advance on C11 rev 1: %+v", afterRev1)
+			}
+			assertNoDrift("after C11 rev 1 writes")
+			prevState = afterRev1
+
+			// Step 2: Update/verify rev 2 -> HouseholdState advances again, closed 2026-06 still has ZERO drift.
+			writeC11(t, h, EvidenceRefCollection, EvidenceRefRevisionCollection, "ev-term-20y", 2, "2026-07-06", t2,
+				`{"id":"ev-term-20y","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1000000.00"}},"documentRefId":"doc-june-close-2026","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","effectiveDate":"2026-06-01","observedAt":"2026-07-05T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"verified_document","verificationStatus":"verified","verifiedAt":"2026-07-06T12:00:00Z","verifiedByEntityId":"person-alex"}`)
+			writeC11(t, h, ExtractionIntakeCollection, ExtractionIntakeRevisionCollection, "intake-term-20y", 2, "2026-07-06", t2,
+				`{"id":"intake-term-20y","documentRefId":"doc-june-close-2026","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"complete","contentDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","extractedEvidenceIds":["ev-term-20y"],"unextractedFields":[],"conflictCount":0,"warnings":[],"observedAt":"2026-07-06T12:00:00Z"}`)
+			afterRev2, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterRev2.Digest == prevState.Digest || afterRev2.EvidenceRefs.Digest == prevState.EvidenceRefs.Digest || afterRev2.ExtractionIntakes.Digest == prevState.ExtractionIntakes.Digest {
+				t.Fatalf("expected HouseholdState digests to advance on C11 rev 2")
+			}
+			assertNoDrift("after C11 rev 2 updates/verifications")
+			prevState = afterRev2
+
+			// Step 3: Tombstone rev 3 -> HouseholdState advances back to Count=0, closed 2026-06 still has ZERO drift.
+			for _, tc := range []struct {
+				curCol, revCol, key string
+			}{
+				{EvidenceRefCollection, EvidenceRefRevisionCollection, "ev-term-20y"},
+				{ExtractionIntakeCollection, ExtractionIntakeRevisionCollection, "intake-term-20y"},
+			} {
+				if err := h.db.Update(ctx, func(w household.Writer) error {
+					return storage.TombstoneDual(w, storage.DualWriteRequest{
+						CurrentCollection:  tc.curCol,
+						RevisionCollection: tc.revCol,
+						EntityParts:        []string{tc.key},
+						SchemaVersion:      1,
+						Revision:           3,
+						EffectiveAt:        "2026-07-07",
+						RecordedAt:         t3,
+					})
+				}); err != nil {
+					t.Fatalf("TombstoneDual(%s): %v", tc.curCol, err)
+				}
+			}
+			afterTomb, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterTomb.Digest == prevState.Digest || afterTomb.EvidenceRefs.Count != 0 || afterTomb.ExtractionIntakes.Count != 0 {
+				t.Fatalf("expected C11 counts=0 after tombstones, got %+v", afterTomb)
+			}
+			assertNoDrift("after C11 rev 3 tombstones")
+
+			// Step 4 (Financial Case 6 positive control): Mutate canonical policy:term-20y ($1,000,000.00 -> $1,500,000.00).
+			// MUST immediately flip changedSinceClose=true with changedDomainsSinceClose=["insurancePolicies"] while closedRecord stays byte-identical.
+			if _, err := h.SaveInsurancePolicy(ctx, SaveInsurancePolicyRequest{
+				EffectiveAt:      "2026-07-10",
+				ExpectedRevision: savedPol.Revision,
+				ActorEntityID:    "person-alex",
+				Payload: InsurancePolicy{
+					ID:                "term-20y",
+					Kind:              InsurancePolicyTermLife,
+					Carrier:           "Pacific Mutual",
+					PolicyNumber:      "TERM-2026-001",
+					EmployerSponsored: false,
+					InsuredEntityID:   "person-alex",
+					OwnerEntityID:     "person-alex",
+					CoverageAmount:    USDFromCents(1_500_000_00),
+					Deductible:        USDFromCents(0),
+					AnnualPremium:     USDFromCents(1200_00),
+					RenewalDate:       "2027-06-01",
+					TermEndDate:       "2046-06-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveInsurancePolicy(term-20y update): %v", err)
+			}
+			drifted, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-16",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(after policy mutation): %v", err)
+			}
+			if !drifted.ChangedSinceClose {
+				t.Fatalf("drifted.ChangedSinceClose = false, want true after insurancePolicies mutation")
+			}
+			if !slices.Equal(drifted.ChangedDomainsSinceClose, []string{"insurancePolicies"}) {
+				t.Fatalf("drifted.ChangedDomainsSinceClose = %v, want [insurancePolicies]", drifted.ChangedDomainsSinceClose)
+			}
+			closedBytesAfter, err := json.Marshal(drifted.ClosedRecord)
+			if err != nil {
+				t.Fatalf("json.Marshal(drifted.ClosedRecord): %v", err)
+			}
+			if !bytes.Equal(closedBytesBefore, closedBytesAfter) {
+				t.Fatalf("closedRecord mutated after C11 writes + insurancePolicies mutation")
 			}
 		})
 	}

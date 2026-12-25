@@ -179,10 +179,13 @@ func listRecentClosedMonthsTx(tx household.Reader) ([]string, error) {
 // monthlyCloseDomainDigests extracts all 21 canonical financial domain digests
 // from stateSummaryTx and hashes them deterministically into one snapshot
 // digest. Excluding monthlyCloses ensures closing a month never triggers
-// spurious self-drift or cross-month drift on already-closed records, and
-// excluding A1 operational metadata domains (dataSources, syncCoverages,
-// sourceRecords) ensures subsequent sync/source bookkeeping never flips
-// changedSinceClose on an already-closed month (Financial Case 5).
+// spurious self-drift or cross-month drift on already-closed records; excluding
+// A1 operational metadata (dataSources, syncCoverages, sourceRecords), C10
+// forward-planning domains (householdGoals, householdLifeEvents, baselinePlans),
+// C11 tax-year evidence domains (taxYearPositions, privateBusinessK1s), and C11
+// field-level evidence/intake provenance (evidenceRefs, extractionIntakes)
+// ensures post-close provenance bookkeeping never flips changedSinceClose on an
+// already-closed month (Financial Cases 5 & 6).
 func monthlyCloseDomainDigests(state HouseholdState) (string, map[string]string) {
 	digests := map[string]string{
 		"budget":            state.Budget.Digest,

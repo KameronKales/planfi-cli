@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
@@ -964,12 +966,12 @@ func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T)
 				json.RawMessage(`{"id":"default","title":"Baseline Default","notes":"SECRET_PLAN_NOTE"}`),
 			)
 
-			// 1. full (26) and spouse (22) see all 5 C10 entries metadata-only with zero sentinel leakage.
+			// 1. full (28) and spouse (22) see all 5 C10 entries metadata-only with zero sentinel leakage.
 			for _, tc := range []struct {
 				scope          planning.ViewScope
 				wantCoveredLen int
 			}{
-				{planning.ViewScopeFull, 26},
+				{planning.ViewScopeFull, 28},
 				{planning.ViewScopeSpouse, 22},
 			} {
 				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope, Limit: 200})
@@ -1072,7 +1074,7 @@ func TestAuditLogViewScopeC11TaxDomainsAndZeroExistenceOracle(t *testing.T) {
 		scope          planning.ViewScope
 		wantCoveredLen int
 	}{
-		{planning.ViewScopeFull, 26},
+		{planning.ViewScopeFull, 28},
 		{planning.ViewScopeSpouse, 22},
 		{planning.ViewScopeCPA, 11},
 	}
@@ -1241,6 +1243,229 @@ func TestAuditLogViewScopeC11TaxDomainsAndZeroExistenceOracle(t *testing.T) {
 				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope}); err == nil {
 					t.Fatalf("allowed scope %q expected error on corrupt v1/taxyearpositionrev", tc.scope)
 				}
+			}
+		})
+	}
+}
+
+func TestAuditLogViewScopeC11EvidenceDomainsAndZeroExistenceOracle(t *testing.T) {
+	ctx := t.Context()
+	c11EvidenceDomains := []string{"evidence-ref", "extraction-intake"}
+	restrictedScopes := []struct {
+		scope          planning.ViewScope
+		wantCoveredLen int
+	}{
+		{planning.ViewScopeSpouse, 22},
+		{planning.ViewScopeExecutor, 10},
+		{planning.ViewScopeEstateAttorney, 10},
+		{planning.ViewScopeCPA, 11},
+		{planning.ViewScopeInsuranceBroker, 7},
+	}
+
+	// Unknown scopes and unknown domains fail closed.
+	for _, dom := range c11EvidenceDomains {
+		if planning.ScopeAllowsAuditDomain(planning.ViewScope("unknown_role"), dom) {
+			t.Fatalf("ScopeAllowsAuditDomain(unknown_role, %q) = true, want false", dom)
+		}
+		if !planning.ScopeAllowsAuditDomain(planning.ViewScopeFull, dom) {
+			t.Fatalf("ScopeAllowsAuditDomain(full, %q) = false, want true", dom)
+		}
+		for _, rs := range restrictedScopes {
+			if planning.ScopeAllowsAuditDomain(rs.scope, dom) {
+				t.Fatalf("ScopeAllowsAuditDomain(%q, %q) = true, want false", rs.scope, dom)
+			}
+		}
+	}
+	if planning.ScopeAllowsAuditDomain(planning.ViewScopeFull, "nonexistent-c11-domain") {
+		t.Fatalf("ScopeAllowsAuditDomain(full, nonexistent-c11-domain) = true, want false")
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var rawStore household.Store
+			var err error
+			if backend == "memory" {
+				rawStore = memory.New()
+			} else {
+				requireSQLite(t)
+				rawStore, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c11-viewscope.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			spy := &scanCountingStore{Store: rawStore}
+			h, err := planning.WithStore(spy)
+			if err != nil {
+				rawStore.Close()
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.Close() })
+
+			// Seed mixed-sensitivity C1-A1 baseline records so restricted scopes return realistic non-empty responses.
+			seedWorkedCase3AuditHousehold(t, rawStore)
+
+			// Capture baseline JSON under all 5 restricted scopes when 0 C11 evidence rows exist.
+			unfilteredBefore := make(map[planning.ViewScope][]byte, len(restrictedScopes))
+			probeBefore := make(map[string][]byte, len(restrictedScopes)*len(c11EvidenceDomains))
+			for _, rs := range restrictedScopes {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: rs.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q empty): %v", rs.scope, err)
+				}
+				if len(res.CoveredDomains) != rs.wantCoveredLen {
+					t.Fatalf("scope %q CoveredDomains len = %d, want %d: %v", rs.scope, len(res.CoveredDomains), rs.wantCoveredLen, res.CoveredDomains)
+				}
+				raw, _ := json.Marshal(res)
+				unfilteredBefore[rs.scope] = raw
+				for _, dom := range c11EvidenceDomains {
+					keyPart := "ev-canary-1"
+					if dom == "extraction-intake" {
+						keyPart = "intake-canary-1"
+					}
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: rs.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{keyPart}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q empty): %v", rs.scope, dom, err)
+					}
+					if len(pRes.Entries) != 0 {
+						t.Fatalf("probe(%q, %q empty) returned %d entries", rs.scope, dom, len(pRes.Entries))
+					}
+					pRaw, _ := json.Marshal(pRes)
+					probeBefore[string(rs.scope)+"/"+dom] = pRaw
+				}
+			}
+
+			// Seed C11 evidence-ref and extraction-intake revisions with canary URI, advisor PII, and note strings.
+			seedRawAuditRevision(t, rawStore, planning.EvidenceRefRevisionCollection, []string{"ev-canary-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T10:00:00Z",
+				"alice", "", "prop-ev-canary-1",
+				json.RawMessage(`{"id":"ev-canary-1","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","uri":"file:///Users/alex/Private/SecretDeed.pdf","advisor":"attorney@private.example","notes":"CANARY_EXTRACTED_NOTE"}`),
+			)
+			seedRawAuditRevision(t, rawStore, planning.ExtractionIntakeRevisionCollection, []string{"intake-canary-1"}, 1,
+				storage.EnvelopeStatusActive, "2026-07-01", "2026-07-01T11:00:00Z",
+				"alice", "", "prop-ev-canary-1",
+				json.RawMessage(`{"id":"intake-canary-1","documentRefId":"doc-deed","uri":"file:///Users/alex/Private/SecretDeed.pdf","advisor":"attorney@private.example","notes":"CANARY_EXTRACTED_NOTE"}`),
+			)
+
+			// 1. All 5 restricted scopes perform 0 scans of C11 revision collections and return byte-identical JSON
+			// (both unfiltered and targeted TargetRef probes) compared to the 0-row baseline.
+			for _, rs := range restrictedScopes {
+				omitted := planning.ScopePolicyOmittedDomains(rs.scope)
+				if !slices.IsSorted(omitted) {
+					t.Fatalf("ScopePolicyOmittedDomains(%q) is not sorted: %v", rs.scope, omitted)
+				}
+				for _, dom := range c11EvidenceDomains {
+					if !slices.Contains(omitted, dom) {
+						t.Fatalf("ScopePolicyOmittedDomains(%q) missing %q: %v", rs.scope, dom, omitted)
+					}
+				}
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: rs.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q populated): %v", rs.scope, err)
+				}
+				for _, dom := range c11EvidenceDomains {
+					if slices.Contains(res.CoveredDomains, dom) {
+						t.Fatalf("scope %q CoveredDomains unexpectedly includes %q", rs.scope, dom)
+					}
+				}
+				for _, e := range res.Entries {
+					if e.TargetRef.Domain == "evidence-ref" || e.TargetRef.Domain == "extraction-intake" {
+						t.Fatalf("scope %q leaked C11 entry: %+v", rs.scope, e)
+					}
+				}
+				raw, _ := json.Marshal(res)
+				if !bytes.Equal(unfilteredBefore[rs.scope], raw) {
+					t.Fatalf("zero-existence-oracle violated for %q unfiltered AuditLog:\nbefore: %s\nafter:  %s", rs.scope, unfilteredBefore[rs.scope], raw)
+				}
+				for _, dom := range c11EvidenceDomains {
+					keyPart := "ev-canary-1"
+					if dom == "extraction-intake" {
+						keyPart = "intake-canary-1"
+					}
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: rs.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{keyPart}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q populated): %v", rs.scope, dom, err)
+					}
+					pRaw, _ := json.Marshal(pRes)
+					if !bytes.Equal(probeBefore[string(rs.scope)+"/"+dom], pRaw) {
+						t.Fatalf("zero-existence-oracle violated for probe(%q, %q):\nbefore: %s\nafter:  %s", rs.scope, dom, probeBefore[string(rs.scope)+"/"+dom], pRaw)
+					}
+				}
+			}
+
+			// Strictly 0 scans of C11 revision collections across all 5 restricted scopes (both unfiltered + targeted probes).
+			for _, revCol := range []string{planning.EvidenceRefRevisionCollection, planning.ExtractionIntakeRevisionCollection} {
+				if n := spy.count(revCol); n != 0 {
+					t.Fatalf("restricted ViewScope AuditLog scanned %s %d times, want 0", revCol, n)
+				}
+			}
+
+			// 2. ViewScopeFull (28 domains) sees both C11 entries metadata-only with zero canary leakage.
+			if len(planning.ScopePolicyOmittedDomains(planning.ViewScopeFull)) != 0 {
+				t.Fatalf("ScopePolicyOmittedDomains(full) = %v, want []", planning.ScopePolicyOmittedDomains(planning.ViewScopeFull))
+			}
+			fullRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeFull, Limit: 200})
+			if err != nil {
+				t.Fatalf("AuditLog(full): %v", err)
+			}
+			if len(fullRes.CoveredDomains) != 28 {
+				t.Fatalf("full CoveredDomains len = %d, want 28: %v", len(fullRes.CoveredDomains), fullRes.CoveredDomains)
+			}
+			seenC11 := map[string]int{}
+			for _, e := range fullRes.Entries {
+				if e.TargetRef.Domain == "evidence-ref" || e.TargetRef.Domain == "extraction-intake" {
+					seenC11[e.TargetRef.Domain]++
+				}
+			}
+			if seenC11["evidence-ref"] != 1 || seenC11["extraction-intake"] != 1 {
+				t.Fatalf("full scope C11 entry counts = %+v, want 1 each", seenC11)
+			}
+			fullWire, _ := json.Marshal(fullRes)
+			for _, canary := range []string{
+				"file:///Users/alex/Private/SecretDeed.pdf",
+				"attorney@private.example",
+				"CANARY_EXTRACTED_NOTE",
+			} {
+				if strings.Contains(string(fullWire), canary) {
+					t.Fatalf("full scope AuditLog leaked canary %q: %s", canary, fullWire)
+				}
+			}
+
+			// 3. Corrupt/unsupported rows in both C11 revision collections prove restricted scopes NEVER touch them,
+			// while ViewScopeFull fails closed.
+			corruptRec, err := json.Marshal(storage.RevisionRecord{
+				Revision: 1,
+				Envelope: `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-07-04","recordedAt":"2026-07-04T10:00:00Z","payload":{}}`,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rawStore.Update(ctx, func(tx household.Writer) error {
+				if err := tx.Put(
+					household.Key{Collection: planning.EvidenceRefRevisionCollection, Parts: []string{"ev-corrupt", storage.FormatRevisionKey(1)}},
+					corruptRec,
+				); err != nil {
+					return err
+				}
+				return tx.Put(
+					household.Key{Collection: planning.ExtractionIntakeRevisionCollection, Parts: []string{"intake-corrupt", storage.FormatRevisionKey(1)}},
+					corruptRec,
+				)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, rs := range restrictedScopes {
+				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: rs.scope}); err != nil {
+					t.Fatalf("restricted scope %q scanned excluded corrupt C11 revision collection: %v", rs.scope, err)
+				}
+			}
+			if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: planning.ViewScopeFull}); err == nil {
+				t.Fatalf("full scope expected fail-closed error on corrupt C11 revision collection")
 			}
 		})
 	}

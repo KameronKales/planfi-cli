@@ -207,6 +207,8 @@ func TestOperationTypescript(t *testing.T) {
 				`"baselinePlans":`,
 				`"taxYearPositions":`,
 				`"privateBusinessK1s":`,
+				`"evidenceRefs":`,
+				`"extractionIntakes":`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q\n%s", want, text)
@@ -230,6 +232,8 @@ func TestOperationTypescript(t *testing.T) {
 				`"household-life-event"`,
 				`"private-business-k1"`,
 				`"tax-year-position"`,
+				`"evidence-ref"`,
+				`"extraction-intake"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)
