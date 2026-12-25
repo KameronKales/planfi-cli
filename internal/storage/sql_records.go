@@ -100,6 +100,10 @@ var relations = map[string]relation{
 	"v1/taxyearpositionrev":    table("tax_year_position_revision", "id revision_key", "revision envelope_json", ""),
 	"v1/privatebusinessk1":     table("private_business_k1", "id", "revision envelope_json", ""),
 	"v1/privatebusinessk1rev":  table("private_business_k1_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/evidenceref":           table("evidence_ref", "id", "revision envelope_json", ""),
+	"v1/evidencerefrev":        table("evidence_ref_revision", "id revision_key", "revision envelope_json", ""),
+	"v1/extractionintake":      table("extraction_intake", "id", "revision envelope_json", ""),
+	"v1/extractionintakerev":   table("extraction_intake_revision", "id revision_key", "revision envelope_json", ""),
 }
 
 type sqliteStore struct{ db *sql.DB }

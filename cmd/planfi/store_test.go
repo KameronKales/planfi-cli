@@ -3152,6 +3152,8 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"baseline_plan", "baseline_plan_revision",
 		"tax_year_position", "tax_year_position_revision",
 		"private_business_k1", "private_business_k1_revision",
+		"evidence_ref", "evidence_ref_revision",
+		"extraction_intake", "extraction_intake_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3939,10 +3941,61 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/privatebusinessk1", "v1/privatebusinessk1rev", "maple-scorp-2025", 1, "2025-12-31", ts1, k1Old); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/privatebusinessk1",
 					RevisionCollection: "v1/privatebusinessk1rev",
 					EntityParts:        []string{"maple-scorp-2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed C11 EvidenceRef and ExtractionIntake collections (migration 25): active (v1 -> v2) and tombstoned (v1 -> tombstone v2).
+				c11ShaA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+				c11ShaB := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+				c11EvActiveV1 := `{"id":"ev-policy-cov-2026","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1500000.00"}},"canonicalValue":"usd:150000000","documentRefId":"doc-policy-dec-2026","documentSha256":"` + c11ShaA + `","locator":{"pageStart":1,"pageEnd":2,"section":"Declarations","lineOrBox":"Box 4","characterSpan":"10:42"},"effectiveDate":"2026-03-15","observedAt":"2026-03-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified","authorityRank":20,"modelConfidenceBps":9600,"extractionAgent":"local-ocr-v1","intakeId":"intake-policy-2026","evidenceDigest":"` + c11ShaB + `","notes":"Initial OCR extraction."}`
+				c11EvActiveV2 := `{"id":"ev-policy-cov-2026","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1500000.00"}},"canonicalValue":"usd:150000000","documentRefId":"doc-policy-dec-2026","documentSha256":"` + c11ShaA + `","locator":{"pageStart":1,"pageEnd":2,"section":"Declarations","lineOrBox":"Box 4","characterSpan":"10:42"},"effectiveDate":"2026-03-15","observedAt":"2026-03-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"authoritative_observed","verificationStatus":"verified","authorityRank":10,"modelConfidenceBps":9600,"extractionAgent":"local-ocr-v1","intakeId":"intake-policy-2026","verifiedAt":"2026-03-16T09:00:00Z","verifiedByEntityId":"entity-alex","verificationNote":"Verified against signed declarations page.","relatedRevisions":[{"targetRef":{"domain":"insurance-policy","keyParts":["term-20y"]},"revision":"1"}],"evidenceDigest":"` + c11ShaB + `","notes":"Verified coverage amount."}`
+				c11EvOld := `{"id":"ev-tax-agi-2025","targetRef":"tax:2025%2Fentity-alex","fieldPath":"/agi","value":{"kind":"usd","usd":{"currency":"USD","amount":"182500.25"}},"canonicalValue":"usd:18250025","effectiveDate":"2025-12-31","observedAt":"2026-01-15T08:00:00Z","extractionMethod":"manual_entry","qualityState":"manual_attested","verificationStatus":"verified","verifiedAt":"2026-01-15T08:05:00Z","verifiedByEntityId":"entity-alex","evidenceDigest":"` + c11ShaA + `"}`
+				if err := writeC1("v1/evidenceref", "v1/evidencerefrev", "ev-policy-cov-2026", 1, "2026-03-15", ts1, c11EvActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/evidenceref", "v1/evidencerefrev", "ev-policy-cov-2026", 2, "2026-03-16", ts2, c11EvActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/evidenceref", "v1/evidencerefrev", "ev-tax-agi-2025", 1, "2025-12-31", ts1, c11EvOld); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/evidenceref",
+					RevisionCollection: "v1/evidencerefrev",
+					EntityParts:        []string{"ev-tax-agi-2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				c11IntakeActiveV1 := `{"id":"intake-policy-2026","documentRefId":"doc-policy-dec-2026","documentSha256":"` + c11ShaA + `","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"partial","contentDigest":"` + c11ShaB + `","extractedEvidenceIds":["ev-policy-cov-2026"],"unextractedFields":["/rider/waiverOfPremium"],"conflictCount":0,"warnings":["Page 3 table faintly scanned"],"observedAt":"2026-03-15T12:00:00Z","notes":"Initial pass."}`
+				c11IntakeActiveV2 := `{"id":"intake-policy-2026","documentRefId":"doc-policy-dec-2026","documentSha256":"` + c11ShaA + `","documentProfile":"insurance_policy","extractionMethod":"hybrid_extraction","extractionAgent":"local-hybrid-v2","completeness":"complete","contentDigest":"` + c11ShaA + `","extractedEvidenceIds":["ev-policy-cov-2026"],"stagedProposalId":"prop-policy-2026","conflictCount":1,"observedAt":"2026-03-16T09:00:00Z","notes":"Full re-extraction."}`
+				c11IntakeOld := `{"id":"intake-trust-2025","documentRefId":"doc-trust-2025","documentSha256":"` + c11ShaB + `","documentProfile":"trust","extractionMethod":"manual_entry","extractionAgent":"manual-review-v1","completeness":"complete","contentDigest":"` + c11ShaB + `","extractedEvidenceIds":["ev-tax-agi-2025"],"conflictCount":0,"observedAt":"2025-12-31T10:00:00Z"}`
+				if err := writeC1("v1/extractionintake", "v1/extractionintakerev", "intake-policy-2026", 1, "2026-03-15", ts1, c11IntakeActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/extractionintake", "v1/extractionintakerev", "intake-policy-2026", 2, "2026-03-16", ts2, c11IntakeActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/extractionintake", "v1/extractionintakerev", "intake-trust-2025", 1, "2025-12-31", ts1, c11IntakeOld); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/extractionintake",
+					RevisionCollection: "v1/extractionintakerev",
+					EntityParts:        []string{"intake-trust-2025"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -3956,7 +4009,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 67 logical collections are populated (count > 0).
+			// Confirm ALL 71 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
