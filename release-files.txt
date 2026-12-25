@@ -738,6 +738,8 @@ planning/completeness_test.go
 planning/completeness_types.go
 planning/cross_account_pair.go
 planning/cross_account_pair_test.go
+planning/reconcile_household.go
+planning/reconcile_household_test.go
 planning/money.go
 planning/money_test.go
 planning/quotes.go

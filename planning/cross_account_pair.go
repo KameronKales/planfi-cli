@@ -177,7 +177,8 @@ type crossAccountMatchEvaluation struct {
 }
 
 type crossAccountApplyOptions struct {
-	ClosedMonths map[string]bool
+	ClosedMonths   map[string]bool
+	AllowCandidate func(CrossAccountMatchCandidate) bool
 }
 
 type crossAccountApplyResult struct {
@@ -1682,8 +1683,7 @@ func applyCrossAccountMatchesTx(
 
 	res := crossAccountApplyResult{
 		BankTransfersPaired: make([]PairedBankTransfer, 0),
-		CrossAccountMatches: slices.Clone(eval.Candidates),
-		AmbiguousMatchCount: eval.AmbiguousCount,
+		CrossAccountMatches: make([]CrossAccountMatchCandidate, 0, len(eval.Candidates)),
 		Evaluation:          eval,
 	}
 
@@ -1692,6 +1692,14 @@ func applyCrossAccountMatchesTx(
 	crossLinkCandidates := make([]CrossAccountMatchCandidate, 0)
 
 	for _, cand := range eval.Candidates {
+		if applyOpts.AllowCandidate != nil && !applyOpts.AllowCandidate(cand) {
+			continue
+		}
+		res.CrossAccountMatches = append(res.CrossAccountMatches, cand)
+		if cand.Status == CrossAccountMatchStatusAmbiguous {
+			res.AmbiguousMatchCount++
+			continue
+		}
 		if cand.Status != CrossAccountMatchStatusUnambiguous {
 			continue
 		}
