@@ -24,10 +24,12 @@ const monthlyCloseBlockerMonthStillOpen = "month_still_open"
 
 // MonthlyCloseStatus deterministically evaluates whole-household monthly close
 // readiness across all 4 states (open, needs_reconciliation, ready, closed)
-// and the fixed 6-gate canonical checklist inside a single read-only snapshot
-// transaction. When the requested month is already closed, it returns the
-// persisted immutable MonthlyClose envelope alongside live post-close drift
-// detection across all 21 non-monthlyCloses household domains.
+// and the canonical 6-gate checklist (plus optional 7th financial_completeness
+// gate when opted in via includeCompleteness or requireFinancialCompleteness)
+// inside a single read-only snapshot transaction. When the requested month is
+// already closed, it returns the persisted immutable MonthlyClose envelope
+// alongside live post-close drift detection across all 21 non-monthlyCloses
+// household domains.
 func (h *Household) MonthlyCloseStatus(
 	ctx context.Context,
 	req MonthlyCloseStatusRequest,
@@ -296,6 +298,7 @@ func monthlyCloseStatusTx(
 			SweepSummary:             cloneMonthlyCloseSweepSummary(closedEnv.Payload.SweepSummary),
 			MandateSummary:           cloneMonthlyCloseMandateSummary(closedEnv.Payload.MandateSummary),
 			ReviewSummary:            cloneMonthlyCloseReviewSummary(closedEnv.Payload.ReviewSummary),
+			CompletenessSummary:      cloneMonthlyCloseCompletenessSummary(closedEnv.Payload.CompletenessSummary),
 			ClosedRecord:             &closedCopy,
 			RecentClosedMonths:       recentClosedMonths,
 			CurrentSnapshotDigest:    currentSnapshotDigest,
@@ -356,6 +359,17 @@ func monthlyCloseStatusTx(
 
 	gates := []MonthlyCloseGateResult{gate1, gate2, gate3, gate4, gate5, gate6}
 
+	// Optional Gate 7: financial_completeness (opt-in via includeCompleteness or requireFinancialCompleteness).
+	var completenessSummary *MonthlyCloseCompletenessSummary
+	if canon.IncludeCompleteness || canon.RequireFinancialCompleteness {
+		gate7, compSummary, err := evaluateMonthlyCloseCompletenessGate(ctx, tx, canon, monthStart, monthEnd)
+		if err != nil {
+			return zero, nil, err
+		}
+		gates = append(gates, gate7)
+		completenessSummary = compSummary
+	}
+
 	balanceSheet, err := householdBalanceSheetAsOfTx(ctx, tx, monthEnd, canon.RealEstateMarketValues)
 	if err != nil {
 		return zero, nil, err
@@ -386,7 +400,7 @@ func monthlyCloseStatusTx(
 		}
 	}
 
-	failedBlocking := make([]string, 0, 4)
+	failedBlocking := make([]string, 0, 5)
 	for _, g := range gates {
 		if g.Blocking && g.Status == MonthlyCloseGateStatusFail {
 			failedBlocking = append(failedBlocking, g.Code)
@@ -428,6 +442,7 @@ func monthlyCloseStatusTx(
 		SweepSummary:             sweepSummary,
 		MandateSummary:           mandateSummary,
 		ReviewSummary:            reviewSummary,
+		CompletenessSummary:      completenessSummary,
 		ClosedRecord:             nil,
 		RecentClosedMonths:       recentClosedMonths,
 		CurrentSnapshotDigest:    currentSnapshotDigest,
@@ -491,18 +506,19 @@ func closeMonthTx(
 	}
 
 	payload, err := (MonthlyClose{
-		Month:          canon.Month,
-		MonthStart:     statusRes.MonthStart,
-		MonthEnd:       statusRes.MonthEnd,
-		ClosedAsOf:     canon.AsOf,
-		SnapshotDigest: statusRes.CurrentSnapshotDigest,
-		DomainDigests:  maps.Clone(liveDomainDigests),
-		Gates:          cloneMonthlyCloseGates(statusRes.Gates),
-		BalanceSheet:   cloneMonthlyCloseBalanceSheet(statusRes.BalanceSheet),
-		SweepSummary:   cloneMonthlyCloseSweepSummary(statusRes.SweepSummary),
-		MandateSummary: cloneMonthlyCloseMandateSummary(statusRes.MandateSummary),
-		ReviewSummary:  cloneMonthlyCloseReviewSummary(statusRes.ReviewSummary),
-		Notes:          canon.Notes,
+		Month:               canon.Month,
+		MonthStart:          statusRes.MonthStart,
+		MonthEnd:            statusRes.MonthEnd,
+		ClosedAsOf:          canon.AsOf,
+		SnapshotDigest:      statusRes.CurrentSnapshotDigest,
+		DomainDigests:       maps.Clone(liveDomainDigests),
+		Gates:               cloneMonthlyCloseGates(statusRes.Gates),
+		BalanceSheet:        cloneMonthlyCloseBalanceSheet(statusRes.BalanceSheet),
+		SweepSummary:        cloneMonthlyCloseSweepSummary(statusRes.SweepSummary),
+		MandateSummary:      cloneMonthlyCloseMandateSummary(statusRes.MandateSummary),
+		ReviewSummary:       cloneMonthlyCloseReviewSummary(statusRes.ReviewSummary),
+		CompletenessSummary: cloneMonthlyCloseCompletenessSummary(statusRes.CompletenessSummary),
+		Notes:               canon.Notes,
 	}).Canonical()
 	if err != nil {
 		return zero, err
@@ -1199,6 +1215,125 @@ func evaluateMonthlyCloseMandateGate(
 	}, summary, nil
 }
 
+func evaluateMonthlyCloseCompletenessGate(
+	ctx context.Context,
+	tx household.Reader,
+	canon MonthlyCloseStatusRequest,
+	monthStart string,
+	monthEnd string,
+) (MonthlyCloseGateResult, *MonthlyCloseCompletenessSummary, error) {
+	compReq := FinancialCompletenessRequest{
+		Period: DateRange{
+			From:    monthStart,
+			Through: monthEnd,
+		},
+		AsOf:            canon.AsOf,
+		ExcludedDomains: canon.CompletenessExcludedDomains,
+		ExcludedTargets: canon.CompletenessExcludedTargets,
+		QuoteMaxAgeDays: canon.QuoteMaxAgeDays,
+	}
+	report, err := assessFinancialCompletenessTx(ctx, tx, compReq)
+	if err != nil {
+		return MonthlyCloseGateResult{}, nil, err
+	}
+
+	missingRefs := slices.Clone(report.MissingCoverageRefs)
+	if missingRefs == nil {
+		missingRefs = []SourceTargetRef{}
+	}
+	summary := &MonthlyCloseCompletenessSummary{
+		Period:              report.Period,
+		AsOf:                report.AsOf,
+		Status:              report.Status,
+		CloseReady:          report.CloseReady,
+		StrictReconciled:    report.StrictReconciled,
+		OpenBlockingCount:   report.OpenBlockingCount,
+		AuthorizedCount:     report.AuthorizedCount,
+		PendingSettlements:  report.PendingSettlements,
+		MissingCoverageRefs: missingRefs,
+	}
+
+	blocking := canon.RequireFinancialCompleteness
+	switch report.Status {
+	case CompletenessStatusCompleteReconciled:
+		return MonthlyCloseGateResult{
+			Code:     MonthlyCloseGateFinancialCompleteness,
+			Blocking: blocking,
+			Status:   MonthlyCloseGateStatusPass,
+			Message:  fmt.Sprintf("whole-household financial completeness is %s for %s..%s as of %s", report.Status, monthStart, monthEnd, canon.AsOf),
+		}, summary, nil
+
+	case CompletenessStatusCompleteWithAuthorizedExceptions:
+		authorizedDetails := make([]string, 0, report.AuthorizedCount)
+		for _, f := range report.Findings {
+			if f.Authorized {
+				authorizedDetails = append(authorizedDetails, f.Fingerprint)
+			}
+		}
+		if len(authorizedDetails) == 0 {
+			authorizedDetails = nil
+		}
+		if canon.EffectiveAllowAuthorizedExceptions() {
+			return MonthlyCloseGateResult{
+				Code:     MonthlyCloseGateFinancialCompleteness,
+				Blocking: blocking,
+				Status:   MonthlyCloseGateStatusPass,
+				Message:  fmt.Sprintf("whole-household financial completeness passed with %d authorized exception(s) for %s..%s as of %s", report.AuthorizedCount, monthStart, monthEnd, canon.AsOf),
+				Details:  authorizedDetails,
+			}, summary, nil
+		}
+		return MonthlyCloseGateResult{
+			Code:     MonthlyCloseGateFinancialCompleteness,
+			Blocking: blocking,
+			Status:   MonthlyCloseGateStatusFail,
+			Message:  fmt.Sprintf("whole-household financial completeness has %d authorized exception(s) disallowed by allowAuthorizedExceptions=false for %s..%s as of %s", report.AuthorizedCount, monthStart, monthEnd, canon.AsOf),
+			Details:  authorizedDetails,
+		}, summary, nil
+
+	case CompletenessStatusPolicyExcluded:
+		return MonthlyCloseGateResult{
+			Code:     MonthlyCloseGateFinancialCompleteness,
+			Blocking: blocking,
+			Status:   MonthlyCloseGateStatusNotApplicable,
+			Message:  fmt.Sprintf("all household completeness targets are policy_excluded or empty for %s..%s as of %s", monthStart, monthEnd, canon.AsOf),
+		}, summary, nil
+
+	default:
+		gateStatus := MonthlyCloseGateStatusWarn
+		if blocking {
+			gateStatus = MonthlyCloseGateStatusFail
+		}
+		details := make([]string, 0, report.OpenBlockingCount)
+		for _, f := range report.Findings {
+			if !f.Authorized && (f.CloseBlocking || targetStateForFindingCategory(f.Category) == CompletenessStatusUnsupported) {
+				details = append(details, f.Fingerprint)
+			}
+		}
+		if len(details) == 0 {
+			for _, item := range report.Items {
+				if item.CloseReady {
+					continue
+				}
+				if item.TargetRef.IsEmpty() {
+					details = append(details, fmt.Sprintf("%s:%s", item.Domain, item.Status))
+				} else {
+					details = append(details, fmt.Sprintf("%s:%s:%s", item.Domain, item.TargetRef, item.Status))
+				}
+			}
+		}
+		if len(details) == 0 {
+			details = nil
+		}
+		return MonthlyCloseGateResult{
+			Code:     MonthlyCloseGateFinancialCompleteness,
+			Blocking: blocking,
+			Status:   gateStatus,
+			Message:  fmt.Sprintf("whole-household financial completeness is %s for %s..%s as of %s (openBlocking=%d, pendingSettlements=%d, missingCoverage=%d)", report.Status, monthStart, monthEnd, canon.AsOf, report.OpenBlockingCount, report.PendingSettlements, len(report.MissingCoverageRefs)),
+			Details:  details,
+		}, summary, nil
+	}
+}
+
 func cloneMonthlyCloseGates(gates []MonthlyCloseGateResult) []MonthlyCloseGateResult {
 	out := make([]MonthlyCloseGateResult, len(gates))
 	for i, g := range gates {
@@ -1265,5 +1400,6 @@ func cloneMonthlyCloseEnvelope(env VersionedEnvelope[MonthlyClose]) VersionedEnv
 	out.Payload.SweepSummary = cloneMonthlyCloseSweepSummary(env.Payload.SweepSummary)
 	out.Payload.MandateSummary = cloneMonthlyCloseMandateSummary(env.Payload.MandateSummary)
 	out.Payload.ReviewSummary = cloneMonthlyCloseReviewSummary(env.Payload.ReviewSummary)
+	out.Payload.CompletenessSummary = cloneMonthlyCloseCompletenessSummary(env.Payload.CompletenessSummary)
 	return out
 }

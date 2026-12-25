@@ -14,6 +14,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -1688,4 +1689,732 @@ func TestMonthlyClose_Case5_C10PlanningDriftIsolation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMonthlyClose_CompletenessLegacy6GateByteIdenticalAndPersistedV1 verifies
+// that when includeCompleteness and requireFinancialCompleteness are omitted or
+// false, MonthlyCloseStatus and CloseMonth produce byte-identical 6-gate
+// results with completenessSummary omitted even when completeness would fail
+// (Case 2A unbound target), and persisted 6-gate v1 envelopes remain valid.
+func TestMonthlyClose_CompletenessLegacy6GateByteIdenticalAndPersistedV1(t *testing.T) {
+	ctx := context.Background()
+
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitVanguardBinding: true})
+
+			omittedRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-02",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(omitted): %v", err)
+			}
+			explicitFalseRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:                        "2026-06",
+				AsOf:                         "2026-07-02",
+				IncludeCompleteness:          false,
+				RequireFinancialCompleteness: false,
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(explicit false): %v", err)
+			}
+
+			assertCanonicalGateOrder(t, omittedRes.Gates)
+			if omittedRes.Status != MonthlyCloseStatusReady || !omittedRes.CanClose {
+				t.Fatalf("legacy status=%q canClose=%v blockers=%v, want ready/true", omittedRes.Status, omittedRes.CanClose, omittedRes.Blockers)
+			}
+			if omittedRes.CompletenessSummary != nil {
+				t.Fatalf("expected nil completenessSummary in legacy mode, got %+v", omittedRes.CompletenessSummary)
+			}
+
+			omittedJSON, err := json.Marshal(omittedRes)
+			if err != nil {
+				t.Fatalf("Marshal(omittedRes): %v", err)
+			}
+			explicitFalseJSON, err := json.Marshal(explicitFalseRes)
+			if err != nil {
+				t.Fatalf("Marshal(explicitFalseRes): %v", err)
+			}
+			if !bytes.Equal(omittedJSON, explicitFalseJSON) {
+				t.Fatalf("omitted vs explicit false JSON diverged:\nomitted: %s\nfalse:   %s", omittedJSON, explicitFalseJSON)
+			}
+			if strings.Contains(string(omittedJSON), "completenessSummary") || strings.Contains(string(omittedJSON), MonthlyCloseGateFinancialCompleteness) {
+				t.Fatalf("legacy JSON unexpectedly exposed completeness fields: %s", omittedJSON)
+			}
+
+			// Legacy 6-gate CloseMonth succeeds and persists a v1 envelope without completenessSummary.
+			closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-02",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth(legacy 6-gate): %v", err)
+			}
+			if closedEnv.SchemaVersion != MonthlyCloseSchemaVersion {
+				t.Fatalf("schemaVersion = %d, want %d", closedEnv.SchemaVersion, MonthlyCloseSchemaVersion)
+			}
+			assertCanonicalGateOrder(t, closedEnv.Payload.Gates)
+			if closedEnv.Payload.CompletenessSummary != nil {
+				t.Fatalf("persisted legacy MonthlyClose should omit completenessSummary, got %+v", closedEnv.Payload.CompletenessSummary)
+			}
+			closedEnvJSON, err := json.Marshal(closedEnv)
+			if err != nil {
+				t.Fatalf("Marshal(closedEnv): %v", err)
+			}
+			if strings.Contains(string(closedEnvJSON), "completenessSummary") {
+				t.Fatalf("persisted legacy envelope JSON contains completenessSummary: %s", closedEnvJSON)
+			}
+
+			// Verify full store integrity and reading persisted 6-gate closed record back.
+			ver, err := h.Verify(ctx)
+			if err != nil {
+				t.Fatalf("Verify: %v", err)
+			}
+			if !ver.Valid {
+				t.Fatalf("Verify failed: %+v", ver.Issues)
+			}
+
+			for _, req := range []MonthlyCloseStatusRequest{
+				{Month: "2026-06", AsOf: "2026-07-02"},
+				{Month: "2026-06", AsOf: "2026-07-02", RequireFinancialCompleteness: true},
+			} {
+				closedStatus, err := h.MonthlyCloseStatus(ctx, req)
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(closed, require=%v): %v", req.RequireFinancialCompleteness, err)
+				}
+				if closedStatus.Status != MonthlyCloseStatusClosed || closedStatus.CanClose {
+					t.Fatalf("closed status = (%q, canClose=%v), want (closed, false)", closedStatus.Status, closedStatus.CanClose)
+				}
+				assertCanonicalGateOrder(t, closedStatus.Gates)
+				if closedStatus.CompletenessSummary != nil {
+					t.Fatalf("closed legacy record must keep nil completenessSummary, got %+v", closedStatus.CompletenessSummary)
+				}
+			}
+		})
+	}
+}
+
+// TestMonthlyClose_CompletenessAdvisoryWarnVsBlockingFail_Case2A verifies
+// Financial Case 2A (unbound brokerage target account:vanguard-taxable):
+//   - includeCompleteness=true, requireFinancialCompleteness=false -> advisory
+//     warn (blocking=false), canClose=true, CloseMonth succeeds and persists 7 gates.
+//   - requireFinancialCompleteness=true -> blocking fail (blocking=true),
+//     canClose=false, CloseMonth fails with ErrInvalidInput naming
+//     financial_completeness and zero mutation.
+//   - completenessExcludedTargets=["account:vanguard-taxable"] excludes the
+//     unbound target so requireFinancialCompleteness=true passes.
+func TestMonthlyClose_CompletenessAdvisoryWarnVsBlockingFail_Case2A(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("advisory warn does not block close", func(t *testing.T) {
+		for _, backend := range openBalanceSheetStores(t) {
+			t.Run(backend.name, func(t *testing.T) {
+				h := backend.open(t)
+				seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitVanguardBinding: true})
+
+				res, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+					Month:               "2026-06",
+					AsOf:                "2026-07-02",
+					IncludeCompleteness: true,
+				})
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(advisory): %v", err)
+				}
+				if res.Status != MonthlyCloseStatusReady || !res.CanClose {
+					t.Fatalf("advisory status=%q canClose=%v blockers=%v, want ready/true", res.Status, res.CanClose, res.Blockers)
+				}
+				if len(res.Gates) != MonthlyCloseGateCountWithCompleteness {
+					t.Fatalf("len(gates) = %d, want 7", len(res.Gates))
+				}
+				gate7 := res.Gates[6]
+				if gate7.Code != MonthlyCloseGateFinancialCompleteness || gate7.Blocking || gate7.Status != MonthlyCloseGateStatusWarn {
+					t.Fatalf("gate7 = %+v, want code=financial_completeness blocking=false status=warn", gate7)
+				}
+				if len(gate7.Details) == 0 {
+					t.Fatalf("expected non-empty details on advisory warning gate7: %+v", gate7)
+				}
+				if res.CompletenessSummary == nil {
+					t.Fatal("expected non-nil completenessSummary")
+				}
+				if res.CompletenessSummary.Status != CompletenessStatusMissingCoverage || res.CompletenessSummary.CloseReady || res.CompletenessSummary.StrictReconciled {
+					t.Fatalf("unexpected completenessSummary: %+v", res.CompletenessSummary)
+				}
+				if !slices.Equal(res.CompletenessSummary.MissingCoverageRefs, []SourceTargetRef{"account:vanguard-taxable"}) {
+					t.Fatalf("missingCoverageRefs = %v, want [account:vanguard-taxable]", res.CompletenessSummary.MissingCoverageRefs)
+				}
+
+				// Advisory CloseMonth succeeds and persists 7 gates + completenessSummary.
+				closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+					Month:               "2026-06",
+					AsOf:                "2026-07-02",
+					IncludeCompleteness: true,
+				})
+				if err != nil {
+					t.Fatalf("CloseMonth(advisory): %v", err)
+				}
+				if len(closedEnv.Payload.Gates) != 7 || closedEnv.Payload.CompletenessSummary == nil {
+					t.Fatalf("expected persisted 7 gates + completenessSummary: gates=%d summary=%+v", len(closedEnv.Payload.Gates), closedEnv.Payload.CompletenessSummary)
+				}
+				ver, err := h.Verify(ctx)
+				if err != nil || !ver.Valid {
+					t.Fatalf("Verify after advisory 7-gate close: valid=%v err=%v issues=%+v", ver.Valid, err, ver.Issues)
+				}
+			})
+		}
+	})
+
+	t.Run("blocking fail blocks close and target exclusion unblocks", func(t *testing.T) {
+		for _, backend := range openBalanceSheetStores(t) {
+			t.Run(backend.name, func(t *testing.T) {
+				h := backend.open(t)
+				seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitVanguardBinding: true})
+
+				res, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+					Month:                        "2026-06",
+					AsOf:                         "2026-07-02",
+					RequireFinancialCompleteness: true,
+				})
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(require): %v", err)
+				}
+				if res.Status != MonthlyCloseStatusNeedsReconciliation || res.CanClose {
+					t.Fatalf("require status=%q canClose=%v, want needs_reconciliation/false", res.Status, res.CanClose)
+				}
+				if !slices.Equal(res.Blockers, []string{MonthlyCloseGateFinancialCompleteness}) {
+					t.Fatalf("blockers = %v, want [financial_completeness]", res.Blockers)
+				}
+				if len(res.Gates) != MonthlyCloseGateCountWithCompleteness {
+					t.Fatalf("len(gates) = %d, want 7", len(res.Gates))
+				}
+				gate7 := res.Gates[6]
+				if gate7.Code != MonthlyCloseGateFinancialCompleteness || !gate7.Blocking || gate7.Status != MonthlyCloseGateStatusFail {
+					t.Fatalf("gate7 = %+v, want code=financial_completeness blocking=true status=fail", gate7)
+				}
+				if res.CompletenessSummary == nil || res.CompletenessSummary.Status != CompletenessStatusMissingCoverage {
+					t.Fatalf("unexpected completenessSummary: %+v", res.CompletenessSummary)
+				}
+
+				// CloseMonth fails with ErrInvalidInput naming financial_completeness and zero mutation.
+				if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+					Month:                        "2026-06",
+					AsOf:                         "2026-07-02",
+					RequireFinancialCompleteness: true,
+				}); !errors.Is(err, ErrInvalidInput) {
+					t.Fatalf("CloseMonth(require) err = %v, want ErrInvalidInput", err)
+				} else if !strings.Contains(err.Error(), MonthlyCloseGateFinancialCompleteness) {
+					t.Fatalf("CloseMonth(require) err = %q, want %q", err.Error(), MonthlyCloseGateFinancialCompleteness)
+				}
+				if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+					t.Fatalf("CloseMonth(require) mutated store on failure: cur=%d revs=%d", cur, revs)
+				}
+
+				// Policy-excluding the unbound target unblocks requireFinancialCompleteness.
+				excludedRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+					Month:                        "2026-06",
+					AsOf:                         "2026-07-02",
+					RequireFinancialCompleteness: true,
+					CompletenessExcludedTargets:  []SourceTargetRef{"account:vanguard-taxable"},
+				})
+				if err != nil {
+					t.Fatalf("MonthlyCloseStatus(excluded target): %v", err)
+				}
+				if excludedRes.Status != MonthlyCloseStatusReady || !excludedRes.CanClose {
+					t.Fatalf("excluded status=%q canClose=%v blockers=%v, want ready/true", excludedRes.Status, excludedRes.CanClose, excludedRes.Blockers)
+				}
+				if excludedRes.Gates[6].Status != MonthlyCloseGateStatusPass {
+					t.Fatalf("excluded gate7 = %+v, want pass", excludedRes.Gates[6])
+				}
+			})
+		}
+	})
+}
+
+// TestMonthlyClose_CompletenessAllowAuthorizedExceptionsTrueVsFalse verifies:
+//   - allowAuthorizedExceptions omitted (default true) and explicit true map
+//     complete_with_authorized_exceptions -> pass (with authorized fingerprints
+//     in details) and allow close.
+//   - allowAuthorizedExceptions=false maps complete_with_authorized_exceptions
+//     -> fail (blocking CloseMonth when requireFinancialCompleteness=true, or
+//     non-blocking fail when advisory includeCompleteness=true only).
+//   - expired snooze boundary (asOf >= snoozedUntil) reverts to missing_coverage
+//     and fails even when allowAuthorizedExceptions=true.
+func TestMonthlyClose_CompletenessAllowAuthorizedExceptionsTrueVsFalse(t *testing.T) {
+	ctx := context.Background()
+	h := newCompletenessTestHousehold(t)
+	seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitVanguardBinding: true})
+
+	// Discover the exact missing-coverage fingerprint for account:vanguard-taxable.
+	compBefore, err := h.AssessFinancialCompleteness(ctx, FinancialCompletenessRequest{
+		Period: DateRange{From: "2026-06-01", Through: "2026-06-30"},
+		AsOf:   "2026-07-02",
+	})
+	if err != nil {
+		t.Fatalf("AssessFinancialCompleteness: %v", err)
+	}
+	if len(compBefore.Findings) == 0 {
+		t.Fatalf("expected missing-coverage finding for unbound vanguard-taxable")
+	}
+
+	// Snooze every missing-coverage finding until 2026-07-05 in C6 ExceptionState
+	// (using 2026-07-05 so all other accounts remain fresh within default 7d maxStaleDays).
+	authorizedFPs := make([]string, 0, len(compBefore.Findings))
+	for _, f := range compBefore.Findings {
+		authorizedFPs = append(authorizedFPs, f.Fingerprint)
+		if _, err := h.SaveExceptionState(ctx, SaveExceptionStateRequest{
+			EffectiveAt: "2026-07-01",
+			Payload: ExceptionState{
+				Fingerprint:  f.Fingerprint,
+				Status:       ExceptionStatusSnoozed,
+				SnoozedUntil: "2026-07-05",
+				Note:         "Manual quarterly brokerage statement verified",
+			},
+		}); err != nil {
+			t.Fatalf("SaveExceptionState(%s): %v", f.Fingerprint, err)
+		}
+	}
+
+	// 1. Default allowAuthorizedExceptions (nil -> true) + requireFinancialCompleteness=true -> pass.
+	defaultRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                        "2026-06",
+		AsOf:                         "2026-07-02",
+		RequireFinancialCompleteness: true,
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(default allowAuthorized): %v", err)
+	}
+	if defaultRes.Status != MonthlyCloseStatusReady || !defaultRes.CanClose {
+		t.Fatalf("default allowAuthorized status=%q canClose=%v blockers=%v, want ready/true", defaultRes.Status, defaultRes.CanClose, defaultRes.Blockers)
+	}
+	if defaultRes.CompletenessSummary == nil || defaultRes.CompletenessSummary.Status != CompletenessStatusCompleteWithAuthorizedExceptions {
+		t.Fatalf("completenessSummary = %+v, want complete_with_authorized_exceptions", defaultRes.CompletenessSummary)
+	}
+	if !defaultRes.CompletenessSummary.CloseReady || defaultRes.CompletenessSummary.StrictReconciled || defaultRes.CompletenessSummary.AuthorizedCount != len(authorizedFPs) {
+		t.Fatalf("unexpected completenessSummary flags: %+v", defaultRes.CompletenessSummary)
+	}
+	gate7 := defaultRes.Gates[6]
+	if gate7.Code != MonthlyCloseGateFinancialCompleteness || !gate7.Blocking || gate7.Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("gate7 = %+v, want blocking pass", gate7)
+	}
+	if !slices.Equal(gate7.Details, authorizedFPs) {
+		t.Fatalf("gate7.Details = %v, want %v", gate7.Details, authorizedFPs)
+	}
+
+	// 2. Explicit allowAuthorizedExceptions=true matches default behavior.
+	allowTrue := true
+	explicitTrueRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                        "2026-06",
+		AsOf:                         "2026-07-02",
+		RequireFinancialCompleteness: true,
+		AllowAuthorizedExceptions:    &allowTrue,
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(explicit allowAuthorized=true): %v", err)
+	}
+	if explicitTrueRes.Status != MonthlyCloseStatusReady || explicitTrueRes.Gates[6].Status != MonthlyCloseGateStatusPass {
+		t.Fatalf("explicit true status=%q gate7=%+v, want ready/pass", explicitTrueRes.Status, explicitTrueRes.Gates[6])
+	}
+
+	// 3. Explicit allowAuthorizedExceptions=false + requireFinancialCompleteness=true -> blocking fail.
+	allowFalse := false
+	strictRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                        "2026-06",
+		AsOf:                         "2026-07-02",
+		RequireFinancialCompleteness: true,
+		AllowAuthorizedExceptions:    &allowFalse,
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(allowAuthorized=false): %v", err)
+	}
+	if strictRes.Status != MonthlyCloseStatusNeedsReconciliation || strictRes.CanClose {
+		t.Fatalf("allowAuthorized=false status=%q canClose=%v, want needs_reconciliation/false", strictRes.Status, strictRes.CanClose)
+	}
+	if !slices.Equal(strictRes.Blockers, []string{MonthlyCloseGateFinancialCompleteness}) {
+		t.Fatalf("blockers = %v, want [financial_completeness]", strictRes.Blockers)
+	}
+	if strictRes.Gates[6].Status != MonthlyCloseGateStatusFail || !strictRes.Gates[6].Blocking {
+		t.Fatalf("strictRes gate7 = %+v, want blocking fail", strictRes.Gates[6])
+	}
+	if !slices.Equal(strictRes.Gates[6].Details, authorizedFPs) {
+		t.Fatalf("strictRes gate7.Details = %v, want %v", strictRes.Gates[6].Details, authorizedFPs)
+	}
+	if _, err := h.CloseMonth(ctx, CloseMonthRequest{
+		Month:                        "2026-06",
+		AsOf:                         "2026-07-02",
+		RequireFinancialCompleteness: true,
+		AllowAuthorizedExceptions:    &allowFalse,
+	}); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), MonthlyCloseGateFinancialCompleteness) {
+		t.Fatalf("CloseMonth(allowAuthorized=false) err = %v, want ErrInvalidInput naming financial_completeness", err)
+	}
+	if cur, revs := countMonthlyCloseRows(t, h); cur != 0 || revs != 0 {
+		t.Fatalf("CloseMonth(allowAuthorized=false) mutated store: cur=%d revs=%d", cur, revs)
+	}
+
+	// 4. Advisory includeCompleteness=true + allowAuthorizedExceptions=false -> non-blocking fail, canClose=true.
+	advisoryStrictRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                     "2026-06",
+		AsOf:                      "2026-07-02",
+		IncludeCompleteness:       true,
+		AllowAuthorizedExceptions: &allowFalse,
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(advisory allowAuthorized=false): %v", err)
+	}
+	if advisoryStrictRes.Status != MonthlyCloseStatusReady || !advisoryStrictRes.CanClose {
+		t.Fatalf("advisory allowAuthorized=false status=%q canClose=%v, want ready/true", advisoryStrictRes.Status, advisoryStrictRes.CanClose)
+	}
+	if advisoryStrictRes.Gates[6].Blocking || advisoryStrictRes.Gates[6].Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("advisory strict gate7 = %+v, want blocking=false status=fail", advisoryStrictRes.Gates[6])
+	}
+
+	// 5. Snooze expiry boundary (asOf = 2026-07-05 >= snoozedUntil 2026-07-05) reverts to missing_coverage -> fail.
+	expiredRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+		Month:                        "2026-06",
+		AsOf:                         "2026-07-05",
+		RequireFinancialCompleteness: true,
+	})
+	if err != nil {
+		t.Fatalf("MonthlyCloseStatus(expired snooze): %v", err)
+	}
+	if expiredRes.Status != MonthlyCloseStatusNeedsReconciliation || expiredRes.CanClose {
+		t.Fatalf("expired snooze status=%q canClose=%v, want needs_reconciliation/false", expiredRes.Status, expiredRes.CanClose)
+	}
+	if expiredRes.CompletenessSummary == nil || expiredRes.CompletenessSummary.Status != CompletenessStatusMissingCoverage {
+		t.Fatalf("expired snooze summary = %+v, want missing_coverage", expiredRes.CompletenessSummary)
+	}
+	if expiredRes.Gates[6].Status != MonthlyCloseGateStatusFail {
+		t.Fatalf("expired snooze gate7 = %+v, want fail", expiredRes.Gates[6])
+	}
+}
+
+// TestMonthlyClose_CompletenessCase1Ready7GateCloseAndPolicyExcluded verifies
+// Case 1 full 8-domain complete_reconciled 7-gate close across memory and
+// SQLite stores, plus policy_excluded -> not_applicable mapping.
+func TestMonthlyClose_CompletenessCase1Ready7GateCloseAndPolicyExcluded(t *testing.T) {
+	ctx := context.Background()
+
+	for _, backend := range openBalanceSheetStores(t) {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{})
+
+			// Policy-excluding all 8 domains maps financial_completeness -> not_applicable.
+			excludedRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:                        "2026-06",
+				AsOf:                         "2026-07-02",
+				RequireFinancialCompleteness: true,
+				CompletenessExcludedDomains: []string{
+					CompletenessDomainCheckingSavings,
+					CompletenessDomainCreditCards,
+					CompletenessDomainBrokerage,
+					CompletenessDomainRetirement,
+					CompletenessDomainHSA,
+					CompletenessDomainPayroll,
+					CompletenessDomainLoans,
+					CompletenessDomainBudget,
+				},
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(all excluded): %v", err)
+			}
+			if excludedRes.Status != MonthlyCloseStatusReady || !excludedRes.CanClose {
+				t.Fatalf("all excluded status=%q canClose=%v, want ready/true", excludedRes.Status, excludedRes.CanClose)
+			}
+			if excludedRes.Gates[6].Code != MonthlyCloseGateFinancialCompleteness || excludedRes.Gates[6].Status != MonthlyCloseGateStatusNotApplicable {
+				t.Fatalf("all excluded gate7 = %+v, want not_applicable", excludedRes.Gates[6])
+			}
+			if excludedRes.CompletenessSummary == nil || excludedRes.CompletenessSummary.Status != CompletenessStatusPolicyExcluded {
+				t.Fatalf("all excluded summary = %+v, want policy_excluded", excludedRes.CompletenessSummary)
+			}
+
+			// Full Case 1 evaluation with requireFinancialCompleteness=true -> ready + 7 gates + complete_reconciled.
+			readyRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month:                        "2026-06",
+				AsOf:                         "2026-07-02",
+				RequireFinancialCompleteness: true,
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(Case 1 ready): %v", err)
+			}
+			if readyRes.Status != MonthlyCloseStatusReady || !readyRes.CanClose || len(readyRes.Blockers) != 0 {
+				t.Fatalf("Case 1 status=%q canClose=%v blockers=%v, want ready/true/[]", readyRes.Status, readyRes.CanClose, readyRes.Blockers)
+			}
+			if len(readyRes.Gates) != MonthlyCloseGateCountWithCompleteness {
+				t.Fatalf("len(gates) = %d, want 7", len(readyRes.Gates))
+			}
+			gate7 := readyRes.Gates[6]
+			if gate7.Code != MonthlyCloseGateFinancialCompleteness || !gate7.Blocking || gate7.Status != MonthlyCloseGateStatusPass || len(gate7.Details) != 0 {
+				t.Fatalf("Case 1 gate7 = %+v, want blocking pass with nil details", gate7)
+			}
+			if readyRes.CompletenessSummary == nil {
+				t.Fatal("Case 1 completenessSummary is nil")
+			}
+			cs := readyRes.CompletenessSummary
+			if cs.Period != (DateRange{From: "2026-06-01", Through: "2026-06-30"}) ||
+				cs.AsOf != "2026-07-02" ||
+				cs.Status != CompletenessStatusCompleteReconciled ||
+				!cs.CloseReady ||
+				!cs.StrictReconciled ||
+				cs.OpenBlockingCount != 0 ||
+				cs.AuthorizedCount != 0 ||
+				cs.PendingSettlements != 0 ||
+				len(cs.MissingCoverageRefs) != 0 {
+				t.Fatalf("unexpected Case 1 completenessSummary: %+v", cs)
+			}
+
+			// CloseMonth persists immutable revision-1 v1 MonthlyClose with 7 gates and CompletenessSummary.
+			closedEnv, err := h.CloseMonth(ctx, CloseMonthRequest{
+				Month:                        "2026-06",
+				AsOf:                         "2026-07-02",
+				RequireFinancialCompleteness: true,
+				Notes:                        "Case 1 7-gate close",
+			})
+			if err != nil {
+				t.Fatalf("CloseMonth(Case 1 7-gate): %v", err)
+			}
+			if closedEnv.SchemaVersion != MonthlyCloseSchemaVersion || closedEnv.Revision != "1" {
+				t.Fatalf("unexpected envelope header: %+v", closedEnv)
+			}
+			if len(closedEnv.Payload.Gates) != 7 || closedEnv.Payload.Gates[6].Code != MonthlyCloseGateFinancialCompleteness {
+				t.Fatalf("persisted gates = %+v, want 7 gates with financial_completeness", closedEnv.Payload.Gates)
+			}
+			if closedEnv.Payload.CompletenessSummary == nil || closedEnv.Payload.CompletenessSummary.Status != CompletenessStatusCompleteReconciled {
+				t.Fatalf("persisted completenessSummary = %+v, want complete_reconciled", closedEnv.Payload.CompletenessSummary)
+			}
+
+			ver, err := h.Verify(ctx)
+			if err != nil || !ver.Valid {
+				t.Fatalf("Verify after 7-gate close: valid=%v err=%v issues=%+v", ver.Valid, err, ver.Issues)
+			}
+
+			// Re-reading closed status returns persisted 7 gates + CompletenessSummary and passes strict JSON round-trip.
+			closedStatus, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+				Month: "2026-06",
+				AsOf:  "2026-07-02",
+			})
+			if err != nil {
+				t.Fatalf("MonthlyCloseStatus(closed 7-gate): %v", err)
+			}
+			if closedStatus.Status != MonthlyCloseStatusClosed || closedStatus.CanClose || closedStatus.ChangedSinceClose {
+				t.Fatalf("unexpected closedStatus: status=%q canClose=%v changed=%v", closedStatus.Status, closedStatus.CanClose, closedStatus.ChangedSinceClose)
+			}
+			if len(closedStatus.Gates) != 7 || closedStatus.CompletenessSummary == nil || closedStatus.CompletenessSummary.Status != CompletenessStatusCompleteReconciled {
+				t.Fatalf("closedStatus missing 7-gate completeness data: gates=%d summary=%+v", len(closedStatus.Gates), closedStatus.CompletenessSummary)
+			}
+			rawStatus, err := json.Marshal(closedStatus)
+			if err != nil {
+				t.Fatalf("Marshal(closedStatus): %v", err)
+			}
+			var decodedStatus MonthlyCloseStatusResult
+			if err := json.Unmarshal(rawStatus, &decodedStatus); err != nil {
+				t.Fatalf("Unmarshal(closedStatus 7-gate): %v", err)
+			}
+			if len(decodedStatus.Gates) != 7 || decodedStatus.CompletenessSummary == nil {
+				t.Fatalf("decoded closedStatus lost 7-gate completeness data: %+v", decodedStatus)
+			}
+		})
+	}
+}
+
+// TestMonthlyClose_CompletenessStalePendingAmbiguousUnreconciled verifies that
+// stale sync, pending settlement, ambiguity, and unreconciled discrepancy all
+// fail gate 7 when requireFinancialCompleteness=true and emit warn when
+// includeCompleteness=true only.
+func TestMonthlyClose_CompletenessStalePendingAmbiguousUnreconciled(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("stale sync blocks require and warns advisory", func(t *testing.T) {
+		h := newCompletenessTestHousehold(t)
+		maxStale1 := 1
+		seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{checkingMaxStale: &maxStale1})
+
+		reqRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:                        "2026-06",
+			AsOf:                         "2026-07-02",
+			RequireFinancialCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(stale require): %v", err)
+		}
+		if reqRes.CanClose || reqRes.Gates[6].Status != MonthlyCloseGateStatusFail || reqRes.CompletenessSummary.Status != CompletenessStatusStale {
+			t.Fatalf("stale require: canClose=%v gate7=%+v summary=%+v", reqRes.CanClose, reqRes.Gates[6], reqRes.CompletenessSummary)
+		}
+
+		advRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:               "2026-06",
+			AsOf:                "2026-07-02",
+			IncludeCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(stale advisory): %v", err)
+		}
+		if !advRes.CanClose || advRes.Gates[6].Status != MonthlyCloseGateStatusWarn || advRes.Gates[6].Blocking {
+			t.Fatalf("stale advisory: canClose=%v gate7=%+v", advRes.CanClose, advRes.Gates[6])
+		}
+	})
+
+	t.Run("pending settlement blocks require and warns advisory", func(t *testing.T) {
+		h := newCompletenessTestHousehold(t)
+		seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{})
+
+		if _, err := h.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+			SourceID: "agg-banks",
+			BankTransactions: []NormalizedBankTransaction{{
+				ExternalRecordID: "pend-chk-1",
+				TargetRef:        "bank:checking",
+				Status:           SourceRecordStatePending,
+				EffectiveDate:    "2026-06-30",
+				ObservedAt:       "2026-06-30T18:00:00Z",
+				Amount:           USDFromCents(-4200),
+				Payee:            "Pending Coffee",
+			}},
+		}); err != nil {
+			t.Fatalf("IngestNormalizedBatch(pending): %v", err)
+		}
+
+		reqRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:                        "2026-06",
+			AsOf:                         "2026-07-02",
+			RequireFinancialCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(pending require): %v", err)
+		}
+		if reqRes.CanClose || reqRes.Gates[6].Status != MonthlyCloseGateStatusFail || reqRes.CompletenessSummary.Status != CompletenessStatusAwaitingSettlement || reqRes.CompletenessSummary.PendingSettlements < 1 {
+			t.Fatalf("pending require: canClose=%v gate7=%+v summary=%+v", reqRes.CanClose, reqRes.Gates[6], reqRes.CompletenessSummary)
+		}
+
+		advRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:               "2026-06",
+			AsOf:                "2026-07-02",
+			IncludeCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(pending advisory): %v", err)
+		}
+		if !advRes.CanClose || advRes.Gates[6].Status != MonthlyCloseGateStatusWarn {
+			t.Fatalf("pending advisory: canClose=%v gate7=%+v", advRes.CanClose, advRes.Gates[6])
+		}
+	})
+
+	t.Run("ambiguity blocks require and warns advisory", func(t *testing.T) {
+		h := newCompletenessTestHousehold(t)
+		seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitBankReconcile: true})
+
+		seedCrossAccountBankPosting(t, ctx, h, budget.BankPosting{
+			Destination: "checking",
+			FITID:       "CHK-CONFLICT-4219",
+			Date:        "2026-06-18",
+			Name:        "Corner Market Coffee",
+			Cents:       -4219,
+		})
+		if err := h.db.Update(ctx, func(tx household.Writer) error {
+			return budget.SaveBankLedgerBalance(ctx, tx, budget.BankLedgerBalance{
+				Destination: "checking",
+				Date:        "2026-06-30",
+				Cents:       1147546,
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		closeAmt := USDFromCents(1147546)
+		if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+			Destination: "checking",
+			Date:        "2026-06-30",
+			Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(1000000)},
+			BankClose:   &closeAmt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, rule := range []MerchantRule{
+			{ID: "rule-market", PayeeContains: "Market", Category: "groceries"},
+			{ID: "rule-coffee", PayeeContains: "Coffee", Category: "dining"},
+		} {
+			if _, err := h.SaveMerchantRule(ctx, rule); err != nil {
+				t.Fatalf("SaveMerchantRule(%s): %v", rule.ID, err)
+			}
+		}
+
+		reqRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:                        "2026-06",
+			AsOf:                         "2026-07-02",
+			RequireFinancialCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(ambiguous require): %v", err)
+		}
+		if reqRes.CanClose || reqRes.Gates[6].Status != MonthlyCloseGateStatusFail || reqRes.CompletenessSummary.Status != CompletenessStatusAmbiguous {
+			t.Fatalf("ambiguous require: canClose=%v gate7=%+v summary=%+v", reqRes.CanClose, reqRes.Gates[6], reqRes.CompletenessSummary)
+		}
+
+		advRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:               "2026-06",
+			AsOf:                "2026-07-02",
+			IncludeCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(ambiguous advisory): %v", err)
+		}
+		if !advRes.CanClose || advRes.Gates[6].Status != MonthlyCloseGateStatusWarn {
+			t.Fatalf("ambiguous advisory: canClose=%v gate7=%+v", advRes.CanClose, advRes.Gates[6])
+		}
+	})
+
+	t.Run("unreconciled discrepancy blocks require and warns advisory", func(t *testing.T) {
+		h := newCompletenessTestHousehold(t)
+		seedCase1WholeHousehold(t, ctx, h, case1FixtureOptions{omitBankReconcile: true})
+		// Record a $1,000.00 principal payment on 2026-06-15 so canonical lender register drops to $249,000.00
+		// while the A1 liability SourceRecord on 2026-06-30 still reports $250,000.00, keeping all 6 legacy gates passing.
+		seedCrossAccountBankPosting(t, ctx, h, budget.BankPosting{
+			Destination: "checking",
+			FITID:       "CHK-MTG-1",
+			Date:        "2026-06-15",
+			Name:        "Mortgage Payment",
+			Cents:       -100000,
+			LoanPayment: &budget.LoanPayment{LoanID: "mortgage", Principal: 100000},
+		})
+		if err := h.db.Update(ctx, func(tx household.Writer) error {
+			return budget.SaveBankLedgerBalance(ctx, tx, budget.BankLedgerBalance{
+				Destination: "checking",
+				Date:        "2026-06-30",
+				Cents:       1051765,
+			})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		closeAmt := USDFromCents(1051765)
+		if _, err := h.FinishBankReconciliation(ctx, BankReconciliationRequest{
+			Destination: "checking",
+			Date:        "2026-06-30",
+			Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(1000000)},
+			BankClose:   &closeAmt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		reqRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:                        "2026-06",
+			AsOf:                         "2026-07-02",
+			RequireFinancialCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(unreconciled require): %v", err)
+		}
+		if reqRes.CanClose || reqRes.Gates[6].Status != MonthlyCloseGateStatusFail || reqRes.CompletenessSummary.Status != CompletenessStatusUnreconciled {
+			t.Fatalf("unreconciled require: canClose=%v gate7=%+v summary=%+v", reqRes.CanClose, reqRes.Gates[6], reqRes.CompletenessSummary)
+		}
+
+		advRes, err := h.MonthlyCloseStatus(ctx, MonthlyCloseStatusRequest{
+			Month:               "2026-06",
+			AsOf:                "2026-07-02",
+			IncludeCompleteness: true,
+		})
+		if err != nil {
+			t.Fatalf("MonthlyCloseStatus(unreconciled advisory): %v", err)
+		}
+		if !advRes.CanClose || advRes.Gates[6].Status != MonthlyCloseGateStatusWarn {
+			t.Fatalf("unreconciled advisory: canClose=%v gate7=%+v", advRes.CanClose, advRes.Gates[6])
+		}
+	})
 }

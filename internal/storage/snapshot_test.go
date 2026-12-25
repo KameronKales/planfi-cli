@@ -2251,6 +2251,44 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 			t.Fatal("expected snapshot with MonthlyClose unknown field to be rejected")
 		}
 	})
+	t.Run("round-trips 7-gate MonthlyClose with completenessSummary and rejects malformed completenessSummary", func(t *testing.T) {
+		base7 := sampleC7MonthlyClosePayloadJSON("2026-06", "2026-06-01", "2026-06-30", "2026-07-02", "10000.00")
+		gate7 := `{"code":"financial_completeness","blocking":true,"status":"pass","message":"complete_reconciled"}`
+		compSummary := `"completenessSummary":{"period":{"from":"2026-06-01","through":"2026-06-30"},"asOf":"2026-07-02","status":"complete_reconciled","closeReady":true,"strictReconciled":true,"openBlockingCount":0,"authorizedCount":0,"pendingSettlements":0,"missingCoverageRefs":[]}`
+		payload7 := strings.Replace(base7, `],"balanceSheet":`, `,`+gate7+`],"balanceSheet":`, 1)
+		payload7 = strings.Replace(payload7, `"notes":"Monthly close verified."`, compSummary+`,"notes":"Monthly close verified."`, 1)
+
+		src7Target, src7Mem := registerMemoryStore(t)
+		if err := src7Mem.Update(ctx, func(w household.Writer) error {
+			return writeC1Dual(t, w, "v1/monthlyclose", "v1/monthlycloserev", "2026-06", 1, "2026-06-30", t2, payload7)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var buf7 bytes.Buffer
+		if _, err := ExportSnapshot(ctx, src7Target, &buf7); err != nil {
+			t.Fatalf("ExportSnapshot(7-gate): %v", err)
+		}
+		dst7Target, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, dst7Target, bytes.NewReader(buf7.Bytes())); err != nil {
+			t.Fatalf("ImportSnapshot(7-gate): %v", err)
+		}
+		if rep, err := Verify(ctx, dst7Target); err != nil {
+			t.Fatalf("Verify(7-gate): %v", err)
+		} else if rep.Records["monthly_close"] != 1 || rep.Records["monthly_close_revision"] != 1 {
+			t.Fatalf("Verify(7-gate) unexpected records: %+v", rep.Records)
+		}
+
+		// Malformed completenessSummary (closeReady mismatch for status) must fail validation.
+		badPayload := strings.Replace(payload7, `"closeReady":true`, `"closeReady":false`, 1)
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, []byte(badPayload)); len(issues) == 0 {
+			t.Fatal("expected validateMonthlyClosePayload to reject mismatched completenessSummary.closeReady")
+		}
+		// Null element in missingCoverageRefs must fail validation.
+		nullRefPayload := strings.Replace(payload7, `"missingCoverageRefs":[]`, `"missingCoverageRefs":[null]`, 1)
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, []byte(nullRefPayload)); len(issues) == 0 {
+			t.Fatal("expected validateMonthlyClosePayload to reject null missingCoverageRefs element")
+		}
+	})
 }
 
 func TestSnapshotA1RoundTripAndLegacyCompatibility(t *testing.T) {

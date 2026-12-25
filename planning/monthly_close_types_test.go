@@ -163,6 +163,12 @@ func TestMonthlyCloseTypesConstants(t *testing.T) {
 		MonthlyCloseGateSweepReview,
 		MonthlyCloseGateMandateCompliance,
 	}
+	if MonthlyCloseGateCount != 6 {
+		t.Fatalf("MonthlyCloseGateCount = %d, want 6", MonthlyCloseGateCount)
+	}
+	if MonthlyCloseGateCountWithCompleteness != 7 {
+		t.Fatalf("MonthlyCloseGateCountWithCompleteness = %d, want 7", MonthlyCloseGateCountWithCompleteness)
+	}
 	if got := monthlyCloseCanonicalGateOrder(); got != wantOrder {
 		t.Fatalf("gate order = %v, want %v", got, wantOrder)
 	}
@@ -170,6 +176,9 @@ func TestMonthlyCloseTypesConstants(t *testing.T) {
 		if !IsValidMonthlyCloseGateCode(code) {
 			t.Fatalf("expected gate code %q valid", code)
 		}
+	}
+	if !IsValidMonthlyCloseGateCode(MonthlyCloseGateFinancialCompleteness) {
+		t.Fatalf("expected gate code %q valid", MonthlyCloseGateFinancialCompleteness)
 	}
 	if IsValidMonthlyCloseGateCode("other") {
 		t.Fatal("expected invalid gate code")
@@ -667,4 +676,353 @@ func TestMonthlyCloseTypesPayloadAndResultRoundTrip(t *testing.T) {
 	} else if ptr, _ := InputPointer(err); ptr != "/closedRecord" {
 		t.Fatalf("pointer = %q, want /closedRecord", ptr)
 	}
+}
+
+func mcBoolPtr(v bool) *bool { return &v }
+
+func sampleMonthlyClose7Gates(blocking bool, status string) []MonthlyCloseGateResult {
+	gates := sampleMonthlyCloseGates()
+	gates = append(gates, MonthlyCloseGateResult{
+		Code:     MonthlyCloseGateFinancialCompleteness,
+		Blocking: blocking,
+		Status:   status,
+		Message:  "financial_completeness " + status,
+	})
+	return gates
+}
+
+func sampleMonthlyCloseCompletenessSummary() *MonthlyCloseCompletenessSummary {
+	return &MonthlyCloseCompletenessSummary{
+		Period:              DateRange{From: "2026-06-01", Through: "2026-06-30"},
+		AsOf:                "2026-07-02",
+		Status:              CompletenessStatusCompleteReconciled,
+		CloseReady:          true,
+		StrictReconciled:    true,
+		OpenBlockingCount:   0,
+		AuthorizedCount:     0,
+		PendingSettlements:  0,
+		MissingCoverageRefs: []SourceTargetRef{},
+	}
+}
+
+func TestMonthlyCloseTypesCompletenessFieldsAndValidation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("request defaults, round-trip, canonicalization, and StatusRequest projection", func(t *testing.T) {
+		minStatus := MonthlyCloseStatusRequest{Month: "2026-06", AsOf: "2026-07-02"}
+		if !minStatus.EffectiveAllowAuthorizedExceptions() {
+			t.Fatal("default EffectiveAllowAuthorizedExceptions = false, want true")
+		}
+		minClose := CloseMonthRequest{Month: "2026-06", AsOf: "2026-07-02"}
+		if !minClose.EffectiveAllowAuthorizedExceptions() {
+			t.Fatal("default CloseMonthRequest.EffectiveAllowAuthorizedExceptions = false, want true")
+		}
+
+		req := CloseMonthRequest{
+			Month:                        "2026-06",
+			AsOf:                         "2026-07-02",
+			IncludeCompleteness:          true,
+			RequireFinancialCompleteness: true,
+			AllowAuthorizedExceptions:    mcBoolPtr(false),
+			CompletenessExcludedTargets: []SourceTargetRef{
+				"loan:mortgage",
+				"bank:checking",
+				"bank:checking",
+			},
+			CompletenessExcludedDomains: []string{
+				CompletenessDomainBudget,
+				CompletenessDomainCheckingSavings,
+				CompletenessDomainBudget,
+			},
+		}
+		raw, err := json.Marshal(req)
+		if err != nil {
+			t.Fatalf("Marshal(CloseMonthRequest): %v", err)
+		}
+		var decoded CloseMonthRequest
+		if err := json.Unmarshal(raw, &decoded); err != nil {
+			t.Fatalf("Unmarshal(CloseMonthRequest): %v", err)
+		}
+		if !decoded.IncludeCompleteness || !decoded.RequireFinancialCompleteness {
+			t.Fatalf("expected completeness booleans preserved: %+v", decoded)
+		}
+		if decoded.EffectiveAllowAuthorizedExceptions() {
+			t.Fatal("EffectiveAllowAuthorizedExceptions = true, want false")
+		}
+		if len(decoded.CompletenessExcludedTargets) != 2 ||
+			decoded.CompletenessExcludedTargets[0] != "bank:checking" ||
+			decoded.CompletenessExcludedTargets[1] != "loan:mortgage" {
+			t.Fatalf("CompletenessExcludedTargets = %v, want [bank:checking loan:mortgage]", decoded.CompletenessExcludedTargets)
+		}
+		if len(decoded.CompletenessExcludedDomains) != 2 ||
+			decoded.CompletenessExcludedDomains[0] != CompletenessDomainCheckingSavings ||
+			decoded.CompletenessExcludedDomains[1] != CompletenessDomainBudget {
+			t.Fatalf("CompletenessExcludedDomains = %v, want [checking_savings budget]", decoded.CompletenessExcludedDomains)
+		}
+
+		sr := decoded.StatusRequest()
+		if !sr.IncludeCompleteness || !sr.RequireFinancialCompleteness || sr.EffectiveAllowAuthorizedExceptions() {
+			t.Fatalf("StatusRequest did not preserve completeness flags: %+v", sr)
+		}
+		if len(sr.CompletenessExcludedTargets) != 2 || len(sr.CompletenessExcludedDomains) != 2 {
+			t.Fatalf("StatusRequest did not preserve completeness exclusions: %+v", sr)
+		}
+	})
+
+	t.Run("rejects invalid completeness request fields with RFC 6901 pointers", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			raw         string
+			wantPointer string
+		}{
+			{
+				name:        "null includeCompleteness",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","includeCompleteness":null}`,
+				wantPointer: "/includeCompleteness",
+			},
+			{
+				name:        "null requireFinancialCompleteness",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","requireFinancialCompleteness":null}`,
+				wantPointer: "/requireFinancialCompleteness",
+			},
+			{
+				name:        "null allowAuthorizedExceptions",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","allowAuthorizedExceptions":null}`,
+				wantPointer: "/allowAuthorizedExceptions",
+			},
+			{
+				name:        "null completenessExcludedTargets element",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","completenessExcludedTargets":["bank:checking",null]}`,
+				wantPointer: "/completenessExcludedTargets/1",
+			},
+			{
+				name:        "invalid target ref in completenessExcludedTargets",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","completenessExcludedTargets":["invalid-ref"]}`,
+				wantPointer: "/completenessExcludedTargets/0",
+			},
+			{
+				name:        "invalid domain in completenessExcludedDomains",
+				raw:         `{"month":"2026-06","asOf":"2026-07-02","completenessExcludedDomains":["crypto"]}`,
+				wantPointer: "/completenessExcludedDomains/0",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var statusReq MonthlyCloseStatusRequest
+				if err := json.Unmarshal([]byte(tc.raw), &statusReq); err == nil {
+					t.Fatalf("MonthlyCloseStatusRequest: expected error for %s", tc.name)
+				} else if ptr, ok := InputPointer(err); !ok || ptr != tc.wantPointer {
+					t.Fatalf("MonthlyCloseStatusRequest pointer = (%q, %v), want %q (err: %v)", ptr, ok, tc.wantPointer, err)
+				}
+
+				var closeReq CloseMonthRequest
+				if err := json.Unmarshal([]byte(tc.raw), &closeReq); err == nil {
+					t.Fatalf("CloseMonthRequest: expected error for %s", tc.name)
+				} else if ptr, ok := InputPointer(err); !ok || ptr != tc.wantPointer {
+					t.Fatalf("CloseMonthRequest pointer = (%q, %v), want %q (err: %v)", ptr, ok, tc.wantPointer, err)
+				}
+			})
+		}
+	})
+
+	t.Run("persisted legacy 6-gate v1 and opt-in 7-gate v1 MonthlyClose envelopes", func(t *testing.T) {
+		// Persisted legacy 6-gate v1 MonthlyClose without completenessSummary decodes unchanged.
+		legacy := sampleMonthlyClosePayload()
+		legacyEnv := VersionedEnvelope[MonthlyClose]{
+			SchemaVersion: MonthlyCloseSchemaVersion,
+			Revision:      Revision("1"),
+			Status:        EnvelopeStatusActive,
+			EffectiveAt:   "2026-06-30",
+			RecordedAt:    "2026-07-02T12:00:00Z",
+			Payload:       legacy,
+		}
+		legacyBytes, err := EncodeEnvelope(legacyEnv)
+		if err != nil {
+			t.Fatalf("EncodeEnvelope(legacy): %v", err)
+		}
+		if strings.Contains(string(legacyBytes), "completenessSummary") {
+			t.Fatalf("legacy 6-gate envelope unexpectedly contains completenessSummary: %s", string(legacyBytes))
+		}
+		decodedLegacy, err := DecodeVersioned[MonthlyClose](legacyBytes, MonthlyCloseSchemaVersion, nil)
+		if err != nil {
+			t.Fatalf("DecodeVersioned(legacy 6-gate): %v", err)
+		}
+		if len(decodedLegacy.Payload.Gates) != 6 || decodedLegacy.Payload.CompletenessSummary != nil {
+			t.Fatalf("unexpected legacy decoded payload: gates=%d summary=%+v", len(decodedLegacy.Payload.Gates), decodedLegacy.Payload.CompletenessSummary)
+		}
+
+		// Opt-in 7-gate v1 MonthlyClose with CompletenessSummary (both blocking=true and blocking=false).
+		for _, tc := range []struct {
+			name     string
+			blocking bool
+			status   string
+		}{
+			{"blocking pass", true, MonthlyCloseGateStatusPass},
+			{"advisory warn", false, MonthlyCloseGateStatusWarn},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				payload7 := sampleMonthlyClosePayload()
+				payload7.Gates = sampleMonthlyClose7Gates(tc.blocking, tc.status)
+				payload7.CompletenessSummary = sampleMonthlyCloseCompletenessSummary()
+				env7 := VersionedEnvelope[MonthlyClose]{
+					SchemaVersion: MonthlyCloseSchemaVersion,
+					Revision:      Revision("1"),
+					Status:        EnvelopeStatusActive,
+					EffectiveAt:   "2026-06-30",
+					RecordedAt:    "2026-07-02T12:00:00Z",
+					Payload:       payload7,
+				}
+				raw7, err := EncodeEnvelope(env7)
+				if err != nil {
+					t.Fatalf("EncodeEnvelope(7-gate): %v", err)
+				}
+				decoded7, err := DecodeVersioned[MonthlyClose](raw7, MonthlyCloseSchemaVersion, nil)
+				if err != nil {
+					t.Fatalf("DecodeVersioned(7-gate): %v", err)
+				}
+				if len(decoded7.Payload.Gates) != 7 || decoded7.Payload.Gates[6].Code != MonthlyCloseGateFinancialCompleteness {
+					t.Fatalf("unexpected 7-gate payload: %+v", decoded7.Payload.Gates)
+				}
+				if decoded7.Payload.CompletenessSummary == nil || decoded7.Payload.CompletenessSummary.Status != CompletenessStatusCompleteReconciled {
+					t.Fatalf("unexpected completenessSummary: %+v", decoded7.Payload.CompletenessSummary)
+				}
+
+				statusRes := MonthlyCloseStatusResult{
+					Month:                    "2026-06",
+					MonthStart:               "2026-06-01",
+					MonthEnd:                 "2026-06-30",
+					AsOf:                     "2026-07-02",
+					Status:                   MonthlyCloseStatusClosed,
+					CanClose:                 false,
+					Blockers:                 []string{},
+					Gates:                    decoded7.Payload.Gates,
+					BalanceSheet:             decoded7.Payload.BalanceSheet,
+					CompletenessSummary:      decoded7.Payload.CompletenessSummary,
+					ClosedRecord:             &decoded7,
+					RecentClosedMonths:       []string{"2026-06"},
+					CurrentSnapshotDigest:    strings.Repeat("a", 64),
+					ChangedSinceClose:        false,
+					ChangedDomainsSinceClose: []string{},
+				}
+				rawRes, err := json.Marshal(statusRes)
+				if err != nil {
+					t.Fatalf("Marshal(StatusResult 7-gate): %v", err)
+				}
+				var decodedRes MonthlyCloseStatusResult
+				if err := json.Unmarshal(rawRes, &decodedRes); err != nil {
+					t.Fatalf("Unmarshal(StatusResult 7-gate): %v", err)
+				}
+				if len(decodedRes.Gates) != 7 || decodedRes.CompletenessSummary == nil {
+					t.Fatalf("unexpected decoded 7-gate StatusResult: %+v", decodedRes)
+				}
+			})
+		}
+
+		// Reject invalid gate counts and wrong 7th gate code.
+		bad5 := sampleMonthlyClosePayload()
+		bad5.Gates = sampleMonthlyCloseGates()[:5]
+		if err := bad5.Validate(); err == nil {
+			t.Fatal("expected error for 5 gates")
+		} else if ptr, _ := InputPointer(err); ptr != "/gates" {
+			t.Fatalf("pointer = %q, want /gates", ptr)
+		}
+
+		bad8 := sampleMonthlyClosePayload()
+		bad8.Gates = append(sampleMonthlyClose7Gates(true, MonthlyCloseGateStatusPass), MonthlyCloseGateResult{
+			Code:     MonthlyCloseGateFinancialCompleteness,
+			Blocking: true,
+			Status:   MonthlyCloseGateStatusPass,
+			Message:  "duplicate",
+		})
+		if err := bad8.Validate(); err == nil {
+			t.Fatal("expected error for 8 gates")
+		} else if ptr, _ := InputPointer(err); ptr != "/gates" {
+			t.Fatalf("pointer = %q, want /gates", ptr)
+		}
+
+		bad7Code := sampleMonthlyClosePayload()
+		bad7Code.Gates = sampleMonthlyClose7Gates(true, MonthlyCloseGateStatusPass)
+		bad7Code.Gates[6].Code = MonthlyCloseGateBudgetClose
+		if err := bad7Code.Validate(); err == nil {
+			t.Fatal("expected error for wrong code at index 6")
+		} else if ptr, _ := InputPointer(err); ptr != "/gates/6/code" {
+			t.Fatalf("pointer = %q, want /gates/6/code", ptr)
+		}
+	})
+
+	t.Run("MonthlyCloseCompletenessSummary strict validation", func(t *testing.T) {
+		badCases := []struct {
+			name        string
+			mutate      func(*MonthlyCloseCompletenessSummary)
+			wantPointer string
+		}{
+			{
+				name:        "invalid status",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.Status = "unknown" },
+				wantPointer: "/status",
+			},
+			{
+				name:        "mismatched closeReady",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.CloseReady = false },
+				wantPointer: "/closeReady",
+			},
+			{
+				name:        "mismatched strictReconciled",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.StrictReconciled = false },
+				wantPointer: "/strictReconciled",
+			},
+			{
+				name:        "negative openBlockingCount",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.OpenBlockingCount = -1 },
+				wantPointer: "/openBlockingCount",
+			},
+			{
+				name:        "negative authorizedCount",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.AuthorizedCount = -1 },
+				wantPointer: "/authorizedCount",
+			},
+			{
+				name:        "negative pendingSettlements",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.PendingSettlements = -1 },
+				wantPointer: "/pendingSettlements",
+			},
+			{
+				name:        "nil missingCoverageRefs",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.MissingCoverageRefs = nil },
+				wantPointer: "/missingCoverageRefs",
+			},
+			{
+				name: "invalid missingCoverageRefs element",
+				mutate: func(s *MonthlyCloseCompletenessSummary) {
+					s.MissingCoverageRefs = []SourceTargetRef{"not-valid"}
+				},
+				wantPointer: "/missingCoverageRefs/0",
+			},
+			{
+				name: "invalid period",
+				mutate: func(s *MonthlyCloseCompletenessSummary) {
+					s.Period = DateRange{From: "2026-06-30", Through: "2026-06-01"}
+				},
+				wantPointer: "/period/through",
+			},
+			{
+				name:        "invalid asOf",
+				mutate:      func(s *MonthlyCloseCompletenessSummary) { s.AsOf = "2026-02-29" },
+				wantPointer: "/asOf",
+			},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				s := sampleMonthlyCloseCompletenessSummary()
+				tc.mutate(s)
+				err := s.Validate()
+				if err == nil {
+					t.Fatalf("expected validation error for %s", tc.name)
+				}
+				if ptr, ok := InputPointer(err); !ok || ptr != tc.wantPointer {
+					t.Fatalf("pointer = (%q, %v), want %q (err: %v)", ptr, ok, tc.wantPointer, err)
+				}
+			})
+		}
+	})
 }
