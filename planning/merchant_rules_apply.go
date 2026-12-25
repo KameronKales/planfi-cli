@@ -108,6 +108,7 @@ func eligibleForMerchantRule(p budget.BankPosting) bool {
 	return !p.Deleted &&
 		p.Cents < 0 &&
 		p.LoanPayment == nil &&
+		p.CrossAccountLink == nil &&
 		p.TransferID == "" &&
 		p.NativeTransferID == "" &&
 		!p.CardPayment &&

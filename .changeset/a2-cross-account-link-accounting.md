@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add the additive `budget.CrossAccountLink` contract (`investment_contribution`, `investment_withdrawal`, `payroll_net_deposit`) on `budget.BankPosting` (zero storage schema migration), with exact-cent conservation across Budget, `NetWorthBridge`, and `BankJournal` plus mutual-exclusivity guards for merchant rules, intra-bank transfer pairing, and recurring expense links (`#1002`, Wave 1 foundation slice of `#929`).
+
+Calculation impact: Existing households and bank postings without `CrossAccountLink` are 100% unchanged (verified by all 1,018 passing conformance cases and zero residual drift on existing `NetWorthBridge` and `BankJournal` fixtures). When bank postings carry `CrossAccountLink`: (1) an outbound wire of `-$5,025.00` (`$5,000.00` principal + `$25.00` fee) paired with an inbound wire of `+$1,980.00` (`$2,000.00` principal − `$20.00` fee) reports Budget `Income = $0.00`, `Expenses = $45.00`, `Transfers = -$3,000.00`, and `Net = -$3,045.00` (eliminating principal expense/income double-counting); (2) `NetWorthBridge` attributes the `$45.00` wire fees to `taxesAndFees` (`cashFees`) with `netCashSavings = $0.00`, `cashResidual = $0.00`, `invResidual = $0.00`, and `unexplainedResidual = $0.00`; (3) `BankJournal` splits each investment transfer into `Assets:Bank:<dest>`, `Equity:Clearing:Transfers`, and (when `feeCents > 0`) `Expenses:Fees` balanced to the exact cent; and (4) `payroll_net_deposit` records exact net pay deposited once in `flow.Income` and `operatingCashFlowBig` without misclassification.

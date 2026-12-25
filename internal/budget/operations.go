@@ -55,6 +55,9 @@ func SaveCardStatement(ctx context.Context, tx storage.Writer, input CardStateme
 }
 
 func SaveBankPostingRevision(ctx context.Context, tx storage.Writer, p BankPosting, previous string) (string, error) {
+	if err := p.ValidateCrossAccountLink(); err != nil {
+		return "", err
+	}
 	p.Revision = ""
 	return (store{tx}).save(ctx, "@bank/"+p.Key, previous, p)
 }

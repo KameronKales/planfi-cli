@@ -49,7 +49,7 @@ func (p Plan) ExpenseSource(link ExpenseElection) (ExpenseSource, error) {
 	}
 	matched := map[string]bool{}
 	for _, b := range p.BankPostings {
-		if b.Schedule != entry.ID {
+		if b.CrossAccountLink != nil || b.Schedule != entry.ID {
 			continue
 		}
 		matched[b.MatchedDate()] = true

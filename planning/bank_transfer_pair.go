@@ -196,6 +196,9 @@ func bankPostingExcludedFromTransferPairing(p budget.BankPosting) string {
 	if p.LoanPayment != nil {
 		return "loan payment postings cannot be paired as transfers"
 	}
+	if p.CrossAccountLink != nil {
+		return "cross-account linked postings cannot be paired as transfers"
+	}
 	if p.NativeTransferID != "" {
 		return "native-currency linked transfers cannot be paired with pair-bank-transfers"
 	}

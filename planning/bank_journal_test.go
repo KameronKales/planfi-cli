@@ -1,11 +1,12 @@
 package planning
 
 import (
+	"errors"
 	"math"
-
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -106,5 +107,255 @@ func TestBankJournalEvidenceAndLimits(t *testing.T) {
 		if got, err := run(q); err != nil || !strings.Contains(got.Journal, tc.want) || got.Closing != close {
 			t.Fatal("uncategorized counterparty", tc, got, err)
 		}
+	}
+}
+
+func TestBankJournalCrossAccountLinkCase3(t *testing.T) {
+	q := BankJournalRequest{
+		Destination: "checking",
+		Opening:     &DatedCash{Date: "2026-06-01", Amount: USDFromCents(2000000)},
+		Through:     "2026-06-30",
+	}
+	// Opening $20,000.00 - $5,025.00 (outbound wire) + $1,980.00 (inbound wire) - $1,000.00 (zero-fee ACH) + $3,500.00 (payroll) = $19,455.00
+	closing := USDFromCents(1945500)
+	q.BankClose = &closing
+
+	plan := budget.Plan{
+		BankPostings: []budget.BankPosting{
+			{
+				Destination: "checking",
+				FITID:       "wire-out",
+				Date:        "2026-06-12",
+				Name:        "Vanguard Wire",
+				Cents:       -502500,
+				CrossAccountLink: &budget.CrossAccountLink{
+					Kind:             budget.CrossAccountLinkInvestmentContribution,
+					LinkID:           "xlink-out",
+					TargetRef:        "account:vanguard-taxable",
+					InvestmentFlowID: "flow-out",
+					PrincipalCents:   500000,
+					FeeCents:         2500,
+				},
+			},
+			{
+				Destination: "checking",
+				FITID:       "payroll-1",
+				Date:        "2026-06-15",
+				Name:        "Employer Payroll",
+				Cents:       350000,
+				CrossAccountLink: &budget.CrossAccountLink{
+					Kind:           budget.CrossAccountLinkPayrollNetDeposit,
+					LinkID:         "xlink-pay",
+					TargetRef:      "entity:primary",
+					SourceRecordID: "src-pay-1",
+					PrincipalCents: 350000,
+				},
+			},
+			{
+				Destination: "checking",
+				FITID:       "ach-out",
+				Date:        "2026-06-18",
+				Name:        "Vanguard ACH",
+				Cents:       -100000,
+				CrossAccountLink: &budget.CrossAccountLink{
+					Kind:             budget.CrossAccountLinkInvestmentContribution,
+					LinkID:           "xlink-ach",
+					TargetRef:        "account:vanguard-taxable",
+					InvestmentFlowID: "flow-ach",
+					PrincipalCents:   100000,
+				},
+			},
+			{
+				Destination: "checking",
+				FITID:       "wire-in",
+				Date:        "2026-06-22",
+				Name:        "Vanguard Wire",
+				Cents:       198000,
+				CrossAccountLink: &budget.CrossAccountLink{
+					Kind:             budget.CrossAccountLinkInvestmentWithdrawal,
+					LinkID:           "xlink-in",
+					TargetRef:        "account:vanguard-taxable",
+					InvestmentFlowID: "flow-in",
+					PrincipalCents:   200000,
+					FeeCents:         2000,
+				},
+			},
+		},
+	}
+
+	got, err := bankJournal(plan, q)
+	if err != nil {
+		t.Fatalf("bankJournal: %v", err)
+	}
+	if got.PostingCount != 4 || got.Closing != closing {
+		t.Fatalf("got count=%d closing=%s, want 4 and %s", got.PostingCount, got.Closing, closing)
+	}
+
+	wantBlocks := []string{
+		"2026-06-12 Vanguard Wire  ; bank-id: wire-out\n  Assets:Bank:checking  -5025.00 USD\n  Equity:Clearing:Transfers  5000.00 USD\n  Expenses:Fees  25.00 USD\n",
+		"2026-06-15 Employer Payroll  ; bank-id: payroll-1\n  Assets:Bank:checking  3500.00 USD\n  Income:Uncategorized\n",
+		"2026-06-18 Vanguard ACH  ; bank-id: ach-out\n  Assets:Bank:checking  -1000.00 USD\n  Equity:Clearing:Transfers  1000.00 USD\n\n",
+		"2026-06-22 Vanguard Wire  ; bank-id: wire-in\n  Assets:Bank:checking  1980.00 USD\n  Equity:Clearing:Transfers  -2000.00 USD\n  Expenses:Fees  20.00 USD\n",
+	}
+	for _, block := range wantBlocks {
+		if !strings.Contains(got.Journal, block) {
+			t.Errorf("missing expected balanced journal block:\n%s\nin full journal:\n%s", block, got.Journal)
+		}
+	}
+
+	// Malformed CrossAccountLink must fail closed rather than emit an unbalanced transaction.
+	badPlan := budget.Plan{
+		BankPostings: []budget.BankPosting{
+			{
+				Destination: "checking",
+				FITID:       "bad-wire",
+				Date:        "2026-06-12",
+				Name:        "Bad Wire",
+				Cents:       -502500,
+				CrossAccountLink: &budget.CrossAccountLink{
+					Kind:             budget.CrossAccountLinkInvestmentContribution,
+					LinkID:           "xlink-bad",
+					TargetRef:        "account:vanguard-taxable",
+					InvestmentFlowID: "flow-bad",
+					PrincipalCents:   500000,
+					FeeCents:         2400, // off by $1.00
+				},
+			},
+		},
+	}
+	badClose := USDFromCents(1497500)
+	badQ := q
+	badQ.BankClose = &badClose
+	if res, err := bankJournal(badPlan, badQ); !errors.Is(err, ErrInvalidInput) || res.Journal != "" {
+		t.Fatalf("expected ErrInvalidInput for malformed CrossAccountLink, got res=%+v err=%v", res, err)
+	}
+}
+
+func TestMerchantRulesExcludeCrossAccountLink(t *testing.T) {
+	ctx := t.Context()
+	linked := budget.BankPosting{
+		Key:         "checking/wire-out",
+		Destination: "checking",
+		FITID:       "wire-out",
+		Date:        "2026-06-12",
+		Name:        "Vanguard Wire",
+		Cents:       -502500,
+		CrossAccountLink: &budget.CrossAccountLink{
+			Kind:             budget.CrossAccountLinkInvestmentContribution,
+			LinkID:           "xlink-out",
+			TargetRef:        "account:vanguard-taxable",
+			InvestmentFlowID: "flow-out",
+			PrincipalCents:   500000,
+			FeeCents:         2500,
+		},
+	}
+	if eligibleForMerchantRule(linked) {
+		t.Fatalf("expected eligibleForMerchantRule to return false for CrossAccountLink posting")
+	}
+
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	if _, err := h.SaveMerchantRule(ctx, MerchantRule{
+		ID:            "vanguard-rule",
+		PayeeContains: "vanguard",
+		Category:      "investing",
+	}); err != nil {
+		t.Fatalf("SaveMerchantRule: %v", err)
+	}
+	if err := h.db.Update(ctx, func(tx household.Writer) error {
+		if err := budget.SaveBankPosting(ctx, tx, linked); err != nil {
+			return err
+		}
+		return budget.SaveBankPosting(ctx, tx, budget.BankPosting{
+			Key:         "checking/ordinary",
+			Destination: "checking",
+			FITID:       "ordinary",
+			Date:        "2026-06-13",
+			Name:        "Vanguard Books",
+			Cents:       -2500,
+		})
+	}); err != nil {
+		t.Fatalf("seed postings: %v", err)
+	}
+
+	prev, err := h.PreviewMerchantRules(ctx, MerchantRuleApplyRequest{Scope: "all"})
+	if err != nil {
+		t.Fatalf("PreviewMerchantRules: %v", err)
+	}
+	if prev.EvaluatedCount != 1 || prev.MatchedCount != 1 || len(prev.Rows) != 1 || prev.Rows[0].FITID != "ordinary" {
+		t.Fatalf("expected only ordinary posting to be evaluated, got %+v", prev)
+	}
+}
+
+func TestBankTransferPairExcludesCrossAccountLink(t *testing.T) {
+	ctx := t.Context()
+	linked := budget.BankPosting{
+		Key:         "checking/wire-out",
+		Destination: "checking",
+		FITID:       "wire-out",
+		Date:        "2026-06-12",
+		Name:        "Vanguard Wire",
+		Cents:       -502500,
+		CrossAccountLink: &budget.CrossAccountLink{
+			Kind:             budget.CrossAccountLinkInvestmentContribution,
+			LinkID:           "xlink-out",
+			TargetRef:        "account:vanguard-taxable",
+			InvestmentFlowID: "flow-out",
+			PrincipalCents:   500000,
+			FeeCents:         2500,
+		},
+	}
+	if reason := bankPostingExcludedFromTransferPairing(linked); reason == "" {
+		t.Fatalf("expected non-empty exclusion reason from bankPostingExcludedFromTransferPairing")
+	}
+
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	counterpart := budget.BankPosting{
+		Key:         "savings/wire-c",
+		Destination: "savings",
+		FITID:       "wire-c",
+		Date:        "2026-06-12",
+		Name:        "Opposite Leg",
+		Cents:       502500,
+	}
+	var linkedRev, counterRev string
+	if err := h.db.Update(ctx, func(tx household.Writer) error {
+		var err error
+		linkedRev, err = budget.SaveBankPostingRevision(ctx, tx, linked, "")
+		if err != nil {
+			return err
+		}
+		counterRev, err = budget.SaveBankPostingRevision(ctx, tx, counterpart, "")
+		return err
+	}); err != nil {
+		t.Fatalf("seed postings: %v", err)
+	}
+
+	prev, err := h.PreviewBankTransferMatches(ctx, BankTransferMatchPreviewRequest{})
+	if err != nil {
+		t.Fatalf("PreviewBankTransferMatches: %v", err)
+	}
+	if len(prev.Candidates) != 0 {
+		t.Fatalf("expected 0 transfer candidates when debit has CrossAccountLink, got %+v", prev.Candidates)
+	}
+
+	_, err = h.PairBankTransfers(ctx, PairBankTransfersRequest{
+		Pairs: []BankTransferPairInstruction{{
+			TransferID: "bad-xlink-pair",
+			Debit:      BankTransferPairLegRef{Destination: "checking", FITID: "wire-out", Revision: Revision(linkedRev)},
+			Credit:     BankTransferPairLegRef{Destination: "savings", FITID: "wire-c", Revision: Revision(counterRev)},
+		}},
+	})
+	if !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "cross-account") {
+		t.Fatalf("expected ErrInvalidInput rejecting cross-account linked posting, got %v", err)
 	}
 }

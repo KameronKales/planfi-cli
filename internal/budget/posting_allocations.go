@@ -40,6 +40,9 @@ func ValidatePostingAllocations(parts []PostingAllocation, cents int64) error {
 }
 
 func SavePostingAllocations(ctx context.Context, tx storage.Writer, p BankPosting, previous string) (string, error) {
+	if err := p.ValidateCrossAccountLink(); err != nil {
+		return "", err
+	}
 	return (store{tx}).save(ctx, "@bank/"+p.Key, previous, p)
 }
 
