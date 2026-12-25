@@ -274,6 +274,172 @@ func buildPairedBankTransfer(debit, credit budget.BankPosting) BankTransfer {
 	}
 }
 
+func previewBankTransferMatchesFromPlan(
+	plan budget.Plan,
+	maxDayDelta int,
+	destFilter map[string]bool,
+	startDate, endDate string,
+) BankTransferMatchPreviewResult {
+	usedTransferIDs := make(map[string]bool)
+	transfersByID := make(map[string][]budget.BankPosting)
+	refCounts := make(map[bankPostingRef]int, len(plan.BankPostings))
+	for _, p := range plan.BankPostings {
+		if p.TransferID != "" {
+			usedTransferIDs[p.TransferID] = true
+			if !p.Deleted {
+				transfersByID[p.TransferID] = append(transfersByID[p.TransferID], p)
+			}
+		}
+		if !p.Deleted {
+			refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}]++
+		}
+	}
+
+	var debits []budget.BankPosting
+	var credits []budget.BankPosting
+	for _, p := range plan.BankPostings {
+		if bankPostingExcludedFromTransferPairing(p) != "" {
+			continue
+		}
+		if !validBankTransferLabel(p.Destination) || p.FITID == "" || p.Revision == "" {
+			continue
+		}
+		if refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}] != 1 {
+			continue
+		}
+		if p.TransferID != "" {
+			if len(transfersByID[p.TransferID]) >= 2 {
+				continue
+			}
+			if !validBankTransferLabel(p.TransferID) || !validBankTransferLabel(p.Counterparty) {
+				continue
+			}
+		}
+		if p.Cents < 0 {
+			if p.CreditCard {
+				continue
+			}
+			debits = append(debits, p)
+		} else if p.Cents > 0 {
+			credits = append(credits, p)
+		}
+	}
+
+	candidates := make([]BankTransferMatchCandidate, 0)
+	for _, d := range debits {
+		for _, c := range credits {
+			if d.Cents != -c.Cents {
+				continue
+			}
+			if strings.EqualFold(d.Destination, c.Destination) {
+				continue
+			}
+			if d.CreditCard && c.CreditCard {
+				continue
+			}
+			dayDelta, ok := bankDateDayDelta(d.Date, c.Date)
+			if !ok || dayDelta > maxDayDelta {
+				continue
+			}
+			if len(destFilter) > 0 && !destFilter[d.Destination] && !destFilter[c.Destination] {
+				continue
+			}
+			if startDate != "" && (d.Date < startDate || c.Date < startDate) {
+				continue
+			}
+			if endDate != "" && (d.Date > endDate || c.Date > endDate) {
+				continue
+			}
+
+			cardPayment := c.CreditCard
+			var matchKind, suggestedID string
+			switch {
+			case d.TransferID == "" && c.TransferID == "":
+				matchKind = bankTransferMatchKindUnmatchedPair
+				suggestedID = suggestedUnmatchedTransferID(d, c, usedTransferIDs)
+			case d.TransferID != "" && c.TransferID == "":
+				if d.Counterparty != c.Destination || d.CardPayment != cardPayment {
+					continue
+				}
+				matchKind = bankTransferMatchKindPendingCompletion
+				suggestedID = d.TransferID
+			case d.TransferID == "" && c.TransferID != "":
+				if c.Counterparty != d.Destination || c.CardPayment != cardPayment {
+					continue
+				}
+				matchKind = bankTransferMatchKindPendingCompletion
+				suggestedID = c.TransferID
+			default:
+				continue
+			}
+
+			candidates = append(candidates, BankTransferMatchCandidate{
+				MatchKind:           matchKind,
+				CardPayment:         cardPayment,
+				DayDelta:            dayDelta,
+				Amount:              USDFromCents(c.Cents),
+				SuggestedTransferID: suggestedID,
+				Debit:               candidateLegFromPosting(d),
+				Credit:              candidateLegFromPosting(c),
+			})
+		}
+	}
+
+	legCounts := make(map[bankPostingRef]int, len(candidates)*2)
+	for _, cand := range candidates {
+		legCounts[bankPostingRef{cand.Debit.Destination, cand.Debit.FITID, cand.Debit.Revision}]++
+		legCounts[bankPostingRef{cand.Credit.Destination, cand.Credit.FITID, cand.Credit.Revision}]++
+	}
+
+	res := BankTransferMatchPreviewResult{
+		MaxDayDelta: maxDayDelta,
+		Candidates:  candidates,
+	}
+	for i := range res.Candidates {
+		dk := bankPostingRef{res.Candidates[i].Debit.Destination, res.Candidates[i].Debit.FITID, res.Candidates[i].Debit.Revision}
+		ck := bankPostingRef{res.Candidates[i].Credit.Destination, res.Candidates[i].Credit.FITID, res.Candidates[i].Credit.Revision}
+		if legCounts[dk] == 1 && legCounts[ck] == 1 {
+			res.Candidates[i].Status = bankTransferMatchStatusUnambiguous
+			res.UnambiguousCount++
+		} else {
+			res.Candidates[i].Status = bankTransferMatchStatusAmbiguous
+			res.AmbiguousCount++
+		}
+	}
+
+	slices.SortFunc(res.Candidates, func(a, b BankTransferMatchCandidate) int {
+		if c := strings.Compare(a.Debit.Date, b.Debit.Date); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Credit.Date, b.Credit.Date); c != 0 {
+			return c
+		}
+		if a.DayDelta != b.DayDelta {
+			if a.DayDelta < b.DayDelta {
+				return -1
+			}
+			return 1
+		}
+		if c := strings.Compare(a.Debit.Destination, b.Debit.Destination); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Debit.FITID, b.Debit.FITID); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Credit.Destination, b.Credit.Destination); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Credit.FITID, b.Credit.FITID); c != 0 {
+			return c
+		}
+		if c := strings.Compare(string(a.Debit.Revision), string(b.Debit.Revision)); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.Credit.Revision), string(b.Credit.Revision))
+	})
+	return res
+}
+
 // PreviewBankTransferMatches detects candidate opposite-sign bank transfer and
 // credit-card payment pairs across already-imported USD bank postings without
 // modifying the household.
@@ -287,164 +453,7 @@ func (h *Household) PreviewBankTransferMatches(ctx context.Context, q BankTransf
 		if err != nil {
 			return BankTransferMatchPreviewResult{}, err
 		}
-		usedTransferIDs := make(map[string]bool)
-		transfersByID := make(map[string][]budget.BankPosting)
-		refCounts := make(map[bankPostingRef]int, len(plan.BankPostings))
-		for _, p := range plan.BankPostings {
-			if p.TransferID != "" {
-				usedTransferIDs[p.TransferID] = true
-				if !p.Deleted {
-					transfersByID[p.TransferID] = append(transfersByID[p.TransferID], p)
-				}
-			}
-			if !p.Deleted {
-				refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}]++
-			}
-		}
-
-		var debits []budget.BankPosting
-		var credits []budget.BankPosting
-		for _, p := range plan.BankPostings {
-			if bankPostingExcludedFromTransferPairing(p) != "" {
-				continue
-			}
-			if !validBankTransferLabel(p.Destination) || p.FITID == "" || p.Revision == "" {
-				continue
-			}
-			if refCounts[bankPostingRef{p.Destination, p.FITID, Revision(p.Revision)}] != 1 {
-				continue
-			}
-			if p.TransferID != "" {
-				if len(transfersByID[p.TransferID]) >= 2 {
-					continue
-				}
-				if !validBankTransferLabel(p.TransferID) || !validBankTransferLabel(p.Counterparty) {
-					continue
-				}
-			}
-			if p.Cents < 0 {
-				if p.CreditCard {
-					continue
-				}
-				debits = append(debits, p)
-			} else if p.Cents > 0 {
-				credits = append(credits, p)
-			}
-		}
-
-		candidates := make([]BankTransferMatchCandidate, 0)
-		for _, d := range debits {
-			for _, c := range credits {
-				if d.Cents != -c.Cents {
-					continue
-				}
-				if strings.EqualFold(d.Destination, c.Destination) {
-					continue
-				}
-				if d.CreditCard && c.CreditCard {
-					continue
-				}
-				dayDelta, ok := bankDateDayDelta(d.Date, c.Date)
-				if !ok || dayDelta > maxDayDelta {
-					continue
-				}
-				if len(destFilter) > 0 && !destFilter[d.Destination] && !destFilter[c.Destination] {
-					continue
-				}
-				if q.StartDate != "" && (d.Date < q.StartDate || c.Date < q.StartDate) {
-					continue
-				}
-				if q.EndDate != "" && (d.Date > q.EndDate || c.Date > q.EndDate) {
-					continue
-				}
-
-				cardPayment := c.CreditCard
-				var matchKind, suggestedID string
-				switch {
-				case d.TransferID == "" && c.TransferID == "":
-					matchKind = bankTransferMatchKindUnmatchedPair
-					suggestedID = suggestedUnmatchedTransferID(d, c, usedTransferIDs)
-				case d.TransferID != "" && c.TransferID == "":
-					if d.Counterparty != c.Destination || d.CardPayment != cardPayment {
-						continue
-					}
-					matchKind = bankTransferMatchKindPendingCompletion
-					suggestedID = d.TransferID
-				case d.TransferID == "" && c.TransferID != "":
-					if c.Counterparty != d.Destination || c.CardPayment != cardPayment {
-						continue
-					}
-					matchKind = bankTransferMatchKindPendingCompletion
-					suggestedID = c.TransferID
-				default:
-					continue
-				}
-
-				candidates = append(candidates, BankTransferMatchCandidate{
-					MatchKind:           matchKind,
-					CardPayment:         cardPayment,
-					DayDelta:            dayDelta,
-					Amount:              USDFromCents(c.Cents),
-					SuggestedTransferID: suggestedID,
-					Debit:               candidateLegFromPosting(d),
-					Credit:              candidateLegFromPosting(c),
-				})
-			}
-		}
-
-		legCounts := make(map[bankPostingRef]int, len(candidates)*2)
-		for _, cand := range candidates {
-			legCounts[bankPostingRef{cand.Debit.Destination, cand.Debit.FITID, cand.Debit.Revision}]++
-			legCounts[bankPostingRef{cand.Credit.Destination, cand.Credit.FITID, cand.Credit.Revision}]++
-		}
-
-		res := BankTransferMatchPreviewResult{
-			MaxDayDelta: maxDayDelta,
-			Candidates:  candidates,
-		}
-		for i := range res.Candidates {
-			dk := bankPostingRef{res.Candidates[i].Debit.Destination, res.Candidates[i].Debit.FITID, res.Candidates[i].Debit.Revision}
-			ck := bankPostingRef{res.Candidates[i].Credit.Destination, res.Candidates[i].Credit.FITID, res.Candidates[i].Credit.Revision}
-			if legCounts[dk] == 1 && legCounts[ck] == 1 {
-				res.Candidates[i].Status = bankTransferMatchStatusUnambiguous
-				res.UnambiguousCount++
-			} else {
-				res.Candidates[i].Status = bankTransferMatchStatusAmbiguous
-				res.AmbiguousCount++
-			}
-		}
-
-		slices.SortFunc(res.Candidates, func(a, b BankTransferMatchCandidate) int {
-			if c := strings.Compare(a.Debit.Date, b.Debit.Date); c != 0 {
-				return c
-			}
-			if c := strings.Compare(a.Credit.Date, b.Credit.Date); c != 0 {
-				return c
-			}
-			if a.DayDelta != b.DayDelta {
-				if a.DayDelta < b.DayDelta {
-					return -1
-				}
-				return 1
-			}
-			if c := strings.Compare(a.Debit.Destination, b.Debit.Destination); c != 0 {
-				return c
-			}
-			if c := strings.Compare(a.Debit.FITID, b.Debit.FITID); c != 0 {
-				return c
-			}
-			if c := strings.Compare(a.Credit.Destination, b.Credit.Destination); c != 0 {
-				return c
-			}
-			if c := strings.Compare(a.Credit.FITID, b.Credit.FITID); c != 0 {
-				return c
-			}
-			if c := strings.Compare(string(a.Debit.Revision), string(b.Debit.Revision)); c != 0 {
-				return c
-			}
-			return strings.Compare(string(a.Credit.Revision), string(b.Credit.Revision))
-		})
-		return res, nil
+		return previewBankTransferMatchesFromPlan(plan, maxDayDelta, destFilter, q.StartDate, q.EndDate), nil
 	})
 }
 
@@ -534,181 +543,188 @@ func (h *Household) PairBankTransfers(ctx context.Context, q PairBankTransfersRe
 		return PairBankTransfersResult{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (PairBankTransfersResult, error) {
-		plan, err := budget.Records(ctx, tx)
+		return pairBankTransfersTx(ctx, tx, q)
+	})
+}
+
+func pairBankTransfersTx(ctx context.Context, tx household.Writer, q PairBankTransfersRequest) (PairBankTransfersResult, error) {
+	if err := validatePairBankTransfersRequest(q); err != nil {
+		return PairBankTransfersResult{}, err
+	}
+	plan, err := budget.Records(ctx, tx)
+	if err != nil {
+		return PairBankTransfersResult{}, err
+	}
+
+	active := make(map[bankPostingKey][]budget.BankPosting, len(plan.BankPostings))
+	usedTransferIDs := make(map[string]bool)
+	transfersByID := make(map[string][]budget.BankPosting)
+	for _, p := range plan.BankPostings {
+		if p.TransferID != "" {
+			usedTransferIDs[p.TransferID] = true
+			if !p.Deleted {
+				transfersByID[p.TransferID] = append(transfersByID[p.TransferID], p)
+			}
+		}
+		if !p.Deleted {
+			k := bankPostingKey{p.Destination, p.FITID}
+			active[k] = append(active[k], p)
+		}
+	}
+
+	res := PairBankTransfersResult{
+		Transfers: make([]PairedBankTransfer, 0, len(q.Pairs)),
+	}
+
+	for i, inst := range q.Pairs {
+		idx := strconv.Itoa(i)
+		debit, err := resolveActiveBankPosting(active, inst.Debit, "debit")
+		if err != nil {
+			return PairBankTransfersResult{}, err
+		}
+		credit, err := resolveActiveBankPosting(active, inst.Credit, "credit")
 		if err != nil {
 			return PairBankTransfersResult{}, err
 		}
 
-		active := make(map[bankPostingKey][]budget.BankPosting, len(plan.BankPostings))
-		usedTransferIDs := make(map[string]bool)
-		transfersByID := make(map[string][]budget.BankPosting)
-		for _, p := range plan.BankPostings {
-			if p.TransferID != "" {
-				usedTransferIDs[p.TransferID] = true
-				if !p.Deleted {
-					transfersByID[p.TransferID] = append(transfersByID[p.TransferID], p)
-				}
-			}
-			if !p.Deleted {
-				k := bankPostingKey{p.Destination, p.FITID}
-				active[k] = append(active[k], p)
-			}
+		if debit.Cents >= 0 || credit.Cents <= 0 || debit.Cents != -credit.Cents {
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, errors.New("debit must be negative, credit must be positive, and amounts must be exact opposites")))
+		}
+		if debit.CreditCard {
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New("a credit-card posting cannot be the debit leg of a transfer"))))
+		}
+		if inst.CardPayment != credit.CreditCard {
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must be true if and only if the credit leg is a credit-card account"))))
 		}
 
-		res := PairBankTransfersResult{
-			Transfers: make([]PairedBankTransfer, 0, len(q.Pairs)),
+		if reason := bankPostingExcludedFromTransferPairing(debit); reason != "" {
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New(reason))))
+		}
+		if reason := bankPostingExcludedFromTransferPairing(credit); reason != "" {
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", errors.New(reason))))
 		}
 
-		for i, inst := range q.Pairs {
-			idx := strconv.Itoa(i)
-			debit, err := resolveActiveBankPosting(active, inst.Debit, "debit")
-			if err != nil {
-				return PairBankTransfersResult{}, err
-			}
-			credit, err := resolveActiveBankPosting(active, inst.Credit, "credit")
-			if err != nil {
-				return PairBankTransfersResult{}, err
-			}
-
-			if debit.Cents >= 0 || credit.Cents <= 0 || debit.Cents != -credit.Cents {
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, errors.New("debit must be negative, credit must be positive, and amounts must be exact opposites")))
-			}
-			if debit.CreditCard {
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New("a credit-card posting cannot be the debit leg of a transfer"))))
-			}
-			if inst.CardPayment != credit.CreditCard {
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must be true if and only if the credit leg is a credit-card account"))))
-			}
-
-			if reason := bankPostingExcludedFromTransferPairing(debit); reason != "" {
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New(reason))))
-			}
-			if reason := bankPostingExcludedFromTransferPairing(credit); reason != "" {
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", errors.New(reason))))
-			}
-
-			// Idempotent retry when already paired together identically.
-			if debit.TransferID != "" &&
-				debit.TransferID == credit.TransferID &&
-				debit.TransferID == inst.TransferID &&
-				debit.Counterparty == credit.Destination &&
-				credit.Counterparty == debit.Destination &&
-				debit.CardPayment == inst.CardPayment &&
-				credit.CardPayment == inst.CardPayment &&
-				len(transfersByID[inst.TransferID]) == 2 {
-				res.Transfers = append(res.Transfers, PairedBankTransfer{
-					TransferID:     inst.TransferID,
-					CardPayment:    inst.CardPayment,
-					AlreadyPaired:  true,
-					DebitRevision:  Revision(debit.Revision),
-					CreditRevision: Revision(credit.Revision),
-					Transfer:       buildPairedBankTransfer(debit, credit),
-				})
-				continue
-			}
-
-			switch {
-			case debit.TransferID == "" && credit.TransferID == "":
-				if usedTransferIDs[inst.TransferID] {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId %q is already used by another posting", inst.TransferID))))
-				}
-				debit.TransferID = inst.TransferID
-				debit.Counterparty = credit.Destination
-				debit.CardPayment = inst.CardPayment
-				debit.Allocations = nil
-				debit.MerchantRuleID = ""
-				debit.MerchantRuleRevision = ""
-
-				credit.TransferID = inst.TransferID
-				credit.Counterparty = debit.Destination
-				credit.CardPayment = inst.CardPayment
-				credit.Allocations = nil
-				credit.MerchantRuleID = ""
-				credit.MerchantRuleRevision = ""
-
-				newDebitRev, err := budget.SaveBankPostingRevision(ctx, tx, debit, debit.Revision)
-				if err != nil {
-					return PairBankTransfersResult{}, err
-				}
-				newCreditRev, err := budget.SaveBankPostingRevision(ctx, tx, credit, credit.Revision)
-				if err != nil {
-					return PairBankTransfersResult{}, err
-				}
-				debit.Revision = newDebitRev
-				credit.Revision = newCreditRev
-				usedTransferIDs[inst.TransferID] = true
-				transfersByID[inst.TransferID] = []budget.BankPosting{debit, credit}
-				res.PairedCount++
-
-			case debit.TransferID != "" && credit.TransferID == "":
-				if len(transfersByID[debit.TransferID]) != 1 {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New("debit posting is already part of a paired transfer"))))
-				}
-				if inst.TransferID != debit.TransferID {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId must match pending leg transferId %q", debit.TransferID))))
-				}
-				if debit.Counterparty != credit.Destination {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", fmt.Errorf("pending leg expects counterparty %q, got %q", debit.Counterparty, credit.Destination))))
-				}
-				if debit.CardPayment != inst.CardPayment {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must match pending leg"))))
-				}
-				credit.TransferID = inst.TransferID
-				credit.Counterparty = debit.Destination
-				credit.CardPayment = inst.CardPayment
-				credit.Allocations = nil
-				credit.MerchantRuleID = ""
-				credit.MerchantRuleRevision = ""
-
-				newCreditRev, err := budget.SaveBankPostingRevision(ctx, tx, credit, credit.Revision)
-				if err != nil {
-					return PairBankTransfersResult{}, err
-				}
-				credit.Revision = newCreditRev
-				transfersByID[inst.TransferID] = append(transfersByID[inst.TransferID], credit)
-				res.PairedCount++
-
-			case debit.TransferID == "" && credit.TransferID != "":
-				if len(transfersByID[credit.TransferID]) != 1 {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", errors.New("credit posting is already part of a paired transfer"))))
-				}
-				if inst.TransferID != credit.TransferID {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId must match pending leg transferId %q", credit.TransferID))))
-				}
-				if credit.Counterparty != debit.Destination {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", fmt.Errorf("pending leg expects counterparty %q, got %q", credit.Counterparty, debit.Destination))))
-				}
-				if credit.CardPayment != inst.CardPayment {
-					return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must match pending leg"))))
-				}
-				debit.TransferID = inst.TransferID
-				debit.Counterparty = credit.Destination
-				debit.CardPayment = inst.CardPayment
-				debit.Allocations = nil
-				debit.MerchantRuleID = ""
-				debit.MerchantRuleRevision = ""
-
-				newDebitRev, err := budget.SaveBankPostingRevision(ctx, tx, debit, debit.Revision)
-				if err != nil {
-					return PairBankTransfersResult{}, err
-				}
-				debit.Revision = newDebitRev
-				transfersByID[inst.TransferID] = append(transfersByID[inst.TransferID], debit)
-				res.PairedCount++
-
-			default:
-				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, errors.New("legs have incompatible existing transfer assignments")))
-			}
-
+		// Idempotent retry when already paired together identically.
+		if debit.TransferID != "" &&
+			debit.TransferID == credit.TransferID &&
+			debit.TransferID == inst.TransferID &&
+			debit.Counterparty == credit.Destination &&
+			credit.Counterparty == debit.Destination &&
+			debit.CardPayment == inst.CardPayment &&
+			credit.CardPayment == inst.CardPayment &&
+			len(transfersByID[inst.TransferID]) == 2 {
 			res.Transfers = append(res.Transfers, PairedBankTransfer{
 				TransferID:     inst.TransferID,
 				CardPayment:    inst.CardPayment,
+				AlreadyPaired:  true,
 				DebitRevision:  Revision(debit.Revision),
 				CreditRevision: Revision(credit.Revision),
 				Transfer:       buildPairedBankTransfer(debit, credit),
 			})
+			continue
 		}
 
-		return res, nil
-	})
+		switch {
+		case debit.TransferID == "" && credit.TransferID == "":
+			if usedTransferIDs[inst.TransferID] {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId %q is already used by another posting", inst.TransferID))))
+			}
+			debit.TransferID = inst.TransferID
+			debit.Counterparty = credit.Destination
+			debit.CardPayment = inst.CardPayment
+			debit.Allocations = nil
+			debit.MerchantRuleID = ""
+			debit.MerchantRuleRevision = ""
+
+			credit.TransferID = inst.TransferID
+			credit.Counterparty = debit.Destination
+			credit.CardPayment = inst.CardPayment
+			credit.Allocations = nil
+			credit.MerchantRuleID = ""
+			credit.MerchantRuleRevision = ""
+
+			newDebitRev, err := budget.SaveBankPostingRevision(ctx, tx, debit, debit.Revision)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+			newCreditRev, err := budget.SaveBankPostingRevision(ctx, tx, credit, credit.Revision)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+			debit.Revision = newDebitRev
+			credit.Revision = newCreditRev
+			usedTransferIDs[inst.TransferID] = true
+			transfersByID[inst.TransferID] = []budget.BankPosting{debit, credit}
+			res.PairedCount++
+
+		case debit.TransferID != "" && credit.TransferID == "":
+			if len(transfersByID[debit.TransferID]) != 1 {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", errors.New("debit posting is already part of a paired transfer"))))
+			}
+			if inst.TransferID != debit.TransferID {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId must match pending leg transferId %q", debit.TransferID))))
+			}
+			if debit.Counterparty != credit.Destination {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", fmt.Errorf("pending leg expects counterparty %q, got %q", debit.Counterparty, credit.Destination))))
+			}
+			if debit.CardPayment != inst.CardPayment {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must match pending leg"))))
+			}
+			credit.TransferID = inst.TransferID
+			credit.Counterparty = debit.Destination
+			credit.CardPayment = inst.CardPayment
+			credit.Allocations = nil
+			credit.MerchantRuleID = ""
+			credit.MerchantRuleRevision = ""
+
+			newCreditRev, err := budget.SaveBankPostingRevision(ctx, tx, credit, credit.Revision)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+			credit.Revision = newCreditRev
+			transfersByID[inst.TransferID] = append(transfersByID[inst.TransferID], credit)
+			res.PairedCount++
+
+		case debit.TransferID == "" && credit.TransferID != "":
+			if len(transfersByID[credit.TransferID]) != 1 {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("credit", errors.New("credit posting is already part of a paired transfer"))))
+			}
+			if inst.TransferID != credit.TransferID {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("transferId", fmt.Errorf("transferId must match pending leg transferId %q", credit.TransferID))))
+			}
+			if credit.Counterparty != debit.Destination {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("debit", fmt.Errorf("pending leg expects counterparty %q, got %q", credit.Counterparty, debit.Destination))))
+			}
+			if credit.CardPayment != inst.CardPayment {
+				return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, contractjson.At("cardPayment", errors.New("cardPayment must match pending leg"))))
+			}
+			debit.TransferID = inst.TransferID
+			debit.Counterparty = credit.Destination
+			debit.CardPayment = inst.CardPayment
+			debit.Allocations = nil
+			debit.MerchantRuleID = ""
+			debit.MerchantRuleRevision = ""
+
+			newDebitRev, err := budget.SaveBankPostingRevision(ctx, tx, debit, debit.Revision)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+			debit.Revision = newDebitRev
+			transfersByID[inst.TransferID] = append(transfersByID[inst.TransferID], debit)
+			res.PairedCount++
+
+		default:
+			return PairBankTransfersResult{}, contractjson.At("pairs", contractjson.At(idx, errors.New("legs have incompatible existing transfer assignments")))
+		}
+
+		res.Transfers = append(res.Transfers, PairedBankTransfer{
+			TransferID:     inst.TransferID,
+			CardPayment:    inst.CardPayment,
+			DebitRevision:  Revision(debit.Revision),
+			CreditRevision: Revision(credit.Revision),
+			Transfer:       buildPairedBankTransfer(debit, credit),
+		})
+	}
+
+	return res, nil
 }

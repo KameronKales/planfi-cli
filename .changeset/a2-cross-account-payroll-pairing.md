@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Implement the deterministic cross-account transfer and payroll pairing engine (`planning/cross_account_pair.go`, `CrossAccountMatchCandidate/v1`, `evaluateCrossAccountMatchesTx`, `applyCrossAccountMatchesTx`) extending `planning/bank_transfer_pair.go` with exact, cross-period, and institution-corroborated fee-adjusted bank-to-brokerage/retirement/HSA matching, payroll net/split deposit and direct-from-payroll 401(k)/HSA matching, a unified multipartite fail-closed ambiguity graph, and settlement transit-window diagnostics (`#1004`, slice of `#929`).
+
+Calculation impact: Existing `preview-bank-transfer-matches` and `pair-bank-transfers` contracts and all existing financial calculations and conformance cases are 100% unchanged. When `applyCrossAccountMatchesTx` persists unambiguous `budget.CrossAccountLink` records and intra-bank transfer pairs, Budget (`MonthlyBudget`), `BankJournal`, and `NetWorthBridge` conserve cash and wire fees to the exact integer cent (`unexplainedResidual == $0.00`) without double-counting principal or payroll deposits, competing legs in the multipartite graph fail closed as `status="ambiguous"` with zero mutation, and unmatched single legs accurately distinguish in-window transit (`asOf <= legDate + maxDayDelta / maxPayrollContributionDays` -> `awaiting_settlement`) from overdue `unmatched_transfer_leg` / `payroll_mismatch`.

@@ -733,6 +733,8 @@ planning/bank_correction.go
 planning/bank_transfer.go
 planning/bank_transfer_pair.go
 planning/bank_transfer_pair_test.go
+planning/cross_account_pair.go
+planning/cross_account_pair_test.go
 planning/money.go
 planning/money_test.go
 planning/quotes.go
