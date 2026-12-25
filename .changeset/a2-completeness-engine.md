@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Implement the read-only 8-domain, 10-state whole-household financial completeness engine (`planning/completeness_types.go`, `planning/completeness.go`, `(*Household).AssessFinancialCompleteness`, `assessFinancialCompletenessTx`) consuming A1 `SyncCoverage` and pending `SourceRecord`s, cross-account transfer/payroll matching diagnostics, existing domain reconcilers, and bi-temporal C6 `ExceptionState` authorization (`#1005`, slice of `#929`).
+
+Calculation impact: Existing planning operations, calculators, domain reconcilers, and all existing conformance cases are 100% unchanged. `AssessFinancialCompleteness` executes inside a single read-only transaction with zero mutations, reports exact integer-cent `ReconciliationEvidence` (`unexplainedDifference = observedClosing - expectedClosing`), enforces strict per-target (`policy_excluded > unsupported > missing_coverage > stale > awaiting_sync > awaiting_settlement > ambiguous > unreconciled > complete_with_authorized_exceptions > complete_reconciled`) and domain/overall rollup (`unreconciled > ambiguous > missing_coverage > stale > awaiting_sync > awaiting_settlement > unsupported > complete_with_authorized_exceptions > complete_reconciled > policy_excluded`) precedence, enforces strict `maxStaleDays` (`>`) and C6 `snoozedUntil` (`<`) boundaries, treats non-USD bank registers as `unsupported`, and guarantees byte-identical bi-temporal historical reproducibility as of `asOf`.

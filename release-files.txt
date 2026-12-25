@@ -733,6 +733,9 @@ planning/bank_correction.go
 planning/bank_transfer.go
 planning/bank_transfer_pair.go
 planning/bank_transfer_pair_test.go
+planning/completeness.go
+planning/completeness_test.go
+planning/completeness_types.go
 planning/cross_account_pair.go
 planning/cross_account_pair_test.go
 planning/money.go
