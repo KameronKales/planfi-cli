@@ -60,6 +60,8 @@ type HouseholdState struct {
 	HouseholdGoals      DomainState         `json:"householdGoals"`
 	HouseholdLifeEvents DomainState         `json:"householdLifeEvents"`
 	BaselinePlans       DomainState         `json:"baselinePlans"`
+	TaxYearPositions    DomainState         `json:"taxYearPositions"`
+	PrivateBusinessK1s  DomainState         `json:"privateBusinessK1s"`
 }
 
 var emptyDomainState = newDomainHasher().finish()
@@ -70,7 +72,7 @@ type householdStateDomainSpec struct {
 	get      func(HouseholdState) DomainState
 }
 
-// householdStateDomains is the single canonical ordered registry of all 28
+// householdStateDomains is the single canonical ordered registry of all 30
 // HouseholdState domains. Both overall digest computation and incremental
 // change / legacy-token compatibility derive from this table so adding a
 // post-base domain requires one entry with optional: true rather than a
@@ -94,7 +96,7 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "advisors", optional: false, get: func(s HouseholdState) DomainState { return s.Advisors }},
 	{name: "otherAssets", optional: false, get: func(s HouseholdState) DomainState { return s.OtherAssets }},
 	{name: "insurancePolicies", optional: false, get: func(s HouseholdState) DomainState { return s.InsurancePolicies }},
-	// 11 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
+	// 13 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
 	{name: "householdMandate", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdMandate }},
 	{name: "changeProposals", optional: true, get: func(s HouseholdState) DomainState { return s.ChangeProposals }},
 	{name: "decisionRecords", optional: true, get: func(s HouseholdState) DomainState { return s.DecisionRecords }},
@@ -106,6 +108,8 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "householdGoals", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdGoals }},
 	{name: "householdLifeEvents", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdLifeEvents }},
 	{name: "baselinePlans", optional: true, get: func(s HouseholdState) DomainState { return s.BaselinePlans }},
+	{name: "taxYearPositions", optional: true, get: func(s HouseholdState) DomainState { return s.TaxYearPositions }},
+	{name: "privateBusinessK1s", optional: true, get: func(s HouseholdState) DomainState { return s.PrivateBusinessK1s }},
 }
 
 func computeHouseholdOverallDigest(state HouseholdState) string {
@@ -405,6 +409,12 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		return HouseholdState{}, err
 	}
 	if state.BaselinePlans, err = hashDomain(tx, "baselineplan"); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.TaxYearPositions, err = hashDomain(tx, taxYearPositionCollection); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.PrivateBusinessK1s, err = hashDomain(tx, privateBusinessK1Collection); err != nil {
 		return HouseholdState{}, err
 	}
 

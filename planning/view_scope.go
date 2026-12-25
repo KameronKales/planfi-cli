@@ -217,10 +217,12 @@ var viewScopePolicyOmittedDomains = map[ViewScope][]string{
 		"household-mandate",
 		"hsa-receipt",
 		"monthly-close",
+		"private-business-k1",
 		"quote",
 		"scenario",
 		"source-record",
 		"sync-coverage",
+		"tax-year-position",
 	},
 	ViewScopeEstateAttorney: {
 		"advisor-notes",
@@ -239,6 +241,7 @@ var viewScopePolicyOmittedDomains = map[ViewScope][]string{
 		"monthly-close",
 		"other-asset-custody-note",
 		"policy-number",
+		"private-business-k1",
 		"property-cost-basis",
 		"property-utilities",
 		"quote",
@@ -246,6 +249,7 @@ var viewScopePolicyOmittedDomains = map[ViewScope][]string{
 		"source-record",
 		"sync-coverage",
 		"tax-documents",
+		"tax-year-position",
 	},
 	ViewScopeCPA: {
 		"advisor-notes",
@@ -294,6 +298,7 @@ var viewScopePolicyOmittedDomains = map[ViewScope][]string{
 		"other-asset-custody-note",
 		"ownership-edge",
 		"policy-number",
+		"private-business-k1",
 		"property-cost-basis",
 		"property-utilities",
 		"quote",
@@ -301,6 +306,7 @@ var viewScopePolicyOmittedDomains = map[ViewScope][]string{
 		"source-record",
 		"sync-coverage",
 		"tax-documents",
+		"tax-year-position",
 	},
 }
 
@@ -529,6 +535,13 @@ var auditDomainScopeDispositions = map[string]auditDomainScopePolicy{
 		cpa:             auditDomainDenyAs("ownership-beneficiaries"),
 		insuranceBroker: auditDomainDeny,
 	},
+	"private-business-k1": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainAllow,
+		insuranceBroker: auditDomainDeny,
+	},
 	"quote": {
 		spouse:          auditDomainAllow,
 		executor:        auditDomainDeny,
@@ -562,6 +575,13 @@ var auditDomainScopeDispositions = map[string]auditDomainScopePolicy{
 		executor:        auditDomainDeny,
 		estateAttorney:  auditDomainDeny,
 		cpa:             auditDomainDeny,
+		insuranceBroker: auditDomainDeny,
+	},
+	"tax-year-position": {
+		spouse:          auditDomainAllow,
+		executor:        auditDomainDeny,
+		estateAttorney:  auditDomainDeny,
+		cpa:             auditDomainAllow,
 		insuranceBroker: auditDomainDeny,
 	},
 }

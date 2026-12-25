@@ -1567,7 +1567,7 @@ func TestMonthlyClose_Case5_C10PlanningDriftIsolation(t *testing.T) {
 			if len(closedEnv.Payload.DomainDigests) != 21 {
 				t.Fatalf("len(closedEnv.Payload.DomainDigests) = %d, want 21", len(closedEnv.Payload.DomainDigests))
 			}
-			for _, excluded := range []string{"monthlyCloses", "dataSources", "syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans"} {
+			for _, excluded := range []string{"monthlyCloses", "dataSources", "syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans", "taxYearPositions", "privateBusinessK1s"} {
 				if _, ok := closedEnv.Payload.DomainDigests[excluded]; ok {
 					t.Fatalf("closedEnv.Payload.DomainDigests unexpectedly contains %q", excluded)
 				}

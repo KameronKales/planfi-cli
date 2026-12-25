@@ -900,7 +900,7 @@ func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T)
 	}{
 		{planning.ViewScopeExecutor, 10},
 		{planning.ViewScopeEstateAttorney, 10},
-		{planning.ViewScopeCPA, 9},
+		{planning.ViewScopeCPA, 11},
 		{planning.ViewScopeInsuranceBroker, 7},
 	}
 
@@ -964,13 +964,13 @@ func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T)
 				json.RawMessage(`{"id":"default","title":"Baseline Default","notes":"SECRET_PLAN_NOTE"}`),
 			)
 
-			// 1. full (24) and spouse (20) see all 5 C10 entries metadata-only with zero sentinel leakage.
+			// 1. full (26) and spouse (22) see all 5 C10 entries metadata-only with zero sentinel leakage.
 			for _, tc := range []struct {
 				scope          planning.ViewScope
 				wantCoveredLen int
 			}{
-				{planning.ViewScopeFull, 24},
-				{planning.ViewScopeSpouse, 20},
+				{planning.ViewScopeFull, 26},
+				{planning.ViewScopeSpouse, 22},
 			} {
 				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope, Limit: 200})
 				if err != nil {
@@ -1059,6 +1059,187 @@ func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T)
 			for _, allowedScope := range []planning.ViewScope{planning.ViewScopeFull, planning.ViewScopeSpouse} {
 				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: allowedScope}); err == nil {
 					t.Fatalf("allowed scope %q expected error on corrupt v1/householdgoalrev", allowedScope)
+				}
+			}
+		})
+	}
+}
+
+func TestAuditLogViewScopeC11TaxDomainsAndZeroExistenceOracle(t *testing.T) {
+	ctx := t.Context()
+	c11Domains := []string{"private-business-k1", "tax-year-position"}
+	allowedScopes := []struct {
+		scope          planning.ViewScope
+		wantCoveredLen int
+	}{
+		{planning.ViewScopeFull, 26},
+		{planning.ViewScopeSpouse, 22},
+		{planning.ViewScopeCPA, 11},
+	}
+	deniedScopes := []struct {
+		scope          planning.ViewScope
+		wantCoveredLen int
+	}{
+		{planning.ViewScopeExecutor, 10},
+		{planning.ViewScopeEstateAttorney, 10},
+		{planning.ViewScopeInsuranceBroker, 7},
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st, _ := openAuditLogTestHousehold(t, backend)
+
+			// Capture baseline JSON under all denied scopes when 0 C11 rows exist.
+			unfilteredBefore := make(map[planning.ViewScope][]byte, len(deniedScopes))
+			probeBefore := make(map[string][]byte, len(deniedScopes)*len(c11Domains))
+			for _, ds := range deniedScopes {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q empty): %v", ds.scope, err)
+				}
+				if len(res.CoveredDomains) != ds.wantCoveredLen {
+					t.Fatalf("scope %q CoveredDomains len = %d, want %d: %v", ds.scope, len(res.CoveredDomains), ds.wantCoveredLen, res.CoveredDomains)
+				}
+				raw, _ := json.Marshal(res)
+				unfilteredBefore[ds.scope] = raw
+				for _, dom := range c11Domains {
+					keyPart := "2026"
+					if dom == "private-business-k1" {
+						keyPart = "k1-acme-2026"
+					}
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: ds.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{keyPart}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q empty): %v", ds.scope, dom, err)
+					}
+					if len(pRes.Entries) != 0 {
+						t.Fatalf("probe(%q, %q empty) returned %d entries", ds.scope, dom, len(pRes.Entries))
+					}
+					pRaw, _ := json.Marshal(pRes)
+					probeBefore[string(ds.scope)+"/"+dom] = pRaw
+				}
+			}
+
+			// Populate 3 C11 revisions across both C11 revision collections with sensitive sentinel strings.
+			seedRawAuditRevision(t, st, "v1/taxyearpositionrev", []string{"2026"}, 1,
+				storage.EnvelopeStatusActive, "2026-04-15", "2026-04-15T10:00:00Z",
+				"alice", "", "prop-c11-1",
+				json.RawMessage(`{"taxYear":2026,"filingStatus":"married_joint","notes":"SECRET_TAX_POS_NOTE","uri":"file:///private/tax.pdf"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/taxyearpositionrev", []string{"2026"}, 2,
+				storage.EnvelopeStatusActive, "2026-06-15", "2026-06-15T10:00:00Z",
+				"alice", "", "prop-c11-2",
+				json.RawMessage(`{"taxYear":2026,"filingStatus":"married_joint","notes":"SECRET_TAX_POS_NOTE_2"}`),
+			)
+			seedRawAuditRevision(t, st, "v1/privatebusinessk1rev", []string{"k1-acme-2026"}, 1,
+				storage.EnvelopeStatusActive, "2026-04-15", "2026-04-15T11:00:00Z",
+				"alice", "", "prop-c11-1",
+				json.RawMessage(`{"id":"k1-acme-2026","assetId":"biz-acme","taxYear":2026,"entityForm":"partnership_1065","status":"final","activityType":"non_passive","items":{},"notes":"SECRET_K1_NOTE"}`),
+			)
+
+			// 1. full (26), spouse (22), and cpa (11) see all 3 C11 entries metadata-only with zero sentinel leakage.
+			// CPA omits proposalId per ScopeAllowsAuditProposalID.
+			for _, tc := range allowedScopes {
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q): %v", tc.scope, err)
+				}
+				if len(res.CoveredDomains) != tc.wantCoveredLen {
+					t.Fatalf("scope %q CoveredDomains len = %d, want %d: %v", tc.scope, len(res.CoveredDomains), tc.wantCoveredLen, res.CoveredDomains)
+				}
+				for _, dom := range c11Domains {
+					if !slices.Contains(res.CoveredDomains, dom) {
+						t.Fatalf("scope %q CoveredDomains missing %q: %v", tc.scope, dom, res.CoveredDomains)
+					}
+				}
+				if len(res.Entries) != 3 {
+					t.Fatalf("scope %q entries = %d, want 3: %+v", tc.scope, len(res.Entries), res.Entries)
+				}
+				if tc.scope == planning.ViewScopeCPA {
+					for _, e := range res.Entries {
+						if e.ProposalID != "" {
+							t.Fatalf("cpa scope leaked proposalId %q on %+v", e.ProposalID, e)
+						}
+					}
+				}
+				raw, _ := json.Marshal(res)
+				for _, secret := range []string{"SECRET_TAX_POS_NOTE", "SECRET_K1_NOTE", "file:///private/tax.pdf"} {
+					if strings.Contains(string(raw), secret) {
+						t.Fatalf("scope %q leaked %q: %s", tc.scope, secret, raw)
+					}
+				}
+			}
+
+			// 2. Denied scopes return byte-identical JSON (both unfiltered and targeted TargetRef probes)
+			// compared to the 0-row baseline, and statically disclose both C11 tokens in PolicyOmittedDomains.
+			for _, ds := range deniedScopes {
+				omitted := planning.ScopePolicyOmittedDomains(ds.scope)
+				for _, dom := range c11Domains {
+					if !slices.Contains(omitted, dom) {
+						t.Fatalf("ScopePolicyOmittedDomains(%q) missing %q: %v", ds.scope, dom, omitted)
+					}
+				}
+				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope, Limit: 200})
+				if err != nil {
+					t.Fatalf("AuditLog(%q populated): %v", ds.scope, err)
+				}
+				if len(res.Entries) != 0 {
+					t.Fatalf("scope %q leaked C11 entries: %+v", ds.scope, res.Entries)
+				}
+				for _, dom := range c11Domains {
+					if slices.Contains(res.CoveredDomains, dom) {
+						t.Fatalf("scope %q CoveredDomains unexpectedly includes %q", ds.scope, dom)
+					}
+				}
+				raw, _ := json.Marshal(res)
+				if !bytes.Equal(unfilteredBefore[ds.scope], raw) {
+					t.Fatalf("zero-existence-oracle violated for %q unfiltered AuditLog:\nbefore: %s\nafter:  %s", ds.scope, unfilteredBefore[ds.scope], raw)
+				}
+				for _, dom := range c11Domains {
+					keyPart := "2026"
+					if dom == "private-business-k1" {
+						keyPart = "k1-acme-2026"
+					}
+					pRes, err := h.AuditLog(ctx, planning.AuditLogRequest{
+						ViewScope: ds.scope,
+						TargetRef: &planning.AuditLogTargetRef{Domain: dom, KeyParts: []string{keyPart}},
+					})
+					if err != nil {
+						t.Fatalf("probe(%q, %q populated): %v", ds.scope, dom, err)
+					}
+					pRaw, _ := json.Marshal(pRes)
+					if !bytes.Equal(probeBefore[string(ds.scope)+"/"+dom], pRaw) {
+						t.Fatalf("zero-existence-oracle violated for probe(%q, %q):\nbefore: %s\nafter:  %s", ds.scope, dom, probeBefore[string(ds.scope)+"/"+dom], pRaw)
+					}
+				}
+			}
+
+			// 3. Corrupt/unsupported row in excluded C11 revision collection proves denied scopes NEVER scan C11 revision tables.
+			corruptRec, err := json.Marshal(storage.RevisionRecord{
+				Revision: 1,
+				Envelope: `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-07-03","recordedAt":"2026-07-03T10:00:00Z","payload":{}}`,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Update(ctx, func(tx household.Writer) error {
+				return tx.Put(
+					household.Key{Collection: "v1/taxyearpositionrev", Parts: []string{"2027", storage.FormatRevisionKey(1)}},
+					corruptRec,
+				)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, ds := range deniedScopes {
+				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: ds.scope}); err != nil {
+					t.Fatalf("denied scope %q scanned excluded corrupt v1/taxyearpositionrev: %v", ds.scope, err)
+				}
+			}
+			for _, tc := range allowedScopes {
+				if _, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope}); err == nil {
+					t.Fatalf("allowed scope %q expected error on corrupt v1/taxyearpositionrev", tc.scope)
 				}
 			}
 		})

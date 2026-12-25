@@ -684,11 +684,13 @@
               "monthly-close",
               "other-asset",
               "ownership-edge",
+              "private-business-k1",
               "quote",
               "real-estate-property",
               "scenario",
               "source-record",
-              "sync-coverage"
+              "sync-coverage",
+              "tax-year-position"
             ],
             "/entries": [
               {
