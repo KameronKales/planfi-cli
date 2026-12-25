@@ -64,6 +64,7 @@ func assertBriefCanonicalSectionsAndNoNulls(t *testing.T, res planning.Opportuni
 		"healthcare_bridge",
 		"household_risk",
 		"goal_feasibility",
+		"tax_year_position",
 	}
 	if len(res.Sections) != len(wantOrder) {
 		t.Fatalf("expected %d sections, got %d", len(wantOrder), len(res.Sections))
@@ -3495,6 +3496,7 @@ func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
 			"healthcare_bridge":   "ready",
 			"household_risk":      "ready",
 			"goal_feasibility":    "ready",
+			"tax_year_position":   "not_applicable",
 		}
 		for name, wantStatus := range wantStatuses {
 			if sec := findBriefSection(t, res1, name); sec.Status != wantStatus {
@@ -4196,6 +4198,279 @@ func TestOpportunityBriefGoalFeasibilitySection13(t *testing.T) {
 			if err := json.Unmarshal([]byte(badRaw), &decoded); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("json.Unmarshal(%s) err = %v, want ErrInvalidInput", badRaw, err)
 			}
+		}
+	})
+}
+
+func TestOpportunityBriefTaxYearPositionSection14(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+		const asOf = "2026-07-01"
+
+		// 1. Unused household (no active TaxYearPosition, no active OtherAssetPrivateBusiness)
+		// -> sections[13] = tax_year_position with status=not_applicable, leaving sections[11]
+		// (household_risk) and sections[12] (goal_feasibility) unchanged.
+		emptyRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(empty): %v", err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, emptyRes)
+		if emptyRes.Sections[11].Section != "household_risk" || emptyRes.Sections[12].Section != "goal_feasibility" {
+			t.Fatalf("unexpected sections[11..12]: %q, %q", emptyRes.Sections[11].Section, emptyRes.Sections[12].Section)
+		}
+		secEmpty := emptyRes.Sections[13]
+		if secEmpty.Section != "tax_year_position" || secEmpty.Status != "not_applicable" ||
+			secEmpty.OpportunityCount != 0 || secEmpty.HeadlineMetric != nil ||
+			secEmpty.DetailOp != "project-tax-year-position" ||
+			len(secEmpty.Diagnostics) != 1 || secEmpty.Diagnostics[0].Code != "no_tax_year_position" {
+			t.Fatalf("unused tax_year_position section = %+v, want not_applicable/no_tax_year_position", secEmpty)
+		}
+
+		// 2. Active TaxYearPosition + PrivateBusinesses:
+		// - Federal safe-harbor shortfall = $1,000.00 (priorYearTarget $44,000 - $34,000 W2 - $9,000 est)
+		// - Private business cedar-lp: 2025 final endingCapital $125,000.00 vs 2026 estimated beginningCapital $125,000.01 (+$0.01 continuity mismatch + estimated K-1)
+		// - Private business oak-llc: missing 2026 K-1
+		// - Missing capital-loss carryforwards (omitted carryforwards)
+		val1 := planning.USDFromCents(200_000_00)
+		for _, oa := range []planning.OtherAsset{
+			{ID: "cedar-lp", Name: "Cedar Partners LP", Kind: planning.OtherAssetPrivateBusiness, ValuationUSD: &val1, ValuedAsOf: "2026-01-01"},
+			{ID: "oak-llc", Name: "Oak Ventures LLC", Kind: planning.OtherAssetPrivateBusiness, ValuationUSD: &val1, ValuedAsOf: "2026-01-01"},
+		} {
+			if _, err := h.SaveOtherAsset(ctx, planning.SaveOtherAssetRequest{EffectiveAt: "2025-01-01", Payload: oa}); err != nil {
+				t.Fatalf("SaveOtherAsset(%s): %v", oa.ID, err)
+			}
+		}
+		if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+			EffectiveAt: "2026-03-01",
+			Payload: planning.PrivateBusinessK1{
+				ID:           "k1-cedar-2025",
+				AssetID:      "cedar-lp",
+				TaxYear:      2025,
+				EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+				Status:       planning.PrivateBusinessK1StatusFinal,
+				ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+				CapitalAccount: &planning.PrivateBusinessCapitalAccount{
+					Method:           planning.PrivateBusinessCapitalMethodTaxBasis,
+					BeginningCapital: planning.USDFromCents(100_000_00),
+					Contributions:    planning.USDFromCents(25_000_00),
+					EndingCapital:    planning.USDFromCents(125_000_00),
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SavePrivateBusinessK1(2025): %v", err)
+		}
+		k1_2026_env, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+			EffectiveAt: "2026-06-15",
+			Payload: planning.PrivateBusinessK1{
+				ID:           "k1-cedar-2026",
+				AssetID:      "cedar-lp",
+				TaxYear:      2026,
+				EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+				Status:       planning.PrivateBusinessK1StatusEstimated,
+				ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+				CapitalAccount: &planning.PrivateBusinessCapitalAccount{
+					Method:           planning.PrivateBusinessCapitalMethodTaxBasis,
+					BeginningCapital: planning.USDFromCents(125_000_01),
+					EndingCapital:    planning.USDFromCents(125_000_01),
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("SavePrivateBusinessK1(2026): %v", err)
+		}
+		estTax := planning.USDFromCents(52_000_00)
+		posEnv, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+			EffectiveAt: "2026-01-15",
+			Payload: planning.TaxYearPosition{
+				TaxYear:                        2026,
+				FilingStatus:                   planning.TaxYearFilingStatusMarriedJoint,
+				EstimatedCurrentYearFederalTax: &estTax,
+				PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+					ReturnFiled: true,
+					AGI:         planning.USDFromCents(150_000_01),
+					TotalTax:    planning.USDFromCents(40_000_00),
+				},
+				WithholdingSnapshots: []planning.TaxWithholdingSnapshot{
+					{
+						ID:           "w2-fed",
+						Source:       planning.TaxWithholdingSourceW2,
+						Jurisdiction: planning.TaxJurisdictionFederal,
+						AsOf:         "2026-06-30",
+						TaxWithheld:  planning.USDFromCents(34_000_00),
+					},
+				},
+				EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+					{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-15", Amount: planning.USDFromCents(4_500_00)},
+					{ID: "q2", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 2, PaymentDate: "2026-06-15", Amount: planning.USDFromCents(4_500_00)},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveTaxYearPosition(2026): %v", err)
+		}
+
+		mat := planning.USDFromCents(500_00)
+		activeRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:                asOf,
+			AlertMaterialityUSD: &mat,
+		})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(active): %v", err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, activeRes)
+		sec := activeRes.Sections[13]
+		if sec.Section != "tax_year_position" || sec.Status != "incomplete" || sec.DetailOp != "project-tax-year-position" {
+			t.Fatalf("active tax_year_position section = %+v, want incomplete", sec)
+		}
+		if sec.HeadlineMetric == nil || sec.HeadlineMetric.Kind != "tax_year_safe_harbor_shortfall" {
+			t.Fatalf("unexpected headlineMetric: %+v", sec.HeadlineMetric)
+		}
+		if v, ok := sec.HeadlineMetric.Value.Value(); !ok || v.Cents() != 1_000_00 {
+			t.Fatalf("headlineMetric value = (%v, %v), want $1,000.00", v, ok)
+		}
+
+		byID := make(map[string]planning.OpportunityItem)
+		for _, opp := range activeRes.Opportunities {
+			if opp.Section == "tax_year_position" {
+				byID[opp.ID] = opp
+			}
+		}
+		wantIDs := []string{
+			"tax_year_position:safe_harbor_shortfall:2026",
+			"tax_year_position:k1_continuity:2026:cedar-lp",
+			"tax_year_position:k1_pending:2026:cedar-lp",
+			"tax_year_position:k1_pending:2026:oak-llc",
+			"tax_year_position:missing_anchors:2026",
+		}
+		if sec.OpportunityCount != len(wantIDs) || len(byID) != len(wantIDs) {
+			t.Fatalf("tax_year_position opportunity count = %d/%d, want %d (items: %+v)", sec.OpportunityCount, len(byID), len(wantIDs), byID)
+		}
+		for _, id := range wantIDs {
+			if _, ok := byID[id]; !ok {
+				t.Fatalf("missing expected tax_year_position item %q", id)
+			}
+		}
+		if byID["tax_year_position:safe_harbor_shortfall:2026"].BelowMateriality {
+			t.Fatalf("$1,000.00 safe-harbor shortfall should NOT be below $500 materiality")
+		}
+		if !byID["tax_year_position:k1_continuity:2026:cedar-lp"].BelowMateriality {
+			t.Fatalf("+$0.01 K-1 continuity delta should be flagged belowMateriality=true under $500 threshold")
+		}
+
+		// 3. QuietMode + ExceptionState snooze + materiality suppression:
+		// Snooze oak-llc pending K-1 until 2026-09-01; quietMode suppresses both oak-llc (snooze)
+		// and +$0.01 cedar-lp continuity delta (below_materiality), leaving 3 tax_year_position items.
+		if _, err := h.SaveExceptionState(ctx, planning.SaveExceptionStateRequest{
+			EffectiveAt: asOf,
+			Payload: planning.ExceptionState{
+				Fingerprint:  "tax_year_position:k1_pending:2026:oak-llc",
+				Status:       planning.ExceptionStatusSnoozed,
+				SnoozedUntil: "2026-09-01",
+				Note:         "Waiting on Oak LLC K-1 extension",
+			},
+		}); err != nil {
+			t.Fatalf("SaveExceptionState: %v", err)
+		}
+		qm := true
+		inc := true
+		quietRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:                asOf,
+			AlertMaterialityUSD: &mat,
+			QuietMode:           &qm,
+			IncludeSuppressed:   &inc,
+		})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(quietMode): %v", err)
+		}
+		if quietRes.Sections[13].OpportunityCount != 3 {
+			t.Fatalf("quietMode sections[13].OpportunityCount = %d, want 3", quietRes.Sections[13].OpportunityCount)
+		}
+		if quietRes.QuietSummary == nil || quietRes.QuietSummary.SuppressedBySnooze != 1 || quietRes.QuietSummary.SuppressedByMateriality != 1 {
+			t.Fatalf("unexpected quietSummary: %+v", quietRes.QuietSummary)
+		}
+
+		// 4. Complete tax-year position (safe harbor met, explicit $0.00 carryforwards, final K-1s
+		// with $0.00 continuity delta) -> status="ready", opportunityCount=0, headlineMetric=$0.00.
+		zero := planning.USDFromCents(0)
+		if _, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+			EffectiveAt:      asOf,
+			ExpectedRevision: posEnv.Revision,
+			Payload: planning.TaxYearPosition{
+				TaxYear:                        2026,
+				FilingStatus:                   planning.TaxYearFilingStatusMarriedJoint,
+				EstimatedCurrentYearFederalTax: &estTax,
+				PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+					ReturnFiled: true,
+					AGI:         planning.USDFromCents(150_000_01),
+					TotalTax:    planning.USDFromCents(40_000_00),
+				},
+				Carryforwards: &planning.TaxYearCarryforwards{
+					ShortTermCapitalLoss: &zero,
+					LongTermCapitalLoss:  &zero,
+				},
+				WithholdingSnapshots: []planning.TaxWithholdingSnapshot{
+					{
+						ID:           "w2-fed",
+						Source:       planning.TaxWithholdingSourceW2,
+						Jurisdiction: planning.TaxJurisdictionFederal,
+						AsOf:         "2026-06-30",
+						TaxWithheld:  planning.USDFromCents(35_000_00),
+					},
+				},
+				EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+					{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-15", Amount: planning.USDFromCents(4_500_00)},
+					{ID: "q2", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 2, PaymentDate: "2026-06-15", Amount: planning.USDFromCents(4_500_00)},
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SaveTaxYearPosition(complete): %v", err)
+		}
+		if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+			EffectiveAt:      asOf,
+			ExpectedRevision: k1_2026_env.Revision,
+			Payload: planning.PrivateBusinessK1{
+				ID:           "k1-cedar-2026",
+				AssetID:      "cedar-lp",
+				TaxYear:      2026,
+				EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+				Status:       planning.PrivateBusinessK1StatusFinal,
+				ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+				CapitalAccount: &planning.PrivateBusinessCapitalAccount{
+					Method:           planning.PrivateBusinessCapitalMethodTaxBasis,
+					BeginningCapital: planning.USDFromCents(125_000_00),
+					EndingCapital:    planning.USDFromCents(125_000_00),
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SavePrivateBusinessK1(cedar final): %v", err)
+		}
+		if _, err := h.SavePrivateBusinessK1(ctx, planning.SavePrivateBusinessK1Request{
+			EffectiveAt: asOf,
+			Payload: planning.PrivateBusinessK1{
+				ID:           "k1-oak-2026",
+				AssetID:      "oak-llc",
+				TaxYear:      2026,
+				EntityForm:   planning.PrivateBusinessK1EntityFormPartnership1065,
+				Status:       planning.PrivateBusinessK1StatusFinal,
+				ActivityType: planning.PrivateBusinessK1ActivityNonPassive,
+			},
+		}); err != nil {
+			t.Fatalf("SavePrivateBusinessK1(oak final): %v", err)
+		}
+
+		readyRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: asOf})
+		if err != nil {
+			t.Fatalf("OpportunityBrief(ready): %v", err)
+		}
+		secReady := readyRes.Sections[13]
+		if secReady.Section != "tax_year_position" || secReady.Status != "ready" || secReady.OpportunityCount != 0 {
+			t.Fatalf("complete tax_year_position = %+v, want ready with 0 opportunities", secReady)
+		}
+		if secReady.HeadlineMetric == nil || secReady.HeadlineMetric.Kind != "tax_year_safe_harbor_shortfall" {
+			t.Fatalf("ready headlineMetric = %+v", secReady.HeadlineMetric)
+		}
+		if v, ok := secReady.HeadlineMetric.Value.Value(); !ok || v.Cents() != 0 {
+			t.Fatalf("ready headlineMetric value = (%v, %v), want $0.00", v, ok)
 		}
 	})
 }

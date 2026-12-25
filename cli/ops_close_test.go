@@ -515,3 +515,104 @@ func assertCloseJSONParity(t *testing.T, label string, cliRaw json.RawMessage, g
 		t.Fatalf("%s Go/CLI JSON mismatch:\nCLI: %s\nGo:  %s", label, cliCompact.String(), goCompact.String())
 	}
 }
+
+func TestCloseHouseholdDeadlinesTaxYearPositionReconciliationSchema(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "close-deadlines-wc5.sqlite")
+	ctx := t.Context()
+
+	var contract struct {
+		ResultSchema json.RawMessage `json:"resultSchema"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "household-deadlines"), &contract); err != nil {
+		t.Fatalf("ops schema household-deadlines: %v", err)
+	}
+	var resS jsonschema.Schema
+	if err := json.Unmarshal(contract.ResultSchema, &resS); err != nil {
+		t.Fatalf("unmarshal resultSchema: %v", err)
+	}
+	resSchema, err := resS.Resolve(nil)
+	if err != nil {
+		t.Fatalf("resolve resultSchema: %v", err)
+	}
+
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	posEnv, err := h.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-01-15",
+		Payload: planning.TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: planning.TaxYearFilingStatusSingle,
+			PriorYearSafeHarbor: &planning.PriorYearSafeHarborAnchor{
+				ReturnFiled: true,
+				AGI:         planning.USDFromCents(120_000_00),
+				TotalTax:    planning.USDFromCents(20_000_00),
+			},
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-14", Amount: planning.USDFromCents(5_000_00)},
+				{ID: "q2", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 2, PaymentDate: "2026-06-15", Amount: planning.USDFromCents(3_250_00)},
+			},
+		},
+	})
+	if err != nil {
+		_ = h.Close()
+		t.Fatal(err)
+	}
+	_ = h.Close()
+
+	reqJSON := `{"from":"2026-01-01","through":"2027-01-31","asOf":"2026-06-20","categories":["estimated_tax"]}`
+	raw := mustCommand(t, cfg, db, reqJSON, "ops", "household-deadlines")
+	var anyObj map[string]any
+	if err := json.Unmarshal(raw, &anyObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(anyObj); err != nil {
+		t.Fatalf("Worked Case 5 household-deadlines failed Draft 2020-12 schema: %v\n%s", err, raw)
+	}
+	var res planning.HouseholdDeadlinesResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]planning.HouseholdDeadlineItem, len(res.Deadlines))
+	for _, d := range res.Deadlines {
+		byID[d.ID] = d
+	}
+	if q1 := byID["estimated-tax:2026-q1"]; q1.PaymentStatus != planning.DeadlinePaymentStatusPaid || q1.Severity != planning.DeadlineSeverityInfo || q1.Status != planning.DeadlineStatusOverdue {
+		t.Fatalf("CLI Worked Case 5 Q1 = %+v", q1)
+	}
+	if q2 := byID["estimated-tax:2026-q2"]; q2.PaymentStatus != planning.DeadlinePaymentStatusPartial || q2.Severity != planning.DeadlineSeverityCritical || q2.RemainingAmount == nil || q2.RemainingAmount.Cents() != 1_750_00 {
+		t.Fatalf("CLI Worked Case 5 Q2 = %+v", q2)
+	}
+
+	// Unknown-target control validates cleanly against Draft 2020-12 schema with remainingAmount omitted.
+	h2, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h2.SaveTaxYearPosition(ctx, planning.SaveTaxYearPositionRequest{
+		EffectiveAt:      "2026-06-20",
+		ExpectedRevision: posEnv.Revision,
+		Payload: planning.TaxYearPosition{
+			TaxYear: 2026,
+			EstimatedTaxPayments: []planning.EstimatedTaxPaymentRecord{
+				{ID: "q1", Jurisdiction: planning.TaxJurisdictionFederal, Quarter: 1, PaymentDate: "2026-04-14", Amount: planning.USDFromCents(5_000_00)},
+			},
+		},
+	}); err != nil {
+		_ = h2.Close()
+		t.Fatal(err)
+	}
+	_ = h2.Close()
+
+	rawUnknown := mustCommand(t, cfg, db, reqJSON, "ops", "household-deadlines")
+	var unkObj map[string]any
+	if err := json.Unmarshal(rawUnknown, &unkObj); err != nil {
+		t.Fatal(err)
+	}
+	if err := resSchema.Validate(unkObj); err != nil {
+		t.Fatalf("unknown-target household-deadlines failed Draft 2020-12 schema: %v\n%s", err, rawUnknown)
+	}
+}

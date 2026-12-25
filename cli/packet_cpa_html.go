@@ -213,6 +213,34 @@ type cpaHTMLPaycheckAndTax struct {
 	TaxDecisions    []cpaHTMLDecisionEvidence
 }
 
+type cpaHTMLTaxYearPrivateBusiness struct {
+	AssetName              string
+	AssetRef               string
+	EntityForm             string
+	Status                 string
+	OrdinaryBusinessIncome string
+	Distributions          string
+	CapitalContinuityDelta string
+}
+
+type cpaHTMLTaxYearPosition struct {
+	Completeness            string
+	FilingStatus            string
+	SafeHarborStatus        string
+	SafeHarborBindingMethod string
+	RequiredAnnualPayment   string
+	FederalWithholdingTotal string
+	FederalEstimatedTotal   string
+	TotalFederalPayments    string
+	SafeHarborShortfall     string
+	SafeHarborSurplus       string
+	NetShortTermAfterCarry  string
+	NetLongTermAfterCarry   string
+	PrivateBusinesses       []cpaHTMLTaxYearPrivateBusiness
+	MissingInputs           []string
+	UnsupportedBoundaries   []string
+}
+
 type cpaHTMLDocument struct {
 	ID            string
 	Kind          string
@@ -245,6 +273,7 @@ type cpaPacketHTMLDoc struct {
 	EquityComp                  cpaHTMLEquityComp
 	RealEstate                  cpaHTMLRealEstate
 	PaycheckAndTax              cpaHTMLPaycheckAndTax
+	TaxYearPosition             *cpaHTMLTaxYearPosition
 	Documents                   []cpaHTMLDocument
 }
 
@@ -513,6 +542,52 @@ func buildCPAPacketHTMLDoc(p planning.CPAPacket) cpaPacketHTMLDoc {
 			Summary:          td.Summary,
 			VerificationNote: td.VerificationNote,
 		})
+	}
+
+	if p.TaxYearPosition != nil {
+		typ := p.TaxYearPosition
+		annualTarget := typ.SafeHarbor.RequiredAnnualPayment
+		if annualTarget == nil {
+			annualTarget = typ.SafeHarbor.PriorYearTarget
+		}
+		sec := &cpaHTMLTaxYearPosition{
+			Completeness:            typ.Completeness,
+			FilingStatus:            typ.FilingStatus,
+			SafeHarborStatus:        typ.SafeHarbor.Status,
+			SafeHarborBindingMethod: typ.SafeHarbor.BindingMethod,
+			RequiredAnnualPayment:   formatOptionalUSD(annualTarget),
+			FederalWithholdingTotal: formatReviewUSD(typ.Payments.FederalWithholdingTotal),
+			FederalEstimatedTotal:   formatReviewUSD(typ.Payments.FederalEstimatedTotal),
+			TotalFederalPayments:    formatReviewUSD(typ.Payments.TotalFederalPayments),
+			SafeHarborShortfall:     formatOptionalUSD(typ.SafeHarbor.SafeHarborShortfall),
+			SafeHarborSurplus:       formatOptionalUSD(typ.SafeHarbor.SafeHarborSurplus),
+			NetShortTermAfterCarry:  formatOptionalSignedUSD(typ.CapitalGains.NetShortTermAfterCarryforward),
+			NetLongTermAfterCarry:   formatOptionalSignedUSD(typ.CapitalGains.NetLongTermAfterCarryforward),
+			MissingInputs:           typ.MissingInputs,
+			UnsupportedBoundaries:   typ.UnsupportedBoundaries,
+		}
+		for _, pb := range typ.PrivateBusinesses.Assets {
+			ordBiz := "—"
+			dists := "—"
+			if pb.Items != nil {
+				ordBiz = formatReviewSignedUSD(pb.Items.OrdinaryBusinessIncome)
+				dists = formatReviewUSD(pb.Items.Distributions)
+			}
+			delta := "—"
+			if pb.CapitalContinuityDelta != nil {
+				delta = formatReviewSignedUSD(*pb.CapitalContinuityDelta)
+			}
+			sec.PrivateBusinesses = append(sec.PrivateBusinesses, cpaHTMLTaxYearPrivateBusiness{
+				AssetName:              pb.AssetName,
+				AssetRef:               pb.AssetRef.String(),
+				EntityForm:             pb.EntityForm,
+				Status:                 pb.Status,
+				OrdinaryBusinessIncome: ordBiz,
+				Distributions:          dists,
+				CapitalContinuityDelta: delta,
+			})
+		}
+		doc.TaxYearPosition = sec
 	}
 
 	for _, d := range p.Documents {

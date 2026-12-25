@@ -104,12 +104,13 @@ func householdDeadlinesTx(
 
 	// Shared cross-category reads loaded once inside this snapshot transaction.
 	var (
-		budgetPlan        budget.Plan
-		hasBudgetPlan     bool
-		activeProperties  []RealEstateProperty
-		activePropertyIDs map[string]bool
-		activeLLCs        []HouseholdEntity
-		activeDocs        []DocumentRef
+		budgetPlan         budget.Plan
+		hasBudgetPlan      bool
+		activeProperties   []RealEstateProperty
+		activePropertyIDs  map[string]bool
+		activeLLCs         []HouseholdEntity
+		activeDocs         []DocumentRef
+		activeTaxPositions map[int]TaxYearPosition
 	)
 
 	if wantBudgetBill || wantPropertyTax || wantLLCFiling {
@@ -136,6 +137,26 @@ func householdDeadlinesTx(
 			return HouseholdDeadlinesResult{}, err
 		}
 		activeLLCs = llcs
+	}
+
+	if wantEstimatedTax {
+		minTY := max(TaxYearPositionMinTaxYear, fromTime.Year()-1)
+		maxTY := min(TaxYearPositionMaxTaxYear, throughTime.Year())
+		if minTY <= maxTY {
+			posEnvs, err := listActiveTaxYearPositionsTx(tx, ListTaxYearPositionsRequest{
+				FromTaxYear:    minTY,
+				ThroughTaxYear: maxTY,
+			})
+			if err != nil {
+				return HouseholdDeadlinesResult{}, err
+			}
+			if len(posEnvs) > 0 {
+				activeTaxPositions = make(map[int]TaxYearPosition, len(posEnvs))
+				for _, env := range posEnvs {
+					activeTaxPositions[env.Payload.TaxYear] = env.Payload
+				}
+			}
+		}
 	}
 
 	if wantDocExpiry || wantEstateReview {
@@ -174,7 +195,7 @@ func householdDeadlinesTx(
 	}
 
 	// Category 2: estimated_tax (IRC §6654(c)(2) & §7503).
-	if wantEstimatedTax && (includeStatutory || (hasScenario && scenarioHasEstimatedTax(scenarioPlan)) || len(activeLLCs) > 0) {
+	if wantEstimatedTax && (includeStatutory || (hasScenario && scenarioHasEstimatedTax(scenarioPlan)) || len(activeLLCs) > 0 || len(activeTaxPositions) > 0) {
 		var amountFn func(taxYear, quarter int) Balance
 		if hasScenario && scenarioHasEstimatedTax(scenarioPlan) {
 			amountFn = buildScenarioEstimatedTaxAmountLookup(scenarioPlan)
@@ -182,6 +203,21 @@ func householdDeadlinesTx(
 		estItems, err := statutoryEstimatedTaxDeadlines(from, through, asOf, amountFn)
 		if err != nil {
 			return HouseholdDeadlinesResult{}, err
+		}
+		if !includeStatutory && !(hasScenario && scenarioHasEstimatedTax(scenarioPlan)) && len(activeLLCs) == 0 {
+			filtered := estItems[:0]
+			for _, item := range estItems {
+				if _, ok := activeTaxPositions[item.TaxYear]; ok {
+					filtered = append(filtered, item)
+				}
+			}
+			estItems = filtered
+		}
+		if len(activeTaxPositions) > 0 {
+			estItems, err = reconcileEstimatedTaxDeadlinesTx(tx, asOf, estItems, activeTaxPositions)
+			if err != nil {
+				return HouseholdDeadlinesResult{}, err
+			}
 		}
 		deadlines = append(deadlines, estItems...)
 	}
@@ -565,6 +601,144 @@ func matchEstimatedTaxQuarterForDate(d time.Time) (taxYear, quarter int, ok bool
 		}
 	}
 	return 0, 0, false
+}
+
+func estimatedTaxQuarterFromSubtype(subtype string) (int, bool) {
+	switch subtype {
+	case DeadlineSubtypeEstimatedTaxQ1:
+		return 1, true
+	case DeadlineSubtypeEstimatedTaxQ2:
+		return 2, true
+	case DeadlineSubtypeEstimatedTaxQ3:
+		return 3, true
+	case DeadlineSubtypeEstimatedTaxQ4:
+		return 4, true
+	default:
+		return 0, false
+	}
+}
+
+func ceilDivPositiveInt64(n, d int64) int64 {
+	if n <= 0 || d <= 0 {
+		return 0
+	}
+	q := n / d
+	if n%d != 0 {
+		q++
+	}
+	return q
+}
+
+func reconcileEstimatedTaxDeadlinesTx(
+	tx household.Reader,
+	asOf string,
+	items []HouseholdDeadlineItem,
+	positions map[int]TaxYearPosition,
+) ([]HouseholdDeadlineItem, error) {
+	type taxYearReconcileCache struct {
+		payments               TaxYearPaymentsSummary
+		derivedQuarterlyTarget *USD
+	}
+	cache := make(map[int]taxYearReconcileCache, len(positions))
+	loadYear := func(taxYear int, pos TaxYearPosition) (taxYearReconcileCache, error) {
+		if entry, ok := cache[taxYear]; ok {
+			return entry, nil
+		}
+		k1Envs, err := listActivePrivateBusinessK1sTx(tx, ListPrivateBusinessK1sRequest{TaxYear: taxYear})
+		if err != nil {
+			return taxYearReconcileCache{}, err
+		}
+		currentK1s := make([]PrivateBusinessK1, 0, len(k1Envs))
+		for _, env := range k1Envs {
+			currentK1s = append(currentK1s, env.Payload)
+		}
+		payments, _, err := projectTaxYearPayments(taxYear, asOf, true, pos, currentK1s)
+		if err != nil {
+			return taxYearReconcileCache{}, err
+		}
+		safeHarbor, _, _, err := evaluateTaxYearSafeHarbor(true, pos, payments)
+		if err != nil {
+			return taxYearReconcileCache{}, err
+		}
+
+		var derived *USD
+		var annualTarget *USD
+		switch {
+		case safeHarbor.RequiredAnnualPayment != nil:
+			annualTarget = safeHarbor.RequiredAnnualPayment
+		case safeHarbor.PriorYearTarget != nil:
+			annualTarget = safeHarbor.PriorYearTarget
+		}
+		if annualTarget != nil {
+			residualCents := annualTarget.Cents() - payments.FederalWithholdingTotal.Cents()
+			if residualCents < 0 {
+				residualCents = 0
+			}
+			qUSD := USDFromCents(ceilDivPositiveInt64(residualCents, 4))
+			derived = &qUSD
+		}
+
+		entry := taxYearReconcileCache{
+			payments:               payments,
+			derivedQuarterlyTarget: derived,
+		}
+		cache[taxYear] = entry
+		return entry, nil
+	}
+
+	out := make([]HouseholdDeadlineItem, len(items))
+	copy(out, items)
+	for i := range out {
+		item := &out[i]
+		pos, hasPos := positions[item.TaxYear]
+		if !hasPos {
+			continue
+		}
+		quarter, ok := estimatedTaxQuarterFromSubtype(item.Subtype)
+		if !ok {
+			continue
+		}
+		yearData, err := loadYear(item.TaxYear, pos)
+		if err != nil {
+			return nil, err
+		}
+
+		paidUSD := yearData.payments.FederalEstimatedByQuarter[quarter-1].AmountPaid
+		paidCents := paidUSD.Cents()
+
+		targetUSD, hasTarget := item.Amount.Value()
+		if !hasTarget && yearData.derivedQuarterlyTarget != nil {
+			targetUSD = *yearData.derivedQuarterlyTarget
+			hasTarget = true
+			item.Amount = KnownBalance(targetUSD)
+		}
+
+		if hasTarget {
+			remCents := targetUSD.Cents() - paidCents
+			if remCents < 0 {
+				remCents = 0
+			}
+			paidCopy := paidUSD
+			remCopy := USDFromCents(remCents)
+			item.PaidAmount = &paidCopy
+			item.RemainingAmount = &remCopy
+			switch {
+			case paidCents >= targetUSD.Cents():
+				item.PaymentStatus = DeadlinePaymentStatusPaid
+				item.Severity = DeadlineSeverityInfo
+			case paidCents > 0:
+				item.PaymentStatus = DeadlinePaymentStatusPartial
+			default:
+				item.PaymentStatus = DeadlinePaymentStatusUnpaid
+			}
+		} else if paidCents > 0 {
+			paidCopy := paidUSD
+			item.PaidAmount = &paidCopy
+			item.RemainingAmount = nil
+			item.PaymentStatus = DeadlinePaymentStatusRecordedTargetUnknown
+		}
+	}
+	return out, nil
 }
 
 func resolveDeadlineOwnerBirthDates(hasScenario bool, plan Plan, reqOwners []RMDOwnerInput) map[string]string {

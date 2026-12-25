@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Reconcile federal quarterly estimated-tax payments on `HouseholdDeadlines` (`paidAmount`, `remainingAmount`, `paymentStatus`, severity downgrade to `info` when paid), add DB-native `tax_year_position` section (`sections[13]`) to `OpportunityBrief` with `alertMaterialityUsd`/`quietMode` support, and embed URI-free, scope-redacted `TaxYearPositionProjection` in `BuildCPAPacket` (JSON and offline HTML) with `DocumentKindK1`/`DocumentKind1099`/`DocumentKindEstimatedTaxReceipt` permitted under `ViewScopeCPA`.
+
+Calculation impact: Additive and backward-compatible for all households without persisted `TaxYearPosition` or private-business K-1 records (`HouseholdDeadlines` omits `paidAmount`, `remainingAmount`, and `paymentStatus`; `OpportunityBrief` appends `sections[13]` `tax_year_position` with `status: "not_applicable"` and zero opportunities without altering sections `0..12`; `BuildCPAPacket` omits `taxYearPosition`). When an active `TaxYearPosition` exists for a tax year, federal estimated-tax deadlines reconcile `paymentDate <= asOf` federal payments in exact integer cents against the scenario `EstimatedTax` target or equal quarterly residual `ceilDiv(max(0, annualTarget - federalWithholding), 4)`, setting `remainingAmount = max(0, target - paid)`, downgrading `severity` to `info` when `paid` while preserving `status`, and emitting `recorded_target_unknown` with omitted `remainingAmount` when the target is unknown. All 997 supported financial conformance cases pass with zero numerical drift.

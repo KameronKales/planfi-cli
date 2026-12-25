@@ -267,11 +267,11 @@ func buildReviewDigestDocument(in reviewDigestInput) reviewDigestDoc {
 	case snap.Archived && snap.ArchivedMode == "replay":
 		doc.SnapshotStatus = "Archived snapshot (replayed)"
 		doc.ArchivedBannerTitle = fmt.Sprintf("Archived Snapshot View (-replay %s)", snap.AsOf)
-		doc.ArchivedBannerDetail = "Verified against the saved results using frozen inputs. Live monthly cash flow, upcoming 30-day bills, and live 13-domain opportunity brief are omitted."
+		doc.ArchivedBannerDetail = "Verified against the saved results using frozen inputs. Live monthly cash flow, upcoming 30-day bills, and live 14-domain opportunity brief are omitted."
 	case snap.Archived:
 		doc.SnapshotStatus = "Archived snapshot (read-only)"
 		doc.ArchivedBannerTitle = fmt.Sprintf("Archived Snapshot View (-show %s)", snap.AsOf)
-		doc.ArchivedBannerDetail = "Displaying frozen review balances and decisions captured for this date. Live monthly cash flow, upcoming 30-day bills, and live 13-domain opportunity brief are omitted."
+		doc.ArchivedBannerDetail = "Displaying frozen review balances and decisions captured for this date. Live monthly cash flow, upcoming 30-day bills, and live 14-domain opportunity brief are omitted."
 	case snap.Saved:
 		doc.SnapshotStatus = "Saved immutable review"
 	default:
@@ -814,6 +814,8 @@ func sectionLabel(section string) string {
 		return "Household Risk"
 	case "goal_feasibility":
 		return "Goal Feasibility"
+	case "tax_year_position":
+		return "Tax-Year Position"
 	default:
 		return humanizeIdentifier(section)
 	}

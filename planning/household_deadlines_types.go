@@ -36,6 +36,14 @@ const (
 	DeadlineSeverityWarning  = "warning"
 	DeadlineSeverityInfo     = "info"
 
+	// Canonical HouseholdDeadlineItem.PaymentStatus tokens (optional, emitted
+	// for federal estimated-tax installments when an active TaxYearPosition
+	// exists for the deadline's taxYear).
+	DeadlinePaymentStatusUnpaid                = "unpaid"
+	DeadlinePaymentStatusPartial               = "partial"
+	DeadlinePaymentStatusPaid                  = "paid"
+	DeadlinePaymentStatusRecordedTargetUnknown = "recorded_target_unknown"
+
 	// Canonical statutory and household deadline subtypes.
 	DeadlineSubtypeEstimatedTaxQ1        = "estimated_tax_q1"
 	DeadlineSubtypeEstimatedTaxQ2        = "estimated_tax_q2"
@@ -117,6 +125,20 @@ func IsValidDeadlineSeverity(severity string) bool {
 	case DeadlineSeverityCritical,
 		DeadlineSeverityWarning,
 		DeadlineSeverityInfo:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidDeadlinePaymentStatus reports whether status is one of the 4
+// canonical estimated-tax payment reconciliation status tokens.
+func IsValidDeadlinePaymentStatus(status string) bool {
+	switch status {
+	case DeadlinePaymentStatusUnpaid,
+		DeadlinePaymentStatusPartial,
+		DeadlinePaymentStatusPaid,
+		DeadlinePaymentStatusRecordedTargetUnknown:
 		return true
 	default:
 		return false
@@ -395,43 +417,49 @@ func (r HouseholdDeadlinesRequest) IncludesCategory(category string) bool {
 // HouseholdDeadlineItem represents one deterministic statutory or household
 // compliance deadline in HouseholdDeadlines/v1.
 type HouseholdDeadlineItem struct {
-	ID            string  `json:"id"`
-	Category      string  `json:"category"`
-	Subtype       string  `json:"subtype,omitempty"`
-	DueDate       string  `json:"dueDate"`
-	StatutoryDate string  `json:"statutoryDate,omitempty"`
-	Status        string  `json:"status"`
-	Severity      string  `json:"severity"`
-	Title         string  `json:"title"`
-	Description   string  `json:"description,omitempty"`
-	Amount        Balance `json:"amount"`
-	Projected     bool    `json:"projected,omitempty"`
-	Source        string  `json:"source,omitempty"`
-	SourceID      string  `json:"sourceId,omitempty"`
-	Owner         string  `json:"owner,omitempty"`
-	Authority     string  `json:"authority,omitempty"`
-	TaxYear       int     `json:"taxYear,omitempty"`
+	ID              string  `json:"id"`
+	Category        string  `json:"category"`
+	Subtype         string  `json:"subtype,omitempty"`
+	DueDate         string  `json:"dueDate"`
+	StatutoryDate   string  `json:"statutoryDate,omitempty"`
+	Status          string  `json:"status"`
+	Severity        string  `json:"severity"`
+	Title           string  `json:"title"`
+	Description     string  `json:"description,omitempty"`
+	Amount          Balance `json:"amount"`
+	PaidAmount      *USD    `json:"paidAmount,omitempty"`
+	RemainingAmount *USD    `json:"remainingAmount,omitempty"`
+	PaymentStatus   string  `json:"paymentStatus,omitempty"`
+	Projected       bool    `json:"projected,omitempty"`
+	Source          string  `json:"source,omitempty"`
+	SourceID        string  `json:"sourceId,omitempty"`
+	Owner           string  `json:"owner,omitempty"`
+	Authority       string  `json:"authority,omitempty"`
+	TaxYear         int     `json:"taxYear,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a HouseholdDeadlineItem JSON object.
 func (item *HouseholdDeadlineItem) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID            string  `json:"id"`
-		Category      string  `json:"category"`
-		Subtype       *string `json:"subtype,omitempty"`
-		DueDate       string  `json:"dueDate"`
-		StatutoryDate *string `json:"statutoryDate,omitempty"`
-		Status        string  `json:"status"`
-		Severity      string  `json:"severity"`
-		Title         string  `json:"title"`
-		Description   *string `json:"description,omitempty"`
-		Amount        Balance `json:"amount"`
-		Projected     bool    `json:"projected,omitempty"`
-		Source        *string `json:"source,omitempty"`
-		SourceID      *string `json:"sourceId,omitempty"`
-		Owner         *string `json:"owner,omitempty"`
-		Authority     *string `json:"authority,omitempty"`
-		TaxYear       int     `json:"taxYear,omitempty"`
+		ID              string  `json:"id"`
+		Category        string  `json:"category"`
+		Subtype         *string `json:"subtype,omitempty"`
+		DueDate         string  `json:"dueDate"`
+		StatutoryDate   *string `json:"statutoryDate,omitempty"`
+		Status          string  `json:"status"`
+		Severity        string  `json:"severity"`
+		Title           string  `json:"title"`
+		Description     *string `json:"description,omitempty"`
+		Amount          Balance `json:"amount"`
+		PaidAmount      *USD    `json:"paidAmount,omitempty"`
+		RemainingAmount *USD    `json:"remainingAmount,omitempty"`
+		PaymentStatus   *string `json:"paymentStatus,omitempty"`
+		Projected       bool    `json:"projected,omitempty"`
+		Source          *string `json:"source,omitempty"`
+		SourceID        *string `json:"sourceId,omitempty"`
+		Owner           *string `json:"owner,omitempty"`
+		Authority       *string `json:"authority,omitempty"`
+		TaxYear         int     `json:"taxYear,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -445,6 +473,10 @@ func (item *HouseholdDeadlineItem) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	description, err := decodeOtherAssetOptionalString("description", wire.Description)
+	if err != nil {
+		return err
+	}
+	paymentStatus, err := decodeOtherAssetOptionalString("paymentStatus", wire.PaymentStatus)
 	if err != nil {
 		return err
 	}
@@ -465,22 +497,25 @@ func (item *HouseholdDeadlineItem) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	decoded := HouseholdDeadlineItem{
-		ID:            wire.ID,
-		Category:      wire.Category,
-		Subtype:       subtype,
-		DueDate:       wire.DueDate,
-		StatutoryDate: statutoryDate,
-		Status:        wire.Status,
-		Severity:      wire.Severity,
-		Title:         wire.Title,
-		Description:   description,
-		Amount:        wire.Amount,
-		Projected:     wire.Projected,
-		Source:        source,
-		SourceID:      sourceID,
-		Owner:         owner,
-		Authority:     authority,
-		TaxYear:       wire.TaxYear,
+		ID:              wire.ID,
+		Category:        wire.Category,
+		Subtype:         subtype,
+		DueDate:         wire.DueDate,
+		StatutoryDate:   statutoryDate,
+		Status:          wire.Status,
+		Severity:        wire.Severity,
+		Title:           wire.Title,
+		Description:     description,
+		Amount:          wire.Amount,
+		PaidAmount:      wire.PaidAmount,
+		RemainingAmount: wire.RemainingAmount,
+		PaymentStatus:   paymentStatus,
+		Projected:       wire.Projected,
+		Source:          source,
+		SourceID:        sourceID,
+		Owner:           owner,
+		Authority:       authority,
+		TaxYear:         wire.TaxYear,
 	}
 	if err := decoded.Validate(); err != nil {
 		return err
@@ -513,6 +548,60 @@ func (item HouseholdDeadlineItem) Validate() error {
 	}
 	if strings.TrimSpace(item.Title) == "" {
 		return contractjson.At("title", errors.New("title must be nonblank"))
+	}
+	if item.PaidAmount != nil && item.PaidAmount.Cents() < 0 {
+		return contractjson.At("paidAmount", errors.New("paidAmount must be nonnegative"))
+	}
+	if item.RemainingAmount != nil && item.RemainingAmount.Cents() < 0 {
+		return contractjson.At("remainingAmount", errors.New("remainingAmount must be nonnegative"))
+	}
+	if item.PaymentStatus != "" {
+		if !IsValidDeadlinePaymentStatus(item.PaymentStatus) {
+			return contractjson.At("paymentStatus", errors.New("paymentStatus must be unpaid, partial, paid, or recorded_target_unknown"))
+		}
+		if item.PaidAmount == nil {
+			return contractjson.At("paidAmount", errors.New("paidAmount is required when paymentStatus is set"))
+		}
+		switch item.PaymentStatus {
+		case DeadlinePaymentStatusRecordedTargetUnknown:
+			if item.RemainingAmount != nil {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount must be omitted when paymentStatus is recorded_target_unknown"))
+			}
+			if item.PaidAmount.Cents() <= 0 {
+				return contractjson.At("paidAmount", errors.New("paidAmount must be positive when paymentStatus is recorded_target_unknown"))
+			}
+		case DeadlinePaymentStatusPaid:
+			if item.RemainingAmount == nil {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount is required when paymentStatus is paid"))
+			}
+			if item.RemainingAmount.Cents() != 0 {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount must be $0.00 when paymentStatus is paid"))
+			}
+		case DeadlinePaymentStatusPartial:
+			if item.RemainingAmount == nil {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount is required when paymentStatus is partial"))
+			}
+			if item.PaidAmount.Cents() <= 0 {
+				return contractjson.At("paidAmount", errors.New("paidAmount must be positive when paymentStatus is partial"))
+			}
+			if item.RemainingAmount.Cents() <= 0 {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount must be positive when paymentStatus is partial"))
+			}
+		case DeadlinePaymentStatusUnpaid:
+			if item.RemainingAmount == nil {
+				return contractjson.At("remainingAmount", errors.New("remainingAmount is required when paymentStatus is unpaid"))
+			}
+			if item.PaidAmount.Cents() != 0 {
+				return contractjson.At("paidAmount", errors.New("paidAmount must be $0.00 when paymentStatus is unpaid"))
+			}
+		}
+	} else {
+		if item.PaidAmount != nil {
+			return contractjson.At("paidAmount", errors.New("paidAmount requires paymentStatus"))
+		}
+		if item.RemainingAmount != nil {
+			return contractjson.At("remainingAmount", errors.New("remainingAmount requires paymentStatus"))
+		}
 	}
 	if item.TaxYear != 0 && (item.TaxYear < householdDeadlinesMinCivilYear-1 || item.TaxYear > householdDeadlinesMaxCivilYear+1) {
 		return contractjson.At("taxYear", fmt.Errorf("taxYear must be between %d and %d", householdDeadlinesMinCivilYear-1, householdDeadlinesMaxCivilYear+1))
