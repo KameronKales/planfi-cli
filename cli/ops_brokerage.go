@@ -49,6 +49,68 @@ func init() {
 	registerOperation(operation[archiveAccountRequest, planning.EquityGrantRecord]("brokerage", "archive-equity-grant", "Archive a saved household equity grant at its observed revision.", "write"))
 	registerOperation(operation[planning.EquityCompProjectionRequest, planning.EquityCompProjectionResult]("brokerage", "project-equity-comp", "Project exact-cent 2026 federal tax and cash-flow impacts for RSU vests, ISO OBBBA AMT or qualifying sales, and ESPP IRC §423 dispositions from an inline or saved equity grant.", "read"))
 	registerOperationDispatcher(dispatchBrokerageOp)
+	registerOperationSchema("evaluate-tax-loss-harvesting", evaluateTaxLossHarvestingContractSchema)
+}
+
+func evaluateTaxLossHarvestingContractSchema(root schema, request bool) {
+	fields := root["properties"].(schema)
+	filingStatuses := []string{"single", "married_joint", "head_of_household", "married_separate"}
+	nonNegUSDAmount := schema{"type": "string", "pattern": `^((0|[1-9][0-9]*)(\.[0-9]{1,2})?|-0(\.0{1,2})?)$`}
+	setNonNegUSD := func(props schema, keys ...string) {
+		for _, k := range keys {
+			props[k].(schema)["properties"].(schema)["amount"] = nonNegUSDAmount
+		}
+	}
+
+	fields["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
+	fields["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
+
+	if request {
+		setNonNegUSD(fields,
+			"ordinaryIncome",
+			"realizedShortTermGains",
+			"realizedShortTermLosses",
+			"realizedLongTermGains",
+			"realizedLongTermLosses",
+			"priorShortTermLossCarryforward",
+			"priorLongTermLossCarryforward",
+			"otherNetInvestmentIncome",
+		)
+		fields["asOf"] = schema{
+			"type":        "string",
+			"format":      "date",
+			"pattern":     `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`,
+			"description": "Proposed sale date and inclusive household observation cutoff (YYYY-MM-DD). Required for household lot screening and when useTaxYearPosition is true.",
+		}
+		fields["useTaxYearPosition"] = schema{
+			"type":        "boolean",
+			"default":     false,
+			"description": "Opt in to read-only single-snapshot hydration of omitted/zero YTD realized ST/LT gains or losses and prior-year carryforwards from the persisted TaxYearPosition projection. Requires asOf and a household store.",
+		}
+		fields["requiredTaxTreatments"] = schema{
+			"type":        "array",
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "enum": []string{"state_tax", "itemized_deductions"}},
+		}
+		root["if"] = schema{
+			"properties": schema{"useTaxYearPosition": schema{"const": true}},
+			"required":   []string{"useTaxYearPosition"},
+		}
+		root["then"] = schema{
+			"required": []string{"asOf"},
+		}
+		return
+	}
+
+	fields["status"] = schema{"type": "string", "enum": []string{"complete", "incomplete", "unsupported"}}
+	refineTaxYearPositionHydrationInfoSchema(fields["taxYearPositionApplied"].(schema), []string{
+		"priorLongTermLossCarryforward",
+		"priorShortTermLossCarryforward",
+		"realizedLongTermGains",
+		"realizedLongTermLosses",
+		"realizedShortTermGains",
+		"realizedShortTermLosses",
+	})
 }
 
 func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
@@ -244,11 +306,11 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
 		}
-		if q.AsOf == "" {
+		if q.AsOf == "" && !q.UseTaxYearPosition {
 			res, err := planning.EvaluateTaxLossHarvesting(ctx, q)
 			return res, err, true
 		}
-		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.EvaluateTaxLossHarvesting(ctx, q) })
+		res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) { return h.EvaluateTaxLossHarvesting(ctx, q) })
 		return res, err, true
 	case "project-capital-loss-carryforward":
 		var q planning.CapitalLossCarryforwardRequest

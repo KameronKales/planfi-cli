@@ -48,6 +48,8 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		planning.PaycheckWarningHSAMFJFamilyCoverageElevation,
 		planning.PaycheckWarningProjectedHSAExcessContribution,
 		planning.PaycheckWarningNoRemainingPayPeriodsWithholding,
+		planning.PaycheckWarningTaxYearNetCapitalLossPresent,
+		planning.PaycheckWarningTaxYearK1ComplexItemsExcluded,
 	}
 	taxPriorityTokens := []string{
 		planning.TaxPriorityEmergencyCash,
@@ -181,6 +183,17 @@ func paycheckPaceContractSchema(root schema, request bool) {
 			"uniqueItems": true,
 			"items":       schema{"type": "string", "enum": taxPriorityTokens},
 		}
+		fields["useTaxYearPosition"] = schema{
+			"type":        "boolean",
+			"default":     false,
+			"description": "Opt in to read-only single-snapshot hydration of omitted/zero safe-harbor, estimated-payment, deduction/credit, and investment-income fields from the persisted TaxYearPosition projection. Requires asOf and a household store.",
+		}
+		fields["asOf"] = schema{
+			"type":        "string",
+			"format":      "date",
+			"pattern":     `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`,
+			"description": "Inclusive civil cutoff date (YYYY-MM-DD, on or after taxYear-01-01) required iff useTaxYearPosition is true.",
+		}
 
 		// Cross-field filing-status and cardinality constraints without altering
 		// the flat TypeScript/Python Request type.
@@ -206,6 +219,23 @@ func paycheckPaceContractSchema(root schema, request bool) {
 				"properties": schema{
 					"filingStatus": schema{"const": "married_joint"},
 					"earners":      schema{"minItems": 2},
+				},
+			},
+			"asOf": schema{
+				"properties": schema{
+					"useTaxYearPosition": schema{"const": true},
+				},
+				"required": []string{"useTaxYearPosition"},
+			},
+		}
+		root["allOf"] = []schema{
+			{
+				"if": schema{
+					"properties": schema{"useTaxYearPosition": schema{"const": true}},
+					"required":   []string{"useTaxYearPosition"},
+				},
+				"then": schema{
+					"required": []string{"asOf"},
 				},
 			},
 		}
@@ -376,6 +406,19 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		},
 	}
 
+	refineTaxYearPositionHydrationInfoSchema(fields["taxYearPositionApplied"].(schema), []string{
+		"aboveTheLineDeductions",
+		"estimatedTaxPaymentsMade",
+		"longTermCapitalGains",
+		"nonrefundableTaxCredits",
+		"otherItemizedDeductions",
+		"otherNetInvestmentIncome",
+		"otherOrdinaryIncome",
+		"priorYear",
+		"refundableTaxCredits",
+		"stateAndLocalTaxesPaid",
+	})
+
 	completeRequired := []string{
 		"federalTax",
 		"safeHarbor",
@@ -384,12 +427,14 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		"assumptions",
 	}
 	claimingStatusFields(root, planning.PaycheckPaceStatusComplete, completeRequired, planning.PaycheckPaceStatusUnsupported, nil)
-	// Forbid householdHsa, mandateGuidance, and mandateApplied when status is
-	// unsupported while keeping them optional on complete.
+	// Forbid householdHsa, mandateGuidance, mandateApplied, and
+	// taxYearPositionApplied when status is unsupported while keeping them
+	// optional on complete.
 	oneOf := root["oneOf"].([]schema)
 	oneOf[1]["properties"].(schema)["householdHsa"] = false
 	oneOf[1]["properties"].(schema)["mandateGuidance"] = false
 	oneOf[1]["properties"].(schema)["mandateApplied"] = false
+	oneOf[1]["properties"].(schema)["taxYearPositionApplied"] = false
 	root["if"] = schema{"properties": schema{"status": schema{"const": planning.PaycheckPaceStatusComplete}}}
 	root["then"] = schema{"properties": schema{
 		"unsupportedElections": schema{"maxItems": 0},
@@ -398,4 +443,40 @@ func paycheckPaceContractSchema(root schema, request bool) {
 		"warnings":             schema{"maxItems": 0},
 		"unsupportedElections": schema{"minItems": 1, "maxItems": len(treatments)},
 	}}
+}
+
+func refineTaxYearPositionHydrationInfoSchema(target schema, hydratedFieldEnum []string) {
+	target["description"] = "Provenance recorded when omitted or zero caller fields were hydrated from a single-snapshot TaxYearPositionProjection; omitted otherwise."
+	props := target["properties"].(schema)
+	props["taxYear"] = schema{
+		"type":    "integer",
+		"minimum": planning.TaxYearPositionMinTaxYear,
+		"maximum": planning.TaxYearPositionMaxTaxYear,
+	}
+	props["asOf"] = schema{
+		"type":    "string",
+		"format":  "date",
+		"pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`,
+	}
+	props["revision"] = schema{
+		"type":    "string",
+		"pattern": `^[1-9][0-9]*$`,
+	}
+	props["completeness"] = schema{
+		"type": "string",
+		"enum": []string{
+			planning.TaxYearCompletenessComplete,
+			planning.TaxYearCompletenessIncomplete,
+		},
+	}
+	props["hydratedFields"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"maxItems":    len(hydratedFieldEnum),
+		"uniqueItems": true,
+		"items": schema{
+			"type": "string",
+			"enum": hydratedFieldEnum,
+		},
+	}
 }
