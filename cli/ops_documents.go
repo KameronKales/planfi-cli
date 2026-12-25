@@ -23,7 +23,7 @@ func init() {
 	registerOperation(operation[planning.ListDocumentRefsRequest, []planning.VersionedEnvelope[planning.DocumentRef]](
 		"documents",
 		"list-document-refs",
-		"List active document reference envelopes ordered by ascending ID, optionally filtered by exact canonical AssetRef link, hiding tombstoned records.",
+		"List active document reference envelopes ordered by ascending ID, filtered conjunctively by optional exact canonical AssetRef link and/or 4-digit taxYear, hiding tombstoned records.",
 		"read",
 	))
 	registerOperation(operation[planning.ArchiveDocumentRefRequest, planning.VersionedEnvelope[planning.DocumentRef]](

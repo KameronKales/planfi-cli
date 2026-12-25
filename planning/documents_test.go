@@ -1234,3 +1234,139 @@ func TestDocumentAndAdvisorContactBudgetOpeningCashNonInterference(t *testing.T)
 		})
 	}
 }
+
+func TestDocumentRefTaxYearExpansionAndFiltering(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			h, st := openDocumentTestHousehold(t, backend)
+			seedDocumentNativeTargets(t, h)
+
+			docs := []planning.DocumentRef{
+				{
+					ID:            "k1-2026",
+					Kind:          planning.DocumentKindK1,
+					Title:         "2026 Partnership K-1",
+					URI:           "file:///demo/tax/k1-2026.pdf",
+					SHA256:        testDocSHA1,
+					EffectiveDate: "2026-03-15",
+					TaxYear:       2026,
+					LinkedRefs:    []planning.AssetRef{"entity:ren"},
+				},
+				{
+					ID:            "form-1099-2026",
+					Kind:          planning.DocumentKind1099,
+					Title:         "2026 Brokerage 1099-DIV",
+					URI:           "file:///demo/tax/1099-2026.pdf",
+					SHA256:        testDocSHA2,
+					EffectiveDate: "2026-02-15",
+					TaxYear:       2026,
+					LinkedRefs:    []planning.AssetRef{"account:ira-1"},
+				},
+				{
+					ID:            "est-q1-2026",
+					Kind:          planning.DocumentKindEstimatedTaxReceipt,
+					Title:         "2026 Q1 EFTPS Receipt",
+					URI:           "file:///demo/tax/eftps-q1-2026.pdf",
+					SHA256:        testDocSHA3,
+					EffectiveDate: "2026-04-15",
+					TaxYear:       2026,
+					LinkedRefs:    []planning.AssetRef{"entity:ren"},
+				},
+				{
+					ID:            "w2-2025-tagged",
+					Kind:          planning.DocumentKindW2,
+					Title:         "2025 W-2",
+					URI:           "file:///demo/tax/w2-2025.pdf",
+					SHA256:        testDocSHA1,
+					EffectiveDate: "2026-01-31",
+					TaxYear:       2025,
+					LinkedRefs:    []planning.AssetRef{"entity:ren"},
+				},
+				{
+					ID:            "paystub-untagged",
+					Kind:          planning.DocumentKindPaystub,
+					Title:         "June Paystub",
+					URI:           "file:///demo/tax/paystub.pdf",
+					SHA256:        testDocSHA2,
+					EffectiveDate: "2026-06-30",
+					LinkedRefs:    []planning.AssetRef{"entity:ren"},
+				},
+				{
+					ID:            "roof-2026",
+					Kind:          planning.DocumentKindCapitalImprovement,
+					Title:         "2026 Roof Receipt",
+					URI:           "file:///demo/home/roof-2026.pdf",
+					SHA256:        testDocSHA3,
+					EffectiveDate: "2026-05-10",
+					TaxYear:       2026,
+					LinkedRefs:    []planning.AssetRef{"property:home"},
+				},
+			}
+			for _, doc := range docs {
+				if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+					Payload:     doc,
+					EffectiveAt: doc.EffectiveDate,
+				}); err != nil {
+					t.Fatalf("SaveDocumentRef(%s): %v", doc.ID, err)
+				}
+			}
+
+			// Omitted taxYear returns all 6 documents (backward compatible).
+			all, err := h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{})
+			if err != nil || len(all) != 6 {
+				t.Fatalf("ListDocumentRefs({}) = (%d, %v), want 6", len(all), err)
+			}
+
+			// TaxYear=2026 returns the 4 docs tagged 2026 in ascending ID order.
+			ty2026, err := h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{TaxYear: 2026})
+			if err != nil {
+				t.Fatalf("ListDocumentRefs(2026): %v", err)
+			}
+			got2026 := make([]string, len(ty2026))
+			for i, e := range ty2026 {
+				got2026[i] = e.Payload.ID
+			}
+			want2026 := []string{"est-q1-2026", "form-1099-2026", "k1-2026", "roof-2026"}
+			if !slices.Equal(got2026, want2026) {
+				t.Fatalf("ListDocumentRefs(2026) IDs = %v, want %v", got2026, want2026)
+			}
+
+			// Conjunctive TaxYear=2026 + LinkedRef=entity:ren returns est-q1-2026 and k1-2026 only.
+			conj, err := h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{
+				TaxYear:   2026,
+				LinkedRef: "entity:ren",
+			})
+			if err != nil {
+				t.Fatalf("ListDocumentRefs(2026, entity:ren): %v", err)
+			}
+			gotConj := make([]string, len(conj))
+			for i, e := range conj {
+				gotConj[i] = e.Payload.ID
+			}
+			if !slices.Equal(gotConj, []string{"est-q1-2026", "k1-2026"}) {
+				t.Fatalf("conjunctive filter IDs = %v, want [est-q1-2026 k1-2026]", gotConj)
+			}
+
+			// Non-matching taxYear returns empty non-nil slice.
+			none, err := h.ListDocumentRefs(ctx, planning.ListDocumentRefsRequest{TaxYear: 2024})
+			if err != nil || none == nil || len(none) != 0 {
+				t.Fatalf("ListDocumentRefs(2024) = (%#v, %v), want empty non-nil slice", none, err)
+			}
+
+			// Storage VerifyReader confirms full DocumentRef/v1.1 parity with zero issues.
+			if err := st.View(ctx, func(r household.Reader) error {
+				_, issues, verifyErr := storage.VerifyReader(r, storage.Version)
+				if verifyErr != nil {
+					return verifyErr
+				}
+				if len(issues) != 0 {
+					t.Fatalf("VerifyReader reported issues: %+v", issues)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("VerifyReader: %v", err)
+			}
+		})
+	}
+}

@@ -174,23 +174,89 @@ func applyKindDiscriminatorRules(target schema) {
 	}
 }
 
+func applyDocumentRefKindDiscriminatorRules(target schema) {
+	target["if"] = schema{
+		"properties": schema{
+			"kind": schema{
+				"enum": []string{
+					string(planning.DocumentKind1040),
+					string(planning.DocumentKindK1),
+					string(planning.DocumentKind1099),
+					string(planning.DocumentKindEstimatedTaxReceipt),
+				},
+			},
+		},
+	}
+	target["then"] = schema{
+		"required": []string{"taxYear"},
+		"properties": schema{
+			"poaType": false,
+		},
+	}
+	target["else"] = schema{
+		"if": schema{
+			"properties": schema{
+				"kind": schema{
+					"enum": []string{
+						string(planning.DocumentKindW2),
+						string(planning.DocumentKindPaystub),
+						string(planning.DocumentKindStatement),
+						string(planning.DocumentKindCapitalImprovement),
+					},
+				},
+			},
+		},
+		"then": schema{
+			"properties": schema{
+				"poaType": false,
+			},
+		},
+		"else": schema{
+			"if": schema{
+				"properties": schema{
+					"kind": schema{"const": string(planning.DocumentKindPOA)},
+				},
+			},
+			"then": schema{
+				"required": []string{"poaType"},
+				"properties": schema{
+					"taxYear": false,
+				},
+			},
+			"else": schema{
+				"properties": schema{
+					"taxYear": false,
+					"poaType": false,
+				},
+			},
+		},
+	}
+}
+
+func allDocumentKindEnum() []string {
+	return []string{
+		string(planning.DocumentKindTrust),
+		string(planning.DocumentKindWill),
+		string(planning.DocumentKindPOA),
+		string(planning.DocumentKindDeed),
+		string(planning.DocumentKindPolicyDec),
+		string(planning.DocumentKind1040),
+		string(planning.DocumentKindW2),
+		string(planning.DocumentKindPaystub),
+		string(planning.DocumentKindStatement),
+		string(planning.DocumentKindCapitalImprovement),
+		string(planning.DocumentKindK1),
+		string(planning.DocumentKind1099),
+		string(planning.DocumentKindEstimatedTaxReceipt),
+	}
+}
+
 func documentRefPayloadSchema() schema {
 	doc := objectSchema(schema{
 		"id": documentIDSchema(),
 		"kind": schema{
 			"type": "string",
-			"enum": []string{
-				string(planning.DocumentKindTrust),
-				string(planning.DocumentKindWill),
-				string(planning.DocumentKindPOA),
-				string(planning.DocumentKindDeed),
-				string(planning.DocumentKindPolicyDec),
-				string(planning.DocumentKind1040),
-				string(planning.DocumentKindW2),
-				string(planning.DocumentKindPaystub),
-				string(planning.DocumentKindStatement),
-				string(planning.DocumentKindCapitalImprovement),
-			},
+			"enum": allDocumentKindEnum(),
 		},
 		"title":         documentTextSchema(),
 		"uri":           documentLocalURISchema(),
@@ -202,7 +268,7 @@ func documentRefPayloadSchema() schema {
 		"poaType":       documentPOATypeSchema(),
 		"linkedRefs":    documentLinkedRefsSchema(),
 	}, "id", "kind", "title", "uri", "sha256", "effectiveDate", "linkedRefs")
-	applyKindDiscriminatorRules(doc)
+	applyDocumentRefKindDiscriminatorRules(doc)
 	return doc
 }
 
@@ -384,6 +450,7 @@ func documentsContractSchema(root schema, name string, request bool) {
 		fields["id"] = documentIDSchema()
 	case "list-document-refs":
 		fields["linkedRef"] = ownershipAnyAssetRefSchema()
+		fields["taxYear"] = documentTaxYearSchema()
 	case "archive-document-ref", "archive-advisor-contact":
 		refineDocumentMutationEnvelopeFields(fields)
 		fields["id"] = documentIDSchema()

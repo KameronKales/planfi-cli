@@ -144,6 +144,7 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 
 	type object = map[string]any
 	saveDocReq, _ := loadSchema("save-document-ref")
+	listDocsReq, _ := loadSchema("list-document-refs")
 	saveAdvReq, _ := loadSchema("save-advisor-contact")
 	checkDocsReq, checkDocsRes := loadSchema("check-documents")
 	auditLogReq, _ := loadSchema("audit-log")
@@ -175,10 +176,18 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"doc uppercase sha256", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": strings.Repeat("A", 64), "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
 		{"doc short sha256", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": "abcd", "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
 		{"doc 1040 missing taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "t1", "kind": "1040", "title": "Return", "uri": "file:///demo/1040.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc k1 missing taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "k1", "kind": "k1", "title": "K-1", "uri": "file:///demo/k1.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc 1099 missing taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "f1", "kind": "1099", "title": "1099", "uri": "file:///demo/1099.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc estimated_tax_receipt missing taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "e1", "kind": "estimated_tax_receipt", "title": "EFTPS", "uri": "file:///demo/est.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
+		{"doc k1 with poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "k1", "kind": "k1", "title": "K-1", "uri": "file:///demo/k1.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "poaType": "financial", "linkedRefs": []any{}}}},
+		{"doc w2 with poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "w1", "kind": "w2", "title": "W-2", "uri": "file:///demo/w2.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "poaType": "financial", "linkedRefs": []any{}}}},
 		{"doc deed with taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2025, "linkedRefs": []any{}}}},
+		{"doc trust with taxYear", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "tr1", "kind": "trust", "title": "Trust", "uri": "file:///demo/t.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2025, "linkedRefs": []any{}}}},
 		{"doc poa missing poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "p1", "kind": "poa", "title": "POA", "uri": "file:///demo/poa.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}}},
 		{"doc deed with poaType", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "poaType": "financial", "linkedRefs": []any{}}}},
 		{"doc verifiedAt non-UTC offset", saveDocReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "d1", "kind": "deed", "title": "Deed", "uri": "file:///demo/a.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "verifiedAt": "2026-06-01T15:00:00-04:00", "linkedRefs": []any{}}}},
+		{"list-document-refs invalid taxYear", listDocsReq, object{"taxYear": 999}},
+		{"check-documents non-core kind k1", checkDocsReq, object{"asOf": "2026-06-15", "requirements": []any{object{"kind": "k1", "linkedRef": "entity:alex", "taxYear": 2026}}}},
 		{"archive doc missing expectedRevision", archiveDocReq, object{"id": "doc-1", "effectiveAt": "2026-06-15"}},
 		{"advisor bad role", saveAdvReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "adv-1", "role": "realtor", "name": "Pat", "linkedRefs": []any{}}}},
 		{"advisor notes too long", saveAdvReq, object{"effectiveAt": "2026-06-01", "payload": object{"id": "adv-1", "role": "cpa", "name": "Pat", "notes": strings.Repeat("x", 4097), "linkedRefs": []any{}}}},
@@ -197,6 +206,27 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 	for _, tc := range invalidByOp {
 		if err := tc.schema.Validate(tc.body); err == nil {
 			t.Errorf("schema unexpectedly accepted invalid case %q: %+v", tc.name, tc.body)
+		}
+	}
+	for _, validDoc := range []object{
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "k1-1", "kind": "k1", "title": "2026 K-1", "uri": "file:///demo/k1.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "linkedRefs": []any{}}},
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "f1099-1", "kind": "1099", "title": "2026 1099", "uri": "file:///demo/1099.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "linkedRefs": []any{}}},
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "est-1", "kind": "estimated_tax_receipt", "title": "Q1 Receipt", "uri": "file:///demo/est.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "linkedRefs": []any{}}},
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "w2-with-yr", "kind": "w2", "title": "2026 W-2", "uri": "file:///demo/w2.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "linkedRefs": []any{}}},
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "w2-no-yr", "kind": "w2", "title": "W-2", "uri": "file:///demo/w2.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "linkedRefs": []any{}}},
+		{"effectiveAt": "2026-06-01", "payload": object{"id": "ci-with-yr", "kind": "capital_improvement", "title": "Roof", "uri": "file:///demo/roof.pdf", "sha256": validSHA, "effectiveDate": "2026-06-01", "taxYear": 2026, "linkedRefs": []any{}}},
+	} {
+		if err := saveDocReq.Validate(validDoc); err != nil {
+			t.Errorf("save-document-ref schema rejected valid DocumentRef/v1.1 request %+v: %v", validDoc, err)
+		}
+	}
+	for _, validList := range []object{
+		{},
+		{"taxYear": 2026},
+		{"linkedRef": "property:home", "taxYear": 2026},
+	} {
+		if err := listDocsReq.Validate(validList); err != nil {
+			t.Errorf("list-document-refs schema rejected valid request %+v: %v", validList, err)
 		}
 	}
 	for _, validAudit := range []object{
@@ -323,6 +353,34 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 	r, err = command(t, cfg, db, `{"asOf":"2026-06-15","requirements":[{"kind":"w2","linkedRef":"entity:alex"}]}`, "ops", "check-documents")
 	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Pointer != "/requirements/0/kind" {
 		t.Fatalf("non-core check-documents = %+v, %v; want invalid_input at /requirements/0/kind", r, err)
+	}
+
+	// DocumentRef/v1.1 live CLI save + conjunctive list-document-refs filtering by taxYear and linkedRef.
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-04-15",
+		"payload":{
+			"id":"eftps-q1-2026",
+			"kind":"estimated_tax_receipt",
+			"title":"2026 Q1 Estimated Tax Receipt",
+			"uri":"file:///demo/eftps-q1-2026.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-04-15",
+			"taxYear":2026,
+			"linkedRefs":["policy:home"]
+		}
+	}`, "ops", "save-document-ref")
+	var filteredDocs []struct {
+		Payload struct {
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			TaxYear int    `json:"taxYear"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(mustCommand(t, cfg, db, `{"taxYear":2026,"linkedRef":"policy:home"}`, "ops", "list-document-refs"), &filteredDocs); err != nil {
+		t.Fatalf("unmarshal list-document-refs filtered: %v", err)
+	}
+	if len(filteredDocs) != 1 || filteredDocs[0].Payload.ID != "eftps-q1-2026" || filteredDocs[0].Payload.TaxYear != 2026 {
+		t.Fatalf("unexpected filtered list-document-refs result: %+v", filteredDocs)
 	}
 }
 
