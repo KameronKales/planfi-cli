@@ -412,6 +412,17 @@ func TestCatalogDiscovery(t *testing.T) {
 	if len(domains) != 19 {
 		t.Fatal(domains)
 	}
+	if len(all) != 241 {
+		t.Fatalf("catalog len = %d, want 241 (234 canonical + 7 deprecated aliases)", len(all))
+	}
+	canonical := catalog("-exclude-deprecated")
+	if len(canonical) != 234 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 234", len(canonical))
+	}
+	closeOps := catalog("-domain", "close")
+	if len(closeOps) != 7 {
+		t.Fatalf("close domain len = %d, want 7: %+v", len(closeOps), closeOps)
+	}
 	quotes := catalog("-domain", "quotes")
 	if len(quotes) != 2 || quotes[0].Name != "list-quotes" || quotes[1].Name != "save-quotes" {
 		t.Fatal(quotes)

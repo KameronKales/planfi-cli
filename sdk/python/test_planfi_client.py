@@ -1424,15 +1424,20 @@ def main() -> None:
         })
         assert arch_exc["status"] == "tombstoned" and arch_exc["revision"] == "2"
 
-        # C7 Close domain end-to-end integration (4 ops + Python codegen + duplicate already_exists).
+        # C7 Close & A2 Reconciliation domain end-to-end integration (7 ops + Python codegen + duplicate already_exists).
         close_db = Path(work) / "c7_close.sqlite"
         c7 = PlanFiClient(binary=binary, db=str(close_db))
+        full_catalog_parity = c7.catalog()
+        assert len(full_catalog_parity) == 241, f"expected 241 registered ops (234 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
         close_catalog = c7.catalog(domain="close")
         assert [(op["name"], op["householdAccess"]) for op in close_catalog] == [
+            ("assess-financial-completeness", "read"),
             ("close-month", "write"),
             ("household-deadlines", "read"),
             ("monthly-close-status", "read"),
             ("net-worth-bridge", "read"),
+            ("preview-household-reconciliation", "read"),
+            ("reconcile-household", "write"),
         ]
         close_py = subprocess.check_output(
             [binary, "ops", "python", "-domain", "close"],
@@ -1497,6 +1502,78 @@ def main() -> None:
         })
         assert deadlines["from"] == "2026-06-01"
         assert deadlines["count"] == len(deadlines["deadlines"]) and deadlines["count"] > 0
+
+        # A2 Reconciliation end-to-end execution (assess -> preview -> reconcile -> idempotent repeat + 7-gate close status).
+        recon_db = Path(work) / "a2_reconciliation.sqlite"
+        a2 = PlanFiClient(binary=binary, db=str(recon_db))
+        a2.call("save-household-entity", {
+            "effectiveAt": "2026-05-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        a2.call("set-opening-cash", {"date": "2026-05-01", "amount": usd("15000.00")})
+        a2.call("reconcile-month", {"month": "2026-06", "actual": usd("15000.00")})
+        recon_csv_map = {
+            "dateColumn": "Date",
+            "dateFormat": "YYYY-MM-DD",
+            "payeeColumn": "Merchant",
+            "amountColumn": "Amount",
+            "referenceColumn": "Reference",
+            "currency": "USD",
+        }
+        a2.call("import-bank-statement", {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": recon_csv_map,
+            "statement": "Date,Merchant,Amount,Reference\r\n2026-06-05,Internal Savings Transfer,-300.00,chk-py-1\r\n",
+        })
+        a2.call("import-bank-statement", {
+            "bankId": "110",
+            "accountId": "0002",
+            "destination": "savings",
+            "csvMapping": recon_csv_map,
+            "statement": "Date,Merchant,Amount,Reference\r\n2026-06-06,Internal Checking Transfer,300.00,sav-py-1\r\n",
+        })
+
+        comp = a2.call("assess-financial-completeness", {
+            "period": {"from": "2026-06-01", "through": "2026-06-30"},
+            "asOf": "2026-07-02",
+        })
+        assert comp["asOf"] == "2026-07-02"
+        assert len(comp["domains"]) == 8
+
+        recon_preview = a2.call("preview-household-reconciliation", {
+            "period": {"from": "2026-06-01", "through": "2026-06-30"},
+            "asOf": "2026-07-02",
+            "actorEntityId": "alex",
+        })
+        assert recon_preview["dryRun"] is True and recon_preview["applied"] is False
+        assert len(recon_preview["bankTransfersPaired"]) == 1
+
+        recon_apply = a2.call("reconcile-household", {
+            "period": {"from": "2026-06-01", "through": "2026-06-30"},
+            "asOf": "2026-07-02",
+            "actorEntityId": "alex",
+        })
+        assert recon_apply["dryRun"] is False and recon_apply["applied"] is True
+        assert len(recon_apply["bankTransfersPaired"]) == 1
+
+        recon_repeat = a2.call("reconcile-household", {
+            "period": {"from": "2026-06-01", "through": "2026-06-30"},
+            "asOf": "2026-07-02",
+            "actorEntityId": "alex",
+        })
+        assert len(recon_repeat["bankTransfersPaired"]) == 0
+        assert recon_repeat["exceptionsOpened"] == 0 and recon_repeat["exceptionsUpdated"] == 0
+
+        seven_gate = a2.call("monthly-close-status", {
+            "month": "2026-06",
+            "asOf": "2026-07-02",
+            "includeCompleteness": True,
+        })
+        assert len(seven_gate["gates"]) == 7
+        assert seven_gate["gates"][6]["code"] == "financial_completeness"
+        assert isinstance(seven_gate["completenessSummary"]["status"], str)
 
         # A1 Sources domain end-to-end integration (7 ops + Python codegen + ingest/coverage/archive lifecycle).
         sources_db = Path(work) / "a1_sources.sqlite"

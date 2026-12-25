@@ -173,6 +173,9 @@ func TestOperationTypescript(t *testing.T) {
 				`"acknowledged"`,
 				`"snoozed"`,
 				`"resolved"`,
+				`"financial"?:`,
+				`"evidenceSummary": string`,
+				`"autoResolved"?: boolean`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("save-exception-state: missing %q\n%s", want, text)
@@ -274,6 +277,10 @@ func TestOperationTypescript(t *testing.T) {
 			for _, want := range []string{
 				`"needs_reconciliation"`,
 				`"budget_close"`,
+				`"financial_completeness"`,
+				`"includeCompleteness"?: boolean`,
+				`"requireFinancialCompleteness"?: boolean`,
+				`"completenessSummary"?:`,
 				`"balanceSheet":`,
 				`"changedDomainsSinceClose":`,
 			} {
@@ -284,12 +291,58 @@ func TestOperationTypescript(t *testing.T) {
 		case "close-month":
 			for _, want := range []string{
 				`"actorEntityId"?: string`,
+				`"includeCompleteness"?: boolean`,
+				`"requireFinancialCompleteness"?: boolean`,
+				`"financial_completeness"`,
+				`"completenessSummary"?:`,
 				`"snapshotDigest": string`,
 				`"domainDigests":`,
 				`"balanceSheet":`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("close-month: missing %q\n%s", want, text)
+				}
+			}
+		case "assess-financial-completeness":
+			for _, want := range []string{
+				`"complete_reconciled"`,
+				`"complete_with_authorized_exceptions"`,
+				`"awaiting_settlement"`,
+				`"missing_coverage"`,
+				`"checking_savings"`,
+				`"missingCoverageRefs":`,
+				`"unexplainedDifference":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("assess-financial-completeness: missing %q\n%s", want, text)
+				}
+			}
+		case "preview-household-reconciliation":
+			for _, want := range []string{
+				`"dryRun": true`,
+				`"applied": false`,
+				`"bankTransfersPaired":`,
+				`"crossAccountMatches":`,
+				`"exceptionActions":`,
+				`"preserved_authorized"`,
+				`"auto_resolved"`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("preview-household-reconciliation: missing %q\n%s", want, text)
+				}
+			}
+		case "reconcile-household":
+			for _, want := range []string{
+				`"dryRun": false`,
+				`"applied": true`,
+				`"closedMonthsProtected"?:`,
+				`"bankTransfersPaired":`,
+				`"crossAccountMatches":`,
+				`"exceptionActions":`,
+				`"completeness":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("reconcile-household: missing %q\n%s", want, text)
 				}
 			}
 		case "net-worth-bridge":
@@ -569,8 +622,8 @@ func TestOperationTypescript(t *testing.T) {
 		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "close"), &closeCatalog); err != nil {
 			t.Fatal(err)
 		}
-		if len(closeCatalog) != 4 {
-			t.Fatalf("close catalog len = %d, want 4", len(closeCatalog))
+		if len(closeCatalog) != 7 {
+			t.Fatalf("close catalog len = %d, want 7", len(closeCatalog))
 		}
 		var closeOut bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "close"}, nil, &closeOut); err != nil {

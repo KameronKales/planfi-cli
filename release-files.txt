@@ -113,6 +113,9 @@ cli/ops_goals_plan_test.go
 cli/ops_close.go
 cli/ops_close_schema.go
 cli/ops_close_test.go
+cli/ops_reconciliation.go
+cli/ops_reconciliation_schema.go
+cli/ops_reconciliation_test.go
 cli/ops_tax.go
 cli/ops_tax_schema.go
 cli/ops_tax_test.go

@@ -176,15 +176,18 @@ func TestCloseOperationsCatalogSchemaAndErrors(t *testing.T) {
 		t.Fatalf("full catalog len = %d, want %d (%d canonical + 7 deprecated aliases)", len(fullCatalog), len(canonicalCatalog)+7, len(canonicalCatalog))
 	}
 
-	// 2. Verify all 4 close operations in exact alphabetical order with read/write householdAccess.
+	// 2. Verify all 7 close operations in exact alphabetical order with read/write householdAccess.
 	wantOps := []struct {
 		name   string
 		access string
 	}{
+		{"assess-financial-completeness", "read"},
 		{"close-month", "write"},
 		{"household-deadlines", "read"},
 		{"monthly-close-status", "read"},
 		{"net-worth-bridge", "read"},
+		{"preview-household-reconciliation", "read"},
+		{"reconcile-household", "write"},
 	}
 	var closeCatalog []struct {
 		Name            string `json:"name"`

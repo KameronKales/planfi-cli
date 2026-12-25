@@ -1979,17 +1979,22 @@ async function main(): Promise<void> {
     assert.equal(archExc.status, "tombstoned");
     assert.equal(archExc.revision, "2");
 
-    // C7 Close domain end-to-end integration (4 ops + TS codegen + duplicate already_exists).
+    // C7 Close & A2 Reconciliation domain end-to-end integration (7 ops + TS codegen + duplicate already_exists).
     const closeDb = path.join(work, "c7-close.sqlite");
     const c7 = new PlanFiClient({ binary, db: closeDb });
+    const fullCatalogForParity = await c7.catalog();
+    assert.equal(fullCatalogForParity.length, 241, `expected 241 registered ops (234 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
     const closeCatalog = await c7.catalog({ domain: "close" });
     assert.deepEqual(
       closeCatalog.map((op) => [op.name, op.householdAccess]),
       [
+        ["assess-financial-completeness", "read"],
         ["close-month", "write"],
         ["household-deadlines", "read"],
         ["monthly-close-status", "read"],
         ["net-worth-bridge", "read"],
+        ["preview-household-reconciliation", "read"],
+        ["reconcile-household", "write"],
       ],
     );
     const closeDts = execFileSync(binary, ["ops", "typescript", "-domain", "close"], {
@@ -2079,6 +2084,96 @@ async function main(): Promise<void> {
     assert.equal(deadlines.from, "2026-06-01");
     assert.equal(deadlines.count, deadlines.deadlines.length);
     assert(deadlines.count > 0, "expected statutory and budget deadlines");
+
+    // A2 Reconciliation end-to-end execution (assess -> preview -> reconcile -> idempotent repeat + 7-gate close status).
+    const reconDb = path.join(work, "a2-reconciliation.sqlite");
+    const a2 = new PlanFiClient({ binary, db: reconDb });
+    await a2.call("save-household-entity", {
+      effectiveAt: "2026-05-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await a2.call("set-opening-cash", { date: "2026-05-01", amount: usd("15000.00") });
+    await a2.call("reconcile-month", { month: "2026-06", actual: usd("15000.00") });
+    const reconCsvMapping = {
+      dateColumn: "Date",
+      dateFormat: "YYYY-MM-DD",
+      payeeColumn: "Merchant",
+      amountColumn: "Amount",
+      referenceColumn: "Reference",
+      currency: "USD",
+    };
+    await a2.call("import-bank-statement", {
+      bankId: "110",
+      accountId: "0001",
+      destination: "checking",
+      csvMapping: reconCsvMapping,
+      statement: "Date,Merchant,Amount,Reference\r\n2026-06-05,Internal Savings Transfer,-300.00,chk-ts-1\r\n",
+    });
+    await a2.call("import-bank-statement", {
+      bankId: "110",
+      accountId: "0002",
+      destination: "savings",
+      csvMapping: reconCsvMapping,
+      statement: "Date,Merchant,Amount,Reference\r\n2026-06-06,Internal Checking Transfer,300.00,sav-ts-1\r\n",
+    });
+
+    const completeness = await a2.call<
+      Record<string, unknown>,
+      { asOf: string; status: string; domains: Array<{ domain: string }> }
+    >("assess-financial-completeness", {
+      period: { from: "2026-06-01", through: "2026-06-30" },
+      asOf: "2026-07-02",
+    });
+    assert.equal(completeness.asOf, "2026-07-02");
+    assert.equal(completeness.domains.length, 8);
+
+    const reconPreview = await a2.call<
+      Record<string, unknown>,
+      { dryRun: boolean; applied: boolean; bankTransfersPaired: unknown[]; exceptionsOpened: number }
+    >("preview-household-reconciliation", {
+      period: { from: "2026-06-01", through: "2026-06-30" },
+      asOf: "2026-07-02",
+      actorEntityId: "alex",
+    });
+    assert.equal(reconPreview.dryRun, true);
+    assert.equal(reconPreview.applied, false);
+    assert.equal(reconPreview.bankTransfersPaired.length, 1);
+
+    const reconApply = await a2.call<
+      Record<string, unknown>,
+      { dryRun: boolean; applied: boolean; bankTransfersPaired: unknown[]; exceptionsOpened: number }
+    >("reconcile-household", {
+      period: { from: "2026-06-01", through: "2026-06-30" },
+      asOf: "2026-07-02",
+      actorEntityId: "alex",
+    });
+    assert.equal(reconApply.dryRun, false);
+    assert.equal(reconApply.applied, true);
+    assert.equal(reconApply.bankTransfersPaired.length, 1);
+
+    const reconRepeat = await a2.call<
+      Record<string, unknown>,
+      { bankTransfersPaired: unknown[]; exceptionsOpened: number; exceptionsUpdated: number }
+    >("reconcile-household", {
+      period: { from: "2026-06-01", through: "2026-06-30" },
+      asOf: "2026-07-02",
+      actorEntityId: "alex",
+    });
+    assert.equal(reconRepeat.bankTransfersPaired.length, 0);
+    assert.equal(reconRepeat.exceptionsOpened, 0);
+    assert.equal(reconRepeat.exceptionsUpdated, 0);
+
+    const sevenGateStatus = await a2.call<
+      Record<string, unknown>,
+      { gates: Array<{ code: string }>; completenessSummary?: { status: string } }
+    >("monthly-close-status", {
+      month: "2026-06",
+      asOf: "2026-07-02",
+      includeCompleteness: true,
+    });
+    assert.equal(sevenGateStatus.gates.length, 7);
+    assert.equal(sevenGateStatus.gates[6].code, "financial_completeness");
+    assert(typeof sevenGateStatus.completenessSummary?.status === "string");
 
     // A1 Sources domain end-to-end integration (7 ops + TS codegen + ingest/coverage/archive lifecycle).
     const sourcesDb = path.join(work, "a1-sources.sqlite");

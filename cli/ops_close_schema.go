@@ -87,6 +87,7 @@ func closeGateCodeSchema() schema {
 			planning.MonthlyCloseGateQuoteFreshness,
 			planning.MonthlyCloseGateSweepReview,
 			planning.MonthlyCloseGateMandateCompliance,
+			planning.MonthlyCloseGateFinancialCompleteness,
 		},
 	}
 }
@@ -208,6 +209,23 @@ func closeReviewSummarySchema() schema {
 	}, "scenario", "asOf", "cashSource", "engineVersion", "netWorth", "liquidNetWorth", "cash", "stocks", "warnings")
 }
 
+func closeCompletenessSummarySchema() schema {
+	return objectSchema(schema{
+		"period":             sourcesDateRangeSchema(),
+		"asOf":               otherAssetCivilDateSchema(),
+		"status":             reconciliationCompletenessStatusSchema(),
+		"closeReady":         schema{"type": "boolean"},
+		"strictReconciled":   schema{"type": "boolean"},
+		"openBlockingCount":  sourcesNonNegativeIntSchema(),
+		"authorizedCount":    sourcesNonNegativeIntSchema(),
+		"pendingSettlements": sourcesNonNegativeIntSchema(),
+		"missingCoverageRefs": schema{
+			"type":  "array",
+			"items": sourcesTargetRefSchema(""),
+		},
+	}, "period", "asOf", "status", "closeReady", "strictReconciled", "openBlockingCount", "authorizedCount", "pendingSettlements", "missingCoverageRefs")
+}
+
 func closeMonthlyClosePayloadSchema() schema {
 	return objectSchema(schema{
 		"month":          closeMonthSchema(),
@@ -224,13 +242,14 @@ func closeMonthlyClosePayloadSchema() schema {
 		"gates": schema{
 			"type":     "array",
 			"minItems": planning.MonthlyCloseGateCount,
-			"maxItems": planning.MonthlyCloseGateCount,
+			"maxItems": planning.MonthlyCloseGateCountWithCompleteness,
 			"items":    closeGateResultSchema(),
 		},
-		"balanceSheet":   closeBalanceSheetSchema(),
-		"sweepSummary":   closeSweepSummarySchema(),
-		"mandateSummary": closeMandateSummarySchema(),
-		"reviewSummary":  closeReviewSummarySchema(),
+		"balanceSheet":        closeBalanceSheetSchema(),
+		"sweepSummary":        closeSweepSummarySchema(),
+		"mandateSummary":      closeMandateSummarySchema(),
+		"reviewSummary":       closeReviewSummarySchema(),
+		"completenessSummary": closeCompletenessSummarySchema(),
 		"notes": schema{
 			"type":      "string",
 			"maxLength": planning.MonthlyCloseMaxNotesBytes,
@@ -271,6 +290,19 @@ func refineCloseSharedRequestFields(fields schema) {
 	}
 	fields["employerSymbols"] = nonBlankSymbols
 	fields["excludeDiversifiedSymbols"] = nonBlankSymbols
+	fields["includeCompleteness"] = schema{"type": "boolean"}
+	fields["requireFinancialCompleteness"] = schema{"type": "boolean"}
+	fields["allowAuthorizedExceptions"] = schema{"type": "boolean"}
+	fields["completenessExcludedTargets"] = schema{
+		"type":     "array",
+		"maxItems": reconciliationMaxFilterEntries,
+		"items":    sourcesTargetRefSchema(""),
+	}
+	fields["completenessExcludedDomains"] = schema{
+		"type":     "array",
+		"maxItems": reconciliationMaxFilterEntries,
+		"items":    reconciliationCompletenessDomainSchema(),
+	}
 }
 
 func closeNetWorthBridgeRealEstateMapSchema() schema {
@@ -388,13 +420,14 @@ func closeContractSchema(root schema, name string, request bool) {
 			fields["gates"] = schema{
 				"type":     "array",
 				"minItems": planning.MonthlyCloseGateCount,
-				"maxItems": planning.MonthlyCloseGateCount,
+				"maxItems": planning.MonthlyCloseGateCountWithCompleteness,
 				"items":    closeGateResultSchema(),
 			}
 			fields["balanceSheet"] = closeBalanceSheetSchema()
 			fields["sweepSummary"] = closeSweepSummarySchema()
 			fields["mandateSummary"] = closeMandateSummarySchema()
 			fields["reviewSummary"] = closeReviewSummarySchema()
+			fields["completenessSummary"] = closeCompletenessSummarySchema()
 			refineGovernanceEnvelopeSchema(fields["closedRecord"].(schema), closeMonthlyClosePayloadSchema(), string(planning.EnvelopeStatusActive))
 			fields["recentClosedMonths"] = schema{"type": "array", "items": closeMonthSchema()}
 			fields["currentSnapshotDigest"] = documentSHA256Schema()
