@@ -363,6 +363,7 @@ func TestOperationPython(t *testing.T) {
 				"suppressedCount: int",
 				`"exception_snoozed"`,
 				`"below_materiality"`,
+				`"tax_year_position"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-opportunity-brief: missing %q", want)
@@ -472,9 +473,32 @@ func TestOperationPython(t *testing.T) {
 				`"estate_review"`,
 				`"countsByCategory":`,
 				`"missingInputs":`,
+				`paymentStatus: NotRequired[Literal["unpaid", "partial", "paid", "recorded_target_unknown"]]`,
+				`paidAmount: NotRequired[USD]`,
+				`remainingAmount: NotRequired[USD]`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
+				}
+			}
+		case "check-paycheck-pace":
+			for _, want := range []string{
+				"useTaxYearPosition: NotRequired[bool]",
+				"taxYearPositionApplied:",
+				"hydratedFields:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("check-paycheck-pace: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-tax-loss-harvesting":
+			for _, want := range []string{
+				"useTaxYearPosition: NotRequired[bool]",
+				"taxYearPositionApplied:",
+				"hydratedFields:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-tax-loss-harvesting: missing %q\n%s", want, text)
 				}
 			}
 		case "household-graph":
@@ -536,6 +560,46 @@ func TestOperationPython(t *testing.T) {
 				if !strings.Contains(text, want) {
 					t.Fatalf("evaluate-goal-feasibility: missing %q\n%s", want, text)
 				}
+			}
+		case "save-tax-year-position":
+			for _, want := range []string{
+				"priorYearSafeHarbor:",
+				"carryforwards:",
+				"estimatedTaxPayments:",
+				"withholdingSnapshots:",
+				"estimatedCurrentYearFederalTax:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-tax-year-position: missing %q\n%s", want, text)
+				}
+			}
+		case "save-private-business-k1":
+			for _, want := range []string{
+				`"partnership_1065"`,
+				`"s_corp_1120s"`,
+				`"trust_estate_1041"`,
+				`"tax_basis"`,
+				`"scorp_stock_basis"`,
+				"capitalAccount:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-private-business-k1: missing %q\n%s", want, text)
+				}
+			}
+		case "project-tax-year-position":
+			for _, want := range []string{
+				`"before_wash_sale_adjustments"`,
+				"privateBusinesses:",
+				"capitalGains:",
+				"safeHarbor:",
+				"unsupportedBoundaries:",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("project-tax-year-position: missing %q\n%s", want, text)
+				}
+			}
+			if strings.Contains(text, "uri:") || strings.Contains(text, `"uri"`) {
+				t.Fatalf("project-tax-year-position Python output must be URI-free:\n%s", text)
 			}
 		}
 	}
@@ -829,6 +893,33 @@ func TestOperationPython(t *testing.T) {
 		if strings.Contains(goalsText, `"budget-records"`) {
 			t.Fatal("goals bundle should not include budget-records")
 		}
+
+		var taxCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "tax"), &taxCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(taxCatalog) != 9 {
+			t.Fatalf("tax catalog len = %d, want 9", len(taxCatalog))
+		}
+		var taxOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "tax"}, nil, &taxOut); err != nil {
+			t.Fatal(err)
+		}
+		taxText := taxOut.String()
+		if !strings.HasPrefix(taxText, "# PlanFi operations (domain: tax). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected tax domain header: %q", taxText[:min(120, len(taxText))])
+		}
+		if containsTopLevelSymbol(taxText, "Plan") {
+			t.Fatal("tax domain bundle must not emit unused Plan type")
+		}
+		for _, op := range taxCatalog {
+			if !strings.Contains(taxText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("tax bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(taxText, `"budget-records"`) {
+			t.Fatal("tax bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -882,6 +973,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"close.py", []string{"--db", db, "ops", "python", "-domain", "close"}, []string{"ops", "catalog", "-domain", "close"}},
 		{"sources.py", []string{"--db", db, "ops", "python", "-domain", "sources"}, []string{"ops", "catalog", "-domain", "sources"}},
 		{"goals.py", []string{"--db", db, "ops", "python", "-domain", "goals"}, []string{"ops", "catalog", "-domain", "goals"}},
+		{"tax.py", []string{"--db", db, "ops", "python", "-domain", "tax"}, []string{"ops", "catalog", "-domain", "tax"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {

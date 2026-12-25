@@ -264,6 +264,7 @@ func TestOperationTypescript(t *testing.T) {
 				`"suppressedCount": number`,
 				`"exception_snoozed"`,
 				`"below_materiality"`,
+				`"tax_year_position"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-opportunity-brief: missing %q\n%s", want, text)
@@ -308,9 +309,32 @@ func TestOperationTypescript(t *testing.T) {
 				`"estate_review"`,
 				`"countsByCategory":`,
 				`"missingInputs":`,
+				`"paymentStatus"?:`,
+				`"paidAmount"?:`,
+				`"remainingAmount"?:`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-deadlines: missing %q\n%s", want, text)
+				}
+			}
+		case "check-paycheck-pace":
+			for _, want := range []string{
+				`"useTaxYearPosition"?: boolean`,
+				`"taxYearPositionApplied"?:`,
+				`"hydratedFields":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("check-paycheck-pace: missing %q\n%s", want, text)
+				}
+			}
+		case "evaluate-tax-loss-harvesting":
+			for _, want := range []string{
+				`"useTaxYearPosition"?: boolean`,
+				`"taxYearPositionApplied"?:`,
+				`"hydratedFields":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("evaluate-tax-loss-harvesting: missing %q\n%s", want, text)
 				}
 			}
 		case "save-baseline-plan":
@@ -347,6 +371,46 @@ func TestOperationTypescript(t *testing.T) {
 				if !strings.Contains(text, want) {
 					t.Fatalf("evaluate-goal-feasibility: missing %q\n%s", want, text)
 				}
+			}
+		case "save-tax-year-position":
+			for _, want := range []string{
+				`"priorYearSafeHarbor"?:`,
+				`"carryforwards"?:`,
+				`"estimatedTaxPayments"?:`,
+				`"withholdingSnapshots"?:`,
+				`"estimatedCurrentYearFederalTax"?:`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-tax-year-position: missing %q\n%s", want, text)
+				}
+			}
+		case "save-private-business-k1":
+			for _, want := range []string{
+				`"partnership_1065"`,
+				`"s_corp_1120s"`,
+				`"trust_estate_1041"`,
+				`"tax_basis"`,
+				`"scorp_stock_basis"`,
+				`"capitalAccount"?:`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-private-business-k1: missing %q\n%s", want, text)
+				}
+			}
+		case "project-tax-year-position":
+			for _, want := range []string{
+				`"before_wash_sale_adjustments"`,
+				`"privateBusinesses":`,
+				`"capitalGains":`,
+				`"safeHarbor":`,
+				`"unsupportedBoundaries":`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("project-tax-year-position: missing %q\n%s", want, text)
+				}
+			}
+			if strings.Contains(text, `"uri"`) {
+				t.Fatalf("project-tax-year-position TypeScript output must be URI-free:\n%s", text)
 			}
 		}
 	}
@@ -581,6 +645,33 @@ func TestOperationTypescript(t *testing.T) {
 		if strings.Contains(goalsText, `  "budget-records": { request: `) {
 			t.Fatal("goals bundle should not include budget-records")
 		}
+
+		var taxCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "tax"), &taxCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(taxCatalog) != 9 {
+			t.Fatalf("tax catalog len = %d, want 9", len(taxCatalog))
+		}
+		var taxOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "tax"}, nil, &taxOut); err != nil {
+			t.Fatal(err)
+		}
+		taxText := taxOut.String()
+		if !strings.HasPrefix(taxText, "// PlanFi operations (domain: tax). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected tax domain header")
+		}
+		if strings.Contains(taxText, "export type Plan = ") {
+			t.Fatal("tax domain bundle must not emit unused Plan type")
+		}
+		for _, op := range taxCatalog {
+			if !strings.Contains(taxText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("tax bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(taxText, `  "budget-records": { request: `) {
+			t.Fatal("tax bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -647,6 +738,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		{"planfi-close.d.ts", []string{"ops", "typescript", "-domain", "close"}},
 		{"planfi-sources.d.ts", []string{"ops", "typescript", "-domain", "sources"}},
 		{"planfi-goals.d.ts", []string{"ops", "typescript", "-domain", "goals"}},
+		{"planfi-tax.d.ts", []string{"ops", "typescript", "-domain", "tax"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {
