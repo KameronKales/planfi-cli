@@ -1500,3 +1500,5 @@ examples/financial-cases/groups/capital-loss-carryforward-schedule.json
 examples/financial-cases/groups/view-scope-graph-packets.json
 examples/financial-cases/groups/household-goals-baseline-plan.json
 examples/financial-cases/groups/tax-year-position.json
+examples/financial-cases/groups/whole-household-reconciliation.json
+docs/walkthroughs/household-reconciliation.md
