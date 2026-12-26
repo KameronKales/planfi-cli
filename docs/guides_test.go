@@ -862,6 +862,16 @@ func TestFactoryRetryRecoveryGuide(t *testing.T) {
 		"auto_resume_ready",
 		"internal/factorycontrol/testdata/retry/v1/SHA256SUMS",
 		"Rollback",
+		"RC-1",
+		"RC-2",
+		"RC-3",
+		"RC-4",
+		"RC-5",
+		"RC-6",
+		"origin/wip/issue-1016",
+		"2e6ded2f7f6af0debcfede0442a1781e65910e68",
+		"go test ./planning -run MissingEvidence",
+		"home-assistant-k3s#81",
 	}
 	for _, tok := range requiredTokens {
 		if !strings.Contains(doc.Markdown, tok) {
@@ -879,7 +889,6 @@ func TestFactoryRetryRecoveryGuide(t *testing.T) {
 		"controller.yaml",
 		"pi1",
 		"4870239",
-		"home-assistant-k3s",
 	}
 	for _, bad := range forbiddenTokens {
 		if strings.Contains(lower, bad) {
