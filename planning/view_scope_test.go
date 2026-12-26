@@ -1085,7 +1085,7 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		t.Fatalf("auditDomainScopeDispositions keys = %v, want exact 1:1 equality with AuditLogCoveredDomains() = %v", tableKeys, covered)
 	}
 
-	// (b) 100% behavioral parity across all 26 registered domains x 6
+	// (b) 100% behavioral parity across all 28 registered domains x 6
 	// AllViewScopes() for ScopeAllowsAuditDomain,
 	// AuditLogCoveredDomainsForScope, ScopePolicyOmittedDomains, and
 	// NewScopeProjectionMeta.
@@ -1098,7 +1098,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 		"document-ref",
 		"equity-grant",
 		"estate-instrument",
+		"evidence-ref",
 		"exception-state",
+		"extraction-intake",
 		"household-currency-record",
 		"household-entity",
 		"household-goal",
@@ -1201,6 +1203,8 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"bank-register",
 			"data-source",
 			"document-uri",
+			"evidence-ref",
+			"extraction-intake",
 			"household-currency-record",
 			"source-record",
 			"sync-coverage",
@@ -1213,7 +1217,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"change-proposal",
 			"data-source",
 			"document-uri",
+			"evidence-ref",
 			"exception-state",
+			"extraction-intake",
 			"household-currency-record",
 			"household-goal",
 			"household-life-event",
@@ -1235,7 +1241,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"change-proposal",
 			"data-source",
 			"document-uri",
+			"evidence-ref",
 			"exception-state",
+			"extraction-intake",
 			"household-currency-record",
 			"household-goal",
 			"household-life-event",
@@ -1263,7 +1271,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"document-uri",
 			"estate-appointments",
 			"estate-will-and-poa",
+			"evidence-ref",
 			"exception-state",
+			"extraction-intake",
 			"household-currency-record",
 			"household-goal",
 			"household-life-event",
@@ -1288,7 +1298,9 @@ func TestViewScopeAuditDomainRegistryExhaustiveness(t *testing.T) {
 			"document-uri",
 			"equity-grant",
 			"estate-instrument",
+			"evidence-ref",
 			"exception-state",
+			"extraction-intake",
 			"household-currency-record",
 			"household-goal",
 			"household-life-event",

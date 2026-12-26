@@ -40,8 +40,8 @@ type auditLogSource struct {
 // auditLogSources is the authoritative static registry of every C0-format
 // revision collection landed across C0 (#771), C1 (#772), C2 (#773), C3
 // (#774), C4 (#775), C5 (#776), C6 (#777), C7 (#778), A1 (#928), C10 (#936),
-// and C11 (#942), ordered canonically by public domain ID. Non-envelope
-// collections are intentionally excluded without fabricating history.
+// C11 (#937), and C9/C11 (#942), ordered canonically by public domain ID.
+// Non-envelope collections are intentionally excluded without fabricating history.
 var auditLogSources = []auditLogSource{
 	{
 		domain:             "advisor-contact",
@@ -92,10 +92,22 @@ var auditLogSources = []auditLogSource{
 		targetVersion:      ownershipSchemaVersion,
 	},
 	{
+		domain:             "evidence-ref",
+		revisionCollection: evidenceRefRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      EvidenceRefSchemaVersion,
+	},
+	{
 		domain:             "exception-state",
 		revisionCollection: exceptionStateRevisionCollection,
 		keyPartNames:       []string{"fingerprint"},
 		targetVersion:      ExceptionStateSchemaVersion,
+	},
+	{
+		domain:             "extraction-intake",
+		revisionCollection: extractionIntakeRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      ExtractionIntakeSchemaVersion,
 	},
 	{
 		domain:             "household-currency-record",

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -1087,6 +1088,8 @@ func makeSubsetCapabilityStateToken(t *testing.T, state planning.HouseholdState,
 		{"baselinePlans", state.BaselinePlans.Digest},
 		{"taxYearPositions", state.TaxYearPositions.Digest},
 		{"privateBusinessK1s", state.PrivateBusinessK1s.Digest},
+		{"evidenceRefs", state.EvidenceRefs.Digest},
+		{"extractionIntakes", state.ExtractionIntakes.Digest},
 	}
 	overall := sha256.New()
 	for _, d := range ordered {
@@ -1216,6 +1219,7 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				{"pre-A1", makePreA1LegacyStateToken(t, baseState)},
 				{"pre-C10", makePreC10LegacyStateToken(t, baseState)},
 				{"pre-C11", makePreC11LegacyStateToken(t, baseState)},
+				{"pre-C11-evidence", makePreC11EvidenceLegacyStateToken(t, baseState)},
 			}
 			for _, tc := range legacyTokens {
 				got, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
@@ -1557,6 +1561,162 @@ func TestHouseholdChangesDescriptorCompatibilityAndTamperBoundaries(t *testing.T
 				t.Fatal(err)
 			}
 			assertEmptyChanges(t, "1-char flipped C11 out-of-order token", gotFlippedC11OOO, true)
+
+			// 8. C11 evidenceRefs and extractionIntakes pre-C11 compatibility, out-of-order subset tokens,
+			// combined budget + C11 writes, and fail-closed tamper/negative-count/missing-base rejection.
+			var stC11Ev household.Store
+			if backend == "memory" {
+				stC11Ev = memory.New()
+			} else {
+				stC11Ev, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "c11-evidence-ooo.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			hC11Ev, err := planning.WithStore(stC11Ev)
+			if err != nil {
+				stC11Ev.Close()
+				t.Fatal(err)
+			}
+			defer hC11Ev.Close()
+
+			beforeEv, err := hC11Ev.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preC11EvToken := makePreC11EvidenceLegacyStateToken(t, beforeEv)
+			preC10EvToken := makePreC10LegacyStateToken(t, beforeEv)
+
+			writeEvRow := func(curCol, revCol, key string, rev int64, rawPayload string) {
+				t.Helper()
+				ts := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+				envBytes, err := storage.EncodeEnvelope(storage.VersionedEnvelope[json.RawMessage]{
+					SchemaVersion: 1,
+					Revision:      strconv.FormatInt(rev, 10),
+					Status:        storage.EnvelopeStatusActive,
+					EffectiveAt:   "2026-07-01",
+					RecordedAt:    ts.Format(time.RFC3339Nano),
+					Payload:       json.RawMessage(rawPayload),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				curBytes, err := json.Marshal(storage.RevisionRecord{Revision: rev, Envelope: string(envBytes)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := stC11Ev.Update(ctx, func(w household.Writer) error {
+					return storage.WriteDual(w, storage.DualWriteRequest{
+						CurrentCollection:  curCol,
+						RevisionCollection: revCol,
+						EntityParts:        []string{key},
+						CurrentValue:       curBytes,
+						SchemaVersion:      1,
+						Revision:           rev,
+						EffectiveAt:        "2026-07-01",
+						RecordedAt:         ts,
+						Payload:            json.RawMessage(rawPayload),
+					})
+				}); err != nil {
+					t.Fatalf("WriteDual(%s): %v", curCol, err)
+				}
+			}
+
+			// Write evidenceRef -> exact ["evidenceRefs"] delta from both current and pre-C11 tokens.
+			writeEvRow(planning.EvidenceRefCollection, planning.EvidenceRefRevisionCollection, "ev-ooo-1", 1,
+				`{"id":"ev-ooo-1","targetRef":"policy:term-20y","fieldPath":"/coverageAmount","value":{"kind":"usd","usd":{"currency":"USD","amount":"1000000.00"}},"documentRefId":"doc-1","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","effectiveDate":"2026-07-01","observedAt":"2026-07-01T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}`)
+			afterEv1, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &beforeEv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterEv1.FullResyncRequired {
+				t.Fatalf("expected incremental evidenceRefs delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "write evidenceRef domains", afterEv1.ChangedDomains, []string{"evidenceRefs"})
+
+			fromPreC11Ev1, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC11EvToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fromPreC11Ev1.FullResyncRequired {
+				t.Fatalf("pre-C11-evidence token after evidenceRef write: got fullResyncRequired")
+			}
+			assertStringSlice(t, "pre-C11-evidence after evidenceRef write", fromPreC11Ev1.ChangedDomains, []string{"evidenceRefs"})
+
+			// Write extractionIntake -> exact ["extractionIntakes"] incremental, and ["evidenceRefs", "extractionIntakes"] from pre-C11/pre-C10 tokens.
+			writeEvRow(planning.ExtractionIntakeCollection, planning.ExtractionIntakeRevisionCollection, "intake-ooo-1", 1,
+				`{"id":"intake-ooo-1","documentRefId":"doc-1","documentSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","documentProfile":"insurance_policy","extractionMethod":"ocr_extraction","extractionAgent":"local-ocr-v1","completeness":"complete","contentDigest":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","extractedEvidenceIds":["ev-ooo-1"],"unextractedFields":[],"conflictCount":0,"warnings":[],"observedAt":"2026-07-01T12:00:00Z"}`)
+			afterIn1, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterEv1.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterIn1.FullResyncRequired {
+				t.Fatalf("expected incremental extractionIntakes delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "write extractionIntake domains", afterIn1.ChangedDomains, []string{"extractionIntakes"})
+
+			for _, tc := range []struct {
+				name  string
+				token planning.HouseholdState
+			}{
+				{"pre-C11-evidence", preC11EvToken},
+				{"pre-C10-b0387de", preC10EvToken},
+			} {
+				bothRes, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &tc.token})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if bothRes.FullResyncRequired {
+					t.Fatalf("%s token after both C11 writes: got fullResyncRequired", tc.name)
+				}
+				assertStringSlice(t, tc.name+" after both C11 writes", bothRes.ChangedDomains, []string{"evidenceRefs", "extractionIntakes"})
+			}
+
+			// Out-of-order subset token with C11 evidence populated while monthlyCloses + taxYearPositions omitted reconciles cleanly.
+			evOutOfOrder := makeSubsetCapabilityStateToken(t, afterIn1.State, "monthlyCloses", "taxYearPositions")
+			gotEvOOO, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &evOutOfOrder})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "C11 evidence out-of-order token (evidence populated, monthlyCloses+taxYearPositions omitted)", gotEvOOO, false)
+
+			// Combined budget + C11 evidence write emits exact sorted ["budget", "evidenceRefs", "extractionIntakes"] from pre-C11 token.
+			if _, err := hC11Ev.SetOpeningCash(ctx, "2026-07-01", planning.USDFromCents(1007), ""); err != nil {
+				t.Fatalf("SetOpeningCash(C11 evidence): %v", err)
+			}
+			combinedEv, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &preC11EvToken})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if combinedEv.FullResyncRequired {
+				t.Fatalf("combined budget + C11 evidence write from pre-C11 token: got fullResyncRequired")
+			}
+			assertStringSlice(t, "combined budget + C11 evidence domains", combinedEv.ChangedDomains, []string{"budget", "evidenceRefs", "extractionIntakes"})
+			assertStringSlice(t, "combined budget + C11 evidence budget keys", combinedEv.ChangedBudgetKeys, []string{"@cash"})
+
+			// Fail-closed checks: 1-char flipped digest, negative count, and missing non-optional base domain.
+			flippedEvOOO := evOutOfOrder
+			flippedEvOOO.Digest = flipFirstHexChar(t, evOutOfOrder.Digest)
+			gotFlippedEvOOO, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &flippedEvOOO})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "1-char flipped C11 evidence out-of-order token", gotFlippedEvOOO, true)
+
+			negEvCount := afterIn1.State
+			negEvCount.EvidenceRefs.Count = -1
+			gotNegEv, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &negEvCount})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "negative evidenceRefs count token", gotNegEv, true)
+
+			missingBaseEv := makeSubsetCapabilityStateToken(t, afterIn1.State, "budget")
+			gotMissingBaseEv, err := hC11Ev.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &missingBaseEv})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "missing non-optional base budget domain with C11 evidence", gotMissingBaseEv, true)
 		})
 	}
 }
