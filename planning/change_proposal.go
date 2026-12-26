@@ -275,97 +275,113 @@ func clampMonotonicProposalNow(now time.Time, proposedAt string) time.Time {
 	return now
 }
 
+// stageChangeProposalTx validates every operation in req sequentially against
+// an in-memory copy-on-write overlay, rejects invalid proposals with zero
+// storage writes, and persists valid pending proposals into v1/changeproposal
+// and v1/changeproposalrev via C0 WriteDual inside an existing write
+// transaction.
+func stageChangeProposalTx(tx household.Writer, now time.Time, req StageChangeProposalRequest) (StageChangeProposalResult, error) {
+	var zero StageChangeProposalResult
+	if tx == nil {
+		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	canonReq, err := req.Canonical()
+	if err != nil {
+		return zero, err
+	}
+	if _, _, err := readActiveChangeProposal(tx, canonReq.ID); err == nil {
+		return zero, errAlreadyExists(fmt.Sprintf("change proposal %q already exists", canonReq.ID))
+	} else if !errors.Is(err, ErrNotFound) {
+		return zero, err
+	}
+	latestRev, err := storage.LatestRevision(tx, changeProposalRevisionCollection, []string{canonReq.ID})
+	if err != nil {
+		return zero, err
+	}
+	if latestRev > 0 {
+		return zero, errAlreadyExists(fmt.Sprintf("change proposal %q already exists in revision history", canonReq.ID))
+	}
+
+	now = normalizeTxNow(now)
+	preview, firstErr, fatalErr := simulateChangeProposalTx(
+		tx,
+		now,
+		canonReq.ID,
+		canonReq.EffectiveAt,
+		canonReq.SourceDocumentRefID,
+		canonReq.ActorEntityID,
+		canonReq.Operations,
+	)
+	if fatalErr != nil {
+		return zero, fatalErr
+	}
+	if !preview.Valid {
+		return zero, firstErr
+	}
+
+	proposedAt := now.Format(time.RFC3339Nano)
+	proposal, err := (ChangeProposal{
+		ID:                  canonReq.ID,
+		Status:              ChangeProposalStatusPending,
+		Title:               canonReq.Title,
+		Summary:             canonReq.Summary,
+		SourceDocumentRefID: canonReq.SourceDocumentRefID,
+		ProposedBy:          canonReq.ProposedBy,
+		ProposedAt:          proposedAt,
+		EffectiveAt:         canonReq.EffectiveAt,
+		Operations:          canonReq.Operations,
+	}).Canonical()
+	if err != nil {
+		return zero, err
+	}
+
+	env := VersionedEnvelope[ChangeProposal]{
+		SchemaVersion: ChangeProposalSchemaVersion,
+		Revision:      RevisionFromInt64(1),
+		Status:        EnvelopeStatusActive,
+		EffectiveAt:   proposal.EffectiveAt,
+		RecordedAt:    proposedAt,
+		ActorEntityID: canonReq.ActorEntityID,
+		SourceDocID:   proposal.SourceDocumentRefID,
+		Payload:       proposal,
+	}
+	currentBytes, payloadRaw, err := encodeChangeProposalCurrentRecord(env, 1)
+	if err != nil {
+		return zero, err
+	}
+	if err := storage.WriteDual(tx, storage.DualWriteRequest{
+		CurrentCollection:  changeProposalCurrentCollection,
+		RevisionCollection: changeProposalRevisionCollection,
+		EntityParts:        []string{proposal.ID},
+		CurrentValue:       currentBytes,
+		SchemaVersion:      ChangeProposalSchemaVersion,
+		Revision:           1,
+		EffectiveAt:        env.EffectiveAt,
+		RecordedAt:         now,
+		ActorEntityID:      env.ActorEntityID,
+		SourceDocID:        env.SourceDocID,
+		Payload:            payloadRaw,
+	}); err != nil {
+		return zero, err
+	}
+
+	return StageChangeProposalResult{
+		Proposal:    env,
+		DiffPreview: preview,
+	}, nil
+}
+
 // StageChangeProposal validates every operation in req sequentially against an
 // in-memory copy-on-write overlay, rejects invalid proposals with zero storage
 // writes, and persists valid pending proposals into v1/changeproposal and
 // v1/changeproposalrev via C0 WriteDual.
 func (h *Household) StageChangeProposal(ctx context.Context, req StageChangeProposalRequest) (StageChangeProposalResult, error) {
 	var zero StageChangeProposalResult
-	canonReq, err := req.Canonical()
-	if err != nil {
+	if _, err := req.Canonical(); err != nil {
 		return zero, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (StageChangeProposalResult, error) {
-		if _, _, err := readActiveChangeProposal(tx, canonReq.ID); err == nil {
-			return zero, errAlreadyExists(fmt.Sprintf("change proposal %q already exists", canonReq.ID))
-		} else if !errors.Is(err, ErrNotFound) {
-			return zero, err
-		}
-		latestRev, err := storage.LatestRevision(tx, changeProposalRevisionCollection, []string{canonReq.ID})
-		if err != nil {
-			return zero, err
-		}
-		if latestRev > 0 {
-			return zero, errAlreadyExists(fmt.Sprintf("change proposal %q already exists in revision history", canonReq.ID))
-		}
-
-		now := normalizeTxNow(time.Now().UTC())
-		preview, firstErr, fatalErr := simulateChangeProposalTx(
-			tx,
-			now,
-			canonReq.ID,
-			canonReq.EffectiveAt,
-			canonReq.SourceDocumentRefID,
-			canonReq.ActorEntityID,
-			canonReq.Operations,
-		)
-		if fatalErr != nil {
-			return zero, fatalErr
-		}
-		if !preview.Valid {
-			return zero, firstErr
-		}
-
-		proposedAt := now.Format(time.RFC3339Nano)
-		proposal, err := (ChangeProposal{
-			ID:                  canonReq.ID,
-			Status:              ChangeProposalStatusPending,
-			Title:               canonReq.Title,
-			Summary:             canonReq.Summary,
-			SourceDocumentRefID: canonReq.SourceDocumentRefID,
-			ProposedBy:          canonReq.ProposedBy,
-			ProposedAt:          proposedAt,
-			EffectiveAt:         canonReq.EffectiveAt,
-			Operations:          canonReq.Operations,
-		}).Canonical()
-		if err != nil {
-			return zero, err
-		}
-
-		env := VersionedEnvelope[ChangeProposal]{
-			SchemaVersion: ChangeProposalSchemaVersion,
-			Revision:      RevisionFromInt64(1),
-			Status:        EnvelopeStatusActive,
-			EffectiveAt:   proposal.EffectiveAt,
-			RecordedAt:    proposedAt,
-			ActorEntityID: canonReq.ActorEntityID,
-			SourceDocID:   proposal.SourceDocumentRefID,
-			Payload:       proposal,
-		}
-		currentBytes, payloadRaw, err := encodeChangeProposalCurrentRecord(env, 1)
-		if err != nil {
-			return zero, err
-		}
-		if err := storage.WriteDual(tx, storage.DualWriteRequest{
-			CurrentCollection:  changeProposalCurrentCollection,
-			RevisionCollection: changeProposalRevisionCollection,
-			EntityParts:        []string{proposal.ID},
-			CurrentValue:       currentBytes,
-			SchemaVersion:      ChangeProposalSchemaVersion,
-			Revision:           1,
-			EffectiveAt:        env.EffectiveAt,
-			RecordedAt:         now,
-			ActorEntityID:      env.ActorEntityID,
-			SourceDocID:        env.SourceDocID,
-			Payload:            payloadRaw,
-		}); err != nil {
-			return zero, err
-		}
-
-		return StageChangeProposalResult{
-			Proposal:    env,
-			DiffPreview: preview,
-		}, nil
+		return stageChangeProposalTx(tx, time.Now().UTC(), req)
 	})
 }
 
