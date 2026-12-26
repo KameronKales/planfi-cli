@@ -1,0 +1,158 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "issue-1016-storm",
+  "description": "Deterministic reproduction of #1016 retry storm across distinct K8s Job IDs, WIP checkpoint extension (2e6ded2f), duplicate reconciliation, 3 post-checkpoint reconciled hard exits -\u003e quarantine + non-P0 incident, while unrelated ready work remains eligible.",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "p0-diagnostics/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "target_keys": [
+    "issue-1016",
+    "issue-1099"
+  ],
+  "include_p0": true,
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T11:46:36Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T11:46:36Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "queue_coverage_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1016-54570",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "termination_reason": "BackoffLimitExceeded",
+          "started_at": "2026-12-26T03:00:00Z",
+          "completed_at": "2026-12-26T03:30:15Z",
+          "duration_seconds": 1815
+        },
+        {
+          "job_id": "pf-ready-issue-1016-75013",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "source": "worker-telemetry",
+          "termination_reason": "DeadlineExceeded",
+          "wip_pushed": true,
+          "wip_sha": "2e6ded2f7f6af0debcfede0442a1781e65910e68",
+          "summary_excerpt": "root agent idle; waiting for 1 background task(s) to finish",
+          "started_at": "2026-12-26T06:00:00Z",
+          "completed_at": "2026-12-26T06:40:06Z",
+          "duration_seconds": 2406
+        },
+        {
+          "job_id": "pf-ready-issue-1016-78009",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "termination_reason": "BackoffLimitExceeded",
+          "started_at": "2026-12-26T07:00:00Z",
+          "completed_at": "2026-12-26T07:25:00Z",
+          "duration_seconds": 1500
+        },
+        {
+          "job_id": "pf-ready-issue-1016-78009",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "termination_reason": "BackoffLimitExceeded",
+          "started_at": "2026-12-26T07:00:00Z",
+          "completed_at": "2026-12-26T07:25:00Z",
+          "duration_seconds": 1500
+        },
+        {
+          "job_id": "pf-ready-issue-1016-80708",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "termination_reason": "BackoffLimitExceeded",
+          "started_at": "2026-12-26T08:00:00Z",
+          "completed_at": "2026-12-26T08:17:02Z",
+          "duration_seconds": 1022
+        },
+        {
+          "job_id": "pf-ready-issue-1016-82210",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1016",
+          "issue": 1016,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "termination_reason": "BackoffLimitExceeded",
+          "diagnostic_artifact_id": "pf-ready-issue-1016-82210",
+          "started_at": "2026-12-26T09:00:00Z",
+          "completed_at": "2026-12-26T09:12:50Z",
+          "duration_seconds": 770
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1016,
+        "repository": "synthetic/planfi-cli",
+        "title": "C11 DiscoverMissingEvidence slice",
+        "state": "open",
+        "labels": [
+          "type:slice",
+          "stage:ready",
+          "mix:feature"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1099,
+        "repository": "synthetic/planfi-cli",
+        "title": "Unrelated eligible feature slice",
+        "state": "open",
+        "labels": [
+          "type:slice",
+          "stage:ready",
+          "mix:feature"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}

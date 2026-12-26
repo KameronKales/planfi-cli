@@ -1,0 +1,88 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "exempt-hold-restart-blocker",
+  "description": "Proves a persisted work_item_exempt_hold survives controller restart with zero new executions and ignores untrusted comments, keeping blocker status=active and blocker_state=held_exempt_exhausted (never resolved).",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "epochs": [
+        {
+          "repository": "synthetic/planfi-cli",
+          "issue": 1045,
+          "pr": null,
+          "stage": "ready",
+          "epoch": 0,
+          "active_hold": true,
+          "hold_kind": "work_item_exempt_hold",
+          "epoch_started_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "repository": "synthetic/planfi-cli",
+          "issue": 1046,
+          "pr": null,
+          "stage": "ready",
+          "epoch": 0,
+          "active_hold": true,
+          "hold_kind": "work_item_exempt_hold",
+          "epoch_started_at": "2026-12-26T10:00:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1045,
+        "repository": "synthetic/planfi-cli",
+        "title": "Persisted exempt hold across restart",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1046,
+        "repository": "synthetic/planfi-cli",
+        "title": "Persisted exempt hold with untrusted resume comment",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z",
+        "comments": [
+          {
+            "id": 77001,
+            "author": "drive-by-user",
+            "author_association": "NONE",
+            "body": "/resume target=issue-1046 reason=\"please retry\"",
+            "created_at": "0001-01-01T00:00:00Z"
+          }
+        ]
+      }
+    ],
+    "pull_requests": null
+  }
+}

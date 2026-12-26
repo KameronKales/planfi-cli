@@ -1,0 +1,163 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "wip-exhaustion-and-alternation",
+  "description": "Proves per-epoch WIP extension exhaustion (issue-1051: 2 extensions then 3 exhausted SHAs -\u003e quarantine) and A-\u003eB-\u003eA WIP SHA alternation counted as unproductive_repeated_wip_sha (issue-1052).",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1051-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1051",
+          "issue": 1051,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "1111111111111111111111111111111111111111",
+          "summary_excerpt": "checkpoint 1",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1051-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1051",
+          "issue": 1051,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "2222222222222222222222222222222222222222",
+          "summary_excerpt": "checkpoint 2",
+          "completed_at": "2026-12-26T10:20:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1051-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1051",
+          "issue": 1051,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "3333333333333333333333333333333333333333",
+          "summary_excerpt": "checkpoint 3 post-exhaustion",
+          "completed_at": "2026-12-26T10:40:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1051-4",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1051",
+          "issue": 1051,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "4444444444444444444444444444444444444444",
+          "summary_excerpt": "checkpoint 4 post-exhaustion",
+          "completed_at": "2026-12-26T11:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1051-5",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1051",
+          "issue": 1051,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "5555555555555555555555555555555555555555",
+          "summary_excerpt": "checkpoint 5 triggers quarantine",
+          "completed_at": "2026-12-26T11:20:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1052-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1052",
+          "issue": 1052,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "summary_excerpt": "checkpoint A",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1052-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1052",
+          "issue": 1052,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "summary_excerpt": "checkpoint B",
+          "completed_at": "2026-12-26T10:20:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1052-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1052",
+          "issue": 1052,
+          "stage": "ready",
+          "outcome": "timeout_checkpointed",
+          "exit_code": 143,
+          "wip_pushed": true,
+          "wip_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "summary_excerpt": "reverted back to A",
+          "completed_at": "2026-12-26T10:40:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1051,
+        "repository": "synthetic/planfi-cli",
+        "title": "WIP checkpoint extension exhaustion",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1052,
+        "repository": "synthetic/planfi-cli",
+        "title": "WIP A-\u003eB-\u003eA SHA alternation",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}
