@@ -1447,6 +1447,8 @@ planning/evidence_ref.go
 planning/evidence_ref_test.go
 planning/evidence_conflicts.go
 planning/evidence_conflicts_test.go
+planning/extraction_intake.go
+planning/extraction_intake_test.go
 planning/c11_storage_parity_test.go
 planning/view_scope.go
 planning/view_scope_redact.go
