@@ -1394,3 +1394,396 @@ func TestCLIEvaluateEscalation(t *testing.T) {
 		t.Fatalf("total fetch failure in --repo mode exited %d, want 1 (err=%s)", code, tmpErr.String())
 	}
 }
+
+func TestCLIEvaluateRetries(t *testing.T) {
+	stormFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "retry", "v1", "issue-1016-storm.input.json")
+	exemptHoldFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "retry", "v1", "exempt-hold-restart-blocker.input.json")
+	p0Fixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "retry", "v1", "p0-preemption-drain-auto-resume.input.json")
+	customPolFixture := filepath.Join("..", "..", "internal", "factorycontrol", "testdata", "retry", "v1", "custom-policy-auth-consuming.input.json")
+
+	// 1. Repeated offline JSON invocations are byte-identical + --target filtering + --fail-on-quarantine.
+	var out1, err1, out2, err2 bytes.Buffer
+	code1 := run([]string{"evaluate-retries", "--fixture", stormFixture, "--include-p0", "--format", "json"}, &out1, &err1)
+	code2 := run([]string{"evaluate-retries", "--fixture", stormFixture, "--include-p0", "--format", "json"}, &out2, &err2)
+	if code1 != 0 || code2 != 0 {
+		t.Fatalf("storm fixture exited %d/%d, want 0 (err=%s)", code1, code2, err1.String())
+	}
+	if out1.String() != out2.String() {
+		t.Fatalf("repeated CLI evaluate-retries invocations are not byte-identical")
+	}
+	var rep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(out1.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid JSON output: %v", err)
+	}
+	if !rep.DryRun || rep.Schema != factorycontrol.WorkItemRetrySchemaV1 || len(rep.Decisions) != 2 {
+		t.Fatalf("unexpected report header/decisions: dry_run=%t schema=%q decisions=%d", rep.DryRun, rep.Schema, len(rep.Decisions))
+	}
+	if rep.PriorityP0 == nil || rep.PriorityP0.GateState != factorycontrol.P0GateStateInactive || !rep.PriorityP0.AutoResumeReady {
+		t.Fatalf("expected inactive + auto_resume_ready=true P0 diagnostics, got %+v", rep.PriorityP0)
+	}
+
+	// --fail-on-quarantine exits 2 when >= 1 work item is quarantined (still emitting valid JSON).
+	var qOut, qErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", stormFixture, "--fail-on-quarantine", "--format", "json"}, &qOut, &qErr); code != 2 {
+		t.Fatalf("--fail-on-quarantine on storm fixture exited %d, want 2 (err=%s)", code, qErr.String())
+	}
+	var qRep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(qOut.Bytes(), &qRep); err != nil {
+		t.Fatalf("invalid JSON output with --fail-on-quarantine: %v", err)
+	}
+
+	// --target issue-1099 filters to the unrelated non-quarantined item -> exits 0 even with --fail-on-quarantine.
+	var singleOut, singleErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", stormFixture, "--target", "issue-1099", "--fail-on-quarantine", "--format", "json"}, &singleOut, &singleErr); code != 0 {
+		t.Fatalf("--target issue-1099 with --fail-on-quarantine exited %d, want 0 (err=%s)", code, singleErr.String())
+	}
+	var singleRep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(singleOut.Bytes(), &singleRep); err != nil {
+		t.Fatalf("invalid single-target JSON: %v", err)
+	}
+	if len(singleRep.Decisions) != 1 || singleRep.Decisions[0].Key.TargetKey != "issue-1099" || singleRep.Decisions[0].Quarantined {
+		t.Fatalf("expected only non-quarantined issue-1099, got %+v", singleRep.Decisions)
+	}
+
+	// Exempt hold (hold_until_signal, NOT quarantined) exits 0 even with --fail-on-quarantine.
+	var holdOut, holdErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", exemptHoldFixture, "--fail-on-quarantine", "--format", "json"}, &holdOut, &holdErr); code != 0 {
+		t.Fatalf("exempt-hold fixture with --fail-on-quarantine exited %d, want 0 (err=%s)", code, holdErr.String())
+	}
+
+	// 2. Escaped & secret-redacted Markdown rendering + --output file write + P0 preemption section + repeatability.
+	dir := t.TempDir()
+	injectFixture := filepath.Join(dir, "inject-retry-markdown.json")
+	if err := os.WriteFile(injectFixture, []byte(`{
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-26T12:00:00Z",
+		"observation_completeness": {
+			"issues": {"complete": true, "truncated": false, "page_count": 1}
+		},
+		"controller_export": {
+			"schema": "controller-observation-export/v1",
+			"repository": "synthetic/planfi-cli",
+			"observed_at": "2026-12-26T12:00:00Z",
+			"complete": true,
+			"receipt_history_complete": true,
+			"timeline_complete": true,
+			"queue_coverage_complete": true,
+			"active_non_p0_jobs": [
+				{"job_id": "pf-ready-issue-902-drain", "repository": "synthetic/planfi-cli", "issue": 902, "stage": "ready", "status": "draining"}
+			],
+			"work_item_executions": [
+				{
+					"job_id": "pf-ready-issue-902-1",
+					"repository": "synthetic/planfi-cli",
+					"target_key": "issue-902",
+					"issue": 902,
+					"stage": "ready",
+					"outcome": "failed",
+					"exit_code": 1,
+					"failure_class": "implementation_defect",
+					"failure_subcode": "no_progress",
+					"summary_excerpt": "Pipe | and <script>alert(1)</script> with ghp_secretToken1234567890abcdef and Bearer superSecretBearerToken999999",
+					"completed_at": "2026-12-26T11:50:00Z"
+				}
+			]
+		},
+		"issues": [
+			{"number": 901, "title": "Active P0", "state": "open", "labels": ["priority:p0", "stage:review"]},
+			{"number": 902, "title": "Escaping target", "state": "open", "labels": ["stage:ready"]}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mdOutFile := filepath.Join(dir, "retries.md")
+	var mdOut1, mdErr1, mdOut2, mdErr2 bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", injectFixture, "--include-p0", "--format", "markdown", "--output", mdOutFile}, &mdOut1, &mdErr1); code != 0 {
+		t.Fatalf("markdown mode exited %d: %s", code, mdErr1.String())
+	}
+	if code := run([]string{"evaluate-retries", "--fixture", injectFixture, "--include-p0", "--format", "markdown"}, &mdOut2, &mdErr2); code != 0 {
+		t.Fatalf("markdown repeat exited %d: %s", code, mdErr2.String())
+	}
+	md := mdOut1.String()
+	if md != mdOut2.String() {
+		t.Fatalf("repeated Markdown CLI invocations are not byte-identical")
+	}
+	for _, want := range []string{
+		"# Work-Item Retry Evaluation",
+		"## Work-Item Decisions",
+		"## Blocker Summary",
+		"## Priority P0 Gate Diagnostics",
+		"in_flight_non_p0=`1`",
+		"**Preempted Stages:**",
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("Markdown output missing %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "ghp_secretToken1234567890abcdef") || strings.Contains(md, "superSecretBearerToken999999") {
+		t.Fatalf("Markdown output leaked secret token:\n%s", md)
+	}
+	if !strings.Contains(md, `\[REDACTED\]`) {
+		t.Fatalf("expected escaped \\[REDACTED\\] in Markdown output:\n%s", md)
+	}
+	if strings.Contains(md, "<script>") || !strings.Contains(md, "&lt;script&gt;") || !strings.Contains(md, `\|`) {
+		t.Fatalf("Markdown output failed to escape <script> or pipe:\n%s", md)
+	}
+	written, err := os.ReadFile(mdOutFile)
+	if err != nil || string(written) != md {
+		t.Fatalf("--output file mismatch: err=%v", err)
+	}
+
+	// 3. Valid custom --policy override and --epochs override (plus indeterminate -> exit 0).
+	customPolicy := factorycontrol.DefaultWorkItemRetryPolicy()
+	customPolicy.PolicyVersion = "cli-override-v9"
+	customPolicy.QuarantineIncidentPriority = "priority:p3"
+	customPolicy.MaxUnproductiveAttempts = 5
+	customPolicyRaw, _ := json.MarshalIndent(customPolicy, "", "  ")
+	customPolicyFile := filepath.Join(dir, "custom-retry-policy.json")
+	if err := os.WriteFile(customPolicyFile, customPolicyRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var polOut, polErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", customPolFixture, "--policy", customPolicyFile, "--format", "json"}, &polOut, &polErr); code != 0 {
+		t.Fatalf("custom --policy exited %d: %s", code, polErr.String())
+	}
+	var polRep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(polOut.Bytes(), &polRep); err != nil {
+		t.Fatalf("parse custom --policy output: %v", err)
+	}
+	if polRep.PolicyVersion != "cli-override-v9" || polRep.Policy.MaxUnproductiveAttempts != 5 || polRep.Policy.QuarantineIncidentPriority != "priority:p3" {
+		t.Fatalf("custom --policy not applied: %+v", polRep.Policy)
+	}
+
+	// Indeterminate snapshot (missing controller_export) exits 0 even with --fail-on-quarantine,
+	// and adding valid --epochs turns it complete.
+	indetSnapFile := filepath.Join(dir, "indeterminate-snap.json")
+	if err := os.WriteFile(indetSnapFile, []byte(`{
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-26T12:00:00Z",
+		"issues": [
+			{"number": 950, "title": "Indeterminate item", "state": "open", "labels": ["stage:ready"]}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var indOut, indErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", indetSnapFile, "--include-p0", "--fail-on-quarantine"}, &indOut, &indErr); code != 0 {
+		t.Fatalf("indeterminate snapshot exited %d, want 0 (err=%s)", code, indErr.String())
+	}
+	var indRep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(indOut.Bytes(), &indRep); err != nil {
+		t.Fatalf("parse indeterminate output: %v", err)
+	}
+	if len(indRep.Decisions) != 1 || indRep.Decisions[0].EvidenceStatus != factorycontrol.EvidenceStatusIndeterminate ||
+		indRep.Decisions[0].NextAction != factorycontrol.WorkItemActionHoldIncomplete {
+		t.Fatalf("expected indeterminate hold_incomplete, got %+v", indRep.Decisions)
+	}
+
+	epochsOverrideFile := filepath.Join(dir, "epochs-override.json")
+	if err := os.WriteFile(epochsOverrideFile, []byte(`{
+		"schema": "controller-observation-export/v1",
+		"repository": "synthetic/planfi-cli",
+		"observed_at": "2026-12-26T12:00:00Z",
+		"policy_version": "work-item-retry-v1",
+		"complete": true,
+		"receipt_history_complete": true,
+		"timeline_complete": true,
+		"queue_coverage_complete": true,
+		"work_item_executions": [
+			{"job_id": "pf-ready-issue-950-1", "repository": "synthetic/planfi-cli", "target_key": "issue-950", "issue": 950, "stage": "ready", "outcome": "failed", "exit_code": 1, "source": "k8s-reconcile", "completed_at": "2026-12-26T11:55:00Z"}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var epOut, epErr bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", indetSnapFile, "--epochs", epochsOverrideFile, "--include-p0", "--format", "json"}, &epOut, &epErr); code != 0 {
+		t.Fatalf("--epochs override exited %d: %s", code, epErr.String())
+	}
+	var epRep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(epOut.Bytes(), &epRep); err != nil {
+		t.Fatalf("parse --epochs output: %v", err)
+	}
+	if len(epRep.Decisions) != 1 || epRep.Decisions[0].EvidenceStatus != factorycontrol.EvidenceStatusComplete ||
+		epRep.Decisions[0].NextAction != factorycontrol.WorkItemActionRetryWithContext {
+		t.Fatalf("expected complete retry_with_context after --epochs override, got %+v", epRep.Decisions)
+	}
+
+	// Verify p0 golden fixture runs directly through CLI and reports preemption + drain.
+	var p0Out, p0Err bytes.Buffer
+	if code := run([]string{"evaluate-retries", "--fixture", p0Fixture, "--format", "json"}, &p0Out, &p0Err); code != 0 {
+		t.Fatalf("p0 golden fixture exited %d: %s", code, p0Err.String())
+	}
+	var p0Rep factorycontrol.WorkItemRetryReport
+	if err := json.Unmarshal(p0Out.Bytes(), &p0Rep); err != nil {
+		t.Fatalf("parse p0 fixture output: %v", err)
+	}
+	if p0Rep.PriorityP0 == nil || p0Rep.PriorityP0.GateState != factorycontrol.P0GateStateActiveRunnable ||
+		p0Rep.PriorityP0.InFlightNonP0Count == nil || *p0Rep.PriorityP0.InFlightNonP0Count != 2 {
+		t.Fatalf("expected active_runnable with 2 draining non-P0 jobs, got %+v", p0Rep.PriorityP0)
+	}
+
+	// 4. Invalid flags/policy/schema/unknown --target (exit 2) and unreadable/write errors (exit 1).
+	badPolicyP0 := factorycontrol.DefaultWorkItemRetryPolicy()
+	badPolicyP0.QuarantineIncidentPriority = "priority:p0"
+	badPolicyP0Raw, _ := json.Marshal(badPolicyP0)
+	badPolicyFile := filepath.Join(dir, "bad-policy-p0.json")
+	_ = os.WriteFile(badPolicyFile, badPolicyP0Raw, 0o600)
+	badPolicyJSON := filepath.Join(dir, "bad-policy-syntax.json")
+	_ = os.WriteFile(badPolicyJSON, []byte(`{not-json`), 0o600)
+	badEpochsSchema := filepath.Join(dir, "bad-epochs-schema.json")
+	_ = os.WriteFile(badEpochsSchema, []byte(`{"schema":"controller-observation-export/v99","repository":"synthetic/planfi-cli"}`), 0o600)
+	badEpochsJSON := filepath.Join(dir, "bad-epochs-syntax.json")
+	_ = os.WriteFile(badEpochsJSON, []byte(`{not-json`), 0o600)
+	badFixtureSchema := filepath.Join(dir, "bad-fixture-schema.json")
+	_ = os.WriteFile(badFixtureSchema, []byte(`{"schema":"retry-golden-corpus/v99","snapshot":{"repository":"synthetic/planfi-cli"}}`), 0o600)
+	badEmbeddedExportSchema := filepath.Join(dir, "bad-embedded-export.json")
+	_ = os.WriteFile(badEmbeddedExportSchema, []byte(`{"repository":"synthetic/planfi-cli","controller_export":{"schema":"controller-observation-export/v99"}}`), 0o600)
+	badFixtureJSON := filepath.Join(dir, "bad-fixture-syntax.json")
+	_ = os.WriteFile(badFixtureJSON, []byte(`{not-json`), 0o600)
+
+	exitCases := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"unknown_target", []string{"evaluate-retries", "--fixture", stormFixture, "--target", "issue-999999"}, 2},
+		{"empty_target", []string{"evaluate-retries", "--fixture", stormFixture, "--target", "   "}, 2},
+		{"unsupported_format", []string{"evaluate-retries", "--fixture", stormFixture, "--format", "xml"}, 2},
+		{"missing_source", []string{"evaluate-retries"}, 2},
+		{"both_fixture_and_repo", []string{"evaluate-retries", "--fixture", stormFixture, "--repo", "synthetic/planfi-cli"}, 2},
+		{"invalid_policy_p0_priority", []string{"evaluate-retries", "--fixture", stormFixture, "--policy", badPolicyFile}, 2},
+		{"invalid_policy_json", []string{"evaluate-retries", "--fixture", stormFixture, "--policy", badPolicyJSON}, 2},
+		{"invalid_epochs_schema", []string{"evaluate-retries", "--fixture", stormFixture, "--epochs", badEpochsSchema}, 2},
+		{"invalid_epochs_json", []string{"evaluate-retries", "--fixture", stormFixture, "--epochs", badEpochsJSON}, 2},
+		{"invalid_fixture_wrapper_schema", []string{"evaluate-retries", "--fixture", badFixtureSchema}, 2},
+		{"invalid_embedded_controller_export_schema", []string{"evaluate-retries", "--fixture", badEmbeddedExportSchema}, 2},
+		{"invalid_fixture_json", []string{"evaluate-retries", "--fixture", badFixtureJSON}, 2},
+		{"missing_fixture_file", []string{"evaluate-retries", "--fixture", filepath.Join(dir, "missing.json")}, 1},
+		{"missing_policy_file", []string{"evaluate-retries", "--fixture", stormFixture, "--policy", filepath.Join(dir, "missing-policy.json")}, 1},
+		{"missing_epochs_file", []string{"evaluate-retries", "--fixture", stormFixture, "--epochs", filepath.Join(dir, "missing-epochs.json")}, 1},
+		{"unwritable_output_dir", []string{"evaluate-retries", "--fixture", stormFixture, "--output", dir}, 1},
+		{"unwritable_output_dir_markdown", []string{"evaluate-retries", "--fixture", stormFixture, "--format", "markdown", "--output", dir}, 1},
+	}
+	var tmpOut, tmpErr bytes.Buffer
+	for _, tc := range exitCases {
+		tmpOut.Reset()
+		tmpErr.Reset()
+		if got := run(tc.args, &tmpOut, &tmpErr); got != tc.want {
+			t.Errorf("%s: exited %d, want %d (stderr=%s)", tc.name, got, tc.want, tmpErr.String())
+		}
+	}
+
+	// 5. Strictly read-only fake-GitHub --repo mode with offline/live parity and fetch failure (exit 1).
+	nowStr := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+	parityRepo := "synthetic/planfi-cli"
+	parityEpochsFile := filepath.Join(dir, "retry-parity-epochs.json")
+	if err := os.WriteFile(parityEpochsFile, []byte(fmt.Sprintf(`{
+		"schema": "controller-observation-export/v1",
+		"repository": %q,
+		"observed_at": %q,
+		"policy_version": "work-item-retry-v1",
+		"complete": true,
+		"receipt_history_complete": true,
+		"timeline_complete": true,
+		"queue_coverage_complete": true,
+		"work_item_executions": [
+			{"job_id": "pf-ready-issue-1016-1", "repository": %q, "target_key": "issue-1016", "issue": 1016, "stage": "ready", "outcome": "failed", "exit_code": 1, "source": "k8s-reconcile", "completed_at": "2026-12-26T10:00:00Z"},
+			{"job_id": "pf-ready-issue-1016-2", "repository": %q, "target_key": "issue-1016", "issue": 1016, "stage": "ready", "outcome": "failed", "exit_code": 1, "source": "k8s-reconcile", "completed_at": "2026-12-26T10:15:00Z"},
+			{"job_id": "pf-ready-issue-1016-3", "repository": %q, "target_key": "issue-1016", "issue": 1016, "stage": "ready", "outcome": "failed", "exit_code": 1, "source": "k8s-reconcile", "completed_at": "2026-12-26T10:30:00Z"}
+		]
+	}`, parityRepo, nowStr, parityRepo, parityRepo, parityRepo)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	parityOfflineFile := filepath.Join(dir, "retry-parity-offline.json")
+	if err := os.WriteFile(parityOfflineFile, []byte(fmt.Sprintf(`{
+		"repository": %q,
+		"observed_at": %q,
+		"observation_completeness": {
+			"issues": {"complete": true, "truncated": false, "page_count": 1}
+		},
+		"issues": [
+			{"number": 1016, "repository": %q, "title": "Looping slice", "state": "open", "labels": ["type:slice", "stage:ready"]}
+		]
+	}`, parityRepo, nowStr, parityRepo)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	readOnlyCalls := 0
+	fakeGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("evaluate-retries --repo issued non-GET request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		readOnlyCalls++
+		w.Header().Set("Content-Type", "application/json")
+		prefix := "/repos/" + parityRepo
+		switch r.URL.Path {
+		case prefix + "/issues":
+			if r.URL.Query().Get("state") == "closed" {
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{
+				"number": 1016,
+				"title": "Looping slice",
+				"state": "open",
+				"comments": 0,
+				"labels": [{"name": "type:slice"}, {"name": "stage:ready"}]
+			}]`))
+		case prefix + "/pulls", prefix + "/issues/1016/comments", prefix + "/issues/1016/timeline":
+			_, _ = w.Write([]byte(`[]`))
+		case prefix + "/actions/runs":
+			_, _ = w.Write([]byte(`{"total_count": 0, "workflow_runs": []}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fakeGH.Close()
+
+	var liveOut, liveErr, offOut, offErr bytes.Buffer
+	liveCode := run([]string{
+		"evaluate-retries",
+		"--repo", parityRepo,
+		"--api-url", fakeGH.URL,
+		"--epochs", parityEpochsFile,
+		"--target", "issue-1016",
+		"--include-p0",
+		"--fail-on-quarantine",
+		"--format", "json",
+	}, &liveOut, &liveErr)
+	if liveCode != 2 {
+		t.Fatalf("--repo live mode with quarantined target and --fail-on-quarantine exited %d, want 2 (err=%s)", liveCode, liveErr.String())
+	}
+	if readOnlyCalls == 0 {
+		t.Fatalf("expected --repo mode to call fake GitHub API")
+	}
+
+	offCode := run([]string{
+		"evaluate-retries",
+		"--fixture", parityOfflineFile,
+		"--epochs", parityEpochsFile,
+		"--target", "issue-1016",
+		"--include-p0",
+		"--fail-on-quarantine",
+		"--format", "json",
+	}, &offOut, &offErr)
+	if offCode != 2 {
+		t.Fatalf("--fixture offline parity mode exited %d, want 2 (err=%s)", offCode, offErr.String())
+	}
+	if liveOut.String() != offOut.String() {
+		t.Fatalf("live --repo output diverged from offline --fixture output:\nlive:\n%s\noffline:\n%s", liveOut.String(), offOut.String())
+	}
+
+	failingGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"upstream outage"}`))
+	}))
+	defer failingGH.Close()
+	tmpOut.Reset()
+	tmpErr.Reset()
+	if code := run([]string{"evaluate-retries", "--repo", parityRepo, "--api-url", failingGH.URL}, &tmpOut, &tmpErr); code != 1 {
+		t.Fatalf("total fetch failure in --repo mode exited %d, want 1 (err=%s)", code, tmpErr.String())
+	}
+}

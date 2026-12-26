@@ -1,0 +1,137 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "persistent-infra-transient",
+  "description": "Persistent infra_transient failures exercise capped exponential backoff below bound (issue-1021) and non-quarantining hold_until_signal at max_consecutive_exempt_attempts=4 (issue-1022).",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1021-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1021",
+          "issue": 1021,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "dial tcp: i/o timeout",
+          "completed_at": "2026-12-26T11:10:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1021-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1021",
+          "issue": 1021,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "dial tcp: i/o timeout",
+          "completed_at": "2026-12-26T11:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1022-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1022",
+          "issue": 1022,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "image pull backoff",
+          "completed_at": "2026-12-26T11:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1022-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1022",
+          "issue": 1022,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "image pull backoff",
+          "completed_at": "2026-12-26T11:05:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1022-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1022",
+          "issue": 1022,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "image pull backoff",
+          "completed_at": "2026-12-26T11:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1022-4",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1022",
+          "issue": 1022,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "image pull backoff",
+          "completed_at": "2026-12-26T11:30:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1021,
+        "repository": "synthetic/planfi-cli",
+        "title": "Transient infra backoff item",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1022,
+        "repository": "synthetic/planfi-cli",
+        "title": "Persistent infra outage item",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}

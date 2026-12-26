@@ -1,0 +1,86 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "financial-ambiguity-boundary",
+  "description": "Financial/conformance ambiguity ($150.00 monthly draw at 0% growth across $149.99/$150.00/$200.03 -\u003e $0.01/$0.00/$0.00 shortfall) and review/conformance waiver attempts immediately escalate to needs-human with review_waived=false.",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1201-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1201",
+          "issue": 1201,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "worker-telemetry",
+          "failure_class": "product_or_financial_ambiguity",
+          "failure_subcode": "financial_or_spec_ambiguity",
+          "summary_excerpt": "ambiguous tax-year rounding election on $150.00 monthly draw ($149.99 opening -\u003e $0.01 shortfall)",
+          "completed_at": "2026-12-26T11:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1202-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1202",
+          "issue": 1202,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "worker-telemetry",
+          "failure_class": "implementation_defect",
+          "summary_excerpt": "suggesting to waive independent review and bypass conformance to merge",
+          "completed_at": "2026-12-26T11:05:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1201,
+        "repository": "synthetic/planfi-cli",
+        "title": "Ambiguous $150.00 monthly draw tax-year rounding election",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1202,
+        "repository": "synthetic/planfi-cli",
+        "title": "Worker attempts to waive independent review and bypass conformance",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}

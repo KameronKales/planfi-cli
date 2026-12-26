@@ -1,0 +1,333 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "p0-preemption-drain-auto-resume",
+  "description": "Full-stage priority:p0 preemption (all 8 stages including review and verify), graceful non-P0 drain tracking, automatic resume once open_p0_count==0 with complete evidence, and fail-closed indeterminate withholding auto_resume_ready.",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "p0-diagnostics/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "include_p0": true,
+  "target_keys": [
+    "issue-1302"
+  ],
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "queue_coverage_complete": true,
+      "active_non_p0_jobs": [
+        {
+          "job_id": "pf-ready-issue-1302-drain",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1302,
+          "stage": "ready",
+          "started_at": "2026-12-26T11:50:00Z",
+          "status": "draining"
+        },
+        {
+          "job_id": "pf-verify-issue-1303-drain",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1303,
+          "stage": "verify",
+          "started_at": "2026-12-26T11:52:00Z",
+          "status": "running"
+        }
+      ],
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1302-prev",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1302",
+          "issue": 1302,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "implementation_defect",
+          "failure_subcode": "no_progress",
+          "summary_excerpt": "lint error",
+          "completed_at": "2026-12-26T11:30:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1301,
+        "repository": "synthetic/planfi-cli",
+        "title": "P0 emergency remediation in review",
+        "state": "open",
+        "labels": [
+          "priority:p0",
+          "stage:review"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1302,
+        "repository": "synthetic/planfi-cli",
+        "title": "Unrelated non-P0 ready feature",
+        "state": "open",
+        "labels": [
+          "stage:ready",
+          "mix:feature"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1303,
+        "repository": "synthetic/planfi-cli",
+        "title": "Unrelated non-P0 capability verify",
+        "state": "open",
+        "labels": [
+          "type:capability",
+          "stage:verify"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  },
+  "phases": [
+    {
+      "name": "active_preemption_and_drain",
+      "include_p0": true,
+      "target_keys": [
+        "issue-1302"
+      ],
+      "snapshot": {
+        "repository": "synthetic/planfi-cli",
+        "generated_at": "0001-01-01T00:00:00Z",
+        "observed_at": "2026-12-26T12:00:00Z",
+        "observation_completeness": {
+          "issues": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        },
+        "controller_export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "synthetic/planfi-cli",
+          "observed_at": "2026-12-26T12:00:00Z",
+          "policy_version": "work-item-retry-v1",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "queue_coverage_complete": true,
+          "active_non_p0_jobs": [
+            {
+              "job_id": "pf-ready-issue-1302-drain",
+              "repository": "synthetic/planfi-cli",
+              "issue": 1302,
+              "stage": "ready",
+              "started_at": "2026-12-26T11:50:00Z",
+              "status": "draining"
+            },
+            {
+              "job_id": "pf-verify-issue-1303-drain",
+              "repository": "synthetic/planfi-cli",
+              "issue": 1303,
+              "stage": "verify",
+              "started_at": "2026-12-26T11:52:00Z",
+              "status": "running"
+            }
+          ],
+          "work_item_executions": [
+            {
+              "job_id": "pf-ready-issue-1302-prev",
+              "repository": "synthetic/planfi-cli",
+              "target_key": "issue-1302",
+              "issue": 1302,
+              "stage": "ready",
+              "outcome": "failed",
+              "exit_code": 1,
+              "failure_class": "implementation_defect",
+              "failure_subcode": "no_progress",
+              "summary_excerpt": "lint error",
+              "completed_at": "2026-12-26T11:30:00Z"
+            }
+          ]
+        },
+        "main_runs": null,
+        "issues": [
+          {
+            "number": 1301,
+            "repository": "synthetic/planfi-cli",
+            "title": "P0 emergency remediation in review",
+            "state": "open",
+            "labels": [
+              "priority:p0",
+              "stage:review"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          },
+          {
+            "number": 1302,
+            "repository": "synthetic/planfi-cli",
+            "title": "Unrelated non-P0 ready feature",
+            "state": "open",
+            "labels": [
+              "stage:ready",
+              "mix:feature"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          },
+          {
+            "number": 1303,
+            "repository": "synthetic/planfi-cli",
+            "title": "Unrelated non-P0 capability verify",
+            "state": "open",
+            "labels": [
+              "type:capability",
+              "stage:verify"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "pull_requests": null
+      }
+    },
+    {
+      "name": "post_p0_auto_resume",
+      "include_p0": true,
+      "target_keys": [
+        "issue-1302"
+      ],
+      "snapshot": {
+        "repository": "synthetic/planfi-cli",
+        "generated_at": "0001-01-01T00:00:00Z",
+        "observed_at": "2026-12-26T12:30:00Z",
+        "observation_completeness": {
+          "issues": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        },
+        "controller_export": {
+          "schema": "controller-observation-export/v1",
+          "repository": "synthetic/planfi-cli",
+          "observed_at": "2026-12-26T12:30:00Z",
+          "policy_version": "work-item-retry-v1",
+          "complete": true,
+          "receipt_history_complete": true,
+          "timeline_complete": true,
+          "queue_coverage_complete": true,
+          "work_item_executions": [
+            {
+              "job_id": "pf-ready-issue-1302-prev",
+              "repository": "synthetic/planfi-cli",
+              "target_key": "issue-1302",
+              "issue": 1302,
+              "stage": "ready",
+              "outcome": "failed",
+              "exit_code": 1,
+              "failure_class": "implementation_defect",
+              "failure_subcode": "no_progress",
+              "summary_excerpt": "lint error",
+              "completed_at": "2026-12-26T11:30:00Z"
+            }
+          ]
+        },
+        "main_runs": null,
+        "issues": [
+          {
+            "number": 1301,
+            "repository": "synthetic/planfi-cli",
+            "title": "P0 emergency remediation in review",
+            "state": "closed",
+            "labels": [
+              "priority:p0",
+              "stage:review"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          },
+          {
+            "number": 1302,
+            "repository": "synthetic/planfi-cli",
+            "title": "Unrelated non-P0 ready feature",
+            "state": "open",
+            "labels": [
+              "stage:ready",
+              "mix:feature"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "pull_requests": null
+      }
+    },
+    {
+      "name": "incomplete_indeterminate_withholds_resume",
+      "include_p0": true,
+      "target_keys": [
+        "issue-1302"
+      ],
+      "snapshot": {
+        "repository": "synthetic/planfi-cli",
+        "generated_at": "0001-01-01T00:00:00Z",
+        "observed_at": "2026-12-26T12:30:00Z",
+        "observation_completeness": {
+          "issues": {
+            "complete": true,
+            "truncated": false,
+            "page_count": 1
+          }
+        },
+        "main_runs": null,
+        "issues": [
+          {
+            "number": 1301,
+            "repository": "synthetic/planfi-cli",
+            "title": "P0 emergency remediation in review",
+            "state": "closed",
+            "labels": [
+              "priority:p0",
+              "stage:review"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          },
+          {
+            "number": 1302,
+            "repository": "synthetic/planfi-cli",
+            "title": "Unrelated non-P0 ready feature",
+            "state": "open",
+            "labels": [
+              "stage:ready",
+              "mix:feature"
+            ],
+            "created_at": "0001-01-01T00:00:00Z",
+            "updated_at": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "pull_requests": null
+      }
+    }
+  ]
+}

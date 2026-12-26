@@ -1,0 +1,178 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "exempt-consuming-interleave",
+  "description": "Interleaved exempt and consuming failures reset consecutive_exempt_attempts on consuming attempts while total_exempt_attempts_in_epoch terminates at max_total_exempt_attempts_per_epoch=8 with exempt_epoch_limit_reached.",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1041-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "transient dns error",
+          "completed_at": "2026-12-26T09:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "transient dns error",
+          "completed_at": "2026-12-26T09:05:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "transient dns error",
+          "completed_at": "2026-12-26T09:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-4",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "no_progress",
+          "exit_code": 1,
+          "failure_class": "implementation_defect",
+          "failure_subcode": "no_progress",
+          "summary_excerpt": "unit test compile failure",
+          "completed_at": "2026-12-26T09:30:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-5",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "quota_429",
+          "summary_excerpt": "HTTP 429 rate limit",
+          "completed_at": "2026-12-26T09:45:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-6",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "quota_429",
+          "summary_excerpt": "HTTP 429 rate limit",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-7",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "quota_429",
+          "summary_excerpt": "HTTP 429 rate limit",
+          "completed_at": "2026-12-26T10:25:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-8",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "ci_or_test_defect",
+          "failure_subcode": "ci_or_test_failure",
+          "summary_excerpt": "assertion failed in test",
+          "completed_at": "2026-12-26T10:40:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-9",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "transient registry reset",
+          "completed_at": "2026-12-26T11:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1041-10",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1041",
+          "issue": 1041,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "summary_excerpt": "transient registry reset",
+          "completed_at": "2026-12-26T11:10:00Z"
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1041,
+        "repository": "synthetic/planfi-cli",
+        "title": "Interleaved exempt/consuming epoch cap",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}

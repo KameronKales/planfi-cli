@@ -1,0 +1,304 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "quarantine-manual-dedupe-and-cas-recovery",
+  "description": "Verifies quarantine deduplication against an open manual incident (#1201) while ignoring untrusted comments (issue-1101), single-use CAS quarantine_override (issue-1102), verified_remediation_recovery (issue-1103), and exempt_signal_recovery (issue-1104).",
+  "contract_versions": {
+    "controller-observation-export/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0",
+    "work-item-retry/v1": "1.0"
+  },
+  "snapshot": {
+    "repository": "synthetic/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-26T12:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "controller_export": {
+      "schema": "controller-observation-export/v1",
+      "repository": "synthetic/planfi-cli",
+      "observed_at": "2026-12-26T12:00:00Z",
+      "policy_version": "work-item-retry-v1",
+      "complete": true,
+      "receipt_history_complete": true,
+      "timeline_complete": true,
+      "work_item_executions": [
+        {
+          "job_id": "pf-ready-issue-1101-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1101",
+          "issue": 1101,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1101-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1101",
+          "issue": 1101,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1101-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1101",
+          "issue": 1101,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:30:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1102-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1102",
+          "issue": 1102,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1102-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1102",
+          "issue": 1102,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1102-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1102",
+          "issue": 1102,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:30:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1103-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1103",
+          "issue": 1103,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1103-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1103",
+          "issue": 1103,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1103-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1103",
+          "issue": 1103,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "source": "k8s-reconcile",
+          "completed_at": "2026-12-26T10:30:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1104-1",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1104",
+          "issue": 1104,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "completed_at": "2026-12-26T10:00:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1104-2",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1104",
+          "issue": 1104,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "completed_at": "2026-12-26T10:05:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1104-3",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1104",
+          "issue": 1104,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "completed_at": "2026-12-26T10:15:00Z"
+        },
+        {
+          "job_id": "pf-ready-issue-1104-4",
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-1104",
+          "issue": 1104,
+          "stage": "ready",
+          "outcome": "failed",
+          "exit_code": 1,
+          "failure_class": "infra_or_quota_transient",
+          "failure_subcode": "infra_transient",
+          "completed_at": "2026-12-26T10:30:00Z"
+        }
+      ],
+      "decision_receipts": [
+        {
+          "receipt_id": "rcpt-override-1102",
+          "kind": "quarantine_override",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1102,
+          "stage": "ready",
+          "to_epoch": 1,
+          "actor_principal": "KameronKales",
+          "applied_at": "2026-12-26T11:00:00Z"
+        },
+        {
+          "receipt_id": "rcpt-override-1102-stale-replay",
+          "kind": "quarantine_override",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1102,
+          "stage": "ready",
+          "to_epoch": 1,
+          "actor_principal": "KameronKales",
+          "applied_at": "2026-12-26T11:05:00Z"
+        },
+        {
+          "receipt_id": "rcpt-remediation-1103",
+          "kind": "verified_remediation_recovery",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1103,
+          "stage": "ready",
+          "to_epoch": 1,
+          "recovery_evidence_ref": "pr:1250",
+          "actor_principal": "KameronKales",
+          "applied_at": "2026-12-26T11:10:00Z"
+        },
+        {
+          "receipt_id": "rcpt-exempt-signal-1104",
+          "kind": "exempt_signal_recovery",
+          "repository": "synthetic/planfi-cli",
+          "issue": 1104,
+          "stage": "ready",
+          "to_epoch": 1,
+          "recovery_evidence_ref": "probe:k8s-healthy-20261226T1115Z",
+          "actor_principal": "KameronKales",
+          "applied_at": "2026-12-26T11:15:00Z"
+        }
+      ],
+      "authorized_actors": [
+        {
+          "principal": "KameronKales",
+          "github_login": "KameronKales",
+          "can_resume": true,
+          "allowed_repos": [
+            "synthetic/planfi-cli"
+          ]
+        }
+      ]
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 1101,
+        "repository": "synthetic/planfi-cli",
+        "title": "Quarantined item with manual incident dedupe",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z",
+        "comments": [
+          {
+            "id": 88001,
+            "author": "external-contributor",
+            "author_association": "NONE",
+            "body": "/resume target=issue-1101 reason=\"unquarantine\"",
+            "created_at": "0001-01-01T00:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 1201,
+        "repository": "synthetic/planfi-cli",
+        "title": "Manual incident: investigate #1101 repeated exits",
+        "body": "Operator tracking #1101 loop manually.",
+        "state": "open",
+        "labels": [
+          "incident",
+          "priority:p1"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1102,
+        "repository": "synthetic/planfi-cli",
+        "title": "Quarantined item recovered via CAS override",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1103,
+        "repository": "synthetic/planfi-cli",
+        "title": "Quarantined item recovered via verified remediation",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      {
+        "number": 1104,
+        "repository": "synthetic/planfi-cli",
+        "title": "Exempt-held item recovered via exempt_signal_recovery",
+        "state": "open",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "pull_requests": null
+  }
+}

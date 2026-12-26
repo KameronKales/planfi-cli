@@ -27,7 +27,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit", "evaluate-escalation":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit", "evaluate-escalation", "evaluate-retries":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -44,7 +44,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	outputPath := fs.String("output", "", "Optional file path to write the rendered output")
 	failOnOpen := fs.Bool("fail-on-open", false, "Exit with status 2 when the circuit breaker is open")
 	issueNum := fs.Int("issue", 0, "Target issue number for brief, validation, or evaluate-escalation subcommands")
-	format := fs.String("format", "json", "Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown")
+	format := fs.String("format", "json", "Output format for brief/repo-map/rollout-audit/evaluate-escalation/evaluate-retries: json or markdown")
 	maxBytes := fs.Int("max-bytes", factorycontrol.DefaultMaxBriefBytes, "Maximum byte budget for failure-attempt brief")
 	enableCapabilities := fs.Bool("enable-capabilities", false, "Enable autonomous capability decomposition, dependency scheduling, and completeness verification")
 	maxVerificationAttempts := fs.Int("max-verification-attempts", 3, "Maximum capability completeness verification attempts before escalating")
@@ -64,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	adrDir := fs.String("adr-dir", "", "Explicit directory containing ADR Markdown files for validate-completeness (overrides <--root>/docs/adr)")
 	expectedADRDigest := fs.String("expected-adr-digest", "", "Optional expected canonical planfi-adr-digest/v1 SHA-256 for validate-completeness")
 	requireArchChecks := fs.Bool("require-arch-checks", false, "Require architectural verification checks even when zero ADRs are attached in validate-completeness")
-	policyPath := fs.String("policy", "", "Path to a JSON policy file for rollout-audit or evaluate-escalation")
+	policyPath := fs.String("policy", "", "Path to a JSON policy file for rollout-audit, evaluate-escalation, or evaluate-retries")
 	selfIssue := fs.Int("self-issue", 0, "Issue number excluded from rollout prerequisite checks (rollout-audit)")
 	phase0PrereqsCSV := fs.String("phase0-prereqs", "", "Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)")
 	phase2PrereqsCSV := fs.String("phase2-prereqs", "", "Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)")
@@ -72,9 +72,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	controllerFlagsDeployed := fs.Bool("controller-flags-deployed", false, "Attest that external controller rollout flags are deployed (rollout-audit)")
 	shadowSoakVerified := fs.Bool("shadow-soak-verified", false, "Attest that shadow-mode soak completed with zero false positives (rollout-audit)")
 	failOnConflicts := fs.Bool("fail-on-conflicts", false, "Exit with status 2 when blocking rollout conflicts exist (rollout-audit)")
-	epochsPath := fs.String("epochs", "", "Path to a JSON ControllerObservationExport file for evaluate-escalation")
-	includeP0 := fs.Bool("include-p0", false, "Include priority:p0 gate diagnostics in evaluate-escalation output")
+	epochsPath := fs.String("epochs", "", "Path to a JSON ControllerObservationExport file for evaluate-escalation or evaluate-retries")
+	includeP0 := fs.Bool("include-p0", false, "Include priority:p0 gate diagnostics in evaluate-escalation or evaluate-retries output")
 	failOnDeadlock := fs.Bool("fail-on-deadlock", false, "Exit with status 2 when evaluate-escalation confirms a priority:p0 deadlock")
+	targetKey := fs.String("target", "", "Optional target_key filter (e.g. issue-1016) for evaluate-retries")
+	failOnQuarantine := fs.Bool("fail-on-quarantine", false, "Exit with status 2 when evaluate-retries reports >= 1 quarantined work item")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -87,6 +89,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	if subcmd == "evaluate-escalation" {
 		return runEvaluateEscalation(*fixturePath, *repo, *apiURL, *issueNum, *epochsPath, *policyPath, *includeP0, *format, *outputPath, *failOnDeadlock, stdout, stderr)
+	}
+
+	if subcmd == "evaluate-retries" {
+		return runEvaluateRetries(*fixturePath, *repo, *apiURL, *epochsPath, *policyPath, *targetKey, visited["target"], *includeP0, *format, *outputPath, *failOnQuarantine, stdout, stderr)
 	}
 
 	if subcmd == "repo-map" {
@@ -624,7 +630,7 @@ func parseIssueCSV(raw string) ([]int, error) {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit|evaluate-escalation> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit|evaluate-escalation|evaluate-retries> [flags]
 
 Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
 Live scheduling, dispatch, concurrency, and pool management are owned by the external orchestrator.
@@ -642,6 +648,7 @@ Commands:
   repo-map                Generate a deterministic operation, handler, migration, and learnings map
   rollout-audit           Run a read-only, policy-driven architecture-gate rollout readiness and conflict audit
   evaluate-escalation     Run a read-only, evidence-bound review/CI escalation and P0 deadlock evaluation
+  evaluate-retries        Run a read-only, bounded work-item retry, exempt-hold, quarantine, and P0 preemption evaluation
 
 Flags:
   --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
@@ -661,7 +668,7 @@ Flags:
   --adr-dir DIR                   Explicit ADR directory override for validate-completeness (overrides <--root>/docs/adr)
   --expected-adr-digest SHA256    Optional expected planfi-adr-digest/v1 SHA-256 for validate-completeness
   --require-arch-checks           Require architectural verification checks even when zero ADRs are attached
-  --policy FILE                   Path to a JSON policy file for rollout-audit or evaluate-escalation
+  --policy FILE                   Path to a JSON policy file for rollout-audit, evaluate-escalation, or evaluate-retries
   --self-issue N                  Issue number excluded from rollout prerequisite checks (rollout-audit)
   --phase0-prereqs CSV            Comma-separated prerequisite issue numbers for phase0_prereqs (rollout-audit)
   --phase2-prereqs CSV            Comma-separated prerequisite issue numbers for phase2_enforce (rollout-audit)
@@ -669,9 +676,11 @@ Flags:
   --controller-flags-deployed     Attest that external controller rollout flags are deployed (rollout-audit)
   --shadow-soak-verified          Attest that shadow-mode soak completed with zero false positives (rollout-audit)
   --fail-on-conflicts             Exit 2 when blocking rollout conflicts exist (rollout-audit)
-  --epochs FILE                   Path to a JSON ControllerObservationExport file for evaluate-escalation
-  --include-p0                    Include priority:p0 gate diagnostics in evaluate-escalation output
+  --epochs FILE                   Path to a JSON ControllerObservationExport file for evaluate-escalation or evaluate-retries
+  --target KEY                    Optional target_key filter (e.g. issue-1016) for evaluate-retries
+  --include-p0                    Include priority:p0 gate diagnostics in evaluate-escalation or evaluate-retries output
   --fail-on-deadlock              Exit 2 when evaluate-escalation confirms a priority:p0 deadlock
+  --fail-on-quarantine            Exit 2 when evaluate-retries reports >= 1 quarantined work item
   --root DIR                      Repository root directory (default ".")
   --output FILE                   Write rendered output to FILE in addition to stdout
   --fail-on-open                  Exit 2 when the circuit breaker is open
@@ -679,6 +688,6 @@ Flags:
   --plan FILE                     Decomposition plan JSON file for validate-decomposition
   --report FILE                   Completeness report JSON file for validate-completeness
   --head-sha SHA                  Expected repository head commit SHA for validate-completeness
-  --format FMT                    Output format for brief/repo-map/rollout-audit/evaluate-escalation: json or markdown (default json)
+  --format FMT                    Output format for brief/repo-map/rollout-audit/evaluate-escalation/evaluate-retries: json or markdown (default json)
   --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }

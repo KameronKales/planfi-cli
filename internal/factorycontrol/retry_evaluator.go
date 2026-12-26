@@ -63,7 +63,7 @@ func EvaluateWorkItemRetries(snap Snapshot, opts WorkItemRetryOptions) (WorkItem
 	}
 
 	if opts.IncludeP0 {
-		p0 := EvaluatePriorityP0Gate(snap, export, nil)
+		p0 := EvaluatePriorityP0GateWithPreemption(snap, export, nil)
 		report.PriorityP0 = &p0
 	}
 

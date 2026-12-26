@@ -1,0 +1,178 @@
+{
+  "schema": "retry-golden-corpus/v1",
+  "fixture": "diagnostic-log-redaction-pagination",
+  "description": "Verifies job-diagnostic-log/v1 fail-closed KnownSecrets + regex sanitization, multi-byte UTF-8 safe pagination with untrusted_worker_output marking, invalid/expired probes, FIFO+pinned retention eviction, and redacted Discord failure alerts.",
+  "contract_versions": {
+    "job-diagnostic-log/v1": "1.0",
+    "retry-golden-corpus/v1": "1.0"
+  },
+  "artifact_case": {
+    "job_id": "pf-ready-issue-1016-82210",
+    "repository": "synthetic/planfi-cli",
+    "target_key": "issue-1016",
+    "stage": "ready",
+    "source": "combined",
+    "captured_at": "2026-12-26T10:00:00Z",
+    "exit_code": 1,
+    "oom_killed": false,
+    "termination_reason": "Error",
+    "termination_message": "container exited 1 with secret SuperSecretControllerToken!2026",
+    "failure_class": "implementation_defect",
+    "failure_subcode": "hard_exit_missing_summary",
+    "failure_fingerprint": "f1b00eb2ad9a3749",
+    "wip_sha": "2e6ded2f7f6af0debcfede0442a1781e65910e68",
+    "pod_events": [
+      {
+        "timestamp": "2026-12-26T09:59:50Z",
+        "type": "Warning",
+        "reason": "BackoffLimitExceeded",
+        "message": "Job reached backoff limit; token=SuperSecretControllerToken!2026"
+      }
+    ],
+    "raw_log": "\u001b[31mERROR\u001b[0m target_key=issue-1016 — step 1 failed ✅\nraw_secret=SuperSecretControllerToken!2026 url_secret=SuperSecretControllerToken%212026 b64_secret=U3VwZXJTZWNyZXRDb250cm9sbGVyVG9rZW4hMjAyNg==\nauth_header=Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c basic=Basic dXNlcjpzdXBlcnNlY3JldA==\nwebhook=https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz\nurl_creds=https://svc:MyDbPass999@example.test/db env API_SECRET=topsecretvalue999\ntrailing multi-byte UTF-8 boundary check — ✅ end of diagnostic log line 6 with extra padding for pagination\ntrailing line 7: final exit status 1 without worker summary (controller reconciled before TTL GC)",
+    "retained_after_ttl": true,
+    "known_secrets": [
+      "SuperSecretControllerToken!2026"
+    ],
+    "policy": {
+      "max_artifact_bytes": 65536,
+      "retention_ttl_hours": 168,
+      "max_retained_artifacts": 500,
+      "max_total_storage_bytes": 33554432
+    }
+  },
+  "pagination_now": "2026-12-26T12:00:00Z",
+  "pagination_query": {
+    "project": "planfi",
+    "job_id": "pf-ready-issue-1016-82210",
+    "tail_lines": 200,
+    "limit_bytes": 256,
+    "include_events": true
+  },
+  "error_probes": [
+    {
+      "name": "invalid_job_id_traversal",
+      "query": {
+        "job_id": "../secrets"
+      },
+      "now": "2026-12-26T12:00:00Z"
+    },
+    {
+      "name": "invalid_cursor",
+      "query": {
+        "job_id": "pf-ready-issue-1016-82210",
+        "cursor": "bad-cursor"
+      },
+      "now": "2026-12-26T12:00:00Z"
+    },
+    {
+      "name": "not_found",
+      "query": {
+        "job_id": "pf-ready-issue-9999-1"
+      },
+      "now": "2026-12-26T12:00:00Z"
+    },
+    {
+      "name": "artifact_expired",
+      "query": {
+        "job_id": "pf-ready-issue-1016-82210"
+      },
+      "now": "2027-01-02T10:00:00Z"
+    }
+  ],
+  "retention_case": {
+    "now": "2026-12-26T12:00:00Z",
+    "policy": {
+      "max_artifact_bytes": 65536,
+      "retention_ttl_hours": 168,
+      "max_retained_artifacts": 2,
+      "max_total_storage_bytes": 100000
+    },
+    "artifacts": [
+      {
+        "job_id": "pf-expired-unpinned-1",
+        "captured_at": "2026-12-18T10:00:00Z",
+        "expires_at": "2026-12-25T10:00:00Z",
+        "size_bytes": 4096,
+        "pinned": false
+      },
+      {
+        "job_id": "pf-expired-pinned-2",
+        "captured_at": "2026-12-18T11:00:00Z",
+        "expires_at": "2026-12-25T11:00:00Z",
+        "size_bytes": 4096,
+        "pinned": true
+      },
+      {
+        "job_id": "pf-active-pinned-3",
+        "captured_at": "2026-12-25T08:00:00Z",
+        "expires_at": "2027-01-01T08:00:00Z",
+        "size_bytes": 4096,
+        "pinned": true
+      },
+      {
+        "job_id": "pf-oldest-unpinned-4",
+        "captured_at": "2026-12-25T09:00:00Z",
+        "expires_at": "2027-01-01T09:00:00Z",
+        "size_bytes": 4096,
+        "pinned": false
+      },
+      {
+        "job_id": "pf-newest-unpinned-5",
+        "captured_at": "2026-12-26T10:00:00Z",
+        "expires_at": "2027-01-02T10:00:00Z",
+        "size_bytes": 4096,
+        "pinned": false
+      }
+    ]
+  },
+  "discord_cases": [
+    {
+      "name": "quarantined_with_secret_redaction",
+      "input": {
+        "repository": "synthetic/planfi-cli",
+        "target_key": "issue-1016",
+        "stage": "ready",
+        "job_id": "pf-ready-issue-1016-82210",
+        "failure_class": "implementation_defect",
+        "failure_subcode": "hard_exit_missing_summary",
+        "failure_fingerprint": "f1b00eb2ad9a3749",
+        "root_error": "BackoffLimitExceeded with leaked token SuperSecretControllerToken!2026 and API_SECRET=topsecretvalue999",
+        "consecutive_unproductive": 3,
+        "max_unproductive_attempts": 3,
+        "quarantined": true,
+        "held": true,
+        "hold_kind": "work_item_quarantine",
+        "wip_sha": "2e6ded2f7f6af0debcfede0442a1781e65910e68",
+        "wip_unchanged": true,
+        "next_action": "quarantine_work_item"
+      },
+      "known_secrets": [
+        "SuperSecretControllerToken!2026"
+      ]
+    },
+    {
+      "name": "exempt_hold_alert_never_silent",
+      "input": {
+        "repository": "synthetic/planfi-cli",
+        "target_key": "issue-1022",
+        "stage": "ready",
+        "job_id": "pf-ready-issue-1022-4",
+        "failure_class": "infra_or_quota_transient",
+        "failure_subcode": "infra_transient",
+        "failure_fingerprint": "abcdef0123456789",
+        "root_error": "image pull backoff during registry outage",
+        "consecutive_unproductive": 0,
+        "max_unproductive_attempts": 0,
+        "consecutive_exempt_attempts": 4,
+        "max_consecutive_exempt_attempts": 4,
+        "total_exempt_attempts_in_epoch": 4,
+        "max_total_exempt_attempts_per_epoch": 8,
+        "held": true,
+        "hold_kind": "work_item_exempt_hold",
+        "hold_reason": "exempt_consecutive_limit_reached",
+        "next_action": "hold_until_signal"
+      }
+    }
+  ]
+}
