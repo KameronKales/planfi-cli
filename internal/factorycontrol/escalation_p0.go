@@ -12,11 +12,42 @@ type EscalationIssueDecision = EscalationIssueRow
 
 const maxControllerSnapshotSkew = 15 * time.Minute
 
+// P0PreemptedStages returns a fresh copy of the canonical 8 unrelated factory
+// stages preempted while the exclusive priority:p0 gate is active (including
+// Stage 1 PR review/rebase and Stage 2 capability verification).
+func P0PreemptedStages() []string {
+	return []string{
+		"review",
+		"verify",
+		"ready",
+		"arch-review",
+		"decompose",
+		"spec",
+		"research",
+		"nightly",
+	}
+}
+
 // EvaluatePriorityP0Gate distinguishes inactive, active_runnable, deadlocked,
 // and indeterminate priority:p0 queues without ever bypassing P0 exclusivity.
 // Unknown runnable/in-flight/blocked counts remain nil (JSON null) whenever
 // same-snapshot controller job or eligibility observations are absent or stale.
 func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, decisions []EscalationIssueRow) PriorityP0Diagnostics {
+	return evaluatePriorityP0Gate(snap, export, decisions, false)
+}
+
+// EvaluatePriorityP0GateWithPreemption extends EvaluatePriorityP0Gate with
+// ADR-0004 full-stage preemption diagnostics (including Stage 1 PR review/rebase
+// and Stage 2 capability verification), graceful non-P0 drain tracking via
+// ControllerObservationExport.ActiveNonP0Jobs, P0 self-gate eligibility across
+// all runnable stages, fail-closed indeterminate handling on absent/incomplete/stale
+// controller observations, and observable auto_resume_ready when complete
+// same-snapshot evidence confirms zero open priority:p0 issues.
+func EvaluatePriorityP0GateWithPreemption(snap Snapshot, export *ControllerObservationExport, decisions []EscalationIssueRow) PriorityP0Diagnostics {
+	return evaluatePriorityP0Gate(snap, export, decisions, true)
+}
+
+func evaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, decisions []EscalationIssueRow, withPreemption bool) PriorityP0Diagnostics {
 	if export == nil {
 		export = snap.ControllerExport
 	}
@@ -56,6 +87,35 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 	sort.Ints(directOpenP0s)
 
 	if len(directOpenP0s) == 0 {
+		if withPreemption {
+			missingEvidence := collectP0MissingEvidence(snap, export, issuesIncomplete)
+			if len(missingEvidence) > 0 || export == nil {
+				diag.GateState = P0GateStateIndeterminate
+				diag.EvidenceStatus = EvidenceStatusIndeterminate
+				diag.MissingEvidence = missingEvidence
+				if !issuesIncomplete {
+					diag.OpenP0Count = intPtr(0)
+				}
+				diag.RunnableCount = nil
+				diag.InFlightCount = nil
+				diag.BlockedCount = nil
+				diag.InFlightNonP0Count = nil
+				diag.AutoResumeReady = false
+				diag.Summary = fmt.Sprintf("priority:p0 gate state indeterminate (missing %s); auto-resume withheld", strings.Join(missingEvidence, ", "))
+				return diag
+			}
+			inFlightNonP0 := countActiveNonP0Jobs(export, nil, snap.Repository)
+			diag.GateState = P0GateStateInactive
+			diag.EvidenceStatus = EvidenceStatusComplete
+			diag.OpenP0Count = intPtr(0)
+			diag.RunnableCount = intPtr(0)
+			diag.InFlightCount = intPtr(0)
+			diag.BlockedCount = intPtr(0)
+			diag.InFlightNonP0Count = intPtr(inFlightNonP0)
+			diag.AutoResumeReady = true
+			diag.Summary = fmt.Sprintf("no open priority:p0 issues; exclusive priority:p0 gate inactive (auto_resume_ready=true, %d non-P0 in-flight)", inFlightNonP0)
+			return diag
+		}
 		if issuesIncomplete {
 			diag.GateState = P0GateStateIndeterminate
 			diag.EvidenceStatus = EvidenceStatusIndeterminate
@@ -159,19 +219,25 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 		}
 	}
 	activeJobByIssue := make(map[int]ControllerPendingJob)
-	activeHoldByIssue := make(map[int]ControllerEpochObservation)
+	activeHoldsByIssue := make(map[int][]ControllerEpochObservation)
 	if export != nil {
 		for _, job := range export.PendingJobs {
-			st := strings.ToLower(strings.TrimSpace(job.Status))
-			if st == "" || st == "running" || st == "pending" || st == "active" || st == "in_progress" {
-				if job.Issue > 0 {
-					activeJobByIssue[job.Issue] = job
-				}
+			if !isActiveControllerJobStatus(job.Status) {
+				continue
+			}
+			if withPreemption && !jobMatchesRepo(job.Repository, snap.Repository) {
+				continue
+			}
+			if job.Issue > 0 {
+				activeJobByIssue[job.Issue] = job
 			}
 		}
 		for _, ep := range export.Epochs {
 			if ep.ActiveHold && ep.Issue > 0 {
-				activeHoldByIssue[ep.Issue] = ep
+				if withPreemption && !jobMatchesRepo(ep.Repository, snap.Repository) {
+					continue
+				}
+				activeHoldsByIssue[ep.Issue] = append(activeHoldsByIssue[ep.Issue], ep)
 			}
 		}
 	}
@@ -227,7 +293,7 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 			continue
 		}
 
-		if ep, held := activeHoldByIssue[num]; held {
+		if ep, held := activeHoldForIssueStage(activeHoldsByIssue[num], stage, withPreemption); held {
 			code := "controller_hold"
 			if strings.TrimSpace(ep.HoldKind) != "" {
 				code = strings.TrimSpace(ep.HoldKind)
@@ -358,6 +424,47 @@ func EvaluatePriorityP0Gate(snap Snapshot, export *ControllerObservationExport, 
 
 	if !issuesIncomplete {
 		diag.OpenP0Count = intPtr(len(directOpenP0s))
+	}
+
+	if withPreemption {
+		if !hasCompleteControllerObs {
+			diag.GateState = P0GateStateIndeterminate
+			diag.EvidenceStatus = EvidenceStatusIndeterminate
+			diag.MissingEvidence = missingEvidence
+			diag.RunnableCount = nil
+			diag.InFlightCount = nil
+			diag.BlockedCount = nil
+			diag.InFlightNonP0Count = nil
+			diag.AutoResumeReady = false
+			diag.Summary = fmt.Sprintf("exclusive priority:p0 gate indeterminate (%d open P0; missing %s); P0 exclusivity remains enforced",
+				len(directOpenP0s), strings.Join(missingEvidence, ", "))
+			return diag
+		}
+
+		inFlightNonP0 := countActiveNonP0Jobs(export, p0Set, snap.Repository)
+		diag.PreemptedStages = P0PreemptedStages()
+		diag.InFlightNonP0Count = intPtr(inFlightNonP0)
+		diag.AutoResumeReady = false
+
+		if inFlightCount > 0 || runnableCount > 0 {
+			diag.GateState = P0GateStateActiveRunnable
+			diag.EvidenceStatus = EvidenceStatusComplete
+			diag.RunnableCount = intPtr(runnableCount)
+			diag.InFlightCount = intPtr(inFlightCount)
+			diag.BlockedCount = intPtr(len(blockers))
+			diag.Summary = fmt.Sprintf("exclusive priority:p0 gate active_runnable (%d open P0, %d in-flight, %d runnable, %d blocked, %d non-P0 draining)",
+				len(directOpenP0s), inFlightCount, runnableCount, len(blockers), inFlightNonP0)
+			return diag
+		}
+
+		diag.GateState = P0GateStateDeadlocked
+		diag.EvidenceStatus = EvidenceStatusComplete
+		diag.RunnableCount = intPtr(0)
+		diag.InFlightCount = intPtr(0)
+		diag.BlockedCount = intPtr(len(blockers))
+		diag.Summary = fmt.Sprintf("exclusive priority:p0 gate deadlocked (%d open P0, 0 in-flight, 0 runnable, %d actionable blocker(s), %d non-P0 draining)",
+			len(directOpenP0s), len(blockers), inFlightNonP0)
+		return diag
 	}
 
 	// Positive in-flight observation or complete same-snapshot runnable confirmation -> active_runnable.
@@ -529,6 +636,71 @@ func operatorActionForDecision(issue int, row EscalationIssueRow) string {
 	default:
 		return fmt.Sprintf("Inspect #%d blocker (%s)", issue, row.ReasonCode)
 	}
+}
+
+func isActiveControllerJobStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "", "running", "pending", "active", "in_progress", "draining":
+		return true
+	default:
+		return false
+	}
+}
+
+func jobMatchesRepo(jobRepo, snapRepo string) bool {
+	jr := strings.TrimSpace(jobRepo)
+	sr := strings.TrimSpace(snapRepo)
+	if jr == "" || sr == "" {
+		return true
+	}
+	return strings.EqualFold(jr, sr)
+}
+
+func countActiveNonP0Jobs(export *ControllerObservationExport, p0Set map[int]bool, repo string) int {
+	if export == nil {
+		return 0
+	}
+	seenJobID := make(map[string]bool, len(export.ActiveNonP0Jobs))
+	count := 0
+	for _, job := range export.ActiveNonP0Jobs {
+		if !isActiveControllerJobStatus(job.Status) {
+			continue
+		}
+		if !jobMatchesRepo(job.Repository, repo) {
+			continue
+		}
+		if job.Issue > 0 && p0Set[job.Issue] {
+			continue
+		}
+		if id := strings.ToLower(strings.TrimSpace(job.JobID)); id != "" {
+			if seenJobID[id] {
+				continue
+			}
+			seenJobID[id] = true
+		}
+		count++
+	}
+	return count
+}
+
+func activeHoldForIssueStage(holds []ControllerEpochObservation, stage string, stageScoped bool) (ControllerEpochObservation, bool) {
+	if len(holds) == 0 {
+		return ControllerEpochObservation{}, false
+	}
+	if !stageScoped {
+		return holds[len(holds)-1], true
+	}
+	normStage := strings.TrimSpace(stage)
+	var matched ControllerEpochObservation
+	found := false
+	for _, ep := range holds {
+		epStage := strings.TrimSpace(ep.Stage)
+		if epStage == "" || normStage == "" || strings.EqualFold(epStage, normStage) {
+			matched = ep
+			found = true
+		}
+	}
+	return matched, found
 }
 
 func sortedUniqueInts(in []int) []int {
