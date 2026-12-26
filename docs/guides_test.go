@@ -824,6 +824,105 @@ func TestFactoryEscalationGuide(t *testing.T) {
 	}
 }
 
+func TestFactoryRetryRecoveryGuide(t *testing.T) {
+	doc, err := Read("factory-retry-recovery", false)
+	if err != nil {
+		t.Fatalf("Read(factory-retry-recovery, false) failed: %v", err)
+	}
+	wantTitle := "Bounded Work-Item Retries, Diagnostic Retention & P0 Preemption Guide"
+	if doc.Kind != "guide" || doc.Topic != "factory-retry-recovery" || doc.Title != wantTitle {
+		t.Fatalf("Read(factory-retry-recovery, false) metadata = %+v, want title %q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(factory-retry-recovery, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("factory-retry-recovery.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"work-item-retry/v1",
+		"job-diagnostic-log/v1",
+		"p0-diagnostics/v1",
+		"retry-golden-corpus/v1",
+		"evaluate-retries",
+		"WorkItemRetryPolicy",
+		"hold_until_signal",
+		"exempt_signal_recovery",
+		"quarantine_override",
+		"verified_remediation_recovery",
+		"ControllerActorPermission",
+		"KnownSecrets",
+		"sanitizer_failed_closed",
+		"DiagnosticRetentionPolicy",
+		"factory_logs",
+		"untrusted_worker_output",
+		"preempted_stages",
+		"in_flight_non_p0_count",
+		"auto_resume_ready",
+		"internal/factorycontrol/testdata/retry/v1/SHA256SUMS",
+		"Rollback",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("factory-retry-recovery.md missing required token %q", tok)
+		}
+	}
+
+	lower := strings.ToLower(doc.Markdown)
+	forbiddenTokens := []string{
+		"kubectl",
+		"ghcr.io/",
+		"platform/lab-services",
+		"/var/lib/",
+		"configmap.yaml",
+		"controller.yaml",
+		"pi1",
+		"4870239",
+		"home-assistant-k3s",
+	}
+	for _, bad := range forbiddenTokens {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("factory-retry-recovery.md leaked private deployment topology token %q", bad)
+		}
+	}
+
+	matches, err := Search("evaluate-retries", false)
+	if err != nil {
+		t.Fatalf("Search(evaluate-retries, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "factory-retry-recovery" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(evaluate-retries, false) missing factory-retry-recovery: %+v", matches)
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"factory-retry-recovery"}, &plain); err != nil {
+		t.Fatalf("Show([factory-retry-recovery]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(factory-retry-recovery) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"factory-retry-recovery"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([factory-retry-recovery]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(factory-retry-recovery): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(factory-retry-recovery) = %+v, want %+v", decoded, doc)
+	}
+}
+
 func TestTaxYearPositionGuide(t *testing.T) {
 	doc, err := Read("tax-year-position", false)
 	if err != nil {

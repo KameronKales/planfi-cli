@@ -85,6 +85,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Architectural cohesion baseline, capability boundaries and queued-spec checklists | [Architectural Cohesion Audit & Queued-Spec Redesign Guide](architecture-cohesion.md) |
 | Phased architecture-gate rollout, migration conflict audit and enrollment policy | [Architecture-Gate Rollout & Conflict Audit](factory-rollout.md) |
 | Evidence-bound review/CI escalation, `/resume` epochs and P0 deadlock diagnostics | [Evidence-Bound Factory Escalation & Operator Guide](factory-escalation.md) |
+| Bounded work-item retries, fail-closed diagnostic logs and full-stage P0 preemption | [Bounded Work-Item Retries, Diagnostic Retention & P0 Preemption Guide](factory-retry-recovery.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 
