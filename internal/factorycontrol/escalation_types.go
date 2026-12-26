@@ -88,6 +88,19 @@ const (
 	PRLifecycleUnknown    = "unknown"
 )
 
+// Work-item retry and exempt-hold authority hold kinds (ADR-0004, extending ADR-0001).
+const (
+	AuthorityHoldKindWorkItemQuarantine = "work_item_quarantine"
+	AuthorityHoldKindWorkItemExemptHold = "work_item_exempt_hold"
+)
+
+// Work-item retry and recovery receipt kinds for ControllerDecisionReceipt.Kind (ADR-0004).
+const (
+	DecisionReceiptKindQuarantineOverride          = "quarantine_override"
+	DecisionReceiptKindVerifiedRemediationRecovery = "verified_remediation_recovery"
+	DecisionReceiptKindExemptSignalRecovery        = "exempt_signal_recovery"
+)
+
 var (
 	// ErrInvalidEscalationPolicy is returned when an EscalationPolicy violates
 	// positive-integer budget or policy-version invariants.
@@ -545,6 +558,9 @@ type PriorityP0Diagnostics struct {
 	BlockedCount       *int                `json:"blocked_count"`
 	ActionableBlockers []PriorityP0Blocker `json:"actionable_blockers"`
 	Summary            string              `json:"summary,omitempty"`
+	PreemptedStages    []string            `json:"preempted_stages,omitempty"`
+	InFlightNonP0Count *int                `json:"in_flight_non_p0_count,omitempty"`
+	AutoResumeReady    bool                `json:"auto_resume_ready,omitempty"`
 }
 
 // PriorityP0Blocker describes one blocked P0 or transitive dependency issue.
@@ -577,6 +593,8 @@ type ControllerObservationExport struct {
 	Epochs                  []ControllerEpochObservation       `json:"epochs,omitempty"`
 	ConsumedAttempts        []ControllerConsumedAttempt        `json:"consumed_attempts,omitempty"`
 	PendingJobs             []ControllerPendingJob             `json:"pending_jobs,omitempty"`
+	ActiveNonP0Jobs         []ControllerPendingJob             `json:"active_non_p0_jobs,omitempty"`
+	WorkItemExecutions      []ControllerWorkItemExecution      `json:"work_item_executions,omitempty"`
 	AdjudicationAssignments []ControllerAdjudicationAssignment `json:"adjudication_assignments,omitempty"`
 	DecisionReceipts        []ControllerDecisionReceipt        `json:"decision_receipts,omitempty"`
 	AuthorizedActors        []ControllerActorPermission        `json:"authorized_actors,omitempty"`
@@ -588,8 +606,10 @@ type ControllerEpochObservation struct {
 	Repository               string              `json:"repository,omitempty"`
 	Issue                    int                 `json:"issue"`
 	PR                       *int                `json:"pr"`
+	Stage                    string              `json:"stage,omitempty"`
 	PRLess                   bool                `json:"pr_less,omitempty"`
 	Epoch                    int                 `json:"epoch"`
+	BaselineWIPSHA           string              `json:"baseline_wip_sha,omitempty"`
 	Reopened                 bool                `json:"reopened,omitempty"`
 	ActiveHold               bool                `json:"active_hold,omitempty"`
 	HoldKind                 string              `json:"hold_kind,omitempty"`
@@ -658,17 +678,19 @@ type ControllerAdjudicationAssignment struct {
 
 // ControllerDecisionReceipt records an applied operator or adjudication decision.
 type ControllerDecisionReceipt struct {
-	ReceiptID      string     `json:"receipt_id"`
-	Kind           string     `json:"kind"`
-	Repository     string     `json:"repository,omitempty"`
-	Issue          int        `json:"issue"`
-	PR             *int       `json:"pr,omitempty"`
-	FromEpoch      int        `json:"from_epoch,omitempty"`
-	ToEpoch        int        `json:"to_epoch,omitempty"`
-	HeadSHA        string     `json:"head_sha,omitempty"`
-	SourceID       int64      `json:"source_id,omitempty"`
-	ActorPrincipal string     `json:"actor_principal,omitempty"`
-	AppliedAt      *time.Time `json:"applied_at,omitempty"`
+	ReceiptID           string     `json:"receipt_id"`
+	Kind                string     `json:"kind"`
+	Repository          string     `json:"repository,omitempty"`
+	Issue               int        `json:"issue"`
+	PR                  *int       `json:"pr,omitempty"`
+	Stage               string     `json:"stage,omitempty"`
+	FromEpoch           int        `json:"from_epoch,omitempty"`
+	ToEpoch             int        `json:"to_epoch,omitempty"`
+	HeadSHA             string     `json:"head_sha,omitempty"`
+	RecoveryEvidenceRef string     `json:"recovery_evidence_ref,omitempty"`
+	SourceID            int64      `json:"source_id,omitempty"`
+	ActorPrincipal      string     `json:"actor_principal,omitempty"`
+	AppliedAt           *time.Time `json:"applied_at,omitempty"`
 }
 
 // ControllerActorPermission records controller-authenticated actor privileges.
