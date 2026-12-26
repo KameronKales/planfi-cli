@@ -1445,6 +1445,8 @@ planning/evidence_types.go
 planning/evidence_types_test.go
 planning/evidence_ref.go
 planning/evidence_ref_test.go
+planning/evidence_conflicts.go
+planning/evidence_conflicts_test.go
 planning/c11_storage_parity_test.go
 planning/view_scope.go
 planning/view_scope_redact.go
