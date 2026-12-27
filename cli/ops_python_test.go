@@ -273,6 +273,28 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("use-budget-cash: missing %q", want)
 				}
 			}
+		case "save-evidence-ref":
+			for _, want := range []string{
+				"targetRef: str",
+				"fieldPath: str",
+				"evidenceDigest: str",
+				"class USD(TypedDict):",
+				"class CurrencyAmount(TypedDict):",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-evidence-ref: missing %q\n%s", want, text)
+				}
+			}
+		case "discover-missing-evidence":
+			for _, want := range []string{
+				"affectedCalculations:",
+				"requiresVerification: bool",
+				"requiresHumanApproval: bool",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("discover-missing-evidence: missing %q\n%s", want, text)
+				}
+			}
 		case "household-state":
 			for _, want := range []string{
 				"accountRevisions: dict[str, str]",
@@ -977,6 +999,33 @@ func TestOperationPython(t *testing.T) {
 		if strings.Contains(taxText, `"budget-records"`) {
 			t.Fatal("tax bundle should not include budget-records")
 		}
+
+		var evidenceCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "evidence"), &evidenceCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(evidenceCatalog) != 11 {
+			t.Fatalf("evidence catalog len = %d, want 11", len(evidenceCatalog))
+		}
+		var evidenceOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "evidence"}, nil, &evidenceOut); err != nil {
+			t.Fatal(err)
+		}
+		evidenceText := evidenceOut.String()
+		if !strings.HasPrefix(evidenceText, "# PlanFi operations (domain: evidence). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected evidence domain header: %q", evidenceText[:min(120, len(evidenceText))])
+		}
+		if containsTopLevelSymbol(evidenceText, "Plan") {
+			t.Fatal("evidence domain bundle must not emit unused Plan type")
+		}
+		for _, op := range evidenceCatalog {
+			if !strings.Contains(evidenceText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("evidence bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(evidenceText, `"budget-records"`) {
+			t.Fatal("evidence bundle should not include budget-records")
+		}
 		if _, err := os.Stat(db); !os.IsNotExist(err) {
 			t.Fatal("ops python -domain opened or created a household database", err)
 		}
@@ -1031,6 +1080,7 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"sources.py", []string{"--db", db, "ops", "python", "-domain", "sources"}, []string{"ops", "catalog", "-domain", "sources"}},
 		{"goals.py", []string{"--db", db, "ops", "python", "-domain", "goals"}, []string{"ops", "catalog", "-domain", "goals"}},
 		{"tax.py", []string{"--db", db, "ops", "python", "-domain", "tax"}, []string{"ops", "catalog", "-domain", "tax"}},
+		{"evidence.py", []string{"--db", db, "ops", "python", "-domain", "evidence"}, []string{"ops", "catalog", "-domain", "evidence"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {

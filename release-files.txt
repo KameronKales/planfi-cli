@@ -90,6 +90,9 @@ cli/ops_envelopes.go
 cli/ops_envelopes_schema_test.go
 cli/ops_envelope_funding.go
 cli/ops_envelope_funding_test.go
+cli/ops_evidence.go
+cli/ops_evidence_schema.go
+cli/ops_evidence_test.go
 cli/ops_equity_schema.go
 cli/ops_forecast.go
 cli/ops_forecast_schema_test.go

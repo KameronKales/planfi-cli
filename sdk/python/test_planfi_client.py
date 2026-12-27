@@ -1222,7 +1222,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 234
+        assert len(c6.catalog(exclude_deprecated=True)) == 245
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1428,7 +1428,7 @@ def main() -> None:
         close_db = Path(work) / "c7_close.sqlite"
         c7 = PlanFiClient(binary=binary, db=str(close_db))
         full_catalog_parity = c7.catalog()
-        assert len(full_catalog_parity) == 241, f"expected 241 registered ops (234 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
+        assert len(full_catalog_parity) == 252, f"expected 252 registered ops (245 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
         close_catalog = c7.catalog(domain="close")
         assert [(op["name"], op["householdAccess"]) for op in close_catalog] == [
             ("assess-financial-completeness", "read"),
@@ -2093,6 +2093,205 @@ def main() -> None:
             raise AssertionError("expected not_found after archive-tax-year-position")
         except PlanFiError as err:
             assert err.code == "not_found"
+
+        # C11 Evidence domain end-to-end integration (11 ops + Python codegen + exact-cent + URI-free discovery).
+        ev_db = Path(work) / "c11_evidence.sqlite"
+        ev_client = PlanFiClient(binary=binary, db=str(ev_db))
+        ev_catalog = ev_client.catalog(domain="evidence")
+        assert [(op["name"], op["householdAccess"]) for op in ev_catalog] == [
+            ("archive-evidence-ref", "write"),
+            ("assess-evidence-conflicts", "read"),
+            ("discover-missing-evidence", "read"),
+            ("get-evidence-ref", "read"),
+            ("get-extraction-intake", "read"),
+            ("intake-document-extraction", "write"),
+            ("list-evidence-refs", "read"),
+            ("list-extraction-intakes", "read"),
+            ("resolve-evidence-conflict", "write"),
+            ("save-evidence-ref", "write"),
+            ("verify-evidence-ref", "write"),
+        ]
+        ev_py = subprocess.check_output(
+            [binary, "ops", "python", "-domain", "evidence"],
+            text=True,
+        )
+        ast.parse(ev_py, filename="evidence.py")
+        for op in ev_catalog:
+            assert f'"{op["name"]}"' in ev_py, f"Python evidence declarations missing {op['name']}"
+
+        ev_client.call("save-household-entity", {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        ev_client.call("save-household-entity", {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "sam", "kind": "person", "displayName": "Sam Rivera"},
+        })
+        ev_client.call("save-insurance-policy", {
+            "effectiveAt": "2026-06-01",
+            "payload": {
+                "id": "term-20y",
+                "kind": "term_life",
+                "carrier": "Example Mutual",
+                "policyNumber": "TL-2026-0099",
+                "employerSponsored": False,
+                "insuredEntityId": "alex",
+                "ownerEntityId": "alex",
+                "coverageAmount": usd("1500000.00"),
+                "deductible": usd("500.00"),
+                "annualPremium": usd("1420.50"),
+                "renewalDate": "2026-06-01",
+                "termEndDate": "2046-06-01",
+                "beneficiaries": {"primary": [{"entityId": "sam", "bps": 10000}]},
+            },
+        })
+        ev_client.call("save-document-ref", {
+            "effectiveAt": "2026-06-15",
+            "payload": {
+                "id": "doc-policy-dec-2026",
+                "kind": "policy_dec",
+                "title": "Policy Declarations 2026",
+                "uri": "file:///demo/sdk-evidence-canary.pdf",
+                "sha256": "a" * 64,
+                "effectiveDate": "2026-06-15",
+                "linkedRefs": ["policy:term-20y"],
+            },
+        })
+
+        saved_ev = ev_client.call("save-evidence-ref", {
+            "effectiveAt": "2026-06-15",
+            "actorEntityId": "alex",
+            "payload": {
+                "id": "ev-cov-sdk",
+                "targetRef": "policy:term-20y",
+                "fieldPath": "/coverageUsd",
+                "value": {"kind": "usd", "usd": usd("1500000.00")},
+                "documentRefId": "doc-policy-dec-2026",
+                "locator": {"pageStart": 1, "section": "Declarations"},
+                "effectiveDate": "2026-06-15",
+                "observedAt": "2026-06-15T12:00:00Z",
+                "extractionMethod": "ocr_extraction",
+                "qualityState": "unverified_extraction",
+                "verificationStatus": "unverified",
+            },
+        })
+        assert saved_ev["revision"] == "1" and saved_ev["payload"]["canonicalValue"] == "usd:150000000"
+        assert ev_client.call("get-evidence-ref", {"id": "ev-cov-sdk", "asOf": "2026-06-15"})["payload"]["id"] == "ev-cov-sdk"
+        assert len(ev_client.call("list-evidence-refs", {"targetRef": "policy:term-20y"})) == 1
+
+        verified_ev = ev_client.call("verify-evidence-ref", {
+            "id": "ev-cov-sdk",
+            "action": "verify",
+            "verifiedByEntityId": "alex",
+            "verifiedAt": "2026-06-16T09:00:00Z",
+            "effectiveAt": "2026-06-16",
+            "promoteQualityState": "authoritative_observed",
+            "expectedRevision": "1",
+            "actorEntityId": "alex",
+        })
+        assert verified_ev["revision"] == "2" and verified_ev["payload"]["verificationStatus"] == "verified"
+
+        arch_ev = ev_client.call("archive-evidence-ref", {
+            "id": "ev-cov-sdk",
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "2",
+            "actorEntityId": "alex",
+        })
+        assert arch_ev["revision"] == "3" and arch_ev["status"] == "tombstoned"
+
+        intake_res = ev_client.call("intake-document-extraction", {
+            "id": "intake-sdk-1",
+            "effectiveAt": "2026-06-15",
+            "documentRefId": "doc-policy-dec-2026",
+            "documentProfile": "insurance_policy",
+            "extractionMethod": "llm_extraction",
+            "extractionAgent": "local-v1",
+            "completeness": "partial",
+            "observedAt": "2026-06-15T12:30:00Z",
+            "facts": [
+                {
+                    "targetRef": "policy:term-20y",
+                    "fieldPath": "/deductibleUsd",
+                    "value": {"kind": "usd", "usd": usd("500.00")},
+                    "effectiveDate": "2026-06-15",
+                    "locator": {"pageStart": 1, "section": "Summary"},
+                },
+            ],
+        })
+        assert intake_res["status"] == "created" and intake_res["createdEvidenceCount"] == 1
+        assert ev_client.call("get-extraction-intake", {"id": "intake-sdk-1"})["payload"]["id"] == "intake-sdk-1"
+        assert len(ev_client.call("list-extraction-intakes", {"documentRefId": "doc-policy-dec-2026"})) == 1
+
+        ev_client.call("save-evidence-ref", {
+            "effectiveAt": "2026-06-15",
+            "payload": {
+                "id": "ev-prem-a",
+                "targetRef": "policy:term-20y",
+                "fieldPath": "/annualPremiumUsd",
+                "value": {"kind": "usd", "usd": usd("1420.50")},
+                "documentRefId": "doc-policy-dec-2026",
+                "locator": {"pageStart": 1, "section": "Premium"},
+                "effectiveDate": "2026-06-15",
+                "observedAt": "2026-06-15T12:00:00Z",
+                "extractionMethod": "ocr_extraction",
+                "qualityState": "unverified_extraction",
+                "verificationStatus": "unverified",
+            },
+        })
+        ev_client.call("save-evidence-ref", {
+            "effectiveAt": "2026-06-15",
+            "payload": {
+                "id": "ev-prem-b",
+                "targetRef": "policy:term-20y",
+                "fieldPath": "/annualPremiumUsd",
+                "value": {"kind": "usd", "usd": usd("1766.17")},
+                "documentRefId": "doc-policy-dec-2026",
+                "locator": {"pageStart": 2, "section": "Billing"},
+                "effectiveDate": "2026-06-15",
+                "observedAt": "2026-06-15T12:05:00Z",
+                "extractionMethod": "llm_extraction",
+                "qualityState": "unverified_extraction",
+                "verificationStatus": "unverified",
+            },
+        })
+        assessed_ev = ev_client.call("assess-evidence-conflicts", {
+            "asOf": "2026-06-16",
+            "targetRefs": ["policy:term-20y"],
+        })
+        assert assessed_ev["summary"]["conflictingFields"] == 1
+        prem_field = next(f for f in assessed_ev["fields"] if f["fieldPath"] == "/annualPremiumUsd")
+        assert prem_field["disagreementDeltaUsd"]["amount"] == "345.67"
+
+        resolved_ev = ev_client.call("resolve-evidence-conflict", {
+            "targetRef": "policy:term-20y",
+            "fieldPath": "/annualPremiumUsd",
+            "effectiveDate": "2026-06-15",
+            "winningEvidenceId": "ev-prem-a",
+            "resolutionPolicy": "human_approval",
+            "resolvedByEntityId": "alex",
+            "resolvedAt": "2026-06-16T10:00:00Z",
+            "effectiveAt": "2026-06-16",
+            "promoteQualityState": "authoritative_observed",
+            "loserAction": "superseded",
+            "reason": "Verified against insurer invoice.",
+            "expectedRevisions": {"ev-prem-a": "1", "ev-prem-b": "1"},
+        })
+        assert resolved_ev["winningEvidence"]["payload"]["id"] == "ev-prem-a"
+        assert len(resolved_ev["updatedLosers"]) == 1
+
+        missing_ev = ev_client.call("discover-missing-evidence", {
+            "asOf": "2026-06-16",
+            "scopes": ["insurance_risk"],
+        })
+        assert missing_ev["asOf"] == "2026-06-16"
+        missing_ev_json = json.dumps(missing_ev)
+        assert "file:///" not in missing_ev_json and '"uri"' not in missing_ev_json
+
+        try:
+            ev_client.call("get-evidence-ref", {"id": "ev-cov-sdk", "unexpected": True})
+            raise AssertionError("expected invalid_input for unknown field")
+        except PlanFiError as err:
+            assert err.code == "invalid_input"
 
         print("PASS Python SDK end-to-end integration")
 

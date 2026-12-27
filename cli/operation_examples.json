@@ -3231,5 +3231,139 @@
     "applyTransferPairing": true,
     "syncExceptions": true,
     "actorEntityId": "alex"
+  },
+  "save-evidence-ref": {
+    "effectiveAt": "2026-06-15",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "ev-policy-death-benefit",
+      "targetRef": "policy:term-20y",
+      "fieldPath": "/coverageUsd",
+      "value": {
+        "kind": "usd",
+        "usd": {
+          "currency": "USD",
+          "amount": "1500000.00"
+        }
+      },
+      "documentRefId": "doc-policy-dec-2026",
+      "locator": {
+        "pageStart": 1,
+        "section": "Declarations",
+        "lineOrBox": "Face Amount"
+      },
+      "effectiveDate": "2026-06-15",
+      "observedAt": "2026-06-15T12:00:00Z",
+      "extractionMethod": "ocr_extraction",
+      "qualityState": "unverified_extraction",
+      "verificationStatus": "unverified",
+      "modelConfidenceBps": 9400,
+      "extractionAgent": "local-ocr-v1",
+      "notes": "Synthetic extracted term-life face amount."
+    }
+  },
+  "get-evidence-ref": {
+    "id": "ev-policy-death-benefit",
+    "asOf": "2026-06-15"
+  },
+  "list-evidence-refs": {
+    "targetRef": "policy:term-20y",
+    "fieldPath": "/coverageUsd",
+    "asOf": "2026-06-15"
+  },
+  "verify-evidence-ref": {
+    "id": "ev-policy-death-benefit",
+    "action": "verify",
+    "verifiedByEntityId": "alex",
+    "verifiedAt": "2026-06-16T09:00:00Z",
+    "effectiveAt": "2026-06-16",
+    "promoteQualityState": "authoritative_observed",
+    "verificationNote": "Confirmed against signed declarations page.",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-evidence-ref": {
+    "id": "ev-policy-death-benefit",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "2",
+    "actorEntityId": "alex"
+  },
+  "assess-evidence-conflicts": {
+    "asOf": "2026-06-16",
+    "targetRefs": [
+      "policy:term-20y"
+    ],
+    "includeSourceRecords": true,
+    "onlyConflicts": false
+  },
+  "resolve-evidence-conflict": {
+    "targetRef": "policy:term-20y",
+    "fieldPath": "/annualPremiumUsd",
+    "effectiveDate": "2026-06-15",
+    "winningEvidenceId": "ev-premium-verified",
+    "resolutionPolicy": "human_approval",
+    "resolvedByEntityId": "alex",
+    "resolvedAt": "2026-06-16T10:00:00Z",
+    "effectiveAt": "2026-06-16",
+    "promoteQualityState": "authoritative_observed",
+    "loserAction": "superseded",
+    "reason": "Verified annual premium from insurer billing statement.",
+    "expectedRevisions": {
+      "ev-premium-alt": "1",
+      "ev-premium-verified": "1"
+    },
+    "actorEntityId": "alex"
+  },
+  "intake-document-extraction": {
+    "id": "intake-policy-dec-2026",
+    "effectiveAt": "2026-06-15",
+    "documentRefId": "doc-policy-dec-2026",
+    "documentProfile": "insurance_policy",
+    "extractionMethod": "llm_extraction",
+    "extractionAgent": "local-extractor-v1",
+    "completeness": "partial",
+    "observedAt": "2026-06-15T12:30:00Z",
+    "facts": [
+      {
+        "targetRef": "policy:term-20y",
+        "fieldPath": "/deductibleUsd",
+        "value": {
+          "kind": "usd",
+          "usd": {
+            "currency": "USD",
+            "amount": "500.00"
+          }
+        },
+        "effectiveDate": "2026-06-15",
+        "locator": {
+          "pageStart": 1,
+          "section": "Policy Summary",
+          "lineOrBox": "Deductible"
+        },
+        "modelConfidenceBps": 9100
+      }
+    ],
+    "unextractedFields": [
+      "/beneficiaries"
+    ],
+    "dryRun": false,
+    "actorEntityId": "alex"
+  },
+  "get-extraction-intake": {
+    "id": "intake-policy-dec-2026",
+    "asOf": "2026-06-15"
+  },
+  "list-extraction-intakes": {
+    "documentRefId": "doc-policy-dec-2026",
+    "documentProfile": "insurance_policy",
+    "completeness": "partial",
+    "asOf": "2026-06-15"
+  },
+  "discover-missing-evidence": {
+    "asOf": "2026-06-16",
+    "scopes": [
+      "estate_ownership",
+      "insurance_risk"
+    ]
   }
 }
