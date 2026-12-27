@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +172,46 @@ func TestCapabilityGraphV1AuthorityAndEdges(t *testing.T) {
 		if evPrereq.ClosureProved || !hasGapCode(evPrereq.Gaps, CapabilityGraphGapAuthorityUnproved) {
 			t.Fatalf("expected authority_unproved for untrusted prerequisite report, got proved=%v gaps=%+v", evPrereq.ClosureProved, evPrereq.Gaps)
 		}
+	})
+
+	t.Run("ignore_untrusted_child_claims", func(t *testing.T) {
+		baseline := ResolveParentCapabilityEvidence(baseFix.Input, baseFix.TargetParent, CapabilityGraphEvidenceOptions{})
+		for _, tc := range []struct {
+			name   string
+			parent int
+			key    string
+		}{
+			{"extra_slice", 779, "extra"},
+			{"copied_key", 779, "cap-779:s10"},
+			{"prerequisite_slice", 778, "extra"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				in := cloneCapabilityGraphInput(t, baseFix.Input)
+				in.Issues = append(in.Issues, CapabilityGraphIssueObservation{Issue: Issue{
+					Number: 99999, Repository: baseFix.TargetParent.Repository, AuthorAssociation: "NONE",
+					Body: fmt.Sprintf(`<!-- planfi-slice-meta: {"parent_capability":%d,"slice_key":%q} -->`, tc.parent, tc.key),
+				}})
+				ev := ResolveParentCapabilityEvidence(in, baseFix.TargetParent, CapabilityGraphEvidenceOptions{})
+				if !ev.ClosureProved || ev.DeclaredRequiredCount != 10 || ev.ProvedMergedCount != 10 || len(ev.Gaps) != 0 {
+					t.Fatalf("expected proved 10/10 closure, got %d/%d, gaps %v", ev.ProvedMergedCount, ev.DeclaredRequiredCount, ev.Gaps)
+				}
+				if ev.IgnoredUntrustedEvidence <= baseline.IgnoredUntrustedEvidence || !ev.ClosureDigest.Actionable || ev.ClosureDigest.Digest != baseline.ClosureDigest.Digest {
+					t.Fatalf("expected ignored evidence and original digest, got ignored=%d digest=%q", ev.IgnoredUntrustedEvidence, ev.ClosureDigest.Digest)
+				}
+			})
+		}
+	})
+
+	t.Run("parent_declared_untrusted_subissue", func(t *testing.T) {
+		in := cloneCapabilityGraphInput(t, baseFix.Input)
+		findIssueObs(&in, 1095).AuthorAssociation = "NONE"
+		ev := ResolveParentCapabilityEvidence(in, baseFix.TargetParent, CapabilityGraphEvidenceOptions{})
+		for _, gap := range ev.Gaps {
+			if gap.Issue == 1095 && gap.Code == CapabilityGraphGapAuthorityUnproved && !ev.ClosureProved && ev.ProvedMergedCount == 9 {
+				return
+			}
+		}
+		t.Fatalf("expected unproved authority on declared child #1095, got %d merges, gaps %v", ev.ProvedMergedCount, ev.Gaps)
 	})
 
 	t.Run("live_mode_requires_explicit_author_association_and_repository", func(t *testing.T) {
@@ -404,6 +445,7 @@ func TestCapabilityGraphV1AuthorityAndEdges(t *testing.T) {
 		inOpenOnClosed := cloneCapabilityGraphInput(t, baseFix.Input)
 		prOpen := findPRObs(&inOpenOnClosed, 2095)
 		prOpen.State = "open"
+		prOpen.Observation = &TargetObservationCompleteness{Complete: boolPtrCG(true)}
 		prOpen.Merged = false
 		prOpen.MergeCommitSHA = ""
 		prOpen.MergeCommitReachable = nil
@@ -426,6 +468,28 @@ func TestCapabilityGraphV1AuthorityAndEdges(t *testing.T) {
 		s10OO := findSliceEvidence(evOO.Slices, "cap-779:s10")
 		if evOO.ProvedMergedCount != 9 || s10OO == nil || !s10OO.KnownOutstandingMerge || len(s10OO.Gaps) != 0 || len(evOO.Gaps) != 0 {
 			t.Fatalf("authenticated open PR on open child must report KnownOutstandingMerge with zero gaps, got slice=%+v parentGaps=%+v", s10OO, evOO.Gaps)
+		}
+
+		for _, tc := range []struct {
+			name        string
+			observation *TargetObservationCompleteness
+			state       string
+		}{
+			{"missing_observation", nil, "open"},
+			{"missing_complete", &TargetObservationCompleteness{}, "open"},
+			{"incomplete", &TargetObservationCompleteness{Complete: boolPtrCG(false)}, "open"},
+			{"missing_state", &TargetObservationCompleteness{Complete: boolPtrCG(true)}, ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				in := cloneCapabilityGraphInput(t, inOpenOnClosed)
+				pr := findPRObs(&in, 2095)
+				pr.State, pr.Observation = tc.state, tc.observation
+				ev := ResolveParentCapabilityEvidence(in, baseFix.TargetParent, CapabilityGraphEvidenceOptions{})
+				slice := findSliceEvidence(ev.Slices, "cap-779:s10")
+				if slice == nil || slice.KnownOutstandingMerge || !hasGapCode(slice.Gaps, CapabilityGraphGapSourceUnavailable) {
+					t.Fatalf("expected PR coverage gap, got %+v", slice)
+				}
+			})
 		}
 
 		// Case 3: Failed PR lookup produces scoped source_unavailable gap (NOT KnownOutstandingMerge).
@@ -464,6 +528,7 @@ func TestCapabilityGraphV1AuthorityAndEdges(t *testing.T) {
 		secondPR.MergeCommitSHA = "c800000000000000000000000000000000002096"
 		secondPR.HeadSHA = secondPR.MergeCommitSHA
 		secondPR.State = "open"
+		secondPR.Observation = &TargetObservationCompleteness{Complete: boolPtrCG(true)}
 		secondPR.Merged = false
 		secondPR.MergeCommitReachable = nil
 

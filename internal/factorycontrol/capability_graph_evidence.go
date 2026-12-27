@@ -391,6 +391,15 @@ func extractMarkerPayloads(text, marker string) []string {
 	return out
 }
 
+// Only trusted issue authors and comments can supply slice membership metadata.
+func trustedSliceMeta(iss Issue, comments []Comment, liveMode bool) *SliceMeta {
+	if !isCapabilityGraphTrustedActor(iss.AuthorAssociation, liveMode) {
+		return nil
+	}
+	iss.Comments = filterTrustedComments(comments, liveMode)
+	return ResolveSliceMeta(iss)
+}
+
 func extractTrustedJSONMarkers[T any](obs CapabilityGraphIssueObservation, comments []Comment, marker string, liveMode bool) (trusted []T, untrustedCount int) {
 	if obs.Body != "" {
 		payloads := extractMarkerPayloads(obs.Body, marker)
@@ -798,7 +807,6 @@ func ResolveParentCapabilityEvidence(
 
 	childrenByKey := make(map[string][]*materializedChild)
 	childrenByRef := make(map[CapabilityGraphRepoIssueRef]*materializedChild)
-	var allChildren []*materializedChild
 
 	// Sort observed issues deterministically before matching children.
 	sortedIssueRefs := make([]CapabilityGraphRepoIssueRef, 0, len(issueByRef))
@@ -820,12 +828,7 @@ func ResolveParentCapabilityEvidence(
 		sliceDecls, untrustedSliceMarkers := extractTrustedJSONMarkers[capabilityGraphSliceDecl](iss, comments, "planfi-slice-meta", input.LiveMode)
 		out.IgnoredUntrustedEvidence += untrustedSliceMarkers
 
-		var sm *SliceMeta
-		if issTrusted {
-			combinedChild := iss.Issue
-			combinedChild.Comments = filterTrustedComments(comments, input.LiveMode)
-			sm = ResolveSliceMeta(combinedChild)
-		}
+		sm := trustedSliceMeta(iss.Issue, comments, input.LiveMode)
 
 		var decl capabilityGraphSliceDecl
 		if len(sliceDecls) > 0 {
@@ -860,13 +863,6 @@ func ResolveParentCapabilityEvidence(
 				parentMatch = true
 			}
 		}
-		// Detect untrusted child issue attempting to masquerade as a child of target.
-		if !parentMatch && !issTrusted {
-			rawMeta := ResolveSliceMeta(iss.Issue)
-			if rawMeta != nil && (rawMeta.ParentCapability == target.Number || (rawMeta.SliceKey != "" && declaredByKey[rawMeta.SliceKey].Key != "")) {
-				parentMatch = true
-			}
-		}
 		if !parentMatch {
 			continue
 		}
@@ -889,20 +885,8 @@ func ResolveParentCapabilityEvidence(
 			gaps:     cGaps,
 			trusted:  issTrusted,
 		}
-		if untrustedSliceMarkers > 0 && !issTrusted {
-			mc.gaps = appendUniqueCapabilityGraphGap(mc.gaps, CapabilityGraphGap{
-				Code:           CapabilityGraphGapAuthorityUnproved,
-				Scope:          "slice",
-				Repository:     ref.Repository,
-				Issue:          ref.Number,
-				SliceKey:       sliceKey,
-				Message:        fmt.Sprintf("untrusted slice declaration on %s rejected", ref),
-				RecoveryAction: "Ensure child slice declarations come from OWNER, MEMBER, or COLLABORATOR actors.",
-			})
-		}
 		childrenByKey[sliceKey] = append(childrenByKey[sliceKey], mc)
 		childrenByRef[ref] = mc
-		allChildren = append(allChildren, mc)
 	}
 
 	// Check for missing sub_issues declared directly on parent.
@@ -1572,7 +1556,15 @@ func validateCandidateMergeEdge(
 		}
 	}
 
-	if prObs.Observation != nil && prObs.Observation.Complete != nil && !*prObs.Observation.Complete {
+	var complete *bool
+	if prObs.Observation != nil {
+		complete = prObs.Observation.Complete
+	}
+	openCandidate := !prObs.Merged && isOpen(prObs.State)
+	// Offline snapshots may omit observation status. Live outstanding merges
+	// need both an affirmative completeness flag and an observed open state.
+	liveOpenMissingEvidence := input.LiveMode && openCandidate && (complete == nil || strings.TrimSpace(prObs.State) == "")
+	if liveOpenMissingEvidence || (complete != nil && !*complete) {
 		return nil, 0, &CapabilityGraphGap{
 			Code:           CapabilityGraphGapSourceUnavailable,
 			Scope:          "slice",
@@ -1712,7 +1704,7 @@ func validateCandidateMergeEdge(
 	}
 
 	// Authenticated, fully observed open PR -> known outstanding merge (NOT a coverage gap).
-	if isOpen(prObs.State) && !prObs.Merged {
+	if openCandidate {
 		return nil, prObs.Number, nil
 	}
 
@@ -2560,7 +2552,7 @@ func verifyPrerequisiteClosureBinding(
 		if ref == depRef || ref.Repository != depRef.Repository {
 			continue
 		}
-		if sm := ResolveSliceMeta(obs.Issue); sm != nil && sm.ParentCapability == depRef.Number {
+		if sm := trustedSliceMeta(obs.Issue, obs.Comments, input.LiveMode); sm != nil && sm.ParentCapability == depRef.Number {
 			childRefSet[ref] = true
 		}
 	}
