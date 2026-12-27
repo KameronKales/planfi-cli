@@ -598,6 +598,18 @@ type ControllerObservationExport struct {
 	AdjudicationAssignments []ControllerAdjudicationAssignment `json:"adjudication_assignments,omitempty"`
 	DecisionReceipts        []ControllerDecisionReceipt        `json:"decision_receipts,omitempty"`
 	AuthorizedActors        []ControllerActorPermission        `json:"authorized_actors,omitempty"`
+	StageTimings            []ControllerStageTimingObservation `json:"stage_timings,omitempty"`
+}
+
+// ControllerStageTimingObservation records optional controller-observed queue
+// wait and stage execution timestamps for gate-latency breakdown (ADR-0003).
+type ControllerStageTimingObservation struct {
+	Repository   string     `json:"repository,omitempty"`
+	Issue        int        `json:"issue"`
+	Stage        string     `json:"stage"` // "arch-review" | "verify" | "decompose"
+	QueuedAt     *time.Time `json:"queued_at,omitempty"`
+	DispatchedAt *time.Time `json:"dispatched_at,omitempty"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
 }
 
 // ControllerEpochObservation describes a controller-observed escalation epoch
