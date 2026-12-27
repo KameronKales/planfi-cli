@@ -3,6 +3,7 @@ package factorycontrol
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -230,6 +231,12 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 			}
 			if res.RequestsExecuted > 2 {
 				t.Fatalf("pass %d executed %d requests, exceeding MaxRequestsPerPass=2", passCount, res.RequestsExecuted)
+			}
+			holds := append(slices.Clone(res.Published.ParentHoldLiveness), res.Published.HoldLiveness)
+			for _, hold := range holds {
+				if hold.ConsecutiveExemptHolds != 0 || hold.TotalExemptHoldsInEpoch != 0 || hold.ExemptCapReached {
+					t.Fatalf("pass %d charged successful pagination to exempt attempts: %+v", passCount, hold)
+				}
 			}
 			// Simulate controller crash + restart mid-pagination via JSON round-trip.
 			state = mustJSONRestartRefreshState(t, state)
@@ -989,6 +996,20 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 			t.Fatalf("expected RootCanProveP0Absence=false when root incomplete and P0CoverageProved=false")
 		}
 
+		gates := CapabilityGraphGlobalGates{
+			ProjectControlProved: true, P0CoverageProved: true,
+			ActiveJobsProved: true, CapacityProved: true,
+		}
+		rootHold, err := EvaluateCapabilityGraphGateIsolation(stateA, gates, deps, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !rootHold.GlobalHold || rootHold.GlobalHoldReason != "incomplete_root_enumeration" ||
+			len(rootHold.ReleasedParents) != 0 || !slices.Equal(rootHold.HeldParents, []CapabilityGraphRepoIssueRef{p779, p780, p781, p782}) ||
+			!rootHold.UnaffectedWorkReleased || rootHold.LowerPriorityWorkHeld {
+			t.Fatalf("expected incomplete root to hold every capability parent while independent work can proceed: %+v", rootHold)
+		}
+
 		// Case B: Complete root enumeration + all 4 global gates independently proved,
 		// with a single-parent child_missing gap confined to #779.
 		stateB, err := NewCapabilityGraphRefreshState(project, []string{repo}, policy)
@@ -1039,12 +1060,7 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 				NotFound:   true,
 				Error:      "child missing",
 			}},
-			GlobalGates: &CapabilityGraphGlobalGates{
-				ProjectControlProved: true,
-				P0CoverageProved:     true,
-				ActiveJobsProved:     true,
-				CapacityProved:       true,
-			},
+			GlobalGates:        &gates,
 			ParentDependencies: deps,
 		})
 		if err != nil {
@@ -1062,6 +1078,44 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 		}
 		if len(gd.ReleasedParents) != 1 || gd.ReleasedParents[0] != p782 {
 			t.Fatalf("expected ReleasedParents=[#782], got %+v", gd.ReleasedParents)
+		}
+		// At the node limit the entire closure is proved, even with a cycle.
+		stateB.Policy.MaxGraphNodes = 3
+		deps[p779] = []CapabilityGraphRepoIssueRef{p781}
+		atLimit, err := EvaluateCapabilityGraphGateIsolation(stateB, gates, deps, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if atLimit.GlobalHold || !slices.Equal(atLimit.ReleasedParents, []CapabilityGraphRepoIssueRef{p782}) {
+			t.Fatalf("exactly bounded closure should release the independent parent: %+v", atLimit)
+		}
+
+		// Extend the chain two nodes beyond the limit. The tail and the
+		// independent parent must both remain held when isolation is unproved.
+		p783 := CapabilityGraphRepoIssueRef{Repository: repo, Number: 783}
+		p784 := CapabilityGraphRepoIssueRef{Repository: repo, Number: 784}
+		deps[p783] = []CapabilityGraphRepoIssueRef{p781}
+		deps[p784] = []CapabilityGraphRepoIssueRef{p783}
+		overLimit, err := EvaluateCapabilityGraphGateIsolation(stateB, gates, deps, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantHeld := []CapabilityGraphRepoIssueRef{p779, p780, p781, p782, p783, p784}
+		if !overLimit.GlobalHold || overLimit.GlobalHoldReason != "dependency_closure_bound_exceeded" ||
+			overLimit.UnaffectedWorkReleased || !overLimit.LowerPriorityWorkHeld ||
+			len(overLimit.ReleasedParents) != 0 || !slices.Equal(overLimit.HeldParents, wantHeld) {
+			t.Fatalf("incomplete dependent closure must hold all parents: %+v", overLimit)
+		}
+
+		stateB.Policy.MaxGraphNodes = len(wantHeld)
+		stateB.Policy.MaxGraphDepth = 2
+		overDepth, err := EvaluateCapabilityGraphGateIsolation(stateB, gates, deps, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !overDepth.GlobalHold || overDepth.GlobalHoldReason != "dependency_closure_bound_exceeded" ||
+			overDepth.UnaffectedWorkReleased || len(overDepth.ReleasedParents) != 0 || !slices.Equal(overDepth.HeldParents, wantHeld) {
+			t.Fatalf("unproved dependent closure past depth limit must hold all parents: %+v", overDepth)
 		}
 	})
 
@@ -1231,8 +1285,8 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 		if err != nil {
 			t.Fatalf("step 3: %v", err)
 		}
-		if !state.HoldState.ExemptCapReached || state.HoldState.ExemptBoundAction != ExemptBoundActionHoldUntilSignal {
-			t.Fatalf("expected ExemptCapReached=true with hold_until_signal after 4 consecutive exempt holds, got %+v", state.HoldState)
+		if state.HoldState.ExemptCapReached || state.HoldState.ConsecutiveExemptHolds != 3 || state.HoldState.TotalExemptHoldsInEpoch != 3 {
+			t.Fatalf("expected three faulted passes below the cap, got %+v", state.HoldState)
 		}
 		if state.HoldState.ExemptBackoffSeconds <= 0 || state.HoldState.ExemptBackoffSeconds > DefaultMaxExemptCooldownSeconds {
 			t.Fatalf("expected bounded exempt backoff, got %d", state.HoldState.ExemptBackoffSeconds)
@@ -1253,6 +1307,9 @@ func TestCapabilityGraphV1RefreshBoundsAndLiveness(t *testing.T) {
 		state, resCeil, err = ApplyCapabilityGraphPass(state, CapabilityGraphPassInput{Now: t1800, Plan: &planCeil})
 		if err != nil {
 			t.Fatalf("apply hold ceiling: %v", err)
+		}
+		if !state.HoldState.ExemptCapReached || state.HoldState.ExemptBoundAction != ExemptBoundActionHoldUntilSignal {
+			t.Fatalf("expected hold_until_signal on fourth faulted pass, got %+v", state.HoldState)
 		}
 		if len(resCeil.EmittedIncidents) != 1 {
 			t.Fatalf("expected exactly 1 escalation incident at MaxHoldSeconds, got %d (%+v)", len(resCeil.EmittedIncidents), resCeil.EmittedIncidents)

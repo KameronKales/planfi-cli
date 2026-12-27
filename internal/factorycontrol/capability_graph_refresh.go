@@ -211,6 +211,9 @@ type CapabilityGraphGlobalGates struct {
 }
 
 // CapabilityGraphGateDecision records global vs per-parent hold isolation.
+// GlobalHold holds all capability parents. For incomplete_root_enumeration,
+// independent non-capability work can still proceed if all global gates are
+// proved and no P0 is active. ReleasedParents applies only to capabilities.
 type CapabilityGraphGateDecision struct {
 	GlobalGatesProved      bool                          `json:"global_gates_proved"`
 	RootCanProveP0Absence  bool                          `json:"root_can_prove_p0_absence"`
@@ -781,7 +784,7 @@ func ApplyCapabilityGraphPass(
 	rootComplete := recomputeRootEnumerationStatus(&next, evalNow)
 
 	// Build scoped gaps, stale/missing sources, and completeness status.
-	gaps, missingSources, staleSources := collectRefreshCoverageGaps(&next, evalNow, rootComplete)
+	gaps, missingSources, staleSources, faultedScopes := collectRefreshCoverageGaps(&next, evalNow, rootComplete)
 
 	completenessStatus := CapabilityGraphCompletenessUnavailable
 	countsObservedOnly := true
@@ -843,6 +846,7 @@ func ApplyCapabilityGraphPass(
 		completenessStatus,
 		rootComplete,
 		gaps,
+		faultedScopes,
 		gateDecision,
 		&result,
 	)
@@ -911,7 +915,7 @@ func EvaluateCapabilityGraphGateIsolation(
 	evalNow := now.UTC()
 	working := cloneRefreshState(state)
 	rootComplete := recomputeRootEnumerationStatus(&working, evalNow)
-	gaps, missingSources, staleSources := collectRefreshCoverageGaps(&working, evalNow, rootComplete)
+	gaps, missingSources, staleSources, _ := collectRefreshCoverageGaps(&working, evalNow, rootComplete)
 
 	status := CapabilityGraphCompletenessUnavailable
 	if working.HasUsableObservation {
@@ -2003,11 +2007,16 @@ func collectRefreshCoverageGaps(
 	state *CapabilityGraphRefreshState,
 	evalNow time.Time,
 	rootComplete bool,
-) (gaps []CapabilityGraphGap, missingSources []string, staleSources []string) {
+) (gaps []CapabilityGraphGap, missingSources []string, staleSources []string, faultedScopes map[CapabilityGraphRepoIssueRef]bool) {
 	missingSet := make(map[string]bool)
 	staleSet := make(map[string]bool)
 
-	addGap := func(g CapabilityGraphGap) {
+	// Queued pages still gate dispatch, but only an observed fault charges
+	// an exempt attempt. Root faults have no issue number.
+	faultedScopes = make(map[CapabilityGraphRepoIssueRef]bool)
+	addFault := func(g CapabilityGraphGap) {
+		ref := CapabilityGraphRepoIssueRef{Repository: g.Repository, Number: g.Issue}
+		faultedScopes[ref.Normalized()] = true
 		gaps = appendUniqueCapabilityGraphGap(gaps, g)
 	}
 
@@ -2020,7 +2029,7 @@ func collectRefreshCoverageGaps(
 	sort.Strings(pKeys)
 	for _, k := range pKeys {
 		g := state.PersistentGaps[k]
-		addGap(g)
+		addFault(g)
 		if strings.TrimSpace(g.Source) != "" {
 			if g.Code == CapabilityGraphGapStale {
 				staleSet[g.Source] = true
@@ -2060,7 +2069,7 @@ func collectRefreshCoverageGaps(
 		if c.RetryAfter != nil && evalNow.Before(c.RetryAfter.UTC()) {
 			code = CapabilityGraphGapRateLimited
 		}
-		addGap(CapabilityGraphGap{
+		g := CapabilityGraphGap{
 			Code:            code,
 			Scope:           scope,
 			Repository:      repo,
@@ -2071,7 +2080,12 @@ func collectRefreshCoverageGaps(
 			RecoveryAction:  "Continue bounded refresh passes until all pending continuations complete.",
 			RetryAfter:      copyTimePtrUTC(c.RetryAfter),
 			FirstObservedAt: &evalNow,
-		})
+		}
+		if c.AttemptCount > 0 || c.RetryAfter != nil {
+			addFault(g)
+		} else {
+			gaps = appendUniqueCapabilityGraphGap(gaps, g)
+		}
 	}
 
 	// 3. Detect stale cached observations past FreshnessTTLSeconds without
@@ -2098,7 +2112,7 @@ func collectRefreshCoverageGaps(
 					staleSet[src] = true
 					if !coveredSources[src] {
 						orig := cp.ObservedAt.UTC()
-						addGap(CapabilityGraphGap{
+						addFault(CapabilityGraphGap{
 							Code:            CapabilityGraphGapStale,
 							Scope:           "root",
 							Repository:      repo,
@@ -2127,7 +2141,7 @@ func collectRefreshCoverageGaps(
 				staleSet[src] = true
 				if !coveredSources[src] {
 					orig := p.ObservedAt.UTC()
-					addGap(CapabilityGraphGap{
+					addFault(CapabilityGraphGap{
 						Code:            CapabilityGraphGapStale,
 						Scope:           "parent",
 						Repository:      p.Ref.Repository,
@@ -2160,7 +2174,7 @@ func collectRefreshCoverageGaps(
 						parentRef = ci.ParentRef.Normalized()
 					}
 					orig := ci.ObservedAt.UTC()
-					addGap(CapabilityGraphGap{
+					addFault(CapabilityGraphGap{
 						Code:            CapabilityGraphGapStale,
 						Scope:           "parent",
 						Repository:      parentRef.Repository,
@@ -2193,7 +2207,7 @@ func collectRefreshCoverageGaps(
 						parentRef = cpr.ParentRef.Normalized()
 					}
 					orig := cpr.ObservedAt.UTC()
-					addGap(CapabilityGraphGap{
+					addFault(CapabilityGraphGap{
 						Code:            CapabilityGraphGapStale,
 						Scope:           "parent",
 						Repository:      parentRef.Repository,
@@ -2211,7 +2225,7 @@ func collectRefreshCoverageGaps(
 		for _, repo := range state.Repositories {
 			src := rootPageSource(1)
 			missingSet[src] = true
-			addGap(CapabilityGraphGap{
+			addFault(CapabilityGraphGap{
 				Code:            CapabilityGraphGapSourceUnavailable,
 				Scope:           "root",
 				Repository:      repo,
@@ -2227,7 +2241,7 @@ func collectRefreshCoverageGaps(
 	if !rootComplete && state.HasUsableObservation && len(gaps) == 0 {
 		src := rootPageSource(1)
 		missingSet[src] = true
-		addGap(CapabilityGraphGap{
+		addFault(CapabilityGraphGap{
 			Code:            CapabilityGraphGapSourceUnavailable,
 			Scope:           "root",
 			Source:          src,
@@ -2246,7 +2260,7 @@ func collectRefreshCoverageGaps(
 		staleSources = append(staleSources, s)
 	}
 	sort.Strings(staleSources)
-	return gaps, missingSources, staleSources
+	return gaps, missingSources, staleSources, faultedScopes
 }
 
 func evaluateGateIsolationFromCoverage(
@@ -2262,10 +2276,15 @@ func evaluateGateIsolationFromCoverage(
 	}
 
 	hasRootOrGlobalGap := !rootComplete || completenessStatus == CapabilityGraphCompletenessUnavailable
+	heldSet := make(map[CapabilityGraphRepoIssueRef]string)
 	for _, g := range gaps {
 		if g.Scope == "root" || g.Scope == "global" {
 			hasRootOrGlobalGap = true
-			break
+			continue
+		}
+		ref := CapabilityGraphRepoIssueRef{Repository: g.Repository, Number: g.Issue}.Normalized()
+		if _, seen := heldSet[ref]; ref.Valid() && !seen {
+			heldSet[ref] = fmt.Sprintf("parent_gap:%s", g.Code)
 		}
 	}
 
@@ -2280,6 +2299,9 @@ func evaluateGateIsolationFromCoverage(
 
 	// Collect all known parents (sorted deterministically).
 	parentSet := make(map[CapabilityGraphRepoIssueRef]bool)
+	for ref := range heldSet {
+		parentSet[ref] = true
+	}
 	for _, p := range state.ObservedParents {
 		if p != nil && p.Ref.Valid() {
 			parentSet[p.Ref.Normalized()] = true
@@ -2303,58 +2325,31 @@ func evaluateGateIsolationFromCoverage(
 		return CompareCapabilityGraphRepoIssueRef(allParents[i], allParents[j]) < 0
 	})
 
-	// Check global hold conditions first.
-	if !decision.GlobalGatesProved {
+	holdAll := func(reason string) CapabilityGraphGateDecision {
 		decision.GlobalHold = true
-		switch {
-		case !gates.ProjectControlProved:
-			decision.GlobalHoldReason = "global_gate_project_control_unproved"
-		case !gates.P0CoverageProved && hasRootOrGlobalGap:
-			decision.GlobalHoldReason = "incomplete_inventory_cannot_prove_p0_absence"
-		case !gates.P0CoverageProved:
-			decision.GlobalHoldReason = "global_gate_p0_coverage_unproved"
-		case !gates.ActiveJobsProved:
-			decision.GlobalHoldReason = "global_gate_active_jobs_unproved"
-		case !gates.CapacityProved:
-			decision.GlobalHoldReason = "global_gate_capacity_unproved"
-		}
+		decision.GlobalHoldReason = reason
 		decision.LowerPriorityWorkHeld = true
-		decision.UnaffectedWorkReleased = false
-		decision.HeldParents = append([]CapabilityGraphRepoIssueRef(nil), allParents...)
+		decision.HeldParents = allParents
 		for _, p := range allParents {
-			decision.HeldReasonsByParent[p.String()] = decision.GlobalHoldReason
+			decision.HeldReasonsByParent[p.String()] = reason
 		}
 		return decision
 	}
-
-	if hasRootOrGlobalGap && !gates.P0CoverageProved {
-		decision.GlobalHold = true
-		decision.GlobalHoldReason = "incomplete_inventory_cannot_prove_p0_absence"
-		decision.LowerPriorityWorkHeld = true
-		decision.UnaffectedWorkReleased = false
-		decision.HeldParents = append([]CapabilityGraphRepoIssueRef(nil), allParents...)
-		for _, p := range allParents {
-			decision.HeldReasonsByParent[p.String()] = decision.GlobalHoldReason
-		}
-		return decision
+	switch {
+	case !gates.ProjectControlProved:
+		return holdAll("global_gate_project_control_unproved")
+	case !gates.P0CoverageProved && hasRootOrGlobalGap:
+		return holdAll("incomplete_inventory_cannot_prove_p0_absence")
+	case !gates.P0CoverageProved:
+		return holdAll("global_gate_p0_coverage_unproved")
+	case !gates.ActiveJobsProved:
+		return holdAll("global_gate_active_jobs_unproved")
+	case !gates.CapacityProved:
+		return holdAll("global_gate_capacity_unproved")
 	}
 
-	// Global gates are independently proved. Isolate holds strictly to gapped
-	// parents and their bounded transitive dependent closure!
-	directGapped := make(map[CapabilityGraphRepoIssueRef]string)
-	for _, g := range gaps {
-		if g.Scope == "root" || g.Scope == "global" {
-			// Even if P0 coverage was independently proved, a root-level gap still
-			// prevents proving unseen parents, so mark root-level global hold on
-			// capability parents if root is incomplete while keeping P0-gate clarity.
-			continue
-		}
-		ref := CapabilityGraphRepoIssueRef{Repository: g.Repository, Number: g.Issue}.Normalized()
-		if ref.Valid() {
-			if _, exists := directGapped[ref]; !exists {
-				directGapped[ref] = fmt.Sprintf("parent_gap:%s", g.Code)
-			}
-		}
+	if len(heldSet) > state.Policy.MaxGraphNodes {
+		return holdAll("dependency_closure_bound_exceeded")
 	}
 
 	// Build reverse dependency index: prereq -> []dependents (bounded & cycle-safe).
@@ -2369,37 +2364,32 @@ func evaluateGateIsolationFromCoverage(
 			if !normPre.Valid() {
 				continue
 			}
-			dependentsByPrereq[normPre] = appendUniqueIssueRef(dependentsByPrereq[normPre], normDep)
+			dependentsByPrereq[normPre] = append(dependentsByPrereq[normPre], normDep)
 		}
 	}
 
-	heldSet := make(map[CapabilityGraphRepoIssueRef]string)
-	queue := make([]CapabilityGraphRepoIssueRef, 0, len(directGapped))
-	for ref, reason := range directGapped {
-		heldSet[ref] = reason
+	queue := make([]CapabilityGraphRepoIssueRef, 0, len(heldSet))
+	for ref := range heldSet {
 		queue = append(queue, ref)
 	}
-	sort.Slice(queue, func(i, j int) bool {
-		return CompareCapabilityGraphRepoIssueRef(queue[i], queue[j]) < 0
-	})
-
-	visitedNodes := len(queue)
-	maxNodes := state.Policy.MaxGraphNodes
-	if maxNodes <= 0 {
-		maxNodes = DefaultCapabilityGraphMaxGraphNodes
-	}
-	for len(queue) > 0 && visitedNodes <= maxNodes {
-		curr := queue[0]
-		queue = queue[1:]
-		for _, dep := range dependentsByPrereq[curr] {
-			if _, already := heldSet[dep]; already {
-				continue
-			}
-			heldSet[dep] = fmt.Sprintf("dependent_of_held_parent:%s", curr.String())
-			queue = append(queue, dep)
-			visitedNodes++
-			if visitedNodes > maxNodes {
-				break
+	for depth := 0; len(queue) > 0; depth++ {
+		// Stable layer order also stabilizes the reason for a dependent with
+		// multiple held prerequisites.
+		sort.Slice(queue, func(i, j int) bool {
+			return CompareCapabilityGraphRepoIssueRef(queue[i], queue[j]) < 0
+		})
+		layer := queue
+		queue = nil
+		for _, curr := range layer {
+			for _, dep := range dependentsByPrereq[curr] {
+				if _, already := heldSet[dep]; already {
+					continue
+				}
+				if len(heldSet) >= state.Policy.MaxGraphNodes || depth >= state.Policy.MaxGraphDepth {
+					return holdAll("dependency_closure_bound_exceeded")
+				}
+				heldSet[dep] = fmt.Sprintf("dependent_of_held_parent:%s", curr.String())
+				queue = append(queue, dep)
 			}
 		}
 	}
@@ -2443,6 +2433,7 @@ func updateHoldLivenessAndIncidents(
 	completenessStatus string,
 	rootComplete bool,
 	gaps []CapabilityGraphGap,
+	faultedScopes map[CapabilityGraphRepoIssueRef]bool,
 	gateDecision *CapabilityGraphGateDecision,
 	result *CapabilityGraphPassResult,
 ) {
@@ -2501,6 +2492,7 @@ func updateHoldLivenessAndIncidents(
 		state.Project,
 		evalNow,
 		projectHasGap,
+		len(faultedScopes) > 0,
 		gapCodes,
 		latestRetryAfter,
 		maxHoldSec,
@@ -2567,6 +2559,7 @@ func updateHoldLivenessAndIncidents(
 			state.Project,
 			evalNow,
 			pHasGap,
+			faultedScopes[pRef],
 			uniqueGapCodes(pGaps),
 			pRetryAfter,
 			maxHoldSec,
@@ -2586,7 +2579,7 @@ func stepHoldLivenessState(
 	hs *CapabilityGraphHoldLivenessState,
 	project string,
 	evalNow time.Time,
-	hasGap bool,
+	hasGap, hasFault bool,
 	gapCodes []string,
 	retryAfter *time.Time,
 	maxHoldSec int64,
@@ -2633,31 +2626,11 @@ func stepHoldLivenessState(
 	}
 	hs.LastGapCodes = mergeSortedUniqueStrings(hs.LastGapCodes, gapCodes)
 
-	// Budget-exempt hold accounting (ADR-0004 INV-0004-02).
-	hs.ConsecutiveExemptHolds++
-	hs.TotalExemptHoldsInEpoch++
-
-	if hs.ConsecutiveExemptHolds >= ep.MaxConsecutiveExemptAttempts ||
-		hs.TotalExemptHoldsInEpoch >= ep.MaxTotalExemptAttemptsPerEpoch {
-		hs.ExemptCapReached = true
-		hs.ExemptBoundAction = ep.BoundAction
-	} else {
-		hs.ExemptCapReached = false
-		hs.ExemptBoundAction = ""
+	// The wall-clock ceiling covers all unproved coverage, including pending
+	// pagination. Only a faulted pass counts toward attempt caps and backoff.
+	if hasFault {
+		chargeExemptHold(hs, ep, evalNow, retryAfter)
 	}
-
-	backoff := computeExemptBackoffSeconds(
-		ep.BaseBackoffSeconds,
-		ep.BackoffMultiplier,
-		hs.ConsecutiveExemptHolds,
-		ep.MaxBackoffSeconds,
-	)
-	hs.ExemptBackoffSeconds = backoff
-	nextAt := evalNow.Add(time.Duration(backoff) * time.Second)
-	if retryAfter != nil && retryAfter.UTC().After(nextAt) {
-		nextAt = retryAfter.UTC()
-	}
-	hs.NextEligibleExemptAt = &nextAt
 
 	holdSec := int64(evalNow.Sub(hs.FirstGapAt.UTC()).Seconds())
 	if holdSec < 0 {
@@ -2718,6 +2691,34 @@ func stepHoldLivenessState(
 	}
 
 	return emitted, nil
+}
+
+func chargeExemptHold(hs *CapabilityGraphHoldLivenessState, ep CapabilityGraphExemptPolicy, evalNow time.Time, retryAfter *time.Time) {
+	// Budget-exempt hold accounting (ADR-0004 INV-0004-02).
+	hs.ConsecutiveExemptHolds++
+	hs.TotalExemptHoldsInEpoch++
+
+	if hs.ConsecutiveExemptHolds >= ep.MaxConsecutiveExemptAttempts ||
+		hs.TotalExemptHoldsInEpoch >= ep.MaxTotalExemptAttemptsPerEpoch {
+		hs.ExemptCapReached = true
+		hs.ExemptBoundAction = ep.BoundAction
+	} else {
+		hs.ExemptCapReached = false
+		hs.ExemptBoundAction = ""
+	}
+
+	backoff := computeExemptBackoffSeconds(
+		ep.BaseBackoffSeconds,
+		ep.BackoffMultiplier,
+		hs.ConsecutiveExemptHolds,
+		ep.MaxBackoffSeconds,
+	)
+	hs.ExemptBackoffSeconds = backoff
+	nextAt := evalNow.Add(time.Duration(backoff) * time.Second)
+	if retryAfter != nil && retryAfter.UTC().After(nextAt) {
+		nextAt = retryAfter.UTC()
+	}
+	hs.NextEligibleExemptAt = &nextAt
 }
 
 // --- Pure helpers, validation, cloning, sanitization ---
