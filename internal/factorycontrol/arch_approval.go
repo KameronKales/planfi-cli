@@ -24,6 +24,8 @@ var (
 	nonSpecCommentRe                       = regexp.MustCompile(`(?is)<!--\s*planfi-(?:arch-review|arch-exemption|decomposition|completeness-report|factory-status)\s*:`)
 	standaloneEscalationProvenancePrefixRe = regexp.MustCompile(`(?s)^planfi-escalation-provenance\s*:\s*(\{.*\})$`)
 	standaloneAdjudicationPrefixRe         = regexp.MustCompile(`(?s)^planfi-adjudication\s*:\s*(\{.*\})$`)
+	standaloneArchRemediationPrefixRe      = regexp.MustCompile(`(?s)^planfi-arch-remediation\s*:\s*(\{.*\})$`)
+	strictCohesionIDRe                     = regexp.MustCompile(`^COH-[1-9][0-9]*$`)
 	archReviewMarkerRe                     = regexp.MustCompile(`(?is)<!--\s*planfi-arch-review\s*:(.*?)-->`)
 	archExemptionRe                        = regexp.MustCompile(`(?is)<!--\s*planfi-arch-exemption\s*:(.*?)-->`)
 	specMetaMarkerRe                       = regexp.MustCompile(`(?is)<!--\s*planfi-(?:scope-assessment|capability-meta)\s*:`)
@@ -97,6 +99,16 @@ type ArchExemption struct {
 	Issue      int    `json:"issue"`
 	Reason     string `json:"reason"`
 	ApprovedBy string `json:"approved_by"`
+}
+
+// ArchRemediationEnvelope records a strictly standalone trusted
+// `<!-- planfi-arch-remediation: {...} -->` control envelope attributing a
+// closed non-slice architectural cohesion/remediation issue (ADR-0003).
+type ArchRemediationEnvelope struct {
+	Issue      int      `json:"issue"`
+	Reason     string   `json:"reason"`
+	ADRIDs     []string `json:"adr_ids,omitempty"`
+	CohesionID string   `json:"cohesion_id,omitempty"`
 }
 
 // ArchGateContext supplies runtime state for deterministic trigger/exemption classification.
@@ -257,17 +269,61 @@ func ParseEscalationProvenanceEnvelope(raw string) (EscalationProvenance, error)
 	return rec, nil
 }
 
+// ParseArchRemediationEnvelope parses a strictly standalone
+// `<!-- planfi-arch-remediation: {...} -->` HTML comment envelope and validates
+// all required ADR-0003 remediation envelope invariants (positive issue,
+// non-blank reason, valid ADR-NNNN adr_ids, optional COH-[1-9][0-9]* cohesion_id).
+func ParseArchRemediationEnvelope(raw string) (ArchRemediationEnvelope, error) {
+	inner, ok := extractSingleHTMLCommentBody(raw)
+	if !ok {
+		return ArchRemediationEnvelope{}, fmt.Errorf("arch remediation comment must be a single standalone <!-- planfi-arch-remediation: {...} --> envelope")
+	}
+	m := standaloneArchRemediationPrefixRe.FindStringSubmatch(inner)
+	if len(m) != 2 {
+		return ArchRemediationEnvelope{}, fmt.Errorf("arch remediation comment must be a single standalone <!-- planfi-arch-remediation: {...} --> envelope")
+	}
+	var env ArchRemediationEnvelope
+	if err := json.Unmarshal([]byte(m[1]), &env); err != nil {
+		return ArchRemediationEnvelope{}, fmt.Errorf("invalid arch remediation JSON payload: %w", err)
+	}
+	if err := ValidateArchRemediationEnvelope(env); err != nil {
+		return ArchRemediationEnvelope{}, err
+	}
+	return env, nil
+}
+
+// ValidateArchRemediationEnvelope validates an ArchRemediationEnvelope payload
+// per ADR-0003 (INV-0003-05).
+func ValidateArchRemediationEnvelope(env ArchRemediationEnvelope) error {
+	if env.Issue <= 0 {
+		return fmt.Errorf("arch remediation envelope issue must be positive, got %d", env.Issue)
+	}
+	if strings.TrimSpace(env.Reason) == "" {
+		return fmt.Errorf("arch remediation envelope reason must be non-blank")
+	}
+	for _, id := range env.ADRIDs {
+		if !strictADRIDRe.MatchString(strings.TrimSpace(id)) {
+			return fmt.Errorf("arch remediation envelope contains invalid adr_id %q (expected ADR-NNNN)", id)
+		}
+	}
+	if env.CohesionID != "" && !strictCohesionIDRe.MatchString(strings.TrimSpace(env.CohesionID)) {
+		return fmt.Errorf("arch remediation envelope contains invalid cohesion_id %q (expected COH-[1-9][0-9]*)", env.CohesionID)
+	}
+	return nil
+}
+
 // IsStandaloneControlEnvelopeComment reports whether c is a genuine standalone
-// `factory-escalation/v1` (`planfi-escalation-provenance`) or
-// `factory-adjudication/v1` (`planfi-adjudication`) control envelope posted by
-// a designated repository actor for issueNumber.
+// `factory-escalation/v1` (`planfi-escalation-provenance`),
+// `factory-adjudication/v1` (`planfi-adjudication`), or
+// `planfi-arch-remediation/v1` (`planfi-arch-remediation`) control envelope
+// posted by a designated repository actor for issueNumber.
 //
 // Only comments returning true from this predicate are excluded from
-// ComputeSpecDigest as escalation/adjudication control envelopes. Explanatory
-// prose, mixed prose+marker comments, fenced code-block examples, multiple
-// HTML comments, malformed JSON markers, missing required schema fields,
-// mismatched issue numbers, and non-designated actors all return false and
-// remain governed by existing spec-author trust rules.
+// ComputeSpecDigest as standalone control envelopes. Explanatory prose, mixed
+// prose+marker comments, fenced code-block examples, multiple HTML comments,
+// malformed JSON markers, missing required schema fields, mismatched issue
+// numbers, and non-designated actors all return false and remain governed by
+// existing spec-author trust rules (preserving INV-0001-05 and INV-0003-05).
 func IsStandaloneControlEnvelopeComment(issueNumber int, c Comment) bool {
 	if issueNumber <= 0 || !IsDesignatedControlEnvelopeActor(c) {
 		return false
@@ -282,6 +338,10 @@ func IsStandaloneControlEnvelopeComment(issueNumber int, c Comment) bool {
 	}
 	if standaloneAdjudicationPrefixRe.MatchString(inner) {
 		env, err := ParseAdjudicationEnvelope(c.Body)
+		return err == nil && env.Issue == issueNumber
+	}
+	if standaloneArchRemediationPrefixRe.MatchString(inner) {
+		env, err := ParseArchRemediationEnvelope(c.Body)
 		return err == nil && env.Issue == issueNumber
 	}
 	return false
