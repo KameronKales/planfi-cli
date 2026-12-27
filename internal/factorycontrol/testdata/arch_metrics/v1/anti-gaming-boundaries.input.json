@@ -1,0 +1,536 @@
+{
+  "schema": "arch-metrics-golden-corpus/v1",
+  "fixture": "anti-gaming-boundaries",
+  "description": "Verifies anti-gaming boundaries F-2..F-6 with controller_export/stage_timings absent.",
+  "since": "2026-11-24T00:00:00Z",
+  "until": "2026-12-24T00:00:00Z",
+  "window_days": 30,
+  "snapshot": {
+    "repository": "KameronKales/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-24T00:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      },
+      "pull_requests": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "main_runs": null,
+    "issues": [
+      {
+        "number": 101,
+        "title": "Clean spec with pre-lock drafting edits",
+        "body": "Draft spec",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z",
+        "comments": [
+          {
+            "id": 1001,
+            "author_association": "OWNER",
+            "body": "Typo fix 1",
+            "created_at": "2026-11-25T01:00:00Z"
+          },
+          {
+            "id": 1002,
+            "author_association": "OWNER",
+            "body": "Typo fix 2",
+            "created_at": "2026-11-25T02:00:00Z"
+          },
+          {
+            "id": 1003,
+            "author_association": "OWNER",
+            "body": "Typo fix 3",
+            "created_at": "2026-11-25T03:00:00Z"
+          }
+        ],
+        "events": [
+          {
+            "id": 101,
+            "event": "labeled",
+            "label": "stage:spec",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T00:00:00Z"
+          },
+          {
+            "id": 102,
+            "event": "unlabeled",
+            "label": "stage:spec",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T10:00:00Z"
+          },
+          {
+            "id": 103,
+            "event": "labeled",
+            "label": "stage:ready",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T10:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 102,
+        "title": "Issue rejected in arch review and returned to spec",
+        "body": "Initial PRD",
+        "state": "open",
+        "author_association": "OWNER",
+        "labels": [
+          "stage:spec"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-25T12:00:00Z",
+        "comments": [
+          {
+            "id": 2001,
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-review: {\"issue\":102,\"verdict\":\"REVISE\",\"adr_ids\":null,\"spec_digest_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"adr_digest_sha256\":\"f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed\",\"reviewer_identity\":\"openai/codex\",\"blocking_findings\":[\"Missing ADR\"],\"reconsideration_triggers\":null} --\u003e",
+            "created_at": "2026-11-25T01:00:30Z"
+          },
+          {
+            "id": 2002,
+            "author_association": "COLLABORATOR",
+            "body": "\u003c!-- planfi-arch-review: {\"issue\":102,\"verdict\":\"REVISE\",\"adr_ids\":null,\"spec_digest_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"adr_digest_sha256\":\"f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed\",\"reviewer_identity\":\"openai/codex\",\"blocking_findings\":[\"Still missing ADR\"],\"reconsideration_triggers\":null} --\u003e",
+            "created_at": "2026-11-25T04:01:40Z"
+          }
+        ],
+        "events": [
+          {
+            "id": 201,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:00:00Z"
+          },
+          {
+            "id": 202,
+            "event": "unlabeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:01:00Z"
+          },
+          {
+            "id": 203,
+            "event": "labeled",
+            "label": "stage:spec",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:01:00Z"
+          },
+          {
+            "id": 204,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T04:00:00Z"
+          },
+          {
+            "id": 205,
+            "event": "unlabeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T04:05:00Z"
+          },
+          {
+            "id": 206,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T06:00:00Z"
+          },
+          {
+            "id": 207,
+            "event": "unlabeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T05:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 103,
+        "title": "Issue with forged untrusted REVISE",
+        "body": "Clean spec",
+        "state": "open",
+        "author_association": "OWNER",
+        "labels": [
+          "stage:arch-review"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-25T04:00:00Z",
+        "comments": [
+          {
+            "id": 3001,
+            "author": "external-user",
+            "author_association": "NONE",
+            "body": "\u003c!-- planfi-arch-review: {\"issue\":103,\"verdict\":\"REVISE\",\"adr_ids\":null,\"spec_digest_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"adr_digest_sha256\":\"f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed\",\"reviewer_identity\":\"forged\",\"blocking_findings\":[\"Fake finding\"],\"reconsideration_triggers\":null} --\u003e",
+            "created_at": "2026-11-25T02:00:00Z"
+          }
+        ],
+        "events": [
+          {
+            "id": 301,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 104,
+        "title": "Spec-locked issue with post-approval digest churn",
+        "body": "Original approved PRD",
+        "state": "open",
+        "author_association": "OWNER",
+        "labels": [
+          "stage:ready"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-27T00:00:00Z",
+        "comments": [
+          {
+            "id": 4001,
+            "author": "architect",
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-review: {\"issue\":104,\"verdict\":\"APPROVE\",\"adr_ids\":null,\"spec_digest_sha256\":\"4cffe4a4cde8de12b29e7aae64379ab36bcf31700a972515f3cfc870a74ccdb5\",\"adr_digest_sha256\":\"f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed\",\"reviewer_identity\":\"openai/codex\",\"blocking_findings\":null,\"reconsideration_triggers\":null} --\u003e",
+            "created_at": "2026-11-25T02:15:00Z"
+          },
+          {
+            "id": 4002,
+            "author": "maintainer",
+            "author_association": "OWNER",
+            "body": "Updated contract fields after approval.",
+            "created_at": "2026-11-26T00:00:00Z"
+          }
+        ],
+        "events": [
+          {
+            "id": 401,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:00:00Z"
+          },
+          {
+            "id": 402,
+            "event": "unlabeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T01:02:00Z"
+          },
+          {
+            "id": 403,
+            "event": "labeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T02:00:00Z"
+          },
+          {
+            "id": 404,
+            "event": "unlabeled",
+            "label": "stage:arch-review",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T02:15:00Z"
+          },
+          {
+            "id": 405,
+            "event": "labeled",
+            "label": "stage:ready",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T02:15:00Z"
+          }
+        ]
+      },
+      {
+        "number": 105,
+        "title": "Pre-lock draft in stage:spec",
+        "body": "WIP draft",
+        "state": "open",
+        "author_association": "OWNER",
+        "labels": [
+          "stage:spec"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-25T02:00:00Z",
+        "events": [
+          {
+            "id": 501,
+            "event": "labeled",
+            "label": "stage:spec",
+            "actor_association": "OWNER",
+            "created_at": "2026-11-25T00:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 201,
+        "title": "Non-arch corrective slice with marker (disjoint precedence)",
+        "body": "\u003c!-- planfi-slice-meta: {\"parent_capability\":104,\"slice_key\":\"104:fix-ac-1\",\"is_corrective\":true,\"remediation_criterion\":\"AC-1\"} --\u003e",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z",
+        "comments": [
+          {
+            "id": 20101,
+            "author": "KameronKales",
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-remediation: {\"issue\":201,\"reason\":\"Attempted self-promotion on non-arch corrective slice\"} --\u003e",
+            "created_at": "2026-11-25T02:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 202,
+        "title": "Arch corrective slice with INV-0001-01 and marker (no double count)",
+        "body": "\u003c!-- planfi-slice-meta: {\"parent_capability\":104,\"slice_key\":\"104:fix-inv-0001-01\",\"is_corrective\":true,\"satisfies_invariants\":[\"INV-0001-01\"]} --\u003e",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z",
+        "comments": [
+          {
+            "id": 20201,
+            "author": "KameronKales",
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-remediation: {\"issue\":202,\"reason\":\"Redundant marker on arch corrective slice\",\"adr_ids\":[\"ADR-0001\"]} --\u003e",
+            "created_at": "2026-11-25T02:00:00Z"
+          }
+        ]
+      },
+      {
+        "number": 203,
+        "title": "Clean merged slice 3",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 204,
+        "title": "Superseded slice closed without merge",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 205,
+        "title": "Slice merged after transient PR closure",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 401,
+        "title": "fix: nil pointer",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "bug"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 402,
+        "title": "CI flake in timeout test",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "ci-flake"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 403,
+        "title": "fix(cli): typo",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "type:bug"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z"
+      },
+      {
+        "number": 1040,
+        "title": "Unify HouseholdState overall digest descriptors",
+        "state": "closed",
+        "author_association": "OWNER",
+        "labels": [
+          "mix:hygiene"
+        ],
+        "created_at": "2026-11-25T00:00:00Z",
+        "updated_at": "2026-11-28T00:00:00Z",
+        "closed_at": "2026-11-28T00:00:00Z",
+        "comments": [
+          {
+            "id": 10401,
+            "author": "KameronKales",
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-remediation: {\"issue\":1040,\"reason\":\"Initial cohesion remediation note\",\"adr_ids\":[\"ADR-0000\"],\"cohesion_id\":\"COH-1\"} --\u003e",
+            "created_at": "2026-11-25T01:00:00Z"
+          },
+          {
+            "id": 10402,
+            "author": "KameronKales",
+            "author_association": "OWNER",
+            "body": "\u003c!-- planfi-arch-remediation: {\"issue\":1040,\"reason\":\"Edited cohesion remediation note (must dedupe to 1)\",\"adr_ids\":[\"ADR-0000\"],\"cohesion_id\":\"COH-1\"} --\u003e",
+            "created_at": "2026-11-25T02:00:00Z"
+          },
+          {
+            "id": 10403,
+            "author": "external-stranger",
+            "author_association": "NONE",
+            "body": "\u003c!-- planfi-arch-remediation: {\"issue\":1040,\"reason\":\"Untrusted forged marker\"} --\u003e",
+            "created_at": "2026-11-25T04:00:00Z"
+          }
+        ]
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 301,
+        "title": "Merged slice 201",
+        "body": "Closes #201",
+        "state": "closed",
+        "merged": true,
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T10:00:00Z",
+        "merged_at": "2026-11-27T00:00:00Z",
+        "closed_at": "2026-11-27T00:00:00Z"
+      },
+      {
+        "number": 302,
+        "title": "Merged slice 202",
+        "body": "Closes #202",
+        "state": "closed",
+        "merged": true,
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T11:00:00Z",
+        "merged_at": "2026-11-27T00:00:00Z",
+        "closed_at": "2026-11-27T00:00:00Z"
+      },
+      {
+        "number": 303,
+        "title": "Merged slice 203",
+        "body": "Closes #203",
+        "state": "closed",
+        "merged": true,
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T12:00:00Z",
+        "merged_at": "2026-11-27T00:00:00Z",
+        "closed_at": "2026-11-27T00:00:00Z"
+      },
+      {
+        "number": 304,
+        "title": "Superseded PR for #204",
+        "body": "Closes #204",
+        "state": "closed",
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T13:00:00Z",
+        "closed_at": "2026-11-26T12:00:00Z"
+      },
+      {
+        "number": 305,
+        "title": "Transient closed PR for #205",
+        "body": "Closes #205",
+        "state": "closed",
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "failure_cause": "infra_or_quota_transient",
+        "created_at": "2026-11-25T14:00:00Z",
+        "closed_at": "2026-11-26T12:00:00Z"
+      },
+      {
+        "number": 306,
+        "title": "Merged retry PR for #205",
+        "body": "Closes #205",
+        "state": "closed",
+        "merged": true,
+        "head_repo_full_name": "KameronKales/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T15:00:00Z",
+        "merged_at": "2026-11-27T00:00:00Z",
+        "closed_at": "2026-11-27T00:00:00Z"
+      },
+      {
+        "number": 399,
+        "title": "Closed fork PR (must ignore)",
+        "body": "Closes #204",
+        "state": "closed",
+        "head_repo_full_name": "stranger/planfi-cli",
+        "base_repo_full_name": "KameronKales/planfi-cli",
+        "created_at": "2026-11-25T16:00:00Z",
+        "closed_at": "2026-11-26T12:00:00Z"
+      }
+    ]
+  },
+  "git_contract_window": {
+    "schema": "factory-git-contract-window/v1",
+    "window": {
+      "start": "2026-11-24T00:00:00Z",
+      "end": "2026-12-24T00:00:00Z",
+      "days": 30
+    },
+    "shipped_anchor_ref": "v0.1.0-rc.28",
+    "shipped_anchor_sha": "0000000000000000000000000000000000000000",
+    "shipped_anchor_source": "latest_release_tag_before_since",
+    "max_commits": 500,
+    "commits_analyzed": 7,
+    "commits_truncated": false,
+    "additive_ops_count": 3,
+    "modified_shipped_ops_count": 1,
+    "deprecated_ops_added_count": 1,
+    "migration_rework_commits_count": 1,
+    "rename_only_ops_moves_count": 1,
+    "adr_revisions_count": 0
+  },
+  "structural_duplicate_scan": {
+    "schema": "factory-structural-duplicate-scan/v1",
+    "deprecated_op_aliases_count": 8,
+    "banned_pattern_declarations_count": 0,
+    "duplicate_op_names_count": 0,
+    "tracked_cohesion_remediations_count": 4
+  }
+}

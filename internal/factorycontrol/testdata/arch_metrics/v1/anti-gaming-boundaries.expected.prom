@@ -1,0 +1,61 @@
+# HELP planfi_factory_arch_evidence_complete Whether evidence for an architectural governance outcome is complete (1) or indeterminate (0).
+# TYPE planfi_factory_arch_evidence_complete gauge
+planfi_factory_arch_evidence_complete{outcome="post_spec_redesigns"} 1
+planfi_factory_arch_evidence_complete{outcome="superseded_slices"} 1
+planfi_factory_arch_evidence_complete{outcome="public_contract_churn"} 1
+planfi_factory_arch_evidence_complete{outcome="duplicate_primitives"} 1
+planfi_factory_arch_evidence_complete{outcome="arch_corrective_work"} 1
+planfi_factory_arch_evidence_complete{outcome="gate_latency_and_overhead"} 1
+# HELP planfi_factory_arch_post_spec_redesigns_total Windowed count of post-spec-lock architectural redesign signals.
+# TYPE planfi_factory_arch_post_spec_redesigns_total gauge
+planfi_factory_arch_post_spec_redesigns_total{signal="arch_review_revise"} 1
+planfi_factory_arch_post_spec_redesigns_total{signal="stage_return_to_spec"} 1
+planfi_factory_arch_post_spec_redesigns_total{signal="escalation_replan_spec"} 0
+planfi_factory_arch_post_spec_redesigns_total{signal="post_lock_digest_churn"} 1
+# HELP planfi_factory_arch_post_spec_redesign_rate Fraction of spec-locked issues experiencing at least one post-spec redesign in the window.
+# TYPE planfi_factory_arch_post_spec_redesign_rate gauge
+planfi_factory_arch_post_spec_redesign_rate 0.2500
+# HELP planfi_factory_arch_superseded_total Windowed count of superseded slices and superseded PRs excluding transient closures.
+# TYPE planfi_factory_arch_superseded_total gauge
+planfi_factory_arch_superseded_total{entity="slice"} 1
+planfi_factory_arch_superseded_total{entity="pr"} 1
+# HELP planfi_factory_arch_superseded_slice_rate Fraction of completed slices closed without merge due to supersession in the window.
+# TYPE planfi_factory_arch_superseded_slice_rate gauge
+planfi_factory_arch_superseded_slice_rate 0.2000
+# HELP planfi_factory_arch_contract_events_total Windowed count of additive public operations versus post-ship contract churn events.
+# TYPE planfi_factory_arch_contract_events_total gauge
+planfi_factory_arch_contract_events_total{kind="additive_ops"} 3
+planfi_factory_arch_contract_events_total{kind="modified_shipped_ops"} 1
+planfi_factory_arch_contract_events_total{kind="deprecated_ops_added"} 1
+planfi_factory_arch_contract_events_total{kind="migration_rework_commits"} 1
+# HELP planfi_factory_arch_contract_churn_ratio Ratio of post-ship contract churn events to total contract surface changes in the window.
+# TYPE planfi_factory_arch_contract_churn_ratio gauge
+planfi_factory_arch_contract_churn_ratio 0.5000
+# HELP planfi_factory_arch_duplicate_primitives Count-only longitudinal structural duplicate-primitive and cohesion signals.
+# TYPE planfi_factory_arch_duplicate_primitives gauge
+planfi_factory_arch_duplicate_primitives{primitive_signal="deprecated_op_aliases"} 8
+planfi_factory_arch_duplicate_primitives{primitive_signal="banned_pattern_declarations"} 0
+planfi_factory_arch_duplicate_primitives{primitive_signal="duplicate_op_names"} 0
+planfi_factory_arch_duplicate_primitives{primitive_signal="tracked_cohesion_remediations"} 4
+# HELP planfi_factory_arch_corrective_total Windowed count of architecture-attributed corrective work and excluded routine bug fixes.
+# TYPE planfi_factory_arch_corrective_total gauge
+planfi_factory_arch_corrective_total{source="verified_slice"} 1
+planfi_factory_arch_corrective_total{source="remediation_marker"} 1
+planfi_factory_arch_corrective_total{source="excluded_routine_bug"} 4
+# HELP planfi_factory_arch_corrective_ratio Architecture corrective share of corrective slices and marker-only anti-gaming share.
+# TYPE planfi_factory_arch_corrective_ratio gauge
+planfi_factory_arch_corrective_ratio{metric="arch_share"} 0.5000
+planfi_factory_arch_corrective_ratio{metric="marker_only_share"} 0.5000
+# HELP planfi_factory_arch_gate_latency_seconds Deterministic R-7 gate dwell and controller queue wait latency quantiles in seconds.
+# TYPE planfi_factory_arch_gate_latency_seconds gauge
+planfi_factory_arch_gate_latency_seconds{stage="arch-review",quantile="0.5"} 210.0000
+planfi_factory_arch_gate_latency_seconds{stage="arch-review",quantile="0.95"} 810.0000
+# HELP planfi_factory_arch_gate_decisions_total Windowed count of architecture review gate triggers, exemptions, and low-risk routine triggers.
+# TYPE planfi_factory_arch_gate_decisions_total gauge
+planfi_factory_arch_gate_decisions_total{kind="triggered"} 3
+planfi_factory_arch_gate_decisions_total{kind="exemption"} 0
+planfi_factory_arch_gate_decisions_total{kind="low_risk_routine_trigger"} 0
+# HELP planfi_factory_arch_gate_rate Architecture review gate trigger rate and ADR-0000 Trigger #3 low-risk routine trigger rate.
+# TYPE planfi_factory_arch_gate_rate gauge
+planfi_factory_arch_gate_rate{metric="trigger_rate"} 0.6000
+planfi_factory_arch_gate_rate{metric="low_risk_routine_trigger_rate"} 0.0000

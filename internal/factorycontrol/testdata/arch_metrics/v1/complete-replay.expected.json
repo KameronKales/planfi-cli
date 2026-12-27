@@ -1,0 +1,114 @@
+{
+  "schema": "factory-arch-metrics/v1",
+  "dry_run": true,
+  "repository": "KameronKales/planfi-cli",
+  "window": {
+    "start": "2026-11-24T00:00:00Z",
+    "end": "2026-12-24T00:00:00Z",
+    "days": 30
+  },
+  "evidence_status": "complete",
+  "missing_evidence": [],
+  "ignored_untrusted_events": 0,
+  "outcomes": {
+    "post_spec_redesigns": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "total_count": 4,
+      "by_signal": {
+        "arch_review_revise": 1,
+        "stage_return_to_spec": 1,
+        "escalation_replan_spec": 1,
+        "post_lock_digest_churn": 1
+      },
+      "affected_issues_count": 3,
+      "spec_locked_issues_denominator": 7,
+      "redesign_rate": 0.4286
+    },
+    "superseded_slices": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "superseded_prs_count": 1,
+      "superseded_slices_count": 1,
+      "completed_slices_denominator": 4,
+      "superseded_rate": 0.25,
+      "excluded_transient_prs_count": 1
+    },
+    "public_contract_churn": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "shipped_anchor_ref": "v0.1.0-rc.28",
+      "shipped_anchor_sha": "1111111111111111111111111111111111111111",
+      "shipped_anchor_source": "latest_release_tag_before_since",
+      "commits_analyzed": 7,
+      "commits_truncated": false,
+      "additive_ops_count": 3,
+      "modified_shipped_ops_count": 1,
+      "deprecated_ops_added_count": 1,
+      "migration_rework_commits_count": 1,
+      "rename_only_ops_moves_count": 1,
+      "adr_revisions_count": 1,
+      "contract_churn_ratio": 0.5
+    },
+    "duplicate_primitives": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "deprecated_op_aliases_count": 8,
+      "banned_pattern_declarations_count": 0,
+      "duplicate_op_names_count": 0,
+      "tracked_cohesion_remediations_count": 4
+    },
+    "arch_corrective_work": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "arch_corrective_slices_count": 1,
+      "arch_remediation_issues_count": 1,
+      "total_arch_corrective_items_count": 2,
+      "total_corrective_slices_count": 2,
+      "arch_corrective_share": 0.5,
+      "marker_only_arch_corrective_share": 0.5,
+      "adr_invariant_gap_count": 1,
+      "excluded_routine_bug_fixes_count": 2
+    },
+    "gate_latency_and_overhead": {
+      "evidence_status": "complete",
+      "missing_evidence": [],
+      "arch_review_dwell_seconds": {
+        "evidence_status": "complete",
+        "missing_evidence": [],
+        "sample_count": 3,
+        "in_progress_count": 0,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": 120,
+        "p95_seconds": 282,
+        "max_seconds": 300
+      },
+      "verify_dwell_seconds": {
+        "evidence_status": "complete",
+        "missing_evidence": [],
+        "sample_count": 2,
+        "in_progress_count": 0,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": 120,
+        "p95_seconds": 174,
+        "max_seconds": 180
+      },
+      "controller_queue_wait_seconds": {
+        "evidence_status": "complete",
+        "missing_evidence": [],
+        "sample_count": 3,
+        "in_progress_count": 0,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": 60,
+        "p95_seconds": 87,
+        "max_seconds": 90
+      },
+      "arch_gate_triggered_count": 3,
+      "arch_gate_exemption_count": 1,
+      "spec_evaluated_issues_denominator": 4,
+      "arch_gate_trigger_rate": 0.75,
+      "low_risk_routine_trigger_count": 1,
+      "low_risk_routine_trigger_rate": 0.3333
+    }
+  }
+}

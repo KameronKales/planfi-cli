@@ -1,0 +1,147 @@
+{
+  "schema": "factory-arch-metrics/v1",
+  "dry_run": true,
+  "repository": "KameronKales/planfi-cli",
+  "window": {
+    "start": "2026-11-24T00:00:00Z",
+    "end": "2026-12-24T00:00:00Z",
+    "days": 30
+  },
+  "evidence_status": "indeterminate",
+  "missing_evidence": [
+    "git_history:commits_truncated",
+    "issues_incomplete",
+    "issues_truncated",
+    "pull_requests_incomplete",
+    "pull_requests_truncated",
+    "structural_duplicate_scan:not_provided"
+  ],
+  "ignored_untrusted_events": 0,
+  "outcomes": {
+    "post_spec_redesigns": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "issues_incomplete",
+        "issues_truncated"
+      ],
+      "total_count": null,
+      "by_signal": {
+        "arch_review_revise": null,
+        "stage_return_to_spec": null,
+        "escalation_replan_spec": null,
+        "post_lock_digest_churn": null
+      },
+      "affected_issues_count": null,
+      "spec_locked_issues_denominator": null,
+      "redesign_rate": null
+    },
+    "superseded_slices": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "issues_incomplete",
+        "issues_truncated",
+        "pull_requests_incomplete",
+        "pull_requests_truncated"
+      ],
+      "superseded_prs_count": null,
+      "superseded_slices_count": null,
+      "completed_slices_denominator": null,
+      "superseded_rate": null,
+      "excluded_transient_prs_count": null
+    },
+    "public_contract_churn": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "git_history:commits_truncated"
+      ],
+      "shipped_anchor_ref": "v0.1.0-rc.28",
+      "shipped_anchor_sha": "2222222222222222222222222222222222222222",
+      "shipped_anchor_source": "latest_release_tag_before_since",
+      "commits_analyzed": 2,
+      "commits_truncated": true,
+      "additive_ops_count": null,
+      "modified_shipped_ops_count": null,
+      "deprecated_ops_added_count": null,
+      "migration_rework_commits_count": null,
+      "rename_only_ops_moves_count": null,
+      "adr_revisions_count": null,
+      "contract_churn_ratio": null
+    },
+    "duplicate_primitives": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "structural_duplicate_scan:not_provided"
+      ],
+      "deprecated_op_aliases_count": null,
+      "banned_pattern_declarations_count": null,
+      "duplicate_op_names_count": null,
+      "tracked_cohesion_remediations_count": null
+    },
+    "arch_corrective_work": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "issues_incomplete",
+        "issues_truncated"
+      ],
+      "arch_corrective_slices_count": null,
+      "arch_remediation_issues_count": null,
+      "total_arch_corrective_items_count": null,
+      "total_corrective_slices_count": null,
+      "arch_corrective_share": null,
+      "marker_only_arch_corrective_share": null,
+      "adr_invariant_gap_count": null,
+      "excluded_routine_bug_fixes_count": null
+    },
+    "gate_latency_and_overhead": {
+      "evidence_status": "indeterminate",
+      "missing_evidence": [
+        "issues_incomplete",
+        "issues_truncated"
+      ],
+      "arch_review_dwell_seconds": {
+        "evidence_status": "indeterminate",
+        "missing_evidence": [
+          "issues_incomplete",
+          "issues_truncated"
+        ],
+        "sample_count": null,
+        "in_progress_count": null,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": null,
+        "p95_seconds": null,
+        "max_seconds": null
+      },
+      "verify_dwell_seconds": {
+        "evidence_status": "indeterminate",
+        "missing_evidence": [
+          "issues_incomplete",
+          "issues_truncated"
+        ],
+        "sample_count": null,
+        "in_progress_count": null,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": null,
+        "p95_seconds": null,
+        "max_seconds": null
+      },
+      "controller_queue_wait_seconds": {
+        "evidence_status": "indeterminate",
+        "missing_evidence": [
+          "controller_export:stage_timings_missing"
+        ],
+        "sample_count": null,
+        "in_progress_count": null,
+        "ignored_invalid_intervals": 0,
+        "median_seconds": null,
+        "p95_seconds": null,
+        "max_seconds": null
+      },
+      "arch_gate_triggered_count": null,
+      "arch_gate_exemption_count": null,
+      "spec_evaluated_issues_denominator": null,
+      "arch_gate_trigger_rate": null,
+      "low_risk_routine_trigger_count": null,
+      "low_risk_routine_trigger_rate": null
+    }
+  }
+}

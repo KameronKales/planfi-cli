@@ -164,6 +164,12 @@ func EvaluateArchMetrics(snap Snapshot, opts ArchMetricsOptions) (ArchMetricsRep
 	}, nil
 }
 
+// ResolveArchMetricsWindow deterministically resolves the UTC evaluation window
+// from explicit ArchMetricsOptions and Snapshot timestamps without wall-clock I/O.
+func ResolveArchMetricsWindow(snap Snapshot, opts ArchMetricsOptions) (ArchMetricsWindow, error) {
+	return resolveArchMetricsWindow(snap, opts)
+}
+
 func resolveArchMetricsWindow(snap Snapshot, opts ArchMetricsOptions) (ArchMetricsWindow, error) {
 	if opts.WindowDays < 0 || opts.WindowDays > 365 {
 		return ArchMetricsWindow{}, fmt.Errorf("window_days must be in 1..365, got %d", opts.WindowDays)
