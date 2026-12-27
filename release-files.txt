@@ -295,6 +295,7 @@ docs/operations-budget.md
 docs/operations-forecasts.md
 docs/upgrading.md
 docs/retirement-sampling.md
+docs/operation-go.md
 docs/operation-typescript.md
 docs/bank-register-changes.md
 docs/releases.md
@@ -1198,6 +1199,7 @@ planning/inherited_ira.go
 planning/inherited_ira_test.go
 examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py
+sdk/go/README.md
 sdk/go/client_test.go
 sdk/go/ops_gen.go
 sdk/go/transport.go

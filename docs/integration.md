@@ -25,17 +25,26 @@ planfi --json ops catalog
 
 Look up the operation by its exact `name` inside `result`. Its `householdAccess` tells your host whether it needs a store and can write. For example, `forecast` uses no store, `household-currency-report` reads one, and `set-reporting-currency` writes one. Legacy read-operation aliases also carry a machine-readable `deprecatedFor` field naming their canonical `list-*` or `get-*` replacement, while canonical operations omit `deprecatedFor`. `planfi help ops` is generated dynamically by domain from the same registry. The rc.25 archive and a later source build can print the same version while offering different operations. If a required name is absent, return an unsupported-feature result from your app or select a build whose catalog includes it. Pin the executable or source revision used by your integration.
 
-For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) at the chosen module revision. On builds with [TypeScript declaration generation](operation-typescript.md), run `planfi ops typescript -all` (or `-domain DOMAIN` / `NAME`) or `planfi ops python -all` (or `planfi ops python -domain DOMAIN` / `NAME`) to derive request and response types from that same binary, or use the packaged `planfi-client` SDKs below.
+For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) in process or import the pure-stdlib [Go wire SDK](../sdk/go/README.md) (`github.com/KameronKales/planfi-cli/sdk/go`). On builds with declaration generation, run `planfi ops typescript -all` ([TypeScript guide](operation-typescript.md)), `planfi ops python -all`, or `planfi ops go -all` ([Go guide](operation-go.md))—or pass `-domain DOMAIN` / `NAME`—to derive request and response types from that same binary, or use the packaged SDKs below.
 
 On development builds, use `planfi --json ops schema -compact forecast` to inspect the operation and `planfi --json ops schema plan` to fetch the canonical Plan once. Search individual fields with `planfi invest fields -search stocks`. [Resolve compact schema references offline](operations.md#discover-the-application-operations)
 
 Send and read CLI JSON as UTF-8 on every platform. A forecast receipt includes an integrity digest. Decoding its text with a local code page can change the receipt and cause replay to fail.
 
-## Install the packaged TypeScript and Python SDKs offline
+## Install the packaged Go, TypeScript, and Python SDKs offline
 
-Both [sdk/typescript](../sdk/typescript/README.md) (`package.json`, `tsconfig.json`, `client.ts`) and [sdk/python](../sdk/python/README.md) (`pyproject.toml`, `planfi_client.py`) ship as zero-dependency `planfi-client` packages whose versions stay synchronized with `cmd/planfi/VERSION`. Install them directly from a local checkout or extracted release archive without registry access:
+PlanFi ships three zero-dependency SDKs synchronized with `cmd/planfi/VERSION`:
+
+- **[sdk/go](../sdk/go/README.md)** (`github.com/KameronKales/planfi-cli/sdk/go`, `package planfisdk`): pure Go standard-library wire client with `CLITransport` (local `planfi --json ops`), `HTTPTransport` (`planfi.http-ops/v1` with policy-free `ModifyRequest`), exact-cent `USD`/`Observation[T]`/`ShareQuantity` types, and generated typed methods for every registered operation. Go module-graph pruning keeps consumer `go.mod`/`go.sum` and `CGO_ENABLED=0` builds free of SQLite, PostgreSQL, and crypto dependencies. See [Go operation declarations](operation-go.md) (`planfi guide operation-go`) and the [HTTP Operations Gateway Contract (v1)](operations.md#http-operations-gateway-contract-v1).
+- **[sdk/typescript](../sdk/typescript/README.md)** (`package.json`, `tsconfig.json`, `client.ts`): Node.js `>= 22`, ESM, zero dependencies.
+- **[sdk/python](../sdk/python/README.md)** (`pyproject.toml`, `planfi_client.py`): Python 3.11+, PEP 621, zero runtime dependencies.
+
+Install or reference them directly from a local checkout or extracted release archive without registry access:
 
 ```sh
+# Go (pure stdlib, CGO_ENABLED=0; use a local replace for offline checkouts)
+go get github.com/KameronKales/planfi-cli/sdk/go@latest
+
 # TypeScript (Node.js >= 22, ESM, zero dependencies)
 npm install --offline ./path/to/planfi-cli/sdk/typescript
 
@@ -100,7 +109,8 @@ A bare plan requests twelve months. For a different horizon send `{"plan": ..., 
 
 | Your runtime | Call | Handle the result |
 | --- | --- | --- |
-| Go | Decode the bare plan into `planning.Plan`, then call `planning.Forecast(ctx, plan, 12)`. The engine runs in your process. | Check `err`, then use `rows[12].NetWorth.String()` for decimal dollars or `.Cents()` for integer cents. |
+| Go (in-process engine) | Decode the bare plan into `planning.Plan`, then call `planning.Forecast(ctx, plan, 12)`. The engine runs in your process. | Check `err`, then use `rows[12].NetWorth.String()` for decimal dollars or `.Cents()` for integer cents. |
+| Go (wire client, zero CGO/storage deps) | Import `github.com/KameronKales/planfi-cli/sdk/go`, construct `NewClient(&CLITransport{...})` or `NewClient(&HTTPTransport{...})`, and call `client.Forecast(ctx, planfisdk.ForecastInput{Plan: plan})`. | Check `err` (unwrap `*planfisdk.APIError`), then read `rows[12].NetWorth.Amount` or `.Cents()`. |
 | Any runtime with subprocess support | Execute `planfi --json ops forecast` and send the file contents on stdin. | Decode the JSON envelope, check exit status and `ok`, then read `result`. Keep the decimal amount and currency together. |
 | Interactive terminal | Run `planfi invest forecast -monthly -months 12 plan.json` for the detailed Invest report. | Use the typed operation above for an application that consumes monthly rows. |
 

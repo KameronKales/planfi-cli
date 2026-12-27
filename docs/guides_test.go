@@ -46,6 +46,7 @@ func TestListAndReadGuides(t *testing.T) {
 	}{
 		{"start", "Your first session"},
 		{"integration", ""},
+		{"operation-go", "Go contracts and SDK for the installed CLI"},
 		{"mission", "PlanFi Product North Star"},
 		{"architecture-principles", "Agent-First Architectural Principles"},
 	} {
