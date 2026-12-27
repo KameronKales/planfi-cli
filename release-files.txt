@@ -274,6 +274,7 @@ docs/data-sources.md
 docs/household-currency.md
 docs/household-sync.md
 docs/developer-trial.md
+docs/factory-arch-metrics.md
 docs/factory-learnings.md
 docs/factory-escalation.md
 docs/factory-retry-recovery.md
