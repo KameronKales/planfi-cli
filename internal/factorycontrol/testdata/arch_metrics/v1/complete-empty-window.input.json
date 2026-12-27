@@ -1,0 +1,60 @@
+{
+  "schema": "arch-metrics-golden-corpus/v1",
+  "fixture": "complete-empty-window",
+  "description": "Complete empty window with 0 observed counts, null zero-denominator rates, and empty stage_timings present.",
+  "since": "2026-11-24T00:00:00Z",
+  "until": "2026-12-24T00:00:00Z",
+  "window_days": 30,
+  "snapshot": {
+    "repository": "KameronKales/planfi-cli",
+    "generated_at": "0001-01-01T00:00:00Z",
+    "observed_at": "2026-12-24T00:00:00Z",
+    "observation_completeness": {
+      "issues": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      },
+      "pull_requests": {
+        "complete": true,
+        "truncated": false,
+        "page_count": 1
+      }
+    },
+    "main_runs": null,
+    "issues": null,
+    "pull_requests": null
+  },
+  "git_contract_window": {
+    "schema": "factory-git-contract-window/v1",
+    "window": {
+      "start": "2026-11-24T00:00:00Z",
+      "end": "2026-12-24T00:00:00Z",
+      "days": 30
+    },
+    "shipped_anchor_source": "empty_repo",
+    "max_commits": 500,
+    "commits_analyzed": 0,
+    "commits_truncated": false,
+    "additive_ops_count": 0,
+    "modified_shipped_ops_count": 0,
+    "deprecated_ops_added_count": 0,
+    "migration_rework_commits_count": 0,
+    "rename_only_ops_moves_count": 0,
+    "adr_revisions_count": 0
+  },
+  "structural_duplicate_scan": {
+    "schema": "factory-structural-duplicate-scan/v1",
+    "deprecated_op_aliases_count": 0,
+    "banned_pattern_declarations_count": 0,
+    "duplicate_op_names_count": 0,
+    "tracked_cohesion_remediations_count": 0
+  },
+  "controller_export": {
+    "schema": "controller-observation-export/v1",
+    "repository": "KameronKales/planfi-cli",
+    "complete": true,
+    "timeline_complete": true,
+    "stage_timings": []
+  }
+}

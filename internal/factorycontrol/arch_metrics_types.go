@@ -8,6 +8,7 @@ const (
 	FactoryArchMetricsSchemaV1             = "factory-arch-metrics/v1"
 	FactoryGitContractWindowSchemaV1       = "factory-git-contract-window/v1"
 	FactoryStructuralDuplicateScanSchemaV1 = "factory-structural-duplicate-scan/v1"
+	ArchMetricsGoldenCorpusSchemaV1        = "arch-metrics-golden-corpus/v1"
 
 	DefaultArchMetricsWindowDays = 30
 	DefaultGitContractMaxCommits = 500
@@ -240,6 +241,21 @@ type StructuralDuplicateScan struct {
 	DuplicateOpNames                 []string `json:"duplicate_op_names,omitempty"`
 	BannedPatternDeclarations        []string `json:"banned_pattern_declarations,omitempty"`
 	CohesionIDs                      []string `json:"cohesion_ids,omitempty"`
+}
+
+// ArchMetricsGoldenFixtureInput wraps a portable offline architectural metrics
+// replay case for golden corpus parity and CLI --fixture execution.
+type ArchMetricsGoldenFixtureInput struct {
+	Schema                  string                       `json:"schema"`
+	Fixture                 string                       `json:"fixture"`
+	Description             string                       `json:"description,omitempty"`
+	Since                   *time.Time                   `json:"since,omitempty"`
+	Until                   *time.Time                   `json:"until,omitempty"`
+	WindowDays              int                          `json:"window_days,omitempty"`
+	Snapshot                Snapshot                     `json:"snapshot"`
+	GitContractWindow       *GitContractWindow           `json:"git_contract_window,omitempty"`
+	StructuralDuplicateScan *StructuralDuplicateScan     `json:"structural_duplicate_scan,omitempty"`
+	ControllerExport        *ControllerObservationExport `json:"controller_export,omitempty"`
 }
 
 func float64Ptr(v float64) *float64 {

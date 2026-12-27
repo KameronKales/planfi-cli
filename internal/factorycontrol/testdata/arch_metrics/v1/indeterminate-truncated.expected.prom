@@ -1,0 +1,8 @@
+# HELP planfi_factory_arch_evidence_complete Whether evidence for an architectural governance outcome is complete (1) or indeterminate (0).
+# TYPE planfi_factory_arch_evidence_complete gauge
+planfi_factory_arch_evidence_complete{outcome="post_spec_redesigns"} 0
+planfi_factory_arch_evidence_complete{outcome="superseded_slices"} 0
+planfi_factory_arch_evidence_complete{outcome="public_contract_churn"} 0
+planfi_factory_arch_evidence_complete{outcome="duplicate_primitives"} 0
+planfi_factory_arch_evidence_complete{outcome="arch_corrective_work"} 0
+planfi_factory_arch_evidence_complete{outcome="gate_latency_and_overhead"} 0

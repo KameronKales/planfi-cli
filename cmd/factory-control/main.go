@@ -26,6 +26,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	subcmd := args[0]
+	if subcmd == "arch-metrics" {
+		return runArchMetrics(args[1:], stdout, stderr)
+	}
 	switch subcmd {
 	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "validate-arch-approval", "spec-digest", "migrate", "repo-map", "rollout-audit", "evaluate-escalation", "evaluate-retries":
 	default:
@@ -630,7 +633,7 @@ func parseIssueCSV(raw string) ([]int, error) {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit|evaluate-escalation|evaluate-retries> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-arch-approval|spec-digest|validate-decomposition|validate-completeness|migrate|repo-map|rollout-audit|evaluate-escalation|evaluate-retries|arch-metrics> [flags]
 
 Deterministic repo-local validators and offline diagnostics for the PlanFi software factory.
 Live scheduling, dispatch, concurrency, and pool management are owned by the external orchestrator.
@@ -649,6 +652,7 @@ Commands:
   rollout-audit           Run a read-only, policy-driven architecture-gate rollout readiness and conflict audit
   evaluate-escalation     Run a read-only, evidence-bound review/CI escalation and P0 deadlock evaluation
   evaluate-retries        Run a read-only, bounded work-item retry, exempt-hold, quarantine, and P0 preemption evaluation
+  arch-metrics            Run a read-only architectural rework, contract churn, duplicate-primitive, and gate-latency evaluation
 
 Flags:
   --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
