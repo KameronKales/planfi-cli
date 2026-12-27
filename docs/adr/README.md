@@ -26,6 +26,7 @@ For the concise, binary-embedded domain ownership and trust-boundary reference, 
 | --- | --- | --- | --- | --- | --- |
 | `ADR-0000` | Adopt Durable Architecture Decision Records and Principal Architect Review | `Accepted` | `docs`, `agent-skills`, `governance` | `None` | [0000-adr-process.md](0000-adr-process.md) |
 | `ADR-0001` | Bind factory retries to verified evidence | `Proposed` | `factorycontrol`, `factory controller` | `None` | [0001-bind-factory-retries-to-evidence.md](0001-bind-factory-retries-to-evidence.md) |
+| `ADR-0002` | Generated Zero-Dependency Typed Go SDK Client (`sdk/go`) and HTTP Operations Gateway Contract | `Proposed` | `cli`, `sdk`, `docs` | `None` | [0002-go-sdk-wire-client.md](0002-go-sdk-wire-client.md) |
 | `ADR-0004` | Bound Work-Item Retries, Retain Failure Diagnostics, and Preempt Cleanly on P0 | `Proposed` | `factorycontrol`, `companion factory controller`, `personal mcp` | `None` | [0004-bound-work-item-retries-and-retain-diagnostics.md](0004-bound-work-item-retries-and-retain-diagnostics.md) |
 
 ## Cross-References & Automation Ownership

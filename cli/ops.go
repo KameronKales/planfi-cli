@@ -35,6 +35,7 @@ Discovery
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   typescript NAME | -all | -domain DOMAIN  Generate TypeScript declarations for one operation, a domain or all operations.
   python NAME | -all | -domain DOMAIN  Generate Python TypedDict declarations for one operation, a domain or all operations.
+  go [-package NAME] NAME | -all | -domain DOMAIN  Generate Go wire declarations and Client methods for one operation, a domain or all operations.
 `
 
 var opsUsageDomainOrder = []string{
@@ -256,7 +257,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-access ACCESS] [-search TEXT] [-exclude-deprecated]\nList operation names, descriptions and household access (%s). Use -exclude-deprecated to omit legacy aliases.\nBoth planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name, strings.Join(operationAccessModes, ", "))
 		return err
 	}
-	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME | -all | -domain DOMAIN", "python": "python NAME | -all | -domain DOMAIN"}
+	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME | -all | -domain DOMAIN", "python": "python NAME | -all | -domain DOMAIN", "go": "go [-package NAME] NAME | -all | -domain DOMAIN"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -404,6 +405,41 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return contractjson.Invalid(errors.New("usage: planfi ops python NAME | planfi ops python -all | planfi ops python -domain DOMAIN"))
 		}
 		return operationPython(flags.Arg(0), out)
+	}
+	if args[0] == "go" {
+		flags := flag.NewFlagSet("ops go", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		all := flags.Bool("all", false, "generate Go declarations for all operations")
+		domain := flags.String("domain", "", "generate Go declarations for one operation domain")
+		pkgName := flags.String("package", "planfisdk", "Go package name")
+		if err := flags.Parse(args[1:]); err != nil {
+			return contractjson.Invalid(err)
+		}
+		if !isValidGoPackageName(*pkgName) {
+			return contractjson.Invalid(fmt.Errorf("invalid Go package name %q", *pkgName))
+		}
+		domainSet := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "domain" {
+				domainSet = true
+			}
+		})
+		if *all && domainSet {
+			return contractjson.Invalid(errors.New("use -all or -domain, not both"))
+		}
+		if *all || domainSet {
+			if flags.NArg() != 0 {
+				return contractjson.Invalid(errors.New("usage: planfi ops go [-package NAME] NAME | planfi ops go [-package NAME] -all | planfi ops go [-package NAME] -domain DOMAIN"))
+			}
+			if domainSet && !slices.Contains(operationDomains, *domain) {
+				return contractjson.Invalid(fmt.Errorf("unknown domain %q; choose from %s", *domain, strings.Join(operationDomains, ", ")))
+			}
+			return operationsGo(*domain, *pkgName, out)
+		}
+		if flags.NArg() != 1 {
+			return contractjson.Invalid(errors.New("usage: planfi ops go [-package NAME] NAME | planfi ops go [-package NAME] -all | planfi ops go [-package NAME] -domain DOMAIN"))
+		}
+		return operationGo(flags.Arg(0), *pkgName, out)
 	}
 	if args[0] == "schema" {
 		if len(args) == 2 && args[1] == "plan" {
