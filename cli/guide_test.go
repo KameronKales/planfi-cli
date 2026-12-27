@@ -210,6 +210,7 @@ func TestGuideJSONSingleDocumentAndPlainParity(t *testing.T) {
 		{"factory-retry-recovery", []string{"guide", "factory-retry-recovery"}, []string{"--json", "guide", "factory-retry-recovery"}, "guide", "factory-retry-recovery"},
 		{"dated-household", []string{"guide", "example", "dated-household"}, []string{"--json", "guide", "example", "dated-household"}, "example", "dated-household"},
 		{"household-reconciliation", []string{"guide", "example", "household-reconciliation"}, []string{"--json", "guide", "example", "household-reconciliation"}, "example", "household-reconciliation"},
+		{"field-level-evidence-intake", []string{"guide", "example", "field-level-evidence-intake"}, []string{"--json", "guide", "example", "field-level-evidence-intake"}, "example", "field-level-evidence-intake"},
 	}
 
 	for _, tc := range cases {

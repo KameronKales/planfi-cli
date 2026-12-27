@@ -315,6 +315,14 @@ func TestGuideSearch(t *testing.T) {
 		t.Fatalf("Search(reconcile-household, true) missing household-reconciliation")
 	}
 
+	exEvidence, err := Search("discover-missing-evidence", true)
+	if err != nil {
+		t.Fatalf("Search(discover-missing-evidence, true): %v", err)
+	}
+	if !hasTopic(exEvidence, "field-level-evidence-intake") {
+		t.Fatalf("Search(discover-missing-evidence, true) missing field-level-evidence-intake")
+	}
+
 	allGuides, err := List(false)
 	if err != nil {
 		t.Fatalf("List(false): %v", err)
@@ -1053,5 +1061,60 @@ func TestHouseholdReconciliationWalkthrough(t *testing.T) {
 	}
 	if decoded != doc {
 		t.Fatalf("ShowJSON(example household-reconciliation) = %+v, want %+v", decoded, doc)
+	}
+}
+
+func TestFieldLevelEvidenceIntakeWalkthrough(t *testing.T) {
+	doc, err := Read("field-level-evidence-intake", true)
+	if err != nil {
+		t.Fatalf("Read(field-level-evidence-intake, true) failed: %v", err)
+	}
+	wantTitle := "Track field-level financial evidence, resolve conflicts, and intake document extractions offline"
+	if doc.Kind != "example" || doc.Topic != "field-level-evidence-intake" || doc.Title != wantTitle {
+		t.Fatalf("Read(field-level-evidence-intake, true) metadata = %+v, want kind=example topic=field-level-evidence-intake title=%q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(field-level-evidence-intake, true) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("field-level-evidence-intake.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"save-evidence-ref",
+		"verify-evidence-ref",
+		"assess-evidence-conflicts",
+		"resolve-evidence-conflict",
+		"intake-document-extraction",
+		"discover-missing-evidence",
+		"unverified_extraction",
+		"authority_resolvable",
+		"source_document_changed",
+		"write_not_permitted",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("field-level-evidence-intake.md missing required token %q", tok)
+		}
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"example", "field-level-evidence-intake"}, &plain); err != nil {
+		t.Fatalf("Show([example field-level-evidence-intake]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(example field-level-evidence-intake) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"example", "field-level-evidence-intake"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([example field-level-evidence-intake]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(example field-level-evidence-intake): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(example field-level-evidence-intake) = %+v, want %+v", decoded, doc)
 	}
 }
