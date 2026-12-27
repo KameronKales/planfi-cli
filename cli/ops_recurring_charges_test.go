@@ -349,3 +349,110 @@ func TestDetectRecurringChargesActivityStatusAndPunctuationCLI(t *testing.T) {
 		t.Fatalf("expected totalAnnualizedCreep=$0.00, got %s", report.TotalAnnualizedCreep.String())
 	}
 }
+
+func TestDetectRecurringChargesMultiSeriesSamePayeeCLI(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	_, resSchema := loadRecurringChargesContract(t, cfg)
+
+	ctx := t.Context()
+	db := filepath.Join(t.TempDir(), "recurring-multiseries-cli.sqlite")
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv := strings.Join([]string{
+		"Date,Payee,Ref,Amount",
+		// #1065 ACME INSURANCE BLOOMINGTON same-day multi-policy + rate hike.
+		"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-a1,-110.49",
+		"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-b1,-248.26",
+		"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-a2,-110.49",
+		"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-b2,-248.24",
+		"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-a3,-110.49",
+		"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-b3,-248.24",
+		"2027-01-06,ACME INSURANCE BLOOMINGTON,acme-a4,-110.49",
+		"2027-01-06,ACME INSURANCE BLOOMINGTON,acme-b4,-279.00",
+		// Different-day APPLE.COM/BILL multi-subscriptions + price hike + one-off noise.
+		"2026-11-03,APPLE.COM/BILL,ap-a1,-9.99",
+		"2026-11-18,APPLE.COM/BILL,ap-b1,-14.99",
+		"2026-12-03,APPLE.COM/BILL,ap-a2,-9.99",
+		"2026-12-10,APPLE.COM/BILL,ap-oneoff,-4.99",
+		"2026-12-18,APPLE.COM/BILL,ap-b2,-14.99",
+		"2027-01-03,APPLE.COM/BILL,ap-a3,-9.99",
+		"2027-01-18,APPLE.COM/BILL,ap-b3,-17.99",
+		// Irregular Corner Coffee (negative control: 15 irregular visits over 3 months).
+		"2026-11-03,Corner Coffee,cc-01,-5.50",
+		"2026-11-09,Corner Coffee,cc-02,-6.15",
+		"2026-11-14,Corner Coffee,cc-03,-4.75",
+		"2026-11-21,Corner Coffee,cc-04,-7.25",
+		"2026-11-28,Corner Coffee,cc-05,-5.80",
+		"2026-12-02,Corner Coffee,cc-06,-5.50",
+		"2026-12-08,Corner Coffee,cc-07,-6.40",
+		"2026-12-13,Corner Coffee,cc-08,-4.90",
+		"2026-12-19,Corner Coffee,cc-09,-6.95",
+		"2026-12-26,Corner Coffee,cc-10,-5.25",
+		"2027-01-04,Corner Coffee,cc-11,-5.50",
+		"2027-01-11,Corner Coffee,cc-12,-6.10",
+		"2027-01-16,Corner Coffee,cc-13,-7.10",
+		"2027-01-22,Corner Coffee,cc-14,-4.85",
+		"2027-01-29,Corner Coffee,cc-15,-6.00",
+		// Weekly Monday Daily Drip (negative control).
+		"2026-11-02,Daily Drip,dd-1,-5.50",
+		"2026-11-09,Daily Drip,dd-2,-5.50",
+		"2026-11-16,Daily Drip,dd-3,-5.50",
+		"2026-11-23,Daily Drip,dd-4,-5.50",
+		"2026-11-30,Daily Drip,dd-5,-5.50",
+		"2026-12-07,Daily Drip,dd-6,-5.50",
+		"2026-12-14,Daily Drip,dd-7,-5.50",
+		"2026-12-21,Daily Drip,dd-8,-5.50",
+		"2026-12-28,Daily Drip,dd-9,-5.50",
+		"2027-01-04,Daily Drip,dd-10,-5.50",
+		"2027-01-11,Daily Drip,dd-11,-5.50",
+		"2027-01-18,Daily Drip,dd-12,-5.50",
+	}, "\n") + "\n"
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "card-1001",
+		BankID:      "bank-1",
+		AccountID:   "1001",
+		Statement:   csv,
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType:     "credit-card",
+			Currency:        "USD",
+			DateFormat:      "YYYY-MM-DD",
+			DateColumn:      "Date",
+			PayeeColumn:     "Payee",
+			ReferenceColumn: "Ref",
+			AmountColumn:    "Amount",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := mustCommand(t, cfg, db, `{"destination":"card-1001","asOf":"2027-01-31","lookbackMonths":12}`, "ops", "detect-recurring-charges")
+	if err := resSchema.Validate(decodeAnyJSON(t, raw)); err != nil {
+		t.Fatalf("CLI response failed resultSchema validation: %v\nraw=%s", err, string(raw))
+	}
+
+	var report planning.DetectRecurringChargesReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if report.EvidenceStatus != "complete" || len(report.Candidates) != 4 {
+		t.Fatalf("expected 4 candidates (2 ACME + 2 APPLE, 0 Coffee/Drip), got status=%s count=%d: %+v", report.EvidenceStatus, len(report.Candidates), report.Candidates)
+	}
+	// Expected totals: ACME ($3,348.00 + $1,325.88 = $4,673.88; creep +$368.88)
+	// + APPLE ($215.88 + $119.88 = $335.76; creep +$36.00) = $5,009.64 cost, +$404.88 creep.
+	if report.TotalAnnualizedCost.Cents() != 500964 || report.TotalAnnualizedCreep.Cents() != 40488 {
+		t.Fatalf("unexpected totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+	}
+	// Verify ACME Policy B rate hike and APPLE Sub B rate hike.
+	if report.Candidates[0].PriceStatus != "increased" || report.Candidates[0].PriceDelta.Cents() != 3074 || report.Candidates[0].PriceDeltaBps != 1238 {
+		t.Fatalf("unexpected ACME Policy B: %+v", report.Candidates[0])
+	}
+	if report.Candidates[2].PriceStatus != "increased" || report.Candidates[2].PriceDelta.Cents() != 300 || report.Candidates[2].PriceDeltaBps != 2001 {
+		t.Fatalf("unexpected APPLE Sub B: %+v", report.Candidates[2])
+	}
+}

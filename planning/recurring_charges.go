@@ -22,6 +22,7 @@ const (
 	maxRecurringLookbackMonths     = 36
 	recurringScheduleWindowDays    = 5
 	minRecurringHistorySpanDays    = 26
+	maxRecurringClusters           = 64
 )
 
 // DetectRecurringChargesRequest configures deterministic recurring-charge and
@@ -148,6 +149,209 @@ func classifyRecurringCadence(median int) (recurringCadenceSpec, bool) {
 	}
 }
 
+func recurringCadenceCenter(spec recurringCadenceSpec) int {
+	switch spec.name {
+	case "biweekly":
+		return 14
+	case "monthly":
+		return 30
+	case "quarterly":
+		return 91
+	case "annual":
+		return 365
+	default:
+		return (spec.bandLo + spec.bandHi) / 2
+	}
+}
+
+type eligibleRecurringPosting struct {
+	posting        budget.BankPosting
+	date           time.Time
+	dayNum         int
+	lowerName      string
+	inScope        bool
+	matchedEntryID string
+}
+
+func medianRecurringInterval(stream []eligibleRecurringPosting) int {
+	n := len(stream)
+	intervals := make([]int, n-1)
+	for i := 1; i < n; i++ {
+		intervals[i-1] = stream[i].dayNum - stream[i-1].dayNum
+	}
+	slices.Sort(intervals)
+	k := len(intervals)
+	return (intervals[(k-1)/2] + intervals[k/2]) / 2
+}
+
+// areClosePairedStreams reports whether two valid recurring sub-streams (a, b)
+// are same-day/close-paired: there are at least 2 distinct 1-to-1 greedily
+// matched chronological occurrences with |a.dayNum - b.dayNum| < 7 AND the
+// unpartitioned merchant group has at least one cycle gap >= 12 days.
+func areClosePairedStreams(a, b []eligibleRecurringPosting, groupHasCycleGap bool) bool {
+	if !groupHasCycleGap {
+		return false
+	}
+	pairs := 0
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		d := a[i].dayNum - b[j].dayNum
+		if d < 0 {
+			d = -d
+		}
+		if d < 7 {
+			pairs++
+			i++
+			j++
+			if pairs >= 2 {
+				return true
+			}
+		} else if a[i].dayNum < b[j].dayNum {
+			i++
+		} else {
+			j++
+		}
+	}
+	return false
+}
+
+// partitionRecurringSubStreams deterministically partitions a sorted merchant
+// posting group into cadence-and-amount-clustered sub-streams (both same-day
+// multi-policy bills and different-day multi-subscriptions). Active clusters
+// are capped at maxRecurringClusters to guarantee bounded O(M) complexity.
+func partitionRecurringSubStreams(sorted []eligibleRecurringPosting, strictBiweeklySeed bool) [][]eligibleRecurringPosting {
+	type recurringCluster struct {
+		postings        []eligibleRecurringPosting
+		lastDayNum      int
+		lastAmt         *big.Int
+		establishedSpec recurringCadenceSpec
+		hasSpec         bool
+	}
+	big20 := big.NewInt(20)
+	big50 := big.NewInt(50)
+	big100 := big.NewInt(100)
+
+	var clusters []*recurringCluster
+	for i := 0; i < len(sorted); {
+		dayNum := sorted[i].dayNum
+		j := i + 1
+		for j < len(sorted) && sorted[j].dayNum == dayNum {
+			j++
+		}
+		batch := slices.Clone(sorted[i:j])
+		// Order same-day postings deterministically by positive amount asc, then FITID, then Key.
+		// Because posting Cents are strictly negative debits, descending signed Cents equals
+		// ascending positive cents without risking -MinInt64 overflow.
+		slices.SortFunc(batch, func(a, b eligibleRecurringPosting) int {
+			if c := cmp.Compare(b.posting.Cents, a.posting.Cents); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(a.posting.FITID, b.posting.FITID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.posting.Key, b.posting.Key)
+		})
+
+		usedCluster := make([]bool, len(clusters))
+		for _, ep := range batch {
+			amt := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
+			bestIdx := -1
+			bestTier := 2
+			var bestDiff *big.Int
+			bestCenterDist := 0
+			for ci, cl := range clusters {
+				if usedCluster[ci] {
+					continue
+				}
+				gap := dayNum - cl.lastDayNum
+				if gap < 7 {
+					continue
+				}
+				diff := new(big.Int).Abs(new(big.Int).Sub(amt, cl.lastAmt))
+				diff100 := new(big.Int).Mul(diff, big100)
+				// Amount step eligibility: exact <= 50% relative to cluster's prior posting amount.
+				if diff100.Cmp(new(big.Int).Mul(cl.lastAmt, big50)) > 0 {
+					continue
+				}
+
+				var tier int
+				var candSpec recurringCadenceSpec
+				if len(cl.postings) == 1 {
+					spec, ok := classifyRecurringCadence(gap)
+					if !ok {
+						continue
+					}
+					if strictBiweeklySeed && spec.name == "biweekly" && amt.Cmp(cl.lastAmt) != 0 {
+						continue
+					}
+					tier = 0
+					candSpec = spec
+				} else {
+					if !cl.hasSpec {
+						continue
+					}
+					spec := cl.establishedSpec
+					if gap >= spec.bandLo && gap <= spec.bandHi {
+						tier = 0
+						candSpec = spec
+					} else if gap >= spec.minInterval && gap <= spec.bandHi+10 && diff100.Cmp(new(big.Int).Mul(cl.lastAmt, big20)) <= 0 {
+						tier = 1
+						candSpec = spec
+					} else {
+						continue
+					}
+				}
+
+				centerDist := gap - recurringCadenceCenter(candSpec)
+				if centerDist < 0 {
+					centerDist = -centerDist
+				}
+				better := false
+				if bestIdx < 0 || tier < bestTier {
+					better = true
+				} else if tier == bestTier {
+					if cmpDiff := diff.Cmp(bestDiff); cmpDiff < 0 {
+						better = true
+					} else if cmpDiff == 0 && centerDist < bestCenterDist {
+						better = true
+					}
+				}
+				if better {
+					bestIdx = ci
+					bestTier = tier
+					bestDiff = diff
+					bestCenterDist = centerDist
+				}
+			}
+			if bestIdx >= 0 {
+				usedCluster[bestIdx] = true
+				cl := clusters[bestIdx]
+				cl.postings = append(cl.postings, ep)
+				cl.lastDayNum = dayNum
+				cl.lastAmt = amt
+				cl.establishedSpec, cl.hasSpec = classifyRecurringCadence(medianRecurringInterval(cl.postings))
+			} else {
+				if len(clusters) >= maxRecurringClusters {
+					return nil
+				}
+				clusters = append(clusters, &recurringCluster{
+					postings:   []eligibleRecurringPosting{ep},
+					lastDayNum: dayNum,
+					lastAmt:    amt,
+				})
+				usedCluster = append(usedCluster, true)
+			}
+		}
+		i = j
+	}
+	out := make([][]eligibleRecurringPosting, 0, len(clusters))
+	for _, cl := range clusters {
+		if len(cl.postings) >= 2 {
+			out = append(out, cl.postings)
+		}
+	}
+	return out
+}
+
 // normalizeRecurringMerchantKey collapses separator punctuation (*, #, -, /)
 // into spaces so statement variants such as "CLASSPASS* MONTHLY MISSOULA MT"
 // and "CLASSPASS MONTHLY MISSOULA MT" group into a single recurring stream,
@@ -268,16 +472,7 @@ func detectRecurringChargesWithPlan(
 		matchMaxDate = asOf
 	}
 
-	type eligiblePosting struct {
-		posting        budget.BankPosting
-		date           time.Time
-		dayNum         int
-		lowerName      string
-		inScope        bool
-		matchedEntryID string
-	}
-
-	var allEligible []eligiblePosting
+	var allEligible []eligibleRecurringPosting
 	nonDeletedInWindow := 0
 	scopedEligibleCount := 0
 	earliestWindowDate := ""
@@ -320,7 +515,7 @@ func detectRecurringChargesWithPlan(
 		if inScope {
 			scopedEligibleCount++
 		}
-		allEligible = append(allEligible, eligiblePosting{
+		allEligible = append(allEligible, eligibleRecurringPosting{
 			posting:   bp,
 			date:      t.UTC(),
 			dayNum:    int(t.UTC().Unix() / 86400),
@@ -338,7 +533,7 @@ func detectRecurringChargesWithPlan(
 	report.ScannedPostingCount = scopedEligibleCount
 
 	// Deterministic posting order across storage backends.
-	slices.SortFunc(allEligible, func(a, b eligiblePosting) int {
+	slices.SortFunc(allEligible, func(a, b eligibleRecurringPosting) int {
 		ap, bp := a.posting, b.posting
 		if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
 			return c
@@ -472,7 +667,7 @@ func detectRecurringChargesWithPlan(
 	type chargeGroup struct {
 		destination string
 		merchant    string
-		postings    []eligiblePosting
+		postings    []eligibleRecurringPosting
 	}
 	groups := make(map[groupKey]*chargeGroup)
 	for _, ep := range allEligible {
@@ -505,7 +700,7 @@ func detectRecurringChargesWithPlan(
 	big100 := big.NewInt(100)
 	big10000 := big.NewInt(10000)
 
-	evaluateStream := func(merchant, destination string, stream []eligiblePosting) (RecurringChargeCandidate, *big.Int, *big.Int, bool, error) {
+	evaluateStream := func(merchant, destination string, stream []eligibleRecurringPosting) (RecurringChargeCandidate, *big.Int, *big.Int, bool, error) {
 		n := len(stream)
 		if n < 2 {
 			return RecurringChargeCandidate{}, nil, nil, false, nil
@@ -681,92 +876,127 @@ func detectRecurringChargesWithPlan(
 		}, estAnnualBig, annualCreepBig, true, nil
 	}
 
-	// partitionMultiPolicyStreams splits a merchant group that contains close
-	// (<7d, e.g. same-day) multi-charges into deterministic amount-clustered
-	// sub-streams (e.g. two insurance policies billed on the same day each
-	// month) so each sub-stream can pass the standard cadence and
-	// amount-consistency gates independently.
-	partitionMultiPolicyStreams := func(sorted []eligiblePosting) [][]eligiblePosting {
-		type policyCluster struct {
-			postings   []eligiblePosting
-			lastDayNum int
-			lastAmt    *big.Int
-		}
-		var clusters []*policyCluster
-		for i := 0; i < len(sorted); {
-			dayNum := sorted[i].dayNum
-			j := i + 1
-			for j < len(sorted) && sorted[j].dayNum == dayNum {
-				j++
-			}
-			batch := slices.Clone(sorted[i:j])
-			// Order same-day postings deterministically by positive amount asc, then FITID, then Key.
-			slices.SortFunc(batch, func(a, b eligiblePosting) int {
-				if c := cmp.Compare(-a.posting.Cents, -b.posting.Cents); c != 0 {
-					return c
-				}
-				if c := cmp.Compare(a.posting.FITID, b.posting.FITID); c != 0 {
-					return c
-				}
-				return cmp.Compare(a.posting.Key, b.posting.Key)
-			})
-
-			usedCluster := make([]bool, len(clusters))
-			for _, ep := range batch {
-				amt := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
-				bestIdx := -1
-				var bestDiff *big.Int
-				for ci, cl := range clusters {
-					if usedCluster[ci] || dayNum-cl.lastDayNum < 7 {
-						continue
-					}
-					diff := new(big.Int).Abs(new(big.Int).Sub(amt, cl.lastAmt))
-					maxRef := amt
-					if cl.lastAmt.Cmp(maxRef) > 0 {
-						maxRef = cl.lastAmt
-					}
-					// Within 50% step-change tolerance (matching amount-consistency rule1).
-					if new(big.Int).Mul(diff, big100).Cmp(new(big.Int).Mul(maxRef, big50)) > 0 {
-						continue
-					}
-					if bestIdx < 0 || diff.Cmp(bestDiff) < 0 {
-						bestIdx = ci
-						bestDiff = diff
-					}
-				}
-				if bestIdx >= 0 {
-					usedCluster[bestIdx] = true
-					clusters[bestIdx].postings = append(clusters[bestIdx].postings, ep)
-					clusters[bestIdx].lastDayNum = dayNum
-					clusters[bestIdx].lastAmt = amt
-				} else {
-					clusters = append(clusters, &policyCluster{
-						postings:   []eligiblePosting{ep},
-						lastDayNum: dayNum,
-						lastAmt:    amt,
-					})
-					usedCluster = append(usedCluster, true)
-				}
-			}
-			i = j
-		}
-		out := make([][]eligiblePosting, 0, len(clusters))
-		for _, cl := range clusters {
-			if len(cl.postings) >= 2 {
-				out = append(out, cl.postings)
-			}
-		}
-		return out
+	type evaluatedSubStream struct {
+		stream         []eligibleRecurringPosting
+		cand           RecurringChargeCandidate
+		estAnnualBig   *big.Int
+		annualCreepBig *big.Int
+		minAmt         *big.Int
+		maxAmt         *big.Int
 	}
+	big10 := big.NewInt(10)
+
+	// acceptPartition enforces the multi-series Coherence Gate (Invariants A-D)
+	// so frequent irregular or weekly retail merchants are never cherry-picked
+	// into bogus recurring sub-streams.
+	acceptPartition := func(merchant, destination string, groupPostings []eligibleRecurringPosting, subs [][]eligibleRecurringPosting) ([]evaluatedSubStream, error) {
+		if len(subs) < 2 {
+			return nil, nil
+		}
+		validSubs := make([]evaluatedSubStream, 0, len(subs))
+		for _, sub := range subs {
+			if len(sub) < 2 {
+				continue
+			}
+			subCand, subAnnualBig, subCreepBig, subOK, err := evaluateStream(merchant, destination, sub)
+			if err != nil {
+				return nil, err
+			}
+			if !subOK {
+				continue
+			}
+			var minAmt, maxAmt *big.Int
+			for i, ep := range sub {
+				a := new(big.Int).Neg(big.NewInt(ep.posting.Cents))
+				if i == 0 || a.Cmp(minAmt) < 0 {
+					minAmt = a
+				}
+				if i == 0 || a.Cmp(maxAmt) > 0 {
+					maxAmt = a
+				}
+			}
+			validSubs = append(validSubs, evaluatedSubStream{
+				stream:         sub,
+				cand:           subCand,
+				estAnnualBig:   subAnnualBig,
+				annualCreepBig: subCreepBig,
+				minAmt:         minAmt,
+				maxAmt:         maxAmt,
+			})
+		}
+
+		// Invariant A: multi-series minimum (>= 2 valid recurring sub-streams).
+		if len(validSubs) < 2 {
+			return nil, nil
+		}
+
+		// Invariant B: group coverage >= 75%.
+		explained := 0
+		for _, v := range validSubs {
+			explained += len(v.stream)
+		}
+		if explained*4 < len(groupPostings)*3 {
+			return nil, nil
+		}
+
+		// Precompute group cycle-gap condition for Invariant C (>= 12d gap).
+		groupHasCycleGap := false
+		for i := 1; i < len(groupPostings); i++ {
+			if groupPostings[i].dayNum-groupPostings[i-1].dayNum >= 12 {
+				groupHasCycleGap = true
+				break
+			}
+		}
+
+		// Invariant D: every pair (A, B) of valid sub-streams must have strictly
+		// disjoint amount bands (>10% separation when both vary) OR be
+		// same-day/close-paired per Invariant C.
+		for i := 0; i < len(validSubs); i++ {
+			for j := i + 1; j < len(validSubs); j++ {
+				a, b := validSubs[i], validSubs[j]
+				if a.maxAmt.Cmp(b.minAmt) < 0 || b.maxAmt.Cmp(a.minAmt) < 0 {
+					lo, hi := a, b
+					if b.maxAmt.Cmp(a.minAmt) < 0 {
+						lo, hi = b, a
+					}
+					if lo.minAmt.Cmp(lo.maxAmt) != 0 && hi.minAmt.Cmp(hi.maxAmt) != 0 {
+						bandGap := new(big.Int).Sub(hi.minAmt, lo.maxAmt)
+						lhs := new(big.Int).Mul(bandGap, big100)
+						rhs := new(big.Int).Mul(hi.minAmt, big10)
+						if lhs.Cmp(rhs) <= 0 {
+							return nil, nil
+						}
+					}
+					continue
+				}
+				if !areClosePairedStreams(a.stream, b.stream, groupHasCycleGap) {
+					return nil, nil
+				}
+			}
+		}
+		return validSubs, nil
+	}
+
+	groupKeys := make([]groupKey, 0, len(groups))
+	for gk := range groups {
+		groupKeys = append(groupKeys, gk)
+	}
+	slices.SortFunc(groupKeys, func(a, b groupKey) int {
+		if c := cmp.Compare(a.destination, b.destination); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.merchantKey, b.merchantKey)
+	})
 
 	totalAnnualBig := new(big.Int)
 	totalCreepBig := new(big.Int)
-	for _, g := range groups {
+	for _, gk := range groupKeys {
+		g := groups[gk]
 		if len(g.postings) < 2 {
 			continue
 		}
 		// Sort within group deterministically by (Date, FITID, Key).
-		slices.SortFunc(g.postings, func(a, b eligiblePosting) int {
+		slices.SortFunc(g.postings, func(a, b eligibleRecurringPosting) int {
 			ap, bp := a.posting, b.posting
 			if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
 				return c
@@ -790,31 +1020,42 @@ func detectRecurringChargesWithPlan(
 			continue
 		}
 
-		// If the combined merchant group failed and has close (<7d, e.g. same-day)
-		// charges, attempt deterministic multi-policy stream partitioning.
-		hasCloseCharges := false
-		for i := 1; i < len(g.postings); i++ {
-			if g.postings[i].dayNum-g.postings[i-1].dayNum < 7 {
-				hasCloseCharges = true
-				break
-			}
-		}
-		if !hasCloseCharges {
+		// Any multi-series partition requires >= 2 valid sub-streams of >= 2 postings each.
+		if len(g.postings) < 4 {
 			continue
 		}
-		for _, sub := range partitionMultiPolicyStreams(g.postings) {
-			subCand, subAnnualBig, subCreepBig, subOK, err := evaluateStream(g.merchant, g.destination, sub)
-			if err != nil {
-				return DetectRecurringChargesReport{}, err
+
+		// Pass 1: strict biweekly seeding (prevents different-day monthly
+		// subscriptions 12-16d apart from collapsing into a fake biweekly stream).
+		accepted, err := acceptPartition(g.merchant, g.destination, g.postings, partitionRecurringSubStreams(g.postings, true))
+		if err != nil {
+			return DetectRecurringChargesReport{}, err
+		}
+
+		// Pass 2: fallback for close-date (<7d) biweekly policies with a step
+		// change on occurrence #2.
+		if len(accepted) == 0 {
+			hasCloseCharges := false
+			for i := 1; i < len(g.postings); i++ {
+				if g.postings[i].dayNum-g.postings[i-1].dayNum < 7 {
+					hasCloseCharges = true
+					break
+				}
 			}
-			if !subOK {
-				continue
+			if hasCloseCharges {
+				accepted, err = acceptPartition(g.merchant, g.destination, g.postings, partitionRecurringSubStreams(g.postings, false))
+				if err != nil {
+					return DetectRecurringChargesReport{}, err
+				}
 			}
-			if subCand.ActivityStatus == "active" {
-				totalAnnualBig.Add(totalAnnualBig, subAnnualBig)
-				totalCreepBig.Add(totalCreepBig, subCreepBig)
+		}
+
+		for _, v := range accepted {
+			if v.cand.ActivityStatus == "active" {
+				totalAnnualBig.Add(totalAnnualBig, v.estAnnualBig)
+				totalCreepBig.Add(totalCreepBig, v.annualCreepBig)
 			}
-			report.Candidates = append(report.Candidates, subCand)
+			report.Candidates = append(report.Candidates, v.cand)
 		}
 	}
 
