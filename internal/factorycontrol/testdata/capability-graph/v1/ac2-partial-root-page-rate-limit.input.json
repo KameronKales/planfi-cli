@@ -1,0 +1,198 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "ac2-partial-root-page-rate-limit",
+  "description": "AC-2 & AC-4 partial discovery fixture: root page 1 succeeds observing #779 while root page 2 hits GitHub rate limit with retry_after. Completeness must be partial, counts_observed_only=true, scheduler_status=capability_eligibility_unknown (never idle_no_eligible_work), and verify_eligible=false.",
+  "contract_versions": {
+    "capability-graph/v1": "1.0",
+    "capability-graph-corpus/v1": "1.0"
+  },
+  "target_parent": {
+    "repository": "synthetic/planfi-cli",
+    "number": 779
+  },
+  "input": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "repositories": [
+      "synthetic/planfi-cli"
+    ],
+    "evaluated_at": "2026-12-27T12:05:00Z",
+    "live_mode": true,
+    "policy": {
+      "policy_version": "capability-graph-v1",
+      "max_requests_per_pass": 50,
+      "freshness_ttl_seconds": 300,
+      "full_reconcile_interval_seconds": 900,
+      "max_hold_seconds": 1800,
+      "max_graph_depth": 8,
+      "max_graph_nodes": 256,
+      "max_comment_pages": 20,
+      "max_association_pages": 20,
+      "project_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_target_branches": [
+        "main"
+      ],
+      "allowed_edge_sources": [
+        "closing_issue_relation",
+        "factory_materialization_receipt"
+      ]
+    },
+    "root_pages": [
+      {
+        "repository": "synthetic/planfi-cli",
+        "page": 1,
+        "next_page": 2,
+        "has_next_page": true,
+        "etag": "W/\"roots-rl-p1\"",
+        "observed_at": "2026-12-27T12:04:30Z",
+        "issues": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "number": 779
+          }
+        ]
+      },
+      {
+        "repository": "synthetic/planfi-cli",
+        "page": 2,
+        "has_next_page": false,
+        "rate_limited": true,
+        "read_error": "GitHub API rate limit exceeded while fetching open-capabilities page 2",
+        "retry_after": "2026-12-27T12:15:00Z",
+        "observed_at": "2026-12-27T12:04:31Z"
+      }
+    ],
+    "issues": [
+      {
+        "number": 779,
+        "repository": "synthetic/planfi-cli",
+        "title": "Synthetic capability held during partial root enumeration",
+        "body": "Parent capability #779.",
+        "state": "open",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:capability",
+          "scope:multi-slice-capability",
+          "mix:feature"
+        ],
+        "sub_issues": [
+          801
+        ],
+        "capability": {
+          "acceptance_criteria": [
+            {
+              "id": "AC-1",
+              "description": "Slice 01 criterion",
+              "required": true
+            }
+          ]
+        },
+        "decomposition": {
+          "capability_issue": 779,
+          "plan_version": 1,
+          "slices": [
+            {
+              "key": "cap-779:s01",
+              "title": "Slice 01",
+              "outcome": "Deliver slice 01",
+              "scope": "Implement slice 01",
+              "parent_capability": 779,
+              "acceptance_criteria": [
+                "Slice 01 passes"
+              ],
+              "required_tests": [
+                "go test ./internal/factorycontrol"
+              ],
+              "satisfies_criteria": [
+                "AC-1"
+              ],
+              "complexity": "small"
+            }
+          ]
+        },
+        "created_at": "2026-11-01T10:00:00Z",
+        "updated_at": "2026-12-20T10:00:00Z",
+        "observed_at": "2026-12-27T12:04:30Z",
+        "spec_digest_sha256": "a200000000000000000000000000000000000000000000000000000000000779",
+        "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed"
+      },
+      {
+        "number": 801,
+        "repository": "synthetic/planfi-cli",
+        "title": "Slice 01",
+        "body": "Parent capability: #779\n<!-- planfi-slice-key: cap-779:s01 -->\n",
+        "state": "closed",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice",
+          "mix:feature"
+        ],
+        "parent_issue": 779,
+        "slice": {
+          "parent_capability": 779,
+          "slice_key": "cap-779:s01",
+          "satisfies_criteria": [
+            "AC-1"
+          ],
+          "complexity": "small"
+        },
+        "created_at": "2026-11-02T10:00:00Z",
+        "updated_at": "2026-11-03T10:00:00Z",
+        "closed_at": "2026-11-03T10:00:00Z",
+        "edges": [
+          {
+            "source": "closing_issue_relation",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 801
+            },
+            "pr_repository": "synthetic/planfi-cli",
+            "pr_number": 811,
+            "author": "factory-builder",
+            "author_association": "COLLABORATOR",
+            "observed_at": "2026-12-27T12:04:30Z"
+          }
+        ],
+        "observed_at": "2026-12-27T12:04:30Z"
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 811,
+        "repository": "synthetic/planfi-cli",
+        "title": "Implement slice 01",
+        "body": "Closes #801",
+        "state": "closed",
+        "author": "factory-builder",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/s01",
+        "base_ref": "main",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "head_sha": "8110000000000000000000000000000000000001",
+        "merged": true,
+        "merged_at": "2026-11-03T10:00:00Z",
+        "closed_at": "2026-11-03T10:00:00Z",
+        "created_at": "2026-11-02T12:00:00Z",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 801
+          }
+        ],
+        "merge_commit_sha": "8110000000000000000000000000000000000001",
+        "merge_commit_reachable": true,
+        "default_branch": "main",
+        "observed_at": "2026-12-27T12:04:30Z"
+      }
+    ]
+  }
+}

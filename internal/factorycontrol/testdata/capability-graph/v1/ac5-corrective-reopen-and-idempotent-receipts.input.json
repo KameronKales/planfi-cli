@@ -1,0 +1,501 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "ac5-corrective-reopen-and-idempotent-receipts",
+  "description": "AC-5 / INV-0005-02 / INV-0005-06 replay, corrective slice, and reopen fixture: parent #950 has a newly merged required corrective slice advancing its closure_digest past an older receipt while verified closed prerequisite #949 satisfies it with zero jobs, and parent #951 has a trusted reopen/revocation event suspending its prior receipt.",
+  "contract_versions": {
+    "capability-graph/v1": "1.0",
+    "capability-graph-corpus/v1": "1.0"
+  },
+  "target_parent": {
+    "repository": "synthetic/planfi-cli",
+    "number": 950
+  },
+  "input": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "repositories": [
+      "synthetic/planfi-cli"
+    ],
+    "evaluated_at": "2026-12-27T12:20:00Z",
+    "live_mode": true,
+    "policy": {
+      "policy_version": "capability-graph-v1",
+      "max_requests_per_pass": 50,
+      "freshness_ttl_seconds": 300,
+      "full_reconcile_interval_seconds": 900,
+      "max_hold_seconds": 1800,
+      "max_graph_depth": 8,
+      "max_graph_nodes": 256,
+      "max_comment_pages": 20,
+      "max_association_pages": 20,
+      "project_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_target_branches": [
+        "main"
+      ],
+      "allowed_edge_sources": [
+        "closing_issue_relation",
+        "factory_materialization_receipt"
+      ]
+    },
+    "root_pages": [
+      {
+        "repository": "synthetic/planfi-cli",
+        "page": 1,
+        "has_next_page": false,
+        "etag": "W/\"roots-ac5-p1\"",
+        "observed_at": "2026-12-27T12:19:40Z",
+        "issues": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "number": 950
+          },
+          {
+            "repository": "synthetic/planfi-cli",
+            "number": 951
+          }
+        ]
+      }
+    ],
+    "dispatch_receipts": [
+      {
+        "key": {
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-950",
+          "stage": "verify"
+        },
+        "closure_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+        "job_id": "pf-verify-issue-950-prior0000001",
+        "generation_id": "gen-prior-0001",
+        "status": "completed",
+        "submitted_at": "2026-12-26T10:00:00Z",
+        "completed_at": "2026-12-26T10:20:00Z"
+      },
+      {
+        "key": {
+          "repository": "synthetic/planfi-cli",
+          "target_key": "issue-951",
+          "stage": "verify"
+        },
+        "closure_digest": "2222222222222222222222222222222222222222222222222222222222222222",
+        "job_id": "pf-verify-issue-951-prior0000002",
+        "generation_id": "gen-prior-0001",
+        "status": "completed",
+        "submitted_at": "2026-12-25T10:00:00Z",
+        "completed_at": "2026-12-25T10:15:00Z"
+      }
+    ],
+    "issues": [
+      {
+        "number": 949,
+        "repository": "synthetic/planfi-cli",
+        "title": "Closed independently verified prerequisite #949",
+        "body": "Prerequisite #949.",
+        "state": "closed",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:capability",
+          "scope:multi-slice-capability",
+          "mix:feature"
+        ],
+        "capability": {
+          "acceptance_criteria": [
+            {
+              "id": "AC-1",
+              "description": "Prerequisite AC-1",
+              "required": true
+            }
+          ],
+          "verification_attempts": 1
+        },
+        "completeness_reports": [
+          {
+            "capability_issue": 949,
+            "verification_sha": "9490000000000000000000000000000000000001",
+            "verdict": "complete",
+            "criteria_total": 1,
+            "criteria_verified": 1,
+            "criteria_partial": 0,
+            "criteria_missing": 0,
+            "criteria": [
+              {
+                "criterion": "AC-1",
+                "status": "implemented_and_verified",
+                "evidence": "Verified prerequisite #949",
+                "verified_sha": "9490000000000000000000000000000000000001"
+              }
+            ],
+            "invalidated": false,
+            "verified_at": "2026-12-20T12:00:00Z"
+          }
+        ],
+        "comment_pages": [
+          {
+            "page": 1,
+            "has_next_page": false,
+            "etag": "W/\"949-c1\"",
+            "observed_at": "2026-12-27T12:19:40Z",
+            "comments": [
+              {
+                "id": 94901,
+                "author": "factory-verifier",
+                "author_association": "COLLABORATOR",
+                "body": "Prerequisite verification complete.\n\n<!-- planfi-completeness-report: {\"capability_issue\":949,\"verification_sha\":\"9490000000000000000000000000000000000001\",\"verdict\":\"complete\",\"criteria_total\":1,\"criteria_verified\":1,\"criteria_partial\":0,\"criteria_missing\":0,\"criteria\":[{\"criterion\":\"AC-1\",\"status\":\"implemented_and_verified\",\"evidence\":\"Verified prerequisite #949\",\"verified_sha\":\"9490000000000000000000000000000000000001\"}],\"invalidated\":false,\"verified_at\":\"2026-12-20T12:00:00Z\"} -->",
+                "created_at": "2026-12-20T12:00:00Z"
+              }
+            ]
+          }
+        ],
+        "created_at": "2026-11-01T10:00:00Z",
+        "updated_at": "2026-12-20T12:05:00Z",
+        "closed_at": "2026-12-20T12:05:00Z",
+        "observed_at": "2026-12-27T12:19:40Z"
+      },
+      {
+        "number": 950,
+        "repository": "synthetic/planfi-cli",
+        "title": "Capability with newly merged required corrective slice",
+        "body": "Parent capability #950.\nDepends-on: #949\n",
+        "state": "open",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:capability",
+          "scope:multi-slice-capability",
+          "mix:feature"
+        ],
+        "sub_issues": [
+          960,
+          961
+        ],
+        "capability": {
+          "depends_on": [
+            949
+          ],
+          "acceptance_criteria": [
+            {
+              "id": "AC-1",
+              "description": "Primary slice",
+              "required": true
+            },
+            {
+              "id": "AC-2",
+              "description": "Corrective slice",
+              "required": true
+            }
+          ],
+          "verification_attempts": 1
+        },
+        "decomposition": {
+          "capability_issue": 950,
+          "plan_version": 1,
+          "slices": [
+            {
+              "key": "cap-950:s01",
+              "title": "Primary slice 01",
+              "outcome": "Deliver primary slice 01",
+              "scope": "Implement primary slice 01",
+              "parent_capability": 950,
+              "acceptance_criteria": [
+                "Primary slice passes"
+              ],
+              "required_tests": [
+                "go test ./internal/factorycontrol"
+              ],
+              "satisfies_criteria": [
+                "AC-1"
+              ],
+              "complexity": "small"
+            }
+          ]
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-27T11:30:00Z",
+        "observed_at": "2026-12-27T12:19:40Z",
+        "spec_digest_sha256": "a500000000000000000000000000000000000000000000000000000000000950",
+        "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed"
+      },
+      {
+        "number": 960,
+        "repository": "synthetic/planfi-cli",
+        "title": "Primary slice 01",
+        "body": "Parent capability: #950\n<!-- planfi-slice-key: cap-950:s01 -->\n",
+        "state": "closed",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice",
+          "mix:feature"
+        ],
+        "parent_issue": 950,
+        "slice": {
+          "parent_capability": 950,
+          "slice_key": "cap-950:s01",
+          "satisfies_criteria": [
+            "AC-1"
+          ],
+          "complexity": "small"
+        },
+        "created_at": "2026-12-02T10:00:00Z",
+        "updated_at": "2026-12-05T10:00:00Z",
+        "closed_at": "2026-12-05T10:00:00Z",
+        "edges": [
+          {
+            "source": "closing_issue_relation",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 960
+            },
+            "pr_repository": "synthetic/planfi-cli",
+            "pr_number": 970,
+            "author": "factory-builder",
+            "author_association": "COLLABORATOR",
+            "observed_at": "2026-12-27T12:19:40Z"
+          }
+        ],
+        "observed_at": "2026-12-27T12:19:40Z"
+      },
+      {
+        "number": 961,
+        "repository": "synthetic/planfi-cli",
+        "title": "Corrective slice c01",
+        "body": "Parent capability: #950\n<!-- planfi-slice-key: cap-950:c01 -->\n",
+        "state": "closed",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice",
+          "mix:feature"
+        ],
+        "parent_issue": 950,
+        "slice": {
+          "parent_capability": 950,
+          "slice_key": "cap-950:c01",
+          "satisfies_criteria": [
+            "AC-2"
+          ],
+          "is_corrective": true,
+          "complexity": "small"
+        },
+        "created_at": "2026-12-26T11:00:00Z",
+        "updated_at": "2026-12-27T11:20:00Z",
+        "closed_at": "2026-12-27T11:20:00Z",
+        "edges": [
+          {
+            "source": "factory_materialization_receipt",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 961
+            },
+            "pr_repository": "synthetic/planfi-cli",
+            "pr_number": 971,
+            "author": "factory-builder",
+            "author_association": "COLLABORATOR",
+            "receipt_id": "rcpt-961-971",
+            "slice_key": "cap-950:c01",
+            "observed_at": "2026-12-27T12:19:40Z"
+          }
+        ],
+        "observed_at": "2026-12-27T12:19:40Z"
+      },
+      {
+        "number": 951,
+        "repository": "synthetic/planfi-cli",
+        "title": "Reopened capability with trusted revocation suspending prior proof",
+        "body": "Parent capability #951.",
+        "state": "open",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:capability",
+          "scope:multi-slice-capability",
+          "mix:feature"
+        ],
+        "sub_issues": [
+          962
+        ],
+        "capability": {
+          "acceptance_criteria": [
+            {
+              "id": "AC-1",
+              "description": "Reopened criterion",
+              "required": true
+            }
+          ],
+          "verification_attempts": 1
+        },
+        "decomposition": {
+          "capability_issue": 951,
+          "plan_version": 1,
+          "slices": [
+            {
+              "key": "cap-951:s01",
+              "title": "Slice 01 for #951",
+              "outcome": "Deliver slice 01",
+              "scope": "Implement slice 01",
+              "parent_capability": 951,
+              "acceptance_criteria": [
+                "Slice 01 passes"
+              ],
+              "required_tests": [
+                "go test ./internal/factorycontrol"
+              ],
+              "satisfies_criteria": [
+                "AC-1"
+              ],
+              "complexity": "small"
+            }
+          ]
+        },
+        "comment_pages": [
+          {
+            "page": 1,
+            "has_next_page": false,
+            "etag": "W/\"951-c1\"",
+            "observed_at": "2026-12-27T12:19:40Z",
+            "comments": [
+              {
+                "id": 95101,
+                "author": "factory-maintainer",
+                "author_association": "OWNER",
+                "body": "Reopened due to post-merge regression; suspend prior verification proof.\n\n<!-- planfi-proof-revocation: {\"target\":{\"repository\":\"synthetic/planfi-cli\",\"number\":951},\"actor\":\"factory-maintainer\",\"author_association\":\"OWNER\",\"reason\":\"reopened_for_post_merge_audit\",\"revoked_at\":\"2026-12-27T11:45:00Z\"} -->",
+                "created_at": "2026-12-27T11:45:00Z"
+              }
+            ]
+          }
+        ],
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-27T11:45:00Z",
+        "observed_at": "2026-12-27T12:19:40Z",
+        "spec_digest_sha256": "a500000000000000000000000000000000000000000000000000000000000951",
+        "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed"
+      },
+      {
+        "number": 962,
+        "repository": "synthetic/planfi-cli",
+        "title": "Slice 01 for #951",
+        "body": "Parent capability: #951\n<!-- planfi-slice-key: cap-951:s01 -->\n",
+        "state": "closed",
+        "author": "factory-maintainer",
+        "author_association": "OWNER",
+        "labels": [
+          "type:slice",
+          "mix:feature"
+        ],
+        "parent_issue": 951,
+        "slice": {
+          "parent_capability": 951,
+          "slice_key": "cap-951:s01",
+          "satisfies_criteria": [
+            "AC-1"
+          ],
+          "complexity": "small"
+        },
+        "created_at": "2026-12-02T10:00:00Z",
+        "updated_at": "2026-12-04T10:00:00Z",
+        "closed_at": "2026-12-04T10:00:00Z",
+        "edges": [
+          {
+            "source": "closing_issue_relation",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 962
+            },
+            "pr_repository": "synthetic/planfi-cli",
+            "pr_number": 972,
+            "author": "factory-builder",
+            "author_association": "COLLABORATOR",
+            "observed_at": "2026-12-27T12:19:40Z"
+          }
+        ],
+        "observed_at": "2026-12-27T12:19:40Z"
+      }
+    ],
+    "pull_requests": [
+      {
+        "number": 970,
+        "repository": "synthetic/planfi-cli",
+        "title": "Implement primary slice 01 for #950",
+        "body": "Closes #960",
+        "state": "closed",
+        "author": "factory-builder",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/960",
+        "base_ref": "main",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "head_sha": "9700000000000000000000000000000000000001",
+        "merged": true,
+        "merged_at": "2026-12-05T10:00:00Z",
+        "closed_at": "2026-12-05T10:00:00Z",
+        "created_at": "2026-12-02T12:00:00Z",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 960
+          }
+        ],
+        "merge_commit_sha": "9700000000000000000000000000000000000001",
+        "merge_commit_reachable": true,
+        "default_branch": "main",
+        "observed_at": "2026-12-27T12:19:40Z"
+      },
+      {
+        "number": 971,
+        "repository": "synthetic/planfi-cli",
+        "title": "Implement corrective slice c01 for #950",
+        "body": "Fixes corrective gap for #961",
+        "state": "closed",
+        "author": "factory-builder",
+        "author_association": "COLLABORATOR",
+        "head_ref": "fix/961",
+        "base_ref": "main",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "head_sha": "9710000000000000000000000000000000000001",
+        "merged": true,
+        "merged_at": "2026-12-27T11:20:00Z",
+        "closed_at": "2026-12-27T11:20:00Z",
+        "created_at": "2026-12-26T12:00:00Z",
+        "merge_commit_sha": "9710000000000000000000000000000000000001",
+        "merge_commit_reachable": true,
+        "default_branch": "main",
+        "observed_at": "2026-12-27T12:19:40Z"
+      },
+      {
+        "number": 972,
+        "repository": "synthetic/planfi-cli",
+        "title": "Implement slice 01 for #951",
+        "body": "Closes #962",
+        "state": "closed",
+        "author": "factory-builder",
+        "author_association": "COLLABORATOR",
+        "head_ref": "feat/962",
+        "base_ref": "main",
+        "head_repo_full_name": "synthetic/planfi-cli",
+        "base_repo_full_name": "synthetic/planfi-cli",
+        "head_sha": "9720000000000000000000000000000000000001",
+        "merged": true,
+        "merged_at": "2026-12-04T10:00:00Z",
+        "closed_at": "2026-12-04T10:00:00Z",
+        "created_at": "2026-12-02T12:00:00Z",
+        "closing_refs": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "issue": 962
+          }
+        ],
+        "merge_commit_sha": "9720000000000000000000000000000000000001",
+        "merge_commit_reachable": true,
+        "default_branch": "main",
+        "observed_at": "2026-12-27T12:19:40Z"
+      }
+    ]
+  }
+}
