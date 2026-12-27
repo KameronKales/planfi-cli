@@ -1525,3 +1525,5 @@ examples/financial-cases/groups/household-goals-baseline-plan.json
 examples/financial-cases/groups/tax-year-position.json
 examples/financial-cases/groups/whole-household-reconciliation.json
 docs/walkthroughs/household-reconciliation.md
+examples/financial-cases/groups/field-level-evidence-and-intake.json
+docs/walkthroughs/field-level-evidence-intake.md
