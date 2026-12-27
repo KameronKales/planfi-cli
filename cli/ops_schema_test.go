@@ -348,7 +348,7 @@ func TestOperationReferenceCoverage(t *testing.T) {
 		t.Fatal("missing operation reference")
 	}
 	table, _, _ := strings.Cut(section, "\n### Reload a Budget edit")
-	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk", "Household Mandate": "mandate", "Governance": "governance", "Close": "close", "Packets": "packets", "Sources": "sources", "Goals": "goals", "Tax": "tax"}
+	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency", "Ownership and Estate": "ownership", "Documents, Advisors, and Audit Log": "documents", "Insurance and Risk Management": "risk", "Household Mandate": "mandate", "Governance": "governance", "Close": "close", "Packets": "packets", "Sources": "sources", "Goals": "goals", "Tax": "tax", "Evidence": "evidence"}
 	counts := map[string]int{}
 	domains := map[string]string{}
 	domain := ""
@@ -404,20 +404,24 @@ func TestCatalogDiscovery(t *testing.T) {
 			t.Fatal("unordered catalog", e)
 		}
 	}
-	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes forecast goals governance loans mandate ownership packets quotes risk scenarios sources tax") {
+	for _, d := range strings.Fields("bank brokerage budget close currency documents envelopes evidence forecast goals governance loans mandate ownership packets quotes risk scenarios sources tax") {
 		if !domains[d] {
 			t.Fatal(d)
 		}
 	}
-	if len(domains) != 19 {
+	if len(domains) != 20 {
 		t.Fatal(domains)
 	}
-	if len(all) != 241 {
-		t.Fatalf("catalog len = %d, want 241 (234 canonical + 7 deprecated aliases)", len(all))
+	if len(all) != 252 {
+		t.Fatalf("catalog len = %d, want 252 (245 canonical + 7 deprecated aliases)", len(all))
 	}
 	canonical := catalog("-exclude-deprecated")
-	if len(canonical) != 234 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 234", len(canonical))
+	if len(canonical) != 245 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 245", len(canonical))
+	}
+	evidenceOps := catalog("-domain", "evidence")
+	if len(evidenceOps) != 11 {
+		t.Fatalf("evidence domain len = %d, want 11: %+v", len(evidenceOps), evidenceOps)
 	}
 	closeOps := catalog("-domain", "close")
 	if len(closeOps) != 7 {

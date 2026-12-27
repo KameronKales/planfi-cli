@@ -1685,7 +1685,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 234, `expected 234 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 245, `expected 245 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -1983,7 +1983,7 @@ async function main(): Promise<void> {
     const closeDb = path.join(work, "c7-close.sqlite");
     const c7 = new PlanFiClient({ binary, db: closeDb });
     const fullCatalogForParity = await c7.catalog();
-    assert.equal(fullCatalogForParity.length, 241, `expected 241 registered ops (234 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
+    assert.equal(fullCatalogForParity.length, 252, `expected 252 registered ops (245 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
     const closeCatalog = await c7.catalog({ domain: "close" });
     assert.deepEqual(
       closeCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2784,6 +2784,236 @@ async function main(): Promise<void> {
     assert.equal(archTaxPos.revision, "2");
     assert.equal(archTaxPos.status, "tombstoned");
     await expectPlanFiError(() => taxClient.call("get-tax-year-position", { taxYear: 2026 }), "not_found");
+
+    // C11 Evidence domain end-to-end integration (11 ops + TS codegen + exact-cent + URI-free discovery).
+    const evDb = path.join(work, "c11_evidence.sqlite");
+    const evClient = new PlanFiClient({ binary, db: evDb });
+    const evCatalog = await evClient.catalog({ domain: "evidence" });
+    assert.deepEqual(
+      evCatalog.map((op) => [op.name, op.householdAccess]),
+      [
+        ["archive-evidence-ref", "write"],
+        ["assess-evidence-conflicts", "read"],
+        ["discover-missing-evidence", "read"],
+        ["get-evidence-ref", "read"],
+        ["get-extraction-intake", "read"],
+        ["intake-document-extraction", "write"],
+        ["list-evidence-refs", "read"],
+        ["list-extraction-intakes", "read"],
+        ["resolve-evidence-conflict", "write"],
+        ["save-evidence-ref", "write"],
+        ["verify-evidence-ref", "write"],
+      ],
+    );
+    const evDts = execFileSync(binary, ["ops", "typescript", "-domain", "evidence"], {
+      encoding: "utf8",
+    });
+    for (const op of evCatalog) {
+      assert(evDts.includes(`"${op.name}"`), `TypeScript evidence declarations missing ${op.name}`);
+    }
+
+    await evClient.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    await evClient.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "sam", kind: "person", displayName: "Sam Rivera" },
+    });
+    await evClient.call("save-insurance-policy", {
+      effectiveAt: "2026-06-01",
+      payload: {
+        id: "term-20y",
+        kind: "term_life",
+        carrier: "Example Mutual",
+        policyNumber: "TL-2026-0099",
+        employerSponsored: false,
+        insuredEntityId: "alex",
+        ownerEntityId: "alex",
+        coverageAmount: usd("1500000.00"),
+        deductible: usd("500.00"),
+        annualPremium: usd("1420.50"),
+        renewalDate: "2026-06-01",
+        termEndDate: "2046-06-01",
+        beneficiaries: { primary: [{ entityId: "sam", bps: 10000 }] },
+      },
+    });
+    await evClient.call("save-document-ref", {
+      effectiveAt: "2026-06-15",
+      payload: {
+        id: "doc-policy-dec-2026",
+        kind: "policy_dec",
+        title: "Policy Declarations 2026",
+        uri: "file:///demo/sdk-evidence-canary.pdf",
+        sha256: "a".repeat(64),
+        effectiveDate: "2026-06-15",
+        linkedRefs: ["policy:term-20y"],
+      },
+    });
+
+    const savedEv = await evClient.call<
+      Record<string, unknown>,
+      { revision: string; status: string; payload: { canonicalValue: string; documentSha256: string } }
+    >("save-evidence-ref", {
+      effectiveAt: "2026-06-15",
+      actorEntityId: "alex",
+      payload: {
+        id: "ev-cov-sdk",
+        targetRef: "policy:term-20y",
+        fieldPath: "/coverageUsd",
+        value: { kind: "usd", usd: usd("1500000.00") },
+        documentRefId: "doc-policy-dec-2026",
+        locator: { pageStart: 1, section: "Declarations" },
+        effectiveDate: "2026-06-15",
+        observedAt: "2026-06-15T12:00:00Z",
+        extractionMethod: "ocr_extraction",
+        qualityState: "unverified_extraction",
+        verificationStatus: "unverified",
+      },
+    });
+    assert.equal(savedEv.revision, "1");
+    assert.equal(savedEv.payload.canonicalValue, "usd:150000000");
+
+    const gotEv = await evClient.call<Record<string, unknown>, { payload: { id: string } }>("get-evidence-ref", {
+      id: "ev-cov-sdk",
+      asOf: "2026-06-15",
+    });
+    assert.equal(gotEv.payload.id, "ev-cov-sdk");
+    const listedEvs = await evClient.call<Record<string, unknown>, unknown[]>("list-evidence-refs", {
+      targetRef: "policy:term-20y",
+    });
+    assert.equal(listedEvs.length, 1);
+
+    const verifiedEv = await evClient.call<
+      Record<string, unknown>,
+      { revision: string; payload: { verificationStatus: string; qualityState: string } }
+    >("verify-evidence-ref", {
+      id: "ev-cov-sdk",
+      action: "verify",
+      verifiedByEntityId: "alex",
+      verifiedAt: "2026-06-16T09:00:00Z",
+      effectiveAt: "2026-06-16",
+      promoteQualityState: "authoritative_observed",
+      expectedRevision: "1",
+      actorEntityId: "alex",
+    });
+    assert.equal(verifiedEv.revision, "2");
+    assert.equal(verifiedEv.payload.verificationStatus, "verified");
+    assert.equal(verifiedEv.payload.qualityState, "authoritative_observed");
+
+    const archEv = await evClient.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-evidence-ref",
+      { id: "ev-cov-sdk", effectiveAt: "2026-06-30", expectedRevision: "2", actorEntityId: "alex" },
+    );
+    assert.equal(archEv.revision, "3");
+    assert.equal(archEv.status, "tombstoned");
+
+    const intakeRes = await evClient.call<
+      Record<string, unknown>,
+      { status: string; createdEvidenceCount: number; intake: { payload: { id: string } } }
+    >("intake-document-extraction", {
+      id: "intake-sdk-1",
+      effectiveAt: "2026-06-15",
+      documentRefId: "doc-policy-dec-2026",
+      documentProfile: "insurance_policy",
+      extractionMethod: "llm_extraction",
+      extractionAgent: "local-v1",
+      completeness: "partial",
+      observedAt: "2026-06-15T12:30:00Z",
+      facts: [
+        {
+          targetRef: "policy:term-20y",
+          fieldPath: "/deductibleUsd",
+          value: { kind: "usd", usd: usd("500.00") },
+          effectiveDate: "2026-06-15",
+          locator: { pageStart: 1, section: "Summary" },
+        },
+      ],
+    });
+    assert.equal(intakeRes.status, "created");
+    assert.equal(intakeRes.createdEvidenceCount, 1);
+    const gotIntake = await evClient.call<Record<string, unknown>, { payload: { id: string } }>(
+      "get-extraction-intake",
+      { id: "intake-sdk-1" },
+    );
+    assert.equal(gotIntake.payload.id, "intake-sdk-1");
+    const listedIntakes = await evClient.call<Record<string, unknown>, unknown[]>("list-extraction-intakes", {
+      documentRefId: "doc-policy-dec-2026",
+    });
+    assert.equal(listedIntakes.length, 1);
+
+    await evClient.call("save-evidence-ref", {
+      effectiveAt: "2026-06-15",
+      payload: {
+        id: "ev-prem-a",
+        targetRef: "policy:term-20y",
+        fieldPath: "/annualPremiumUsd",
+        value: { kind: "usd", usd: usd("1420.50") },
+        documentRefId: "doc-policy-dec-2026",
+        locator: { pageStart: 1, section: "Premium" },
+        effectiveDate: "2026-06-15",
+        observedAt: "2026-06-15T12:00:00Z",
+        extractionMethod: "ocr_extraction",
+        qualityState: "unverified_extraction",
+        verificationStatus: "unverified",
+      },
+    });
+    await evClient.call("save-evidence-ref", {
+      effectiveAt: "2026-06-15",
+      payload: {
+        id: "ev-prem-b",
+        targetRef: "policy:term-20y",
+        fieldPath: "/annualPremiumUsd",
+        value: { kind: "usd", usd: usd("1766.17") },
+        documentRefId: "doc-policy-dec-2026",
+        locator: { pageStart: 2, section: "Billing" },
+        effectiveDate: "2026-06-15",
+        observedAt: "2026-06-15T12:05:00Z",
+        extractionMethod: "llm_extraction",
+        qualityState: "unverified_extraction",
+        verificationStatus: "unverified",
+      },
+    });
+    const assessedEv = await evClient.call<
+      Record<string, unknown>,
+      { summary: { conflictingFields: number }; fields: Array<{ fieldPath: string; disagreementDeltaUsd?: { amount: string } }> }
+    >("assess-evidence-conflicts", { asOf: "2026-06-16", targetRefs: ["policy:term-20y"] });
+    assert.equal(assessedEv.summary.conflictingFields, 1);
+    const premField = assessedEv.fields.find((f) => f.fieldPath === "/annualPremiumUsd");
+    assert.equal(premField?.disagreementDeltaUsd?.amount, "345.67");
+
+    const resolvedEv = await evClient.call<
+      Record<string, unknown>,
+      { winningEvidence?: { payload: { id: string } }; updatedLosers: unknown[] }
+    >("resolve-evidence-conflict", {
+      targetRef: "policy:term-20y",
+      fieldPath: "/annualPremiumUsd",
+      effectiveDate: "2026-06-15",
+      winningEvidenceId: "ev-prem-a",
+      resolutionPolicy: "human_approval",
+      resolvedByEntityId: "alex",
+      resolvedAt: "2026-06-16T10:00:00Z",
+      effectiveAt: "2026-06-16",
+      promoteQualityState: "authoritative_observed",
+      loserAction: "superseded",
+      reason: "Verified against insurer invoice.",
+      expectedRevisions: { "ev-prem-a": "1", "ev-prem-b": "1" },
+    });
+    assert.equal(resolvedEv.winningEvidence?.payload.id, "ev-prem-a");
+    assert.equal(resolvedEv.updatedLosers.length, 1);
+
+    const missingEv = await evClient.call<Record<string, unknown>, { asOf: string; items: unknown[] }>(
+      "discover-missing-evidence",
+      { asOf: "2026-06-16", scopes: ["insurance_risk"] },
+    );
+    assert.equal(missingEv.asOf, "2026-06-16");
+    const missingEvJson = JSON.stringify(missingEv);
+    assert(!missingEvJson.includes("file:///") && !missingEvJson.includes('"uri"'), "discover-missing-evidence must be URI-free");
+
+    await expectPlanFiError(
+      () => evClient.call("get-evidence-ref", { id: "ev-cov-sdk", unexpected: true }),
+      "invalid_input",
+    );
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {

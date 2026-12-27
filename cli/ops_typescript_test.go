@@ -292,6 +292,41 @@ func TestOperationTypescript(t *testing.T) {
 					t.Fatalf("monthly-close-status: missing %q\n%s", want, text)
 				}
 			}
+		case "save-evidence-ref":
+			for _, want := range []string{
+				`"targetRef": string`,
+				`"fieldPath": string`,
+				`"extractionMethod":`,
+				`"qualityState":`,
+				`"verificationStatus":`,
+				`"evidenceDigest": string`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-evidence-ref: missing %q\n%s", want, text)
+				}
+			}
+		case "assess-evidence-conflicts":
+			for _, want := range []string{
+				`"effectiveState":`,
+				`"conflictStatus":`,
+				`"requiresHumanApproval": boolean`,
+				`"disagreementDeltaUsd"?:`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("assess-evidence-conflicts: missing %q\n%s", want, text)
+				}
+			}
+		case "discover-missing-evidence":
+			for _, want := range []string{
+				`"affectedCalculations":`,
+				`"candidateProfiles"?:`,
+				`"requiresVerification": boolean`,
+				`"requiresHumanApproval": boolean`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("discover-missing-evidence: missing %q\n%s", want, text)
+				}
+			}
 		case "close-month":
 			for _, want := range []string{
 				`"actorEntityId"?: string`,
@@ -729,6 +764,33 @@ func TestOperationTypescript(t *testing.T) {
 		if strings.Contains(taxText, `  "budget-records": { request: `) {
 			t.Fatal("tax bundle should not include budget-records")
 		}
+
+		var evidenceCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "evidence"), &evidenceCatalog); err != nil {
+			t.Fatal(err)
+		}
+		if len(evidenceCatalog) != 11 {
+			t.Fatalf("evidence catalog len = %d, want 11", len(evidenceCatalog))
+		}
+		var evidenceOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "evidence"}, nil, &evidenceOut); err != nil {
+			t.Fatal(err)
+		}
+		evidenceText := evidenceOut.String()
+		if !strings.HasPrefix(evidenceText, "// PlanFi operations (domain: evidence). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected evidence domain header")
+		}
+		if strings.Contains(evidenceText, "export type Plan = ") {
+			t.Fatal("evidence domain bundle must not emit unused Plan type")
+		}
+		for _, op := range evidenceCatalog {
+			if !strings.Contains(evidenceText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("evidence bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(evidenceText, `  "budget-records": { request: `) {
+			t.Fatal("evidence bundle should not include budget-records")
+		}
 	})
 
 	t.Run("help", func(t *testing.T) {
@@ -796,6 +858,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		{"planfi-sources.d.ts", []string{"ops", "typescript", "-domain", "sources"}},
 		{"planfi-goals.d.ts", []string{"ops", "typescript", "-domain", "goals"}},
 		{"planfi-tax.d.ts", []string{"ops", "typescript", "-domain", "tax"}},
+		{"planfi-evidence.d.ts", []string{"ops", "typescript", "-domain", "evidence"}},
 	} {
 		var output bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {

@@ -4929,3 +4929,214 @@ func TestMCPReconciliationReadOnlyAndWriteControls(t *testing.T) {
 		t.Fatalf("allow-writes reconcile-household bankTransfersPaired len = %d, want 1", len(paired))
 	}
 }
+
+func TestMCPEvidenceReadOnlyAndWriteControls(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-evidence.sqlite")
+	cfg := Config{}
+
+	runCLI := func(stdin string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		var in bytes.Buffer
+		in.WriteString(stdin)
+		fullArgs := append([]string{"--db", dbPath, "--json"}, args...)
+		if err := cfg.Run(ctx, fullArgs, &in, &out); err != nil {
+			t.Fatalf("%v failed: %v\nout=%s", args, err, out.String())
+		}
+	}
+
+	docSHA := strings.Repeat("a", 64)
+	runCLI(`{"effectiveAt":"2026-01-01","payload":{"id":"alex","kind":"person","displayName":"Alex Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"effectiveAt":"2026-01-01","payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}`, "ops", "save-household-entity")
+	runCLI(`{"effectiveAt":"2026-06-01","payload":{"id":"term-20y","kind":"term_life","carrier":"Example Mutual","policyNumber":"TL-2026-0099","employerSponsored":false,"insuredEntityId":"alex","ownerEntityId":"alex","coverageAmount":{"currency":"USD","amount":"1500000.00"},"deductible":{"currency":"USD","amount":"500.00"},"annualPremium":{"currency":"USD","amount":"1420.50"},"renewalDate":"2026-06-01","termEndDate":"2046-06-01","beneficiaries":{"primary":[{"entityId":"sam","bps":10000}]}}}`, "ops", "save-insurance-policy")
+	runCLI(`{"effectiveAt":"2026-06-15","payload":{"id":"doc-policy-dec-2026","kind":"policy_dec","title":"Policy Declarations 2026","uri":"file:///demo/mcp-evidence-canary.pdf","sha256":"`+docSHA+`","effectiveDate":"2026-06-15","linkedRefs":["policy:term-20y"]}}`, "ops", "save-document-ref")
+	runCLI(`{"effectiveAt":"2026-06-15","actorEntityId":"alex","payload":{"id":"ev-cov-1","targetRef":"policy:term-20y","fieldPath":"/coverageUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"1500000.00"}},"documentRefId":"doc-policy-dec-2026","locator":{"pageStart":1,"section":"Declarations"},"effectiveDate":"2026-06-15","observedAt":"2026-06-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}}`, "ops", "save-evidence-ref")
+	runCLI(`{"effectiveAt":"2026-06-15","actorEntityId":"alex","payload":{"id":"ev-prem-1","targetRef":"policy:term-20y","fieldPath":"/annualPremiumUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"1420.50"}},"documentRefId":"doc-policy-dec-2026","locator":{"pageStart":1,"section":"Premium"},"effectiveDate":"2026-06-15","observedAt":"2026-06-15T12:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}}`, "ops", "save-evidence-ref")
+	runCLI(`{"effectiveAt":"2026-06-15","actorEntityId":"alex","payload":{"id":"ev-prem-2","targetRef":"policy:term-20y","fieldPath":"/annualPremiumUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"1766.17"}},"documentRefId":"doc-policy-dec-2026","locator":{"pageStart":2,"section":"Billing"},"effectiveDate":"2026-06-15","observedAt":"2026-06-15T12:05:00Z","extractionMethod":"llm_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}}`, "ops", "save-evidence-ref")
+	runCLI(`{"id":"intake-seed-1","effectiveAt":"2026-06-15","documentRefId":"doc-policy-dec-2026","documentProfile":"insurance_policy","extractionMethod":"llm_extraction","extractionAgent":"local-v1","completeness":"partial","observedAt":"2026-06-15T12:10:00Z","facts":[{"targetRef":"policy:term-20y","fieldPath":"/deductibleUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"500.00"}},"effectiveDate":"2026-06-15","locator":{"pageStart":1,"section":"Summary"}}]}`, "ops", "intake-document-extraction")
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hBefore, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeState, err := hBefore.StateSummary(ctx)
+	_ = hBefore.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantCuratedTools := []string{
+		"planfi_guide",
+		"planfi_household_review",
+		"planfi_opportunity_brief",
+		"planfi_ops_catalog",
+		"planfi_ops_sample",
+		"planfi_ops_schema",
+		"planfi_run_op",
+	}
+
+	// 1. Default read-only planfi mcp:
+	//    - preserves exact 7 curated MCP tool names,
+	//    - catalog(domain="evidence") defaults to 6 read ops and includes all 11 (5 write permitted=false) with includeWriteOps=true,
+	//    - permits all 6 read ops via OpenReadOnly (mode=ro),
+	//    - rejects all 5 write ops (including intake-document-extraction with both dryRun:false and dryRun:true) with mcpWriteBlockedMessage and zero DB mutation.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"evidence"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"evidence","includeWriteOps":true}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-evidence-ref","request":{"id":"ev-cov-1"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-evidence-refs","request":{"targetRef":"policy:term-20y"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"assess-evidence-conflicts","request":{"asOf":"2026-06-16","targetRefs":["policy:term-20y"]}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-extraction-intake","request":{"id":"intake-seed-1"}}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-extraction-intakes","request":{"documentRefId":"doc-policy-dec-2026"}}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"discover-missing-evidence","request":{"asOf":"2026-06-16","scopes":["insurance_risk"]}}}}`,
+		`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-evidence-ref","request":{"effectiveAt":"2026-06-16","payload":{"id":"ev-blocked","targetRef":"policy:term-20y","fieldPath":"/coverageUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"1.00"}},"effectiveDate":"2026-06-16","observedAt":"2026-06-16T00:00:00Z","extractionMethod":"manual_entry","qualityState":"estimated","verificationStatus":"unverified"}}}}}`,
+		`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-evidence-ref","request":{"id":"ev-cov-1","effectiveAt":"2026-06-16","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"verify-evidence-ref","request":{"id":"ev-cov-1","action":"verify","verifiedByEntityId":"alex","verifiedAt":"2026-06-16T09:00:00Z","expectedRevision":"1"}}}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"resolve-evidence-conflict","request":{"targetRef":"policy:term-20y","fieldPath":"/annualPremiumUsd","effectiveDate":"2026-06-15","winningEvidenceId":"ev-prem-1","resolutionPolicy":"human_approval","resolvedByEntityId":"alex","resolvedAt":"2026-06-16T10:00:00Z","reason":"Confirmed","expectedRevisions":{"ev-prem-1":"1","ev-prem-2":"1"}}}}}`,
+		`{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"intake-document-extraction","request":{"id":"intake-blocked-1","documentRefId":"doc-policy-dec-2026","documentProfile":"insurance_policy","extractionMethod":"llm_extraction","extractionAgent":"local-v1","completeness":"partial","observedAt":"2026-06-16T00:00:00Z","facts":[{"targetRef":"policy:term-20y","fieldPath":"/deductibleUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"500.00"}},"effectiveDate":"2026-06-16","locator":{"pageStart":1}}],"dryRun":false}}}}`,
+		`{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"intake-document-extraction","request":{"id":"intake-blocked-2","documentRefId":"doc-policy-dec-2026","documentProfile":"insurance_policy","extractionMethod":"llm_extraction","extractionAgent":"local-v1","completeness":"partial","observedAt":"2026-06-16T00:00:00Z","facts":[{"targetRef":"policy:term-20y","fieldPath":"/deductibleUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"500.00"}},"effectiveDate":"2026-06-16","locator":{"pageStart":1}}],"dryRun":true}}}}`,
+	)
+	if len(roResps) != 16 {
+		t.Fatalf("read-only evidence MCP session got %d responses, want 16", len(roResps))
+	}
+
+	listRaw, _ := json.Marshal(roResps[1].Result)
+	var listRes mcp.ListToolsResult
+	if err := json.Unmarshal(listRaw, &listRes); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	gotTools := make([]string, len(listRes.Tools))
+	for i, tool := range listRes.Tools {
+		gotTools[i] = tool.Name
+	}
+	slices.Sort(gotTools)
+	if !slices.Equal(gotTools, wantCuratedTools) {
+		t.Fatalf("curated MCP tools = %v, want exact 7 tools %v", gotTools, wantCuratedTools)
+	}
+
+	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
+	if roCatCall.IsError || roCatObj["count"] != float64(6) {
+		t.Fatalf("read-only evidence catalog = isError:%v %+v, want count=6", roCatCall.IsError, roCatObj)
+	}
+	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
+	if roAllCatCall.IsError || roAllCatObj["count"] != float64(11) {
+		t.Fatalf("read-only evidence catalog(includeWriteOps=true) = isError:%v %+v, want count=11", roAllCatCall.IsError, roAllCatObj)
+	}
+	for _, rawOp := range roAllCatObj["operations"].([]any) {
+		opObj := rawOp.(map[string]any)
+		wantPerm := opObj["householdAccess"] == "read"
+		if opObj["permitted"] != wantPerm {
+			t.Fatalf("read-only evidence catalog op %+v permitted = %v, want %v", opObj["name"], opObj["permitted"], wantPerm)
+		}
+	}
+
+	for _, rc := range []struct {
+		idx int
+		op  string
+	}{
+		{4, "get-evidence-ref"},
+		{5, "list-evidence-refs"},
+		{6, "assess-evidence-conflicts"},
+		{7, "get-extraction-intake"},
+		{8, "list-extraction-intakes"},
+		{9, "discover-missing-evidence"},
+	} {
+		callRes, envObj := decodeCallToolResult(t, roResps[rc.idx])
+		if callRes.IsError || envObj["operation"] != rc.op {
+			t.Fatalf("read-only evidence op[%d] (%s) failed: isError=%v %+v", rc.idx, rc.op, callRes.IsError, envObj)
+		}
+	}
+
+	for _, wc := range []struct {
+		idx int
+		op  string
+	}{
+		{10, "save-evidence-ref"},
+		{11, "archive-evidence-ref"},
+		{12, "verify-evidence-ref"},
+		{13, "resolve-evidence-conflict"},
+		{14, "intake-document-extraction"},
+		{15, "intake-document-extraction"},
+	} {
+		callRes, errObj := decodeCallToolResult(t, roResps[wc.idx])
+		if !callRes.IsError || errObj["code"] != "write_not_permitted" || errObj["operation"] != wc.op || errObj["message"] != mcpWriteBlockedMessage {
+			t.Fatalf("read-only blocked evidence op[%d] (%s) = isError:%v %+v, want write_not_permitted with mcpWriteBlockedMessage", wc.idx, wc.op, callRes.IsError, errObj)
+		}
+	}
+
+	afterROBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(beforeBytes, afterROBytes) {
+		t.Fatal("read-only evidence MCP session mutated SQLite database bytes")
+	}
+	hAfterRO, err := planning.OpenReadOnly(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterROState, err := hAfterRO.StateSummary(ctx)
+	_ = hAfterRO.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterROState.Digest != beforeState.Digest || !reflect.DeepEqual(afterROState, beforeState) {
+		t.Fatalf("read-only evidence MCP session mutated HouseholdState!\nbefore=%+v\nafter =%+v", beforeState, afterROState)
+	}
+
+	// Layer-1 fail-closed on non-existent SQLite file: zero DB file creation.
+	missingDB := filepath.Join(t.TempDir(), "missing-evidence.sqlite")
+	missingResps := runMCPSession(t, []string{"--db", missingDB, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-evidence-ref","request":{"effectiveAt":"2026-06-16","payload":{"id":"ev-miss","targetRef":"policy:term-20y","fieldPath":"/coverageUsd","value":{"kind":"usd","usd":{"currency":"USD","amount":"1.00"}},"effectiveDate":"2026-06-16","observedAt":"2026-06-16T00:00:00Z","extractionMethod":"manual_entry","qualityState":"estimated","verificationStatus":"unverified"}}}}}`,
+	)
+	missCall, missObj := decodeCallToolResult(t, missingResps[0])
+	if !missCall.IsError || missObj["code"] != "write_not_permitted" || missObj["message"] != mcpWriteBlockedMessage {
+		t.Fatalf("missingDB save-evidence-ref = isError:%v %+v, want write_not_permitted", missCall.IsError, missObj)
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("read-only MCP save-evidence-ref created missing SQLite file: statErr=%v", statErr)
+	}
+
+	// 2. Write-enabled planfi mcp --allow-writes permits all 5 evidence write ops.
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"evidence"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-evidence-ref","request":{"effectiveAt":"2026-06-16","actorEntityId":"alex","payload":{"id":"ev-rw-1","targetRef":"policy:term-20y","fieldPath":"/termEndDate","value":{"kind":"date","date":"2046-06-01"},"documentRefId":"doc-policy-dec-2026","locator":{"pageStart":1,"section":"Declarations"},"effectiveDate":"2026-06-16","observedAt":"2026-06-16T08:00:00Z","extractionMethod":"ocr_extraction","qualityState":"unverified_extraction","verificationStatus":"unverified"}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"verify-evidence-ref","request":{"id":"ev-rw-1","action":"verify","verifiedByEntityId":"alex","verifiedAt":"2026-06-16T09:00:00Z","effectiveAt":"2026-06-16","promoteQualityState":"authoritative_observed","expectedRevision":"1","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"archive-evidence-ref","request":{"id":"ev-rw-1","effectiveAt":"2026-06-17","expectedRevision":"2","actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"intake-document-extraction","request":{"id":"intake-rw-1","effectiveAt":"2026-06-16","documentRefId":"doc-policy-dec-2026","documentProfile":"insurance_policy","extractionMethod":"llm_extraction","extractionAgent":"local-v1","completeness":"partial","observedAt":"2026-06-16T09:30:00Z","facts":[{"targetRef":"policy:term-20y","fieldPath":"/carrier","value":{"kind":"string","string":"Example Mutual"},"effectiveDate":"2026-06-16","locator":{"pageStart":1,"section":"Header"}}],"actorEntityId":"alex"}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"resolve-evidence-conflict","request":{"targetRef":"policy:term-20y","fieldPath":"/annualPremiumUsd","effectiveDate":"2026-06-15","winningEvidenceId":"ev-prem-1","resolutionPolicy":"human_approval","resolvedByEntityId":"alex","resolvedAt":"2026-06-16T10:00:00Z","effectiveAt":"2026-06-16","promoteQualityState":"authoritative_observed","loserAction":"superseded","reason":"Confirmed against invoice.","expectedRevisions":{"ev-prem-1":"1","ev-prem-2":"1"},"actorEntityId":"alex"}}}}`,
+	)
+	if len(rwResps) != 7 {
+		t.Fatalf("allow-writes evidence MCP session got %d responses, want 7", len(rwResps))
+	}
+	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
+	if rwCatCall.IsError || rwCatObj["count"] != float64(11) {
+		t.Fatalf("allow-writes evidence catalog = isError:%v %+v, want count=11", rwCatCall.IsError, rwCatObj)
+	}
+	for _, tc := range []struct {
+		idx int
+		op  string
+	}{
+		{2, "save-evidence-ref"},
+		{3, "verify-evidence-ref"},
+		{4, "archive-evidence-ref"},
+		{5, "intake-document-extraction"},
+		{6, "resolve-evidence-conflict"},
+	} {
+		callRes, envObj := decodeCallToolResult(t, rwResps[tc.idx])
+		if callRes.IsError || envObj["operation"] != tc.op {
+			t.Fatalf("allow-writes %s failed: isError=%v %+v", tc.op, callRes.IsError, envObj)
+		}
+	}
+}
