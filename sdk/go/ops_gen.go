@@ -4236,7 +4236,7 @@ type EvidenceRef struct {
 	TargetRef              EvidenceTargetRef          `json:"targetRef"`
 	FieldPath              string                     `json:"fieldPath"`
 	Value                  EvidenceValue              `json:"value"`
-	CanonicalValue         string                     `json:"canonicalValue"`
+	CanonicalValue         string                     `json:"canonicalValue,omitempty"`
 	DocumentRefID          string                     `json:"documentRefId,omitempty"`
 	DocumentSHA256         string                     `json:"documentSha256,omitempty"`
 	DataSourceID           string                     `json:"dataSourceId,omitempty"`
@@ -4257,7 +4257,7 @@ type EvidenceRef struct {
 	VerificationNote       string                     `json:"verificationNote,omitempty"`
 	SupersededByEvidenceID string                     `json:"supersededByEvidenceId,omitempty"`
 	RelatedRevisions       []EvidenceRelatedRevision  `json:"relatedRevisions,omitempty"`
-	EvidenceDigest         string                     `json:"evidenceDigest"`
+	EvidenceDigest         string                     `json:"evidenceDigest,omitempty"`
 	Notes                  string                     `json:"notes,omitempty"`
 }
 

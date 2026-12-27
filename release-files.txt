@@ -106,6 +106,7 @@ cli/ops_mandate.go
 cli/ops_mandate_test.go
 cli/ops_governance.go
 cli/ops_go.go
+cli/ops_go_roundtrip_test.go
 cli/ops_go_test.go
 cli/ops_governance_schema.go
 cli/ops_governance_test.go
