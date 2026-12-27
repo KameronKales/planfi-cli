@@ -187,7 +187,7 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	requireSQLite(t)
 	cfg := cli.Config{}
 
-	// 1. Verify catalog counts (234 canonical ops via -exclude-deprecated + 7 deprecated aliases = 241 total ops across 19 domains, 7 ops in close domain).
+	// 1. Verify catalog counts (245 canonical ops via -exclude-deprecated + 7 deprecated aliases = 252 total ops across 20 domains, 7 ops in close domain).
 	var canonicalCatalog []struct {
 		Name            string `json:"name"`
 		Domain          string `json:"domain"`
@@ -196,8 +196,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 234 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 234", len(canonicalCatalog))
+	if len(canonicalCatalog) != 245 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 245", len(canonicalCatalog))
 	}
 	var fullCatalog []struct {
 		Name            string `json:"name"`
@@ -207,8 +207,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 241 {
-		t.Fatalf("full catalog len = %d, want 241 (234 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != 252 {
+		t.Fatalf("full catalog len = %d, want 252 (245 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
 	var closeCatalog []struct {
