@@ -508,6 +508,9 @@ func (g *goCodegen) structBody(t reflect.Type) (string, error) {
 		if key == "" {
 			continue
 		}
+		if t == reflect.TypeFor[planning.EvidenceRef]() && (key == "canonicalValue" || key == "evidenceDigest") && !strings.Contains(tag, "omitempty") {
+			tag += ",omitempty"
+		}
 
 		var expr string
 		var err error

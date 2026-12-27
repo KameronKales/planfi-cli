@@ -9,13 +9,17 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/planning"
+	planfisdk "github.com/KameronKales/planfi-cli/sdk/go"
 )
 
 func runCLI(t *testing.T, args ...string) (string, error) {
@@ -540,4 +544,218 @@ func TestOperationGoNamingAndCollisions(t *testing.T) {
 
 	// Keep reservedNameCollision referenced cleanly.
 	_ = reservedNameCollision{}
+}
+
+func TestGoSDKUpToDate(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("failed to resolve caller path")
+	}
+	opsGenPath := filepath.Join(filepath.Dir(file), "..", "sdk", "go", "ops_gen.go")
+	committed, err := os.ReadFile(opsGenPath)
+	if err != nil {
+		t.Fatalf("read committed %s: %v", opsGenPath, err)
+	}
+	if bytes.HasPrefix(committed, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("%s must not contain a UTF-8 BOM", opsGenPath)
+	}
+	if bytes.Contains(committed, []byte("\r")) {
+		t.Fatalf("%s must use LF-only line endings (found CR)", opsGenPath)
+	}
+
+	var fresh bytes.Buffer
+	if err := operationsGo("", "planfisdk", &fresh); err != nil {
+		t.Fatalf("operationsGo(\"\", \"planfisdk\") failed: %v", err)
+	}
+	if bytes.HasPrefix(fresh.Bytes(), []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatal("fresh operationsGo output unexpectedly contains UTF-8 BOM")
+	}
+	if bytes.Contains(fresh.Bytes(), []byte("\r")) {
+		t.Fatal("fresh operationsGo output unexpectedly contains CR")
+	}
+
+	if !bytes.Equal(committed, fresh.Bytes()) {
+		commLines := strings.Split(string(committed), "\n")
+		freshLines := strings.Split(fresh.String(), "\n")
+		diffLine := 1
+		for i := 0; i < len(commLines) && i < len(freshLines); i++ {
+			if commLines[i] != freshLines[i] {
+				diffLine = i + 1
+				break
+			}
+			diffLine = i + 2
+		}
+		var gotLine, wantLine string
+		if diffLine-1 < len(commLines) {
+			gotLine = commLines[diffLine-1]
+		}
+		if diffLine-1 < len(freshLines) {
+			wantLine = freshLines[diffLine-1]
+		}
+		t.Fatalf("sdk/go/ops_gen.go is out of date with planfi ops go -all (committed %d bytes vs fresh %d bytes; first difference at line %d:\n  committed: %q\n  fresh:     %q)\nRegenerate with: go run ./cmd/planfi ops go -all > sdk/go/ops_gen.go",
+			len(committed), fresh.Len(), diffLine, gotLine, wantLine)
+	}
+
+	// Confirm CLI entrypoint `planfi ops go -all` produces the exact same bytes.
+	cliOut, err := runCLI(t, "ops", "go", "-all")
+	if err != nil {
+		t.Fatalf("ops go -all failed: %v", err)
+	}
+	if !bytes.Equal(committed, []byte(cliOut)) {
+		t.Fatalf("sdk/go/ops_gen.go differs from `planfi ops go -all` CLI output")
+	}
+}
+
+func TestGoSDKForecastInputCrossSDKDrift(t *testing.T) {
+	sample, err := runCLI(t, "ops", "example")
+	if err != nil {
+		t.Fatalf("ops example failed: %v", err)
+	}
+	barePlanBytes, sampleMonths, err := planwire.Unwrap([]byte(sample))
+	if err != nil {
+		t.Fatalf("planwire.Unwrap(ops example) failed: %v", err)
+	}
+	if len(barePlanBytes) == 0 {
+		t.Fatal("planwire.Unwrap returned empty plan document")
+	}
+
+	// 1. Bare Plan form: sdk/go.ForecastInput <-> planwire.Unwrap parity.
+	var bareFI planfisdk.ForecastInput
+	if err := json.Unmarshal(barePlanBytes, &bareFI); err != nil {
+		t.Fatalf("unmarshal bare Plan into sdk/go.ForecastInput: %v", err)
+	}
+	if bareFI.Months != nil {
+		t.Fatalf("bare ForecastInput.Months = %v, want nil", *bareFI.Months)
+	}
+	bareOut, err := json.Marshal(bareFI)
+	if err != nil {
+		t.Fatalf("marshal bare ForecastInput: %v", err)
+	}
+	var bareTop map[string]json.RawMessage
+	if err := json.Unmarshal(bareOut, &bareTop); err != nil {
+		t.Fatalf("unmarshal bareOut object: %v", err)
+	}
+	if _, hasPlanWrapper := bareTop["plan"]; hasPlanWrapper {
+		t.Fatalf("bare ForecastInput unexpectedly emitted wrapped \"plan\" key")
+	}
+	unwrappedBare, bareMonths, err := planwire.Unwrap(bareOut)
+	if err != nil || bareMonths != nil || len(unwrappedBare) == 0 {
+		t.Fatalf("planwire.Unwrap(bareOut) = (len=%d, months=%v, err=%v), want valid bare plan", len(unwrappedBare), bareMonths, err)
+	}
+	var origPlan, roundTrippedBarePlan planning.Plan
+	if err := json.Unmarshal(barePlanBytes, &origPlan); err != nil {
+		t.Fatalf("unmarshal orig bare plan into planning.Plan: %v", err)
+	}
+	if err := json.Unmarshal(unwrappedBare, &roundTrippedBarePlan); err != nil {
+		t.Fatalf("unmarshal round-tripped bare plan into planning.Plan: %v", err)
+	}
+	if !reflect.DeepEqual(origPlan, roundTrippedBarePlan) {
+		t.Fatalf("bare ForecastInput round-trip drifted from planning.Plan")
+	}
+
+	// 2. Wrapped {"plan": Plan, "months": N} form: sdk/go.ForecastInput <-> planwire.Unwrap parity.
+	wantMonths := 24
+	if sampleMonths != nil && *sampleMonths > 0 {
+		wantMonths = *sampleMonths
+	}
+	wrappedIn := []byte(`{"plan":` + string(barePlanBytes) + `,"months":` + strings.TrimSpace(string(mustJSONBytes(t, wantMonths))) + `}`)
+	var wrappedFI planfisdk.ForecastInput
+	if err := json.Unmarshal(wrappedIn, &wrappedFI); err != nil {
+		t.Fatalf("unmarshal wrapped ForecastInput: %v", err)
+	}
+	if wrappedFI.Months == nil || *wrappedFI.Months != wantMonths {
+		t.Fatalf("wrapped ForecastInput.Months = %v, want %d", wrappedFI.Months, wantMonths)
+	}
+	wrappedOut, err := json.Marshal(wrappedFI)
+	if err != nil {
+		t.Fatalf("marshal wrapped ForecastInput: %v", err)
+	}
+	var wrappedTop map[string]json.RawMessage
+	if err := json.Unmarshal(wrappedOut, &wrappedTop); err != nil {
+		t.Fatalf("unmarshal wrappedOut object: %v", err)
+	}
+	if _, hasPlan := wrappedTop["plan"]; !hasPlan {
+		t.Fatalf("wrapped ForecastInput missing \"plan\" key: %s", string(wrappedOut))
+	}
+	if _, hasMonths := wrappedTop["months"]; !hasMonths {
+		t.Fatalf("wrapped ForecastInput missing \"months\" key: %s", string(wrappedOut))
+	}
+	unwrappedWrapped, gotMonths, err := planwire.Unwrap(wrappedOut)
+	if err != nil || gotMonths == nil || *gotMonths != wantMonths {
+		t.Fatalf("planwire.Unwrap(wrappedOut) = (months=%v, err=%v), want %d", gotMonths, err, wantMonths)
+	}
+	var roundTrippedWrappedPlan planning.Plan
+	if err := json.Unmarshal(unwrappedWrapped, &roundTrippedWrappedPlan); err != nil {
+		t.Fatalf("unmarshal round-tripped wrapped plan into planning.Plan: %v", err)
+	}
+	if !reflect.DeepEqual(origPlan, roundTrippedWrappedPlan) {
+		t.Fatalf("wrapped ForecastInput round-trip drifted from planning.Plan")
+	}
+
+	// 3. Invalid forms rejected identically by both sdk/go.ForecastInput and planwire.Unwrap.
+	invalidPayloads := []string{
+		`[]`,
+		`"not-an-object"`,
+		`123`,
+		`{"plan":` + string(barePlanBytes) + `,"months":12,"unknownField":true}`,
+	}
+	for _, raw := range invalidPayloads {
+		var fi planfisdk.ForecastInput
+		sdkErr := json.Unmarshal([]byte(raw), &fi)
+		_, _, unwrapErr := planwire.Unwrap([]byte(raw))
+		if sdkErr == nil {
+			t.Errorf("sdk/go.ForecastInput unexpectedly accepted invalid payload %s", raw)
+		}
+		if unwrapErr == nil {
+			t.Errorf("planwire.Unwrap unexpectedly accepted invalid payload %s", raw)
+		}
+	}
+
+	// 4. Cross-SDK parity: Go, TypeScript, and Python agree on the exact set of dual-form forecast ops.
+	wantDualForm := []string{"forecast", "forecast-summary", "validate-forecast"}
+	var actualDualForm []string
+	for _, op := range operationDefinitions {
+		if isForecastDualFormOp(op.Name) {
+			actualDualForm = append(actualDualForm, op.Name)
+		}
+	}
+	slices.Sort(actualDualForm)
+	if !slices.Equal(actualDualForm, wantDualForm) {
+		t.Fatalf("dual-form forecast ops = %v, want %v", actualDualForm, wantDualForm)
+	}
+
+	for _, opName := range wantDualForm {
+		goSrc, err := runCLI(t, "ops", "go", opName)
+		if err != nil {
+			t.Fatalf("ops go %s failed: %v", opName, err)
+		}
+		if !strings.Contains(goSrc, "type Request = ForecastInput") {
+			t.Errorf("ops go %s missing Request = ForecastInput", opName)
+		}
+
+		tsSrc, err := runCLI(t, "ops", "typescript", opName)
+		if err != nil {
+			t.Fatalf("ops typescript %s failed: %v", opName, err)
+		}
+		if !strings.Contains(tsSrc, "RequestPlan") || !strings.Contains(tsSrc, `"months": number`) || !strings.Contains(tsSrc, " | ") {
+			t.Errorf("ops typescript %s drifted from dual-form ForecastInput contract", opName)
+		}
+
+		pySrc, err := runCLI(t, "ops", "python", opName)
+		if err != nil {
+			t.Fatalf("ops python %s failed: %v", opName, err)
+		}
+		if !strings.Contains(pySrc, "RequestPlan") || (!strings.Contains(pySrc, "months: int") && !strings.Contains(pySrc, `"months": int`)) || !strings.Contains(pySrc, " | ") {
+			t.Errorf("ops python %s drifted from dual-form ForecastInput contract", opName)
+		}
+	}
+}
+
+func mustJSONBytes(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal %T: %v", v, err)
+	}
+	return b
 }

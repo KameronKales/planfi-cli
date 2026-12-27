@@ -197,6 +197,19 @@ jobs:
         run: |
           node sdk/typescript/test_client.ts "$RUNNER_TEMP/planfi"
           python3 sdk/python/test_planfi_client.py "$RUNNER_TEMP/planfi"
+      - name: Verify Go SDK freshness, 100%-op round-trip, stdlib-only isolation, and tests
+        id: go-sdk
+        env:
+          PLANFI_BIN: ${{ runner.temp }}/planfi
+        run: |
+          CGO_ENABLED=0 go test ./cli -run '^TestOperationGo|^TestGoSDK' -count=1
+          non_std=$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./sdk/go | grep -vx 'github.com/KameronKales/planfi-cli/sdk/go' || true)
+          if [ -n "$non_std" ]; then
+            echo "sdk/go has non-stdlib dependencies:"
+            printf '%s\n' "$non_std"
+            exit 1
+          fi
+          CGO_ENABLED=0 go test -v ./sdk/go/... -count=1
       - name: Verify statutory rules, household policies and model assumptions
         id: conformance
         run: python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"

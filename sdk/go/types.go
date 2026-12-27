@@ -450,7 +450,7 @@ func (f *ForecastInput) UnmarshalJSON(raw []byte) error {
 		return nil
 	}
 	var p Plan
-	if err := json.Unmarshal(raw, &p); err != nil {
+	if err := decodeStrictObject(raw, &p); err != nil {
 		return err
 	}
 	f.Plan = p
@@ -513,4 +513,227 @@ func (g *LifestyleGoal) UnmarshalJSON(raw []byte) error {
 	g.Type = header.Type
 	g.Raw = cp
 	return nil
+}
+
+// MarshalJSON preserves the Draft 2020-12 wire contract for HSAStrategyComparisonResult:
+// complete results always emit nullable breakEvenYear (including JSON null) and all
+// comparative fields, while non-complete statuses omit comparative fields and emit empty years.
+func (r HSAStrategyComparisonResult) MarshalJSON() ([]byte, error) {
+	issues := r.Issues
+	if issues == nil {
+		issues = []HSAStrategyIssue{}
+	}
+	exclusions := r.Exclusions
+	if exclusions == nil {
+		exclusions = []string{}
+	}
+	years := r.Years
+	if years == nil {
+		years = []HSAStrategyYearRow{}
+	}
+	if r.Status == "complete" {
+		type completeWire struct {
+			Status                              string                  `json:"status"`
+			StartYear                           int                     `json:"startYear"`
+			HorizonYears                        int                     `json:"horizonYears"`
+			HorizonOwnerAge                     int                     `json:"horizonOwnerAge"`
+			MedicareEnrollmentAge               int                     `json:"medicareEnrollmentAge"`
+			TerminalWithdrawalKind              string                  `json:"terminalWithdrawalKind"`
+			RulesVersion                        string                  `json:"rulesVersion"`
+			Issues                              []HSAStrategyIssue      `json:"issues"`
+			Exclusions                          []string                `json:"exclusions"`
+			TotalQualifiedMedicalExpenses       *USD                    `json:"totalQualifiedMedicalExpenses"`
+			Contributions                       *HSAContributionSummary `json:"contributions"`
+			SpendNow                            *HSAStrategyOutcome     `json:"spendNow"`
+			InvestAndDefer                      *HSAStrategyOutcome     `json:"investAndDefer"`
+			NetAdvantage                        *USD                    `json:"netAdvantage"`
+			BreakEvenYear                       *int                    `json:"breakEvenYear"`
+			QualifiedMedicalNetAdvantage        *USD                    `json:"qualifiedMedicalNetAdvantage"`
+			ShoeboxThenNonQualifiedNetAdvantage *Balance                `json:"shoeboxThenNonQualifiedNetAdvantage"`
+			Years                               []HSAStrategyYearRow    `json:"years"`
+		}
+		return json.Marshal(completeWire{
+			Status:                              r.Status,
+			StartYear:                           r.StartYear,
+			HorizonYears:                        r.HorizonYears,
+			HorizonOwnerAge:                     r.HorizonOwnerAge,
+			MedicareEnrollmentAge:               r.MedicareEnrollmentAge,
+			TerminalWithdrawalKind:              r.TerminalWithdrawalKind,
+			RulesVersion:                        r.RulesVersion,
+			Issues:                              issues,
+			Exclusions:                          exclusions,
+			TotalQualifiedMedicalExpenses:       r.TotalQualifiedMedicalExpenses,
+			Contributions:                       r.Contributions,
+			SpendNow:                            r.SpendNow,
+			InvestAndDefer:                      r.InvestAndDefer,
+			NetAdvantage:                        r.NetAdvantage,
+			BreakEvenYear:                       r.BreakEvenYear,
+			QualifiedMedicalNetAdvantage:        r.QualifiedMedicalNetAdvantage,
+			ShoeboxThenNonQualifiedNetAdvantage: r.ShoeboxThenNonQualifiedNetAdvantage,
+			Years:                               years,
+		})
+	}
+	type nonCompleteWire struct {
+		Status                 string               `json:"status"`
+		StartYear              int                  `json:"startYear"`
+		HorizonYears           int                  `json:"horizonYears"`
+		HorizonOwnerAge        int                  `json:"horizonOwnerAge"`
+		MedicareEnrollmentAge  int                  `json:"medicareEnrollmentAge"`
+		TerminalWithdrawalKind string               `json:"terminalWithdrawalKind"`
+		RulesVersion           string               `json:"rulesVersion"`
+		Issues                 []HSAStrategyIssue   `json:"issues"`
+		Exclusions             []string             `json:"exclusions"`
+		Years                  []HSAStrategyYearRow `json:"years"`
+	}
+	return json.Marshal(nonCompleteWire{
+		Status:                 r.Status,
+		StartYear:              r.StartYear,
+		HorizonYears:           r.HorizonYears,
+		HorizonOwnerAge:        r.HorizonOwnerAge,
+		MedicareEnrollmentAge:  r.MedicareEnrollmentAge,
+		TerminalWithdrawalKind: r.TerminalWithdrawalKind,
+		RulesVersion:           r.RulesVersion,
+		Issues:                 issues,
+		Exclusions:             exclusions,
+		Years:                  []HSAStrategyYearRow{},
+	})
+}
+
+// MarshalJSON preserves the Draft 2020-12 wire contract for SocialSecurityClaimingRow:
+// complete rows always emit nullable breakEvenVsEarliestMonth (including JSON null),
+// while unsupported rows omit complete-only fields.
+func (r SocialSecurityClaimingRow) MarshalJSON() ([]byte, error) {
+	if r.Status == "complete" {
+		type completeRowWire struct {
+			AAgeMonths               int                            `json:"aAgeMonths"`
+			BAgeMonths               int                            `json:"bAgeMonths,omitempty"`
+			AClaimMonth              string                         `json:"aClaimMonth"`
+			BClaimMonth              string                         `json:"bClaimMonth,omitempty"`
+			Status                   string                         `json:"status"`
+			LifetimeBenefits         *USD                           `json:"lifetimeBenefits"`
+			PresentValue             *USD                           `json:"presentValue"`
+			BreakEvenVsEarliestMonth *string                        `json:"breakEvenVsEarliestMonth"`
+			Periods                  []SocialSecurityClaimingPeriod `json:"periods"`
+		}
+		return json.Marshal(completeRowWire{
+			AAgeMonths:               r.AAgeMonths,
+			BAgeMonths:               r.BAgeMonths,
+			AClaimMonth:              r.AClaimMonth,
+			BClaimMonth:              r.BClaimMonth,
+			Status:                   r.Status,
+			LifetimeBenefits:         r.LifetimeBenefits,
+			PresentValue:             r.PresentValue,
+			BreakEvenVsEarliestMonth: r.BreakEvenVsEarliestMonth,
+			Periods:                  r.Periods,
+		})
+	}
+	type unsupportedRowWire struct {
+		AAgeMonths  int                            `json:"aAgeMonths"`
+		BAgeMonths  int                            `json:"bAgeMonths,omitempty"`
+		AClaimMonth string                         `json:"aClaimMonth"`
+		BClaimMonth string                         `json:"bClaimMonth,omitempty"`
+		Status      string                         `json:"status"`
+		Reasons     []SocialSecurityClaimingReason `json:"reasons,omitempty"`
+	}
+	return json.Marshal(unsupportedRowWire{
+		AAgeMonths:  r.AAgeMonths,
+		BAgeMonths:  r.BAgeMonths,
+		AClaimMonth: r.AClaimMonth,
+		BClaimMonth: r.BClaimMonth,
+		Status:      r.Status,
+		Reasons:     r.Reasons,
+	})
+}
+
+type explicitNullableInt struct {
+	val *int
+}
+
+func (n explicitNullableInt) MarshalJSON() ([]byte, error) {
+	if n.val == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*n.val)
+}
+
+// MarshalJSON preserves the Draft 2020-12 wire contract for MortgageRefinanceResult:
+// complete results always emit nullable break-even/reversal months (including JSON null)
+// and emit nullable NPV/after-tax crossing months when those metrics are present, while
+// non-complete statuses omit comparative fields.
+func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
+	if r.Status == "complete" {
+		hasNPV := (r.AtHorizon != nil && r.AtHorizon.NPVSavings != nil) ||
+			(r.AtOldPayoff != nil && r.AtOldPayoff.NPVSavings != nil) ||
+			(r.AtFullPayoff != nil && r.AtFullPayoff.NPVSavings != nil) ||
+			r.NPVBreakEvenMonth != nil ||
+			r.NPVReversalMonth != nil
+		hasAfterTax := (r.AtHorizon != nil && r.AtHorizon.AfterTaxNetWorthSavings != nil) ||
+			(r.AtOldPayoff != nil && r.AtOldPayoff.AfterTaxNetWorthSavings != nil) ||
+			(r.AtFullPayoff != nil && r.AtFullPayoff.AfterTaxNetWorthSavings != nil) ||
+			r.AfterTaxBreakEvenMonth != nil ||
+			r.AfterTaxReversalMonth != nil
+		type completeWire struct {
+			AsOf                   string                     `json:"asOf"`
+			ClosingCostMode        string                     `json:"closingCostMode"`
+			Status                 string                     `json:"status"`
+			RecordedPrincipal      Balance                    `json:"recordedPrincipal"`
+			NetCashProceeds        *USD                       `json:"netCashProceeds,omitempty"`
+			NewLtvBps              *int                       `json:"newLtvBps,omitempty"`
+			DerivedNewPMIMonths    *int                       `json:"derivedNewPmiMonths,omitempty"`
+			Keep                   *MortgageRefinanceLoan     `json:"keep"`
+			Refinance              *MortgageRefinanceLoan     `json:"refinance"`
+			CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth"`
+			NetWorthBreakEvenMonth *int                       `json:"netWorthBreakEvenMonth"`
+			NetWorthReversalMonth  *int                       `json:"netWorthReversalMonth"`
+			NPVBreakEvenMonth      *explicitNullableInt       `json:"npvBreakEvenMonth,omitempty"`
+			NPVReversalMonth       *explicitNullableInt       `json:"npvReversalMonth,omitempty"`
+			AfterTaxBreakEvenMonth *explicitNullableInt       `json:"afterTaxBreakEvenMonth,omitempty"`
+			AfterTaxReversalMonth  *explicitNullableInt       `json:"afterTaxReversalMonth,omitempty"`
+			AtHorizon              *MortgageRefinanceSnapshot `json:"atHorizon"`
+			AtOldPayoff            *MortgageRefinanceSnapshot `json:"atOldPayoff"`
+			AtFullPayoff           *MortgageRefinanceSnapshot `json:"atFullPayoff"`
+		}
+		w := completeWire{
+			AsOf:                   r.AsOf,
+			ClosingCostMode:        r.ClosingCostMode,
+			Status:                 r.Status,
+			RecordedPrincipal:      r.RecordedPrincipal,
+			NetCashProceeds:        r.NetCashProceeds,
+			NewLtvBps:              r.NewLtvBps,
+			DerivedNewPMIMonths:    r.DerivedNewPMIMonths,
+			Keep:                   r.Keep,
+			Refinance:              r.Refinance,
+			CashFlowBreakEvenMonth: r.CashFlowBreakEvenMonth,
+			NetWorthBreakEvenMonth: r.NetWorthBreakEvenMonth,
+			NetWorthReversalMonth:  r.NetWorthReversalMonth,
+			AtHorizon:              r.AtHorizon,
+			AtOldPayoff:            r.AtOldPayoff,
+			AtFullPayoff:           r.AtFullPayoff,
+		}
+		if hasNPV {
+			w.NPVBreakEvenMonth = &explicitNullableInt{val: r.NPVBreakEvenMonth}
+			w.NPVReversalMonth = &explicitNullableInt{val: r.NPVReversalMonth}
+		}
+		if hasAfterTax {
+			w.AfterTaxBreakEvenMonth = &explicitNullableInt{val: r.AfterTaxBreakEvenMonth}
+			w.AfterTaxReversalMonth = &explicitNullableInt{val: r.AfterTaxReversalMonth}
+		}
+		return json.Marshal(w)
+	}
+	type nonCompleteWire struct {
+		AsOf              string   `json:"asOf"`
+		ClosingCostMode   string   `json:"closingCostMode"`
+		Status            string   `json:"status"`
+		RecordedPrincipal Balance  `json:"recordedPrincipal"`
+		Reasons           []string `json:"reasons,omitempty"`
+		Missing           []string `json:"missing,omitempty"`
+	}
+	return json.Marshal(nonCompleteWire{
+		AsOf:              r.AsOf,
+		ClosingCostMode:   r.ClosingCostMode,
+		Status:            r.Status,
+		RecordedPrincipal: r.RecordedPrincipal,
+		Reasons:           r.Reasons,
+		Missing:           r.Missing,
+	})
 }
