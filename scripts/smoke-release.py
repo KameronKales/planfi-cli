@@ -146,6 +146,10 @@ def semver_to_pep440(version):
 
 def check_packaged_sdk(members, guide_pages, readme, work, exe, env, version):
     required = (
+        "sdk/go/transport.go",
+        "sdk/go/types.go",
+        "sdk/go/ops_gen.go",
+        "sdk/go/README.md",
         "sdk/typescript/client.ts",
         "sdk/typescript/package.json",
         "sdk/typescript/tsconfig.json",
@@ -157,6 +161,8 @@ def check_packaged_sdk(members, guide_pages, readme, work, exe, env, version):
     missing = [item for item in required if item not in members]
     if missing:
         raise ValueError(f"Packaged binary archive is missing SDK files: {missing}")
+    if Path("docs/operation-go.md") not in guide_pages:
+        raise ValueError("Packaged binary archive is missing docs/operation-go.md guide")
 
     ts_pkg = json.loads((work / "sdk/typescript/package.json").read_text(encoding="utf-8"))
     if (ts_pkg.get("name") != "planfi-client"

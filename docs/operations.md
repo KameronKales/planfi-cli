@@ -173,6 +173,58 @@ planfi ops python -all > planfi_ops.py
 
 The emitted `USD` and `CurrencyAmount` types match the bundled thin client in [sdk/python/planfi_client.py](../sdk/python/planfi_client.py). Use `planfi --json ops python NAME` (or `-all` / `-domain DOMAIN`) to wrap the generated source text in the standard `apiVersion: 1` envelope.
 
+## Generate Go operation declarations
+
+Run `planfi ops go [-package NAME] NAME` to emit deterministic, pure-stdlib Go wire types (`Request`, `Result`, and a typed `*Client` method) for one operation without opening a household database, or run `planfi ops go -all` / `planfi ops go -domain DOMAIN` to emit a bundled Go file covering all operations or a single domain (default `-package planfisdk`):
+
+```sh
+planfi ops go set-opening-cash > set_opening_cash.go
+planfi ops go -domain quotes > planfi_quotes.go
+planfi ops go -all > sdk/go/ops_gen.go
+```
+
+Use `planfi --json ops go ...` to wrap the generated Go source text in the standard `apiVersion: 1` envelope. Generated files deduplicate shared `planning.*` types, use canonical exact-cent and completeness wire types (`USD`, `CurrencyAmount`, `UnitPrice`, `ShareQuantity`, `Observation[T]`, `Balance`, `CurrencyValue`, `Revision`, `ForecastInput`), and pair directly with [sdk/go](../sdk/go/README.md) (`github.com/KameronKales/planfi-cli/sdk/go`). See the [Go operation declarations guide](operation-go.md) (`planfi guide operation-go`) for a complete walkthrough.
+
+## HTTP Operations Gateway Contract (v1)
+
+`planfi.http-ops/v1` defines the normative, policy-free HTTP wire contract for invoking PlanFi typed operations over an external HTTP gateway. `planfi-cli` ships **no HTTP server**; external gateways implement this contract while reusing the exact request schemas, result schemas, and `apiVersion: 1` envelope of `planfi --json ops`.
+
+### Endpoint and request format
+
+- **Method and path:** `POST <baseURL>/v1/ops/<op>`
+  - `<baseURL>` MUST be a valid `http` or `https` URL (trailing `/` trimmed).
+  - `<op>` MUST match `^[a-z0-9][a-z0-9-]*$` and MUST be validated before any network I/O (blocking path traversal such as `../`, query/fragment injection, and CLI flag injection).
+- **Headers:** Clients MUST send `Content-Type: application/json` and `Accept: application/json`.
+- **Body:** UTF-8 JSON matching `planfi --json ops schema <op>` (`result.requestSchema`). Empty or whitespace-only request payloads MUST be normalized to `{}` on the wire (including parameterless `struct{}`-input operations).
+
+### Response envelope parity (`apiVersion: 1`)
+
+Gateways MUST return the same `apiVersion: 1` JSON envelope produced by `planfi --json ops <op>`:
+
+- **Success:** `{"apiVersion":1,"ok":true,"result":<operation result>}`
+- **Error:** `{"apiVersion":1,"ok":false,"error":{"code":"<code>","message":"<message>","pointer":"...","path":"..."}}` using the same structured error codes (`invalid_input`, `revision_conflict`, `already_exists`, `not_found`, `incompatible_version`, `canceled`, `command_failed`, etc.) and optional RFC 6901 `pointer`, `path`, `source`, `line`, and `column` fields.
+
+### Fail-closed HTTP-status reconciliation
+
+Clients MUST decode and validate the envelope fail-closed against the HTTP status code and byte limits (default `MaxResponseBytes`: `64 MiB`):
+
+| HTTP status | Response body | Client outcome |
+| --- | --- | --- |
+| `2xx` | Valid JSON, `apiVersion: 1`, `ok: true` | Succeed; return `result` |
+| `2xx` | Valid JSON, `apiVersion: 1`, `ok: false` | Fail with structured `APIError` (`HTTPStatus` preserved; default `code: "command_failed"` if omitted) |
+| Non-`2xx` (`4xx`/`5xx`) | Valid JSON, `apiVersion: 1`, `ok: false` | Fail with structured `APIError` (`HTTPStatus` preserved; default `code: "command_failed"` if omitted) |
+| Non-`2xx` (`4xx`/`5xx`) | Valid JSON, `apiVersion: 1`, `ok: true` | **Fail closed** (`code: "command_failed"`); MUST NOT return `result` |
+| Any status | Valid JSON, missing or `apiVersion != 1` | **Fail closed** (`code: "incompatible_version"`) |
+| Any status | Non-JSON body or missing `ok` boolean | **Fail closed** (`code: "invalid_response"`) |
+| Any status | Body exceeds `MaxResponseBytes` | **Fail closed** (`code: "invalid_response"`) |
+
+### Host trust boundary and policy-free clients
+
+`planfi.http-ops/v1` intentionally defines **zero** hardcoded authentication, signing, or multi-tenant headers:
+
+- **External gateway responsibility:** The host gateway owns TLS termination, caller authentication, signature verification, household/tenant selection and isolation, rate limiting, and write authorization.
+- **Client transport responsibility:** Official clients such as `planfisdk.HTTPTransport` in [sdk/go](../sdk/go/README.md) expose a policy-free `ModifyRequest(ctx, req, body)` hook so callers attach Bearer tokens, HMAC signatures over the request body, or host-specific tenant headers without baking deployment policy into the SDK. If `ModifyRequest` returns an error, the call aborts before network I/O, and `APIError.Message` MUST NEVER echo request headers (`Authorization`, signatures, or tenant headers).
+
 ## Compare multi-year retirement drawdown strategies
 
 Run `planfi ops sample compare-retirement-strategy | planfi --json ops compare-retirement-strategy` (inline, no `--db` required) or pass `{"scenario":"…","strategies":[…]}` with `--db FILE` to compare 1–8 multi-year withdrawal orders (`taxable_first`, `pretax_first`, `pro_rata`), Roth conversion ladders, RMDs, IRC §86 Social Security taxation, 2-year Medicare IRMAA lookback, and ACA 400% FPL cliffs. Unlike monthly `ops forecast`, `compare-retirement-strategy` uses a deterministic 7-step annual calendar-year ledger with explicit `statutoryTaxYears` / `projectedTaxYears` lists and per-year `taxRuleBasis` tags (`statutory` vs. `projected_indexed`, `statutory_active` vs. 2029 `statutory_sunset` for the OBBBA senior deduction, `statutory_unindexed` for IRC §86 Social Security thresholds, and `CMS_2026`/`CMS_2027`/`projected_indexed`/`frozen_CMS_2027` for IRMAA). [Annual ledger rules, saved-scenario linkage and worked Case 3 results](invest-retirement-tax.md#compare-multi-year-retirement-drawdown-strategies)
