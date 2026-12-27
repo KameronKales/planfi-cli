@@ -1,0 +1,150 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "forward-compat-unknown-gap-and-status",
+  "result": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.1",
+    "project": "planfi-synthetic",
+    "policy_version": "capability-graph-v1",
+    "generation": {
+      "generation_id": "capgraph-planfi-synthetic-7251a96d6589",
+      "project": "planfi-synthetic",
+      "observed_at": "2026-12-27T12:24:50Z",
+      "completeness": {
+        "status": "complete",
+        "counts_observed_only": false
+      },
+      "provenance": {
+        "source": "capability_graph",
+        "artifact_ref": "capgraph-planfi-synthetic-7251a96d6589",
+        "observed_at": "2026-12-27T12:24:50Z",
+        "freshness_seconds": 10
+      }
+    },
+    "scheduler_status": "idle_no_eligible_work",
+    "root_enumeration_complete": true,
+    "observed_parent_count": 0,
+    "counts_observed_only": false,
+    "parents": []
+  },
+  "future_probe_indeterminate": {
+    "indeterminate": true,
+    "health": "indeterminate",
+    "allow_nominal_idle": false,
+    "allow_total_display": false,
+    "unknown_gap_codes": [
+      "future_webhook_lag"
+    ],
+    "unknown_scheduler_status": "future_canary_hold",
+    "unknown_completeness_status": "future_degraded",
+    "summary": "Indeterminate capability graph state (counts observed-only; nominal idle withheld): unrecognized completeness status \"future_degraded\"; unrecognized scheduler status \"future_canary_hold\"; unrecognized gap code(s): future_webhook_lag"
+  },
+  "future_probe_status_view": {
+    "envelope": {
+      "envelope_version": "2.0",
+      "schema": "capability-graph/v1",
+      "contract_version": "1.1",
+      "surface": "status",
+      "project": "planfi-synthetic",
+      "generation_id": "gen-planfi-synthetic-future-v11",
+      "provenance": [
+        {
+          "source": "capability_graph",
+          "artifact_ref": "gen-planfi-synthetic-future-v11",
+          "observed_at": "2026-12-27T12:24:50Z",
+          "freshness_seconds": 10
+        }
+      ],
+      "completeness": {
+        "status": "future_degraded",
+        "health": "indeterminate",
+        "indeterminate": true,
+        "counts_observed_only": true,
+        "allow_total_display": false,
+        "warnings": [
+          {
+            "code": "future_webhook_lag",
+            "classification": {
+              "code": "future_webhook_lag",
+              "known": false,
+              "health": "indeterminate",
+              "indeterminate": true,
+              "blocks_healthy": true,
+              "allow_nominal_idle": false
+            },
+            "scope": "root",
+            "repository": "synthetic/planfi-cli",
+            "source": "github/synthetic/planfi-cli/webhooks",
+            "message": "Synthetic additive v1.1 webhook lag gap",
+            "recovery_action": "Wait for full periodic reconciliation pass."
+          }
+        ]
+      },
+      "indeterminate_render": {
+        "indeterminate": true,
+        "health": "indeterminate",
+        "allow_nominal_idle": false,
+        "allow_total_display": false,
+        "unknown_gap_codes": [
+          "future_webhook_lag"
+        ],
+        "unknown_scheduler_status": "future_canary_hold",
+        "unknown_completeness_status": "future_degraded",
+        "summary": "Indeterminate capability graph state (counts observed-only; nominal idle withheld): unrecognized completeness status \"future_degraded\"; unrecognized scheduler status \"future_canary_hold\"; unrecognized gap code(s): future_webhook_lag"
+      }
+    },
+    "scheduler_status": "future_canary_hold",
+    "scheduler_status_classification": {
+      "status": "future_canary_hold",
+      "known": false,
+      "health": "indeterminate",
+      "indeterminate": true,
+      "allow_nominal_idle": false
+    },
+    "tick_disposition": {
+      "disposition": "partial_discovery_unknown_eligibility",
+      "scheduler_status": "future_canary_hold",
+      "completeness_status": "future_degraded",
+      "deferred_count": 0,
+      "is_verified_empty_queue": false,
+      "is_partial_discovery": true,
+      "is_execution_failure": false,
+      "summary": "Discovery coverage is future_degraded (future_canary_hold) with 0 deferred item(s); neither a verified empty queue nor an execution failure."
+    },
+    "counts": {
+      "observed_parents": 0,
+      "open_parents": 0,
+      "verify_eligible_parents": 0,
+      "verified_parents": 0,
+      "blocked_parents": 0,
+      "total_declared_required": 0,
+      "total_proved_merged": 0,
+      "counts_observed_only": true,
+      "allow_total_display": false
+    },
+    "capability_ids": [],
+    "verify_eligible_ids": [],
+    "blocked_capability_ids": [],
+    "merged_counts_by_capability": {},
+    "dependency_blockers_by_capability": {},
+    "gap_count": 1,
+    "gaps": [
+      {
+        "code": "future_webhook_lag",
+        "classification": {
+          "code": "future_webhook_lag",
+          "known": false,
+          "health": "indeterminate",
+          "indeterminate": true,
+          "blocks_healthy": true,
+          "allow_nominal_idle": false
+        },
+        "scope": "root",
+        "repository": "synthetic/planfi-cli",
+        "source": "github/synthetic/planfi-cli/webhooks",
+        "message": "Synthetic additive v1.1 webhook lag gap",
+        "recovery_action": "Wait for full periodic reconciliation pass."
+      }
+    ]
+  }
+}

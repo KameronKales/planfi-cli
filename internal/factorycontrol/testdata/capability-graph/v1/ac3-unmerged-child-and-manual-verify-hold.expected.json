@@ -1,0 +1,226 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "ac3-unmerged-child-and-manual-verify-hold",
+  "result": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "policy_version": "capability-graph-v1",
+    "generation": {
+      "generation_id": "capgraph-planfi-synthetic-c95e5e02bf43",
+      "project": "planfi-synthetic",
+      "observed_at": "2026-12-27T12:04:40Z",
+      "completeness": {
+        "status": "partial",
+        "counts_observed_only": true,
+        "gaps": [
+          {
+            "code": "authority_unproved",
+            "scope": "slice",
+            "repository": "synthetic/planfi-cli",
+            "issue": 886,
+            "slice_key": "cap-881:s01",
+            "source": "closing_issue_relation",
+            "message": "edge author_association \"CONTRIBUTOR\" is not a trusted OWNER/MEMBER/COLLABORATOR actor",
+            "recovery_action": "Only accept merge edges attributed to trusted repository actors."
+          }
+        ]
+      },
+      "provenance": {
+        "source": "capability_graph",
+        "artifact_ref": "capgraph-planfi-synthetic-c95e5e02bf43",
+        "observed_at": "2026-12-27T12:04:40Z",
+        "freshness_seconds": 20
+      }
+    },
+    "scheduler_status": "capability_eligibility_unknown",
+    "root_enumeration_complete": true,
+    "observed_parent_count": 2,
+    "counts_observed_only": true,
+    "parents": [
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 880
+        },
+        "capability_status": {
+          "capability_issue": 880,
+          "title": "Capability with manual stage:verify and 1/2 merged slices",
+          "state": "open",
+          "stage": "verify",
+          "children_total": 2,
+          "children_merged": 1,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 1,
+          "child_issues": [
+            {
+              "number": 882,
+              "title": "Slice 01 (merged)",
+              "slice_key": "cap-880:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 884,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            },
+            {
+              "number": 883,
+              "title": "Slice 02 (closed issue with open unmerged PR)",
+              "slice_key": "cap-880:s02",
+              "state": "closed",
+              "merged": false,
+              "open_pr": 885,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-2"
+              ]
+            }
+          ],
+          "criteria_total": 2,
+          "criteria_covered": 1,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "pending",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #880\nChildren: 2\nMerged: 1\nRunnable: 0\nBlocked: 1\nAcceptance criteria covered: 1/2\nCompletion verification: Pending"
+        },
+        "completeness_status": "complete",
+        "declared_required_count": 2,
+        "proved_merged_count": 1,
+        "slices": [
+          {
+            "slice_key": "cap-880:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 882
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 884,
+                "merge_sha": "8840000000000000000000000000000000000001"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-880:s02",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 883
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": false,
+            "known_outstanding_merge": true,
+            "open_prs": [
+              885
+            ]
+          }
+        ],
+        "verify_eligible": false,
+        "hold_reason": "manual_stage_verify_incomplete_evidence:revision_unproved",
+        "recovery_action": "Merge all remaining required/corrective child slice PRs (1/2 proved merged) before requesting stage:verify."
+      },
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 881
+        },
+        "capability_status": {
+          "capability_issue": 881,
+          "title": "Capability with untrusted fork PR edge",
+          "state": "open",
+          "children_total": 1,
+          "children_merged": 0,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 1,
+          "child_issues": [
+            {
+              "number": 886,
+              "title": "Slice 01 with fork PR",
+              "slice_key": "cap-881:s01",
+              "state": "closed",
+              "merged": false,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            }
+          ],
+          "criteria_total": 1,
+          "criteria_covered": 0,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "pending",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #881\nChildren: 1\nMerged: 0\nRunnable: 0\nBlocked: 1\nAcceptance criteria covered: 0/1\nCompletion verification: Pending"
+        },
+        "completeness_status": "partial",
+        "declared_required_count": 1,
+        "proved_merged_count": 0,
+        "slices": [
+          {
+            "slice_key": "cap-881:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 886
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": false,
+            "gaps": [
+              {
+                "code": "authority_unproved",
+                "scope": "slice",
+                "repository": "synthetic/planfi-cli",
+                "issue": 886,
+                "slice_key": "cap-881:s01",
+                "source": "closing_issue_relation",
+                "message": "edge author_association \"CONTRIBUTOR\" is not a trusted OWNER/MEMBER/COLLABORATOR actor",
+                "recovery_action": "Only accept merge edges attributed to trusted repository actors."
+              }
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "code": "authority_unproved",
+            "scope": "slice",
+            "repository": "synthetic/planfi-cli",
+            "issue": 886,
+            "slice_key": "cap-881:s01",
+            "source": "closing_issue_relation",
+            "message": "edge author_association \"CONTRIBUTOR\" is not a trusted OWNER/MEMBER/COLLABORATOR actor",
+            "recovery_action": "Only accept merge edges attributed to trusted repository actors."
+          }
+        ],
+        "verify_eligible": false,
+        "hold_reason": "gap:authority_unproved",
+        "recovery_action": "Only accept merge edges attributed to trusted repository actors."
+      }
+    ],
+    "gaps": [
+      {
+        "code": "authority_unproved",
+        "scope": "slice",
+        "repository": "synthetic/planfi-cli",
+        "issue": 886,
+        "slice_key": "cap-881:s01",
+        "source": "closing_issue_relation",
+        "message": "edge author_association \"CONTRIBUTOR\" is not a trusted OWNER/MEMBER/COLLABORATOR actor",
+        "recovery_action": "Only accept merge edges attributed to trusted repository actors."
+      }
+    ]
+  }
+}

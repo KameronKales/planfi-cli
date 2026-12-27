@@ -1,0 +1,317 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "ac4-multi-parent-parity-pagination",
+  "result": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "policy_version": "capability-graph-v1",
+    "generation": {
+      "generation_id": "capgraph-planfi-synthetic-bf47ee624dd1",
+      "project": "planfi-synthetic",
+      "observed_at": "2026-12-27T12:09:30Z",
+      "completeness": {
+        "status": "complete",
+        "counts_observed_only": false
+      },
+      "provenance": {
+        "source": "capability_graph",
+        "artifact_ref": "capgraph-planfi-synthetic-bf47ee624dd1",
+        "observed_at": "2026-12-27T12:09:30Z",
+        "freshness_seconds": 30
+      }
+    },
+    "scheduler_status": "work_available",
+    "root_enumeration_complete": true,
+    "observed_parent_count": 4,
+    "counts_observed_only": false,
+    "parents": [
+      {
+        "parent": {
+          "repository": "synthetic/planfi-app",
+          "number": 201
+        },
+        "capability_status": {
+          "capability_issue": 201,
+          "title": "App capability eligible for verification",
+          "state": "open",
+          "children_total": 1,
+          "children_merged": 1,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 0,
+          "child_issues": [
+            {
+              "number": 211,
+              "title": "App slice 01",
+              "slice_key": "cap-201:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 221,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            }
+          ],
+          "criteria_total": 1,
+          "criteria_covered": 1,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "eligible",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #201\nChildren: 1\nMerged: 1\nRunnable: 0\nBlocked: 0\nAcceptance criteria covered: 1/1\nCompletion verification: Eligible"
+        },
+        "completeness_status": "complete",
+        "closure_digest": "867619f0e5fd00cf1ebb7a5411391211ad0ac819ab75dfef8bd4f0889c26fe3d",
+        "declared_required_count": 1,
+        "proved_merged_count": 1,
+        "slices": [
+          {
+            "slice_key": "cap-201:s01",
+            "issue": {
+              "repository": "synthetic/planfi-app",
+              "number": 211
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-app",
+                "number": 221,
+                "merge_sha": "2210000000000000000000000000000000000001"
+              }
+            ]
+          }
+        ],
+        "verify_eligible": true
+      },
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 901
+        },
+        "capability_status": {
+          "capability_issue": 901,
+          "title": "CLI capability already verified awaiting close",
+          "state": "open",
+          "children_total": 1,
+          "children_merged": 1,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 0,
+          "child_issues": [
+            {
+              "number": 911,
+              "title": "CLI slice 01",
+              "slice_key": "cap-901:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 921,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            }
+          ],
+          "criteria_total": 1,
+          "criteria_covered": 1,
+          "criteria_verified": 1,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "verified",
+          "verification_sha": "9110000000000000000000000000000000000001",
+          "verification_attempts": 1,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "lead_time_seconds": 6670800,
+          "summary_text": "Capability #901\nChildren: 1\nMerged: 1\nRunnable: 0\nBlocked: 0\nAcceptance criteria covered: 1/1\nCompletion verification: Verified"
+        },
+        "completeness_status": "complete",
+        "closure_digest": "2d34e022d46334f0e182be3233caa08cd745839a30d2065781529b6212d47e92",
+        "declared_required_count": 1,
+        "proved_merged_count": 1,
+        "slices": [
+          {
+            "slice_key": "cap-901:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 911
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 921,
+                "merge_sha": "9110000000000000000000000000000000000001"
+              }
+            ]
+          }
+        ],
+        "verify_eligible": false
+      },
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 902
+        },
+        "capability_status": {
+          "capability_issue": 902,
+          "title": "CLI capability with known outstanding merge (1/2)",
+          "state": "open",
+          "children_total": 2,
+          "children_merged": 1,
+          "children_in_flight": 1,
+          "children_runnable": 0,
+          "children_blocked": 0,
+          "child_issues": [
+            {
+              "number": 912,
+              "title": "CLI 902 slice 01",
+              "slice_key": "cap-902:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 922,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            },
+            {
+              "number": 913,
+              "title": "CLI 902 slice 02 (open PR)",
+              "slice_key": "cap-902:s02",
+              "state": "open",
+              "stage": "review",
+              "merged": false,
+              "open_pr": 923,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-2"
+              ]
+            }
+          ],
+          "criteria_total": 2,
+          "criteria_covered": 1,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "pending",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #902\nChildren: 2\nMerged: 1\nRunnable: 0\nBlocked: 0\nAcceptance criteria covered: 1/2\nCompletion verification: Pending"
+        },
+        "completeness_status": "complete",
+        "declared_required_count": 2,
+        "proved_merged_count": 1,
+        "slices": [
+          {
+            "slice_key": "cap-902:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 912
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 922,
+                "merge_sha": "9220000000000000000000000000000000000001"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-902:s02",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 913
+            },
+            "role": "required",
+            "issue_state": "open",
+            "merged": false,
+            "known_outstanding_merge": true,
+            "open_prs": [
+              923
+            ]
+          }
+        ],
+        "verify_eligible": false
+      },
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 903
+        },
+        "capability_status": {
+          "capability_issue": 903,
+          "title": "CLI capability with verified prerequisite #900",
+          "state": "open",
+          "children_total": 1,
+          "children_merged": 1,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 0,
+          "child_issues": [
+            {
+              "number": 914,
+              "title": "CLI 903 slice 01",
+              "slice_key": "cap-903:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 924,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            }
+          ],
+          "criteria_total": 1,
+          "criteria_covered": 1,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "eligible",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #903\nChildren: 1\nMerged: 1\nRunnable: 0\nBlocked: 0\nAcceptance criteria covered: 1/1\nCompletion verification: Eligible"
+        },
+        "completeness_status": "complete",
+        "closure_digest": "3bc7bf3e998d973f1847e44f2183568a50edbc968d248f748ff1c4c013139173",
+        "declared_required_count": 1,
+        "proved_merged_count": 1,
+        "slices": [
+          {
+            "slice_key": "cap-903:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 914
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 924,
+                "merge_sha": "9240000000000000000000000000000000000001"
+              }
+            ]
+          }
+        ],
+        "prerequisites": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "number": 900
+          }
+        ],
+        "verify_eligible": true
+      }
+    ]
+  }
+}

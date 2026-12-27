@@ -1,0 +1,43 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "ac2-cold-start-unavailable",
+  "description": "AC-2 / INV-0005-03 cold-start fixture: zero usable observations before first root page completes. Completeness must be unavailable, counts_observed_only=true, scheduler_status=capability_eligibility_unknown, and source_unavailable gap surfaced.",
+  "contract_versions": {
+    "capability-graph/v1": "1.0",
+    "capability-graph-corpus/v1": "1.0"
+  },
+  "input": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "repositories": [
+      "synthetic/planfi-cli"
+    ],
+    "evaluated_at": "2026-12-27T12:00:00Z",
+    "live_mode": true,
+    "policy": {
+      "policy_version": "capability-graph-v1",
+      "max_requests_per_pass": 50,
+      "freshness_ttl_seconds": 300,
+      "full_reconcile_interval_seconds": 900,
+      "max_hold_seconds": 1800,
+      "max_graph_depth": 8,
+      "max_graph_nodes": 256,
+      "max_comment_pages": 20,
+      "max_association_pages": 20,
+      "project_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_repositories": [
+        "synthetic/planfi-cli"
+      ],
+      "allowed_target_branches": [
+        "main"
+      ],
+      "allowed_edge_sources": [
+        "closing_issue_relation",
+        "factory_materialization_receipt"
+      ]
+    }
+  }
+}

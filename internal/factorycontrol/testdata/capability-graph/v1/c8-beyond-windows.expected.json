@@ -1,0 +1,361 @@
+{
+  "schema": "capability-graph-corpus/v1",
+  "fixture": "c8-beyond-windows",
+  "result": {
+    "schema": "capability-graph/v1",
+    "contract_version": "1.0",
+    "project": "planfi-synthetic",
+    "policy_version": "capability-graph-v1",
+    "generation": {
+      "generation_id": "capgraph-planfi-synthetic-022df7706730",
+      "project": "planfi-synthetic",
+      "observed_at": "2026-12-27T12:00:30Z",
+      "completeness": {
+        "status": "complete",
+        "counts_observed_only": false
+      },
+      "provenance": {
+        "source": "capability_graph",
+        "artifact_ref": "capgraph-planfi-synthetic-022df7706730",
+        "observed_at": "2026-12-27T12:00:30Z",
+        "freshness_seconds": 30
+      }
+    },
+    "scheduler_status": "work_available",
+    "root_enumeration_complete": true,
+    "observed_parent_count": 1,
+    "counts_observed_only": false,
+    "parents": [
+      {
+        "parent": {
+          "repository": "synthetic/planfi-cli",
+          "number": 779
+        },
+        "capability_status": {
+          "capability_issue": 779,
+          "title": "Synthetic aged open capability C8 (10/10 merged children beyond activity windows)",
+          "state": "open",
+          "children_total": 10,
+          "children_merged": 10,
+          "children_in_flight": 0,
+          "children_runnable": 0,
+          "children_blocked": 0,
+          "child_issues": [
+            {
+              "number": 1019,
+              "title": "Synthetic C8 child slice 01",
+              "slice_key": "cap-779:s01",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2019,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            },
+            {
+              "number": 1020,
+              "title": "Synthetic C8 child slice 02",
+              "slice_key": "cap-779:s02",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2020,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-2"
+              ]
+            },
+            {
+              "number": 1021,
+              "title": "Synthetic C8 child slice 03",
+              "slice_key": "cap-779:s03",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2021,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-3"
+              ]
+            },
+            {
+              "number": 1022,
+              "title": "Synthetic C8 child slice 04",
+              "slice_key": "cap-779:s04",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2022,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-4"
+              ]
+            },
+            {
+              "number": 1023,
+              "title": "Synthetic C8 child slice 05",
+              "slice_key": "cap-779:s05",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2023,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-5"
+              ]
+            },
+            {
+              "number": 1024,
+              "title": "Synthetic C8 child slice 06",
+              "slice_key": "cap-779:s06",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2024,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-1"
+              ]
+            },
+            {
+              "number": 1025,
+              "title": "Synthetic C8 child slice 07",
+              "slice_key": "cap-779:s07",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2025,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-2"
+              ]
+            },
+            {
+              "number": 1026,
+              "title": "Synthetic C8 child slice 08",
+              "slice_key": "cap-779:s08",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2026,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-3"
+              ]
+            },
+            {
+              "number": 1094,
+              "title": "Synthetic C8 child slice 09",
+              "slice_key": "cap-779:s09",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2094,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-4"
+              ]
+            },
+            {
+              "number": 1095,
+              "title": "Synthetic C8 child slice 10",
+              "slice_key": "cap-779:s10",
+              "state": "closed",
+              "merged": true,
+              "merged_pr": 2095,
+              "runnable": false,
+              "satisfies_criteria": [
+                "AC-5"
+              ]
+            }
+          ],
+          "criteria_total": 5,
+          "criteria_covered": 5,
+          "criteria_verified": 0,
+          "adr_digest_sha256": "f62fafa5600de59478f49dbc6850bf58cbcc973c753ca137f06242d3862eeaed",
+          "verification_status": "eligible",
+          "verification_attempts": 0,
+          "corrective_slices_generated": 0,
+          "total_worker_executions": 0,
+          "summary_text": "Capability #779\nChildren: 10\nMerged: 10\nRunnable: 0\nBlocked: 0\nAcceptance criteria covered: 5/5\nCompletion verification: Eligible"
+        },
+        "completeness_status": "complete",
+        "closure_digest": "5f208ae8095d390a80996b02367322adbafca74416d8661adf6c4e148bea3d26",
+        "declared_required_count": 10,
+        "proved_merged_count": 10,
+        "slices": [
+          {
+            "slice_key": "cap-779:s01",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1019
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2019,
+                "merge_sha": "c800000000000000000000000000000000002019"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s02",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1020
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2020,
+                "merge_sha": "c800000000000000000000000000000000002020"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s03",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1021
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2021,
+                "merge_sha": "c800000000000000000000000000000000002021"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s04",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1022
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2022,
+                "merge_sha": "c800000000000000000000000000000000002022"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s05",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1023
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2023,
+                "merge_sha": "c800000000000000000000000000000000002023"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s06",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1024
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2024,
+                "merge_sha": "c800000000000000000000000000000000002024"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s07",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1025
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2025,
+                "merge_sha": "c800000000000000000000000000000000002025"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s08",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1026
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2026,
+                "merge_sha": "c800000000000000000000000000000000002026"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s09",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1094
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2094,
+                "merge_sha": "c800000000000000000000000000000000002094"
+              }
+            ]
+          },
+          {
+            "slice_key": "cap-779:s10",
+            "issue": {
+              "repository": "synthetic/planfi-cli",
+              "number": 1095
+            },
+            "role": "required",
+            "issue_state": "closed",
+            "merged": true,
+            "proved_prs": [
+              {
+                "repository": "synthetic/planfi-cli",
+                "number": 2095,
+                "merge_sha": "c800000000000000000000000000000000002095"
+              }
+            ]
+          }
+        ],
+        "prerequisites": [
+          {
+            "repository": "synthetic/planfi-cli",
+            "number": 778
+          }
+        ],
+        "verify_eligible": true
+      }
+    ]
+  }
+}
