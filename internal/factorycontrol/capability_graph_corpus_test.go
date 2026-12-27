@@ -507,6 +507,251 @@ func TestCapabilityGraphV1(t *testing.T) {
 					foundCap, foundRoad, foundBlk, bundle.Status.DependencyBlockersByCapability[wantID])
 			}
 		})
+
+		// Verify filter-scoped parity across all four management v2 surfaces for
+		// OnlyVerifyEligible, ParentIssue, and Repository filters (including full
+		// pagination and blocker capability_id set agreement).
+		t.Run("filtered_query_4_views_parity", func(t *testing.T) {
+			ac4Res := evaluatedByFixture["ac4-multi-parent-parity-pagination"]
+
+			// Also build a variant of ac4 where #903 is blocked by open #902 so
+			// blocker capability_id sets are exercised both non-empty and empty.
+			rawCopy, err := json.Marshal(inputsByFixture["ac4-multi-parent-parity-pagination"].Input)
+			if err != nil {
+				t.Fatalf("marshal ac4 input: %v", err)
+			}
+			var blockedInput CapabilityGraphInput
+			if err := json.Unmarshal(rawCopy, &blockedInput); err != nil {
+				t.Fatalf("unmarshal ac4 input: %v", err)
+			}
+			for i := range blockedInput.Issues {
+				if blockedInput.Issues[i].Repository == "synthetic/planfi-cli" && blockedInput.Issues[i].Number == 903 {
+					blockedInput.Issues[i].Body = "Parent capability #903.\nDepends-on: #902\n"
+					blockedInput.Issues[i].Capability.DependsOn = []int{902}
+				}
+			}
+			ac4BlockedRes, err := EvaluateCapabilityGraph(blockedInput)
+			if err != nil {
+				t.Fatalf("eval blocked ac4: %v", err)
+			}
+
+			auth := CapabilityGraphReaderAuth{
+				Principal:       "operator@planfi",
+				Authenticated:   true,
+				AllowedProjects: []string{ac4Res.Project},
+			}
+
+			cases := []struct {
+				name                string
+				result              CapabilityGraphResult
+				query               CapabilityGraphViewQuery
+				wantObservedParents int
+				wantDeclared        int
+				wantProvedMerged    int
+				wantBlockedCapIDs   []string
+			}{
+				{
+					name:                "ac4_only_verify_eligible",
+					result:              ac4Res,
+					query:               CapabilityGraphViewQuery{Auth: auth, OnlyVerifyEligible: true},
+					wantObservedParents: 2,
+					wantDeclared:        2,
+					wantProvedMerged:    2,
+					wantBlockedCapIDs:   []string{},
+				},
+				{
+					name:                "ac4_parent_issue_902",
+					result:              ac4Res,
+					query:               CapabilityGraphViewQuery{Auth: auth, ParentIssue: 902},
+					wantObservedParents: 1,
+					wantDeclared:        2,
+					wantProvedMerged:    1,
+					wantBlockedCapIDs:   []string{},
+				},
+				{
+					name:                "ac4_repository_cli",
+					result:              ac4Res,
+					query:               CapabilityGraphViewQuery{Auth: auth, Repository: "synthetic/planfi-cli"},
+					wantObservedParents: 3,
+					wantDeclared:        4,
+					wantProvedMerged:    3,
+					wantBlockedCapIDs:   []string{},
+				},
+				{
+					name:                "ac4_repository_app",
+					result:              ac4Res,
+					query:               CapabilityGraphViewQuery{Auth: auth, Repository: "synthetic/planfi-app"},
+					wantObservedParents: 1,
+					wantDeclared:        1,
+					wantProvedMerged:    1,
+					wantBlockedCapIDs:   []string{},
+				},
+				{
+					name:                "ac4_blocked_only_verify_eligible",
+					result:              ac4BlockedRes,
+					query:               CapabilityGraphViewQuery{Auth: auth, OnlyVerifyEligible: true},
+					wantObservedParents: 1,
+					wantDeclared:        1,
+					wantProvedMerged:    1,
+					wantBlockedCapIDs:   []string{},
+				},
+				{
+					name:                "ac4_blocked_parent_issue_903",
+					result:              ac4BlockedRes,
+					query:               CapabilityGraphViewQuery{Auth: auth, ParentIssue: 903},
+					wantObservedParents: 1,
+					wantDeclared:        1,
+					wantProvedMerged:    1,
+					wantBlockedCapIDs:   []string{"synthetic/planfi-cli#903"},
+				},
+				{
+					name:                "ac4_blocked_repository_cli",
+					result:              ac4BlockedRes,
+					query:               CapabilityGraphViewQuery{Auth: auth, Repository: "synthetic/planfi-cli"},
+					wantObservedParents: 3,
+					wantDeclared:        4,
+					wantProvedMerged:    3,
+					wantBlockedCapIDs:   []string{"synthetic/planfi-cli#903"},
+				},
+				{
+					name:                "ac4_blocked_repository_app",
+					result:              ac4BlockedRes,
+					query:               CapabilityGraphViewQuery{Auth: auth, Repository: "synthetic/planfi-app"},
+					wantObservedParents: 1,
+					wantDeclared:        1,
+					wantProvedMerged:    1,
+					wantBlockedCapIDs:   []string{},
+				},
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					statusView, err := ProjectStatusView(tc.result, tc.query)
+					if err != nil {
+						t.Fatalf("ProjectStatusView: %v", err)
+					}
+
+					// Paginate capabilities with Limit=1 and verify Summary parity on every page.
+					var allCaps []CapabilityV2Item
+					var capSummary CapabilityCountSummary
+					capQuery := tc.query
+					capQuery.Limit = 1
+					capQuery.Cursor = ""
+					for page := 0; ; page++ {
+						view, err := ProjectCapabilitiesView(tc.result, capQuery)
+						if err != nil {
+							t.Fatalf("ProjectCapabilitiesView page %d: %v", page, err)
+						}
+						if page == 0 {
+							capSummary = view.Summary
+						} else if view.Summary != capSummary {
+							t.Fatalf("capabilities summary drifted across pages: page %d=%+v page 0=%+v", page, view.Summary, capSummary)
+						}
+						allCaps = append(allCaps, view.Capabilities...)
+						if !view.Envelope.Pagination.HasMore {
+							break
+						}
+						capQuery.Cursor = view.Envelope.Pagination.NextCursor
+					}
+
+					// Paginate roadmap with Limit=1 and verify Summary parity on every page.
+					var allRoadmap []RoadmapV2Item
+					var roadmapSummary CapabilityCountSummary
+					roadQuery := tc.query
+					roadQuery.Limit = 1
+					roadQuery.Cursor = ""
+					for page := 0; ; page++ {
+						view, err := ProjectRoadmapView(tc.result, roadQuery)
+						if err != nil {
+							t.Fatalf("ProjectRoadmapView page %d: %v", page, err)
+						}
+						if page == 0 {
+							roadmapSummary = view.Summary
+						} else if view.Summary != roadmapSummary {
+							t.Fatalf("roadmap summary drifted across pages: page %d=%+v page 0=%+v", page, view.Summary, roadmapSummary)
+						}
+						allRoadmap = append(allRoadmap, view.Items...)
+						if !view.Envelope.Pagination.HasMore {
+							break
+						}
+						roadQuery.Cursor = view.Envelope.Pagination.NextCursor
+					}
+
+					// Paginate blockers with Limit=1 and verify Summary parity on every page.
+					var allBlockers []BlockerV2Item
+					var blockersSummary CapabilityCountSummary
+					blkQuery := tc.query
+					blkQuery.Limit = 1
+					blkQuery.Cursor = ""
+					for page := 0; ; page++ {
+						view, err := ProjectBlockersView(tc.result, blkQuery)
+						if err != nil {
+							t.Fatalf("ProjectBlockersView page %d: %v", page, err)
+						}
+						if page == 0 {
+							blockersSummary = view.Summary
+						} else if view.Summary != blockersSummary {
+							t.Fatalf("blockers summary drifted across pages: page %d=%+v page 0=%+v", page, view.Summary, blockersSummary)
+						}
+						allBlockers = append(allBlockers, view.Blockers...)
+						if !view.Envelope.Pagination.HasMore {
+							break
+						}
+						blkQuery.Cursor = view.Envelope.Pagination.NextCursor
+					}
+
+					// All four surfaces MUST report identical filter-scoped Summary / Counts.
+					if capSummary != statusView.Counts || roadmapSummary != statusView.Counts || blockersSummary != statusView.Counts {
+						t.Fatalf("Summary/Counts diverged across 4 views:\n  caps=%+v\n  status=%+v\n  roadmap=%+v\n  blockers=%+v",
+							capSummary, statusView.Counts, roadmapSummary, blockersSummary)
+					}
+					if statusView.Counts.ObservedParents != tc.wantObservedParents ||
+						statusView.Counts.TotalDeclaredRequired != tc.wantDeclared ||
+						statusView.Counts.TotalProvedMerged != tc.wantProvedMerged {
+						t.Fatalf("unexpected filter-scoped counts: got %+v, want observed=%d declared=%d merged=%d",
+							statusView.Counts, tc.wantObservedParents, tc.wantDeclared, tc.wantProvedMerged)
+					}
+					if len(allCaps) != tc.wantObservedParents || len(allRoadmap) != tc.wantObservedParents || len(statusView.CapabilityIDs) != tc.wantObservedParents {
+						t.Fatalf("filtered item count mismatch: caps=%d roadmap=%d status=%d want=%d",
+							len(allCaps), len(allRoadmap), len(statusView.CapabilityIDs), tc.wantObservedParents)
+					}
+
+					// Verify blocker rows' capability_id set matches status.BlockedCapabilityIDs
+					// and is a subset of the filtered capability IDs.
+					filteredIDSet := make(map[string]bool, len(statusView.CapabilityIDs))
+					for i, id := range statusView.CapabilityIDs {
+						filteredIDSet[id] = true
+						if allCaps[i].CapabilityID != id || allRoadmap[i].CapabilityID != id {
+							t.Fatalf("filtered capability ID[%d] mismatch: caps=%s roadmap=%s status=%s",
+								i, allCaps[i].CapabilityID, allRoadmap[i].CapabilityID, id)
+						}
+					}
+					blockerCapIDSet := make(map[string]bool)
+					for _, blk := range allBlockers {
+						if blk.CapabilityID != "" {
+							if !filteredIDSet[blk.CapabilityID] {
+								t.Fatalf("blocker capability_id %q is outside filtered capability set %v", blk.CapabilityID, statusView.CapabilityIDs)
+							}
+							blockerCapIDSet[blk.CapabilityID] = true
+						}
+					}
+					gotBlockerCapIDs := sortedMapKeys(blockerCapIDSet)
+					if gotBlockerCapIDs == nil {
+						gotBlockerCapIDs = []string{}
+					}
+					gotStatusBlocked := make([]string, len(statusView.BlockedCapabilityIDs))
+					copy(gotStatusBlocked, statusView.BlockedCapabilityIDs)
+					sort.Strings(gotStatusBlocked)
+					if !reflect.DeepEqual(gotBlockerCapIDs, tc.wantBlockedCapIDs) || !reflect.DeepEqual(gotStatusBlocked, tc.wantBlockedCapIDs) {
+						t.Fatalf("blocked capability_id set mismatch: blockers=%v status=%v want=%v",
+							gotBlockerCapIDs, gotStatusBlocked, tc.wantBlockedCapIDs)
+					}
+					if statusView.Counts.BlockedParents != len(tc.wantBlockedCapIDs) {
+						t.Fatalf("summary BlockedParents=%d, want %d", statusView.Counts.BlockedParents, len(tc.wantBlockedCapIDs))
+					}
+				})
+			}
+		})
 	})
 
 	// 6. Generation-bound cursor expiry and error checks.

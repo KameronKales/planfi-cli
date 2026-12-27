@@ -217,6 +217,12 @@ type ManagementV2Envelope struct {
 
 // CapabilityCountSummary summarizes parent and slice counts with explicit
 // observed-only and total-display gating.
+//
+// Semantics: counts are filter-scoped over the query's matched capability set
+// from the frozen generation (which equals the full generation when no filters
+// are applied) and are computed identically across all four management v2
+// surfaces (capabilities, status, roadmap, blockers) so totals always agree
+// with the filtered rows and status maps.
 type CapabilityCountSummary struct {
 	ObservedParents       int  `json:"observed_parents"`
 	OpenParents           int  `json:"open_parents"`
@@ -285,6 +291,11 @@ type CapabilitiesV2View struct {
 
 // StatusV2View is the management v2 projection for
 // GET /api/v2/projects/{project}/status.
+//
+// Unlike the paginated list surfaces (capabilities, roadmap, blockers), status
+// returns a single-document summary snapshot of all matching capabilities for
+// the frozen generation (Envelope.Pagination is nil; Limit and Cursor are not
+// applied to status).
 type StatusV2View struct {
 	Envelope                       ManagementV2Envelope                     `json:"envelope"`
 	SchedulerStatus                string                                   `json:"scheduler_status"`
@@ -687,9 +698,8 @@ func ProjectCapabilitiesView(result CapabilityGraphResult, query CapabilityGraph
 	schedStatus, schedCls := DeriveCapabilityGraphSchedulerStatus(result)
 	indet := RenderIndeterminateCapabilityGraphState(result)
 	allItems := buildCapabilityV2Items(result, indet, query.KnownSecrets)
-	summary := computeCapabilityCountSummary(result, allItems, indet)
-
 	filtered := filterCapabilityV2Items(allItems, query)
+	summary := computeCapabilityCountSummary(result, filtered, indet)
 	filterHash := computeViewFilterHash(CapabilityGraphViewCapabilities, query)
 	pageItems, pagination, err := paginateSlice(filtered, result.Project, CapabilityGraphViewCapabilities, result.Generation.GenerationID, filterHash, query.Limit, query.Cursor, indet.Indeterminate)
 	if err != nil {
@@ -707,7 +717,10 @@ func ProjectCapabilitiesView(result CapabilityGraphResult, query CapabilityGraph
 }
 
 // ProjectStatusView projects GET /api/v2/projects/{project}/status from one
-// immutable CapabilityGraphResult.
+// immutable CapabilityGraphResult. Status returns a single-document summary
+// snapshot of all matching capabilities (Limit and Cursor are ignored and
+// Envelope.Pagination is nil); Counts is computed over the same filter-scoped
+// capability set as capabilities, roadmap, and blockers.
 func ProjectStatusView(result CapabilityGraphResult, query CapabilityGraphViewQuery) (StatusV2View, error) {
 	if err := authorizeViewQuery(result, query); err != nil {
 		return StatusV2View{}, err
@@ -730,7 +743,7 @@ func ProjectStatusView(result CapabilityGraphResult, query CapabilityGraphViewQu
 		if item.VerifyEligible {
 			eligibleIDs = append(eligibleIDs, item.CapabilityID)
 		}
-		if len(item.DependencyBlockers) > 0 || len(item.GapCodes) > 0 || strings.TrimSpace(item.HoldReason) != "" {
+		if isCapabilityItemBlocked(item) {
 			blockedIDs = append(blockedIDs, item.CapabilityID)
 		}
 		mergedCounts[item.CapabilityID] = CapabilityMergedCount{
@@ -770,8 +783,8 @@ func ProjectRoadmapView(result CapabilityGraphResult, query CapabilityGraphViewQ
 	schedStatus, schedCls := DeriveCapabilityGraphSchedulerStatus(result)
 	indet := RenderIndeterminateCapabilityGraphState(result)
 	allItems := buildCapabilityV2Items(result, indet, query.KnownSecrets)
-	summary := computeCapabilityCountSummary(result, allItems, indet)
 	filtered := filterCapabilityV2Items(allItems, query)
+	summary := computeCapabilityCountSummary(result, filtered, indet)
 
 	roadmapRows := make([]RoadmapV2Item, 0, len(filtered))
 	for _, item := range filtered {
@@ -820,8 +833,8 @@ func ProjectBlockersView(result CapabilityGraphResult, query CapabilityGraphView
 	schedStatus, schedCls := DeriveCapabilityGraphSchedulerStatus(result)
 	indet := RenderIndeterminateCapabilityGraphState(result)
 	allItems := buildCapabilityV2Items(result, indet, query.KnownSecrets)
-	summary := computeCapabilityCountSummary(result, allItems, indet)
 	filtered := filterCapabilityV2Items(allItems, query)
+	summary := computeCapabilityCountSummary(result, filtered, indet)
 
 	blockers := buildBlockerV2Items(result, filtered, indet, query)
 	filterHash := computeViewFilterHash(CapabilityGraphViewBlockers, query)
@@ -1240,6 +1253,10 @@ func filterCapabilityV2Items(items []CapabilityV2Item, query CapabilityGraphView
 	return out
 }
 
+func isCapabilityItemBlocked(item CapabilityV2Item) bool {
+	return len(item.DependencyBlockers) > 0 || len(item.Gaps) > 0 || len(item.GapCodes) > 0 || strings.TrimSpace(item.HoldReason) != ""
+}
+
 func computeCapabilityCountSummary(result CapabilityGraphResult, items []CapabilityV2Item, indet IndeterminateRenderState) CapabilityCountSummary {
 	summary := CapabilityCountSummary{
 		ObservedParents:    len(items),
@@ -1256,7 +1273,7 @@ func computeCapabilityCountSummary(result CapabilityGraphResult, items []Capabil
 		if strings.EqualFold(item.VerificationStatus, "verified") {
 			summary.VerifiedParents++
 		}
-		if len(item.DependencyBlockers) > 0 || len(item.GapCodes) > 0 || strings.TrimSpace(item.HoldReason) != "" {
+		if isCapabilityItemBlocked(item) {
 			summary.BlockedParents++
 		}
 		summary.TotalDeclaredRequired += item.DeclaredRequiredCount
@@ -1307,7 +1324,7 @@ func buildBlockerV2Items(
 
 	// 2. Per-capability blockers (gaps, dependency blockers, manual/policy holds).
 	for _, item := range items {
-		if len(item.DependencyBlockers) == 0 && len(item.Gaps) == 0 && strings.TrimSpace(item.HoldReason) == "" {
+		if !isCapabilityItemBlocked(item) {
 			continue
 		}
 		parentCopy := item.Parent
