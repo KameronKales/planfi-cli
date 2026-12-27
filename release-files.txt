@@ -102,6 +102,8 @@ cli/ops_bank_transfer_pair_test.go
 cli/ops_mandate.go
 cli/ops_mandate_test.go
 cli/ops_governance.go
+cli/ops_go.go
+cli/ops_go_test.go
 cli/ops_governance_schema.go
 cli/ops_governance_test.go
 cli/ops_goals.go
@@ -250,6 +252,7 @@ docs/README.md
 docs/accounts.md
 docs/adr/0000-adr-process.md
 docs/adr/0001-bind-factory-retries-to-evidence.md
+docs/adr/0002-go-sdk-wire-client.md
 docs/adr/0004-bound-work-item-retries-and-retain-diagnostics.md
 docs/adr/README.md
 docs/adr/TEMPLATE.md
