@@ -941,6 +941,108 @@ func TestFactoryRetryRecoveryGuide(t *testing.T) {
 	}
 }
 
+func TestFactoryArchMetricsGuide(t *testing.T) {
+	doc, err := Read("factory-arch-metrics", false)
+	if err != nil {
+		t.Fatalf("Read(factory-arch-metrics, false) failed: %v", err)
+	}
+	wantTitle := "Architectural Rework, Contract Churn & Gate Latency Metrics Guide"
+	if doc.Kind != "guide" || doc.Topic != "factory-arch-metrics" || doc.Title != wantTitle {
+		t.Fatalf("Read(factory-arch-metrics, false) metadata = %+v, want title %q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(factory-arch-metrics, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("factory-arch-metrics.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"ADR-0003",
+		"factory-arch-metrics/v1",
+		"factory-git-contract-window/v1",
+		"factory-structural-duplicate-scan/v1",
+		"planfi_factory_arch_prometheus/v1",
+		"cmd/factory-control arch-metrics",
+		"post_spec_redesigns",
+		"superseded_slices",
+		"public_contract_churn",
+		"duplicate_primitives",
+		"arch_corrective_work",
+		"gate_latency_and_overhead",
+		"indeterminate",
+		"shipped_anchor_sha",
+		"OpContractSignature",
+		"planfi-arch-remediation",
+		"ComputeSpecDigest",
+		"marker_only_arch_corrective_share",
+		"planfi_factory_arch_evidence_complete",
+		"39",
+		"ADR-0000",
+		"low_risk_routine_trigger_rate",
+		"internal/factorycontrol/testdata/arch_metrics/v1/SHA256SUMS",
+		"KameronKales/home-assistant-k3s/factory",
+		"Rollback",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("factory-arch-metrics.md missing required token %q", tok)
+		}
+	}
+
+	lower := strings.ToLower(doc.Markdown)
+	forbiddenTokens := []string{
+		"kubectl",
+		"ghcr.io/",
+		"platform/lab-services",
+		"/var/lib/",
+		"configmap.yaml",
+		"controller.yaml",
+		"pi1",
+		"4870239",
+	}
+	for _, bad := range forbiddenTokens {
+		if strings.Contains(lower, bad) {
+			t.Fatalf("factory-arch-metrics.md leaked private deployment topology token %q", bad)
+		}
+	}
+
+	matches, err := Search("arch-metrics", false)
+	if err != nil {
+		t.Fatalf("Search(arch-metrics, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "factory-arch-metrics" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(arch-metrics, false) missing factory-arch-metrics: %+v", matches)
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"factory-arch-metrics"}, &plain); err != nil {
+		t.Fatalf("Show([factory-arch-metrics]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(factory-arch-metrics) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"factory-arch-metrics"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([factory-arch-metrics]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(factory-arch-metrics): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(factory-arch-metrics) = %+v, want %+v", decoded, doc)
+	}
+}
+
 func TestTaxYearPositionGuide(t *testing.T) {
 	doc, err := Read("tax-year-position", false)
 	if err != nil {
