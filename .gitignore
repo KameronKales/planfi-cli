@@ -162,3 +162,4 @@ __pycache__/
 !/internal/factorycontrol/testdata/escalation/v1/*.json
 !/internal/factorycontrol/testdata/retry/v1/*.json
 !/internal/factorycontrol/testdata/arch_metrics/v1/*.json
+!/internal/factorycontrol/testdata/capability-graph/v1/*.json
