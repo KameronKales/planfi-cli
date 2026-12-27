@@ -3,7 +3,9 @@ package planning_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1084,5 +1086,470 @@ func TestDetectRecurringChargesActiveVsStaleAndMerchantPunctuation(t *testing.T)
 		if rep.TotalAnnualizedCreep.Cents() != 0 {
 			t.Fatalf("expected active-only TotalAnnualizedCreep=$0.00, got %s", rep.TotalAnnualizedCreep.String())
 		}
+	})
+}
+
+func TestDetectRecurringChargesMultiSeriesSamePayee(t *testing.T) {
+	ctx := t.Context()
+
+	// AC-1 / F-1 & F-2: Exact #1065 reproduction (same-day multi-policy + subsequent rate hike).
+	t.Run("F1_exact_1065_same_day_multi_policy", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-a1,-110.49",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-b1,-248.26",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-a2,-110.49",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-b2,-248.24",
+			"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-a3,-110.49",
+			"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-b3,-248.24",
+		}, "\n")+"\n", nil, nil)
+
+		lookback12 := 12
+		for _, asOf := range []string{"", "2026-12-20"} {
+			report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+				Destination:    "card-1001",
+				AsOf:           asOf,
+				LookbackMonths: &lookback12,
+			})
+			if err != nil {
+				t.Fatalf("DetectRecurringCharges(asOf=%q): %v", asOf, err)
+			}
+			if report.EvidenceStatus != "complete" || len(report.Candidates) != 2 {
+				t.Fatalf("asOf=%q: expected 2 complete candidates, got status=%s count=%d: %+v", asOf, report.EvidenceStatus, len(report.Candidates), report.Candidates)
+			}
+			// Candidate 0: Policy B ($248.26 -> $248.24, avg $248.25, -1 bps, $2,978.88/yr, -$0.24/yr).
+			b := report.Candidates[0]
+			if b.Cadence != "monthly" || b.MedianIntervalDays != 31 || b.Occurrences != 3 ||
+				b.FirstAmount.Cents() != 24826 || b.LatestAmount.Cents() != 24824 || b.AverageAmount.Cents() != 24825 ||
+				b.PriceStatus != "decreased" || b.PriceDelta.Cents() != -2 || b.PriceDeltaBps != -1 ||
+				b.EstimatedAnnualCost.Cents() != 297888 || b.AnnualizedPriceDelta.Cents() != -24 ||
+				b.NextExpectedDate != "2027-01-08" {
+				t.Fatalf("asOf=%q: unexpected Policy B: %+v", asOf, b)
+			}
+			// Candidate 1: Policy A ($110.49 unchanged, $1,325.88/yr).
+			a := report.Candidates[1]
+			if a.Cadence != "monthly" || a.MedianIntervalDays != 31 || a.Occurrences != 3 ||
+				a.FirstAmount.Cents() != 11049 || a.LatestAmount.Cents() != 11049 || a.AverageAmount.Cents() != 11049 ||
+				a.PriceStatus != "unchanged" || a.PriceDelta.Cents() != 0 || a.PriceDeltaBps != 0 ||
+				a.EstimatedAnnualCost.Cents() != 132588 || a.AnnualizedPriceDelta.Cents() != 0 ||
+				a.NextExpectedDate != "2027-01-08" {
+				t.Fatalf("asOf=%q: unexpected Policy A: %+v", asOf, a)
+			}
+			if report.TotalAnnualizedCost.Cents() != 430476 || report.TotalAnnualizedCreep.Cents() != -24 {
+				t.Fatalf("asOf=%q: unexpected totals: cost=%s creep=%s", asOf, report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+			}
+		}
+	})
+
+	t.Run("F2_same_day_multi_policy_rate_hike", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-a1,-110.49",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-b1,-248.26",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-a2,-110.49",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-b2,-248.24",
+			"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-a3,-110.49",
+			"2026-12-08,ACME INSURANCE BLOOMINGTON,acme-b3,-248.24",
+			"2027-01-06,ACME INSURANCE BLOOMINGTON,acme-a4,-110.49",
+			"2027-01-06,ACME INSURANCE BLOOMINGTON,acme-b4,-279.00",
+		}, "\n")+"\n", nil, nil)
+
+		lookback12 := 12
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination:    "card-1001",
+			LookbackMonths: &lookback12,
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 candidates, got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+		b := report.Candidates[0]
+		if b.Cadence != "monthly" || b.MedianIntervalDays != 31 || b.Occurrences != 4 ||
+			b.FirstAmount.Cents() != 24826 || b.LatestAmount.Cents() != 27900 || b.AverageAmount.Cents() != 25594 ||
+			b.PriceStatus != "increased" || b.PriceDelta.Cents() != 3074 || b.PriceDeltaBps != 1238 ||
+			b.EstimatedAnnualCost.Cents() != 334800 || b.AnnualizedPriceDelta.Cents() != 36888 ||
+			b.NextExpectedDate != "2027-02-06" {
+			t.Fatalf("unexpected Policy B with hike: %+v", b)
+		}
+		a := report.Candidates[1]
+		if a.EstimatedAnnualCost.Cents() != 132588 || a.AnnualizedPriceDelta.Cents() != 0 || a.PriceStatus != "unchanged" || a.NextExpectedDate != "2027-02-06" {
+			t.Fatalf("unexpected Policy A: %+v", a)
+		}
+		if report.TotalAnnualizedCost.Cents() != 467388 || report.TotalAnnualizedCreep.Cents() != 36888 {
+			t.Fatalf("unexpected totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+		}
+	})
+
+	// AC-2 / F-3, F-4, and 10-day offset: Different-day multi-subscriptions under same payee.
+	t.Run("F3_different_day_multi_subscription_with_price_hike", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-03,APPLE.COM/BILL,ap-a1,-9.99",
+			"2026-01-18,APPLE.COM/BILL,ap-b1,-14.99",
+			"2026-02-03,APPLE.COM/BILL,ap-a2,-9.99",
+			"2026-02-18,APPLE.COM/BILL,ap-b2,-14.99",
+			"2026-03-03,APPLE.COM/BILL,ap-a3,-9.99",
+			"2026-03-18,APPLE.COM/BILL,ap-b3,-17.99",
+		}, "\n")+"\n", nil, nil)
+
+		lookback12 := 12
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination:    "card-1001",
+			AsOf:           "2026-03-31",
+			LookbackMonths: &lookback12,
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 different-day APPLE.COM/BILL candidates, got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+		b := report.Candidates[0]
+		if b.Cadence != "monthly" || b.MedianIntervalDays != 29 ||
+			b.FirstAmount.Cents() != 1499 || b.LatestAmount.Cents() != 1799 || b.AverageAmount.Cents() != 1599 ||
+			b.PriceStatus != "increased" || b.PriceDelta.Cents() != 300 || b.PriceDeltaBps != 2001 ||
+			b.EstimatedAnnualCost.Cents() != 21588 || b.AnnualizedPriceDelta.Cents() != 3600 ||
+			b.NextExpectedDate != "2026-04-18" {
+			t.Fatalf("unexpected Sub B (18th): %+v", b)
+		}
+		a := report.Candidates[1]
+		if a.Cadence != "monthly" || a.MedianIntervalDays != 29 ||
+			a.FirstAmount.Cents() != 999 || a.LatestAmount.Cents() != 999 || a.AverageAmount.Cents() != 999 ||
+			a.PriceStatus != "unchanged" || a.PriceDelta.Cents() != 0 || a.PriceDeltaBps != 0 ||
+			a.EstimatedAnnualCost.Cents() != 11988 || a.AnnualizedPriceDelta.Cents() != 0 ||
+			a.NextExpectedDate != "2026-04-03" {
+			t.Fatalf("unexpected Sub A (3rd): %+v", a)
+		}
+		if report.TotalAnnualizedCost.Cents() != 33576 || report.TotalAnnualizedCreep.Cents() != 3600 {
+			t.Fatalf("unexpected totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+		}
+	})
+
+	t.Run("F4_different_day_multi_subscription_with_one_off_noise", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-03,APPLE.COM/BILL,ap-a1,-9.99",
+			"2026-01-18,APPLE.COM/BILL,ap-b1,-14.99",
+			"2026-02-03,APPLE.COM/BILL,ap-a2,-9.99",
+			"2026-02-10,APPLE.COM/BILL,ap-oneoff,-4.99",
+			"2026-02-18,APPLE.COM/BILL,ap-b2,-14.99",
+			"2026-03-03,APPLE.COM/BILL,ap-a3,-9.99",
+			"2026-03-18,APPLE.COM/BILL,ap-b3,-17.99",
+		}, "\n")+"\n", nil, nil)
+
+		lookback12 := 12
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination:    "card-1001",
+			AsOf:           "2026-03-31",
+			LookbackMonths: &lookback12,
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 candidates (one-off $4.99 dropped), got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+		if report.TotalAnnualizedCost.Cents() != 33576 || report.TotalAnnualizedCreep.Cents() != 3600 {
+			t.Fatalf("unexpected totals with one-off noise: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+		}
+	})
+
+	t.Run("different_day_10_day_offset_google_services", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-01-05,GOOGLE *SERVICES,g-a1,-9.99",
+			"2026-01-15,GOOGLE *SERVICES,g-b1,-14.99",
+			"2026-02-05,GOOGLE *SERVICES,g-a2,-9.99",
+			"2026-02-15,GOOGLE *SERVICES,g-b2,-14.99",
+			"2026-03-05,GOOGLE *SERVICES,g-a3,-9.99",
+			"2026-03-15,GOOGLE *SERVICES,g-b3,-14.99",
+		}, "\n")+"\n", nil, nil)
+
+		lookback12 := 12
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination:    "card-1001",
+			AsOf:           "2026-03-31",
+			LookbackMonths: &lookback12,
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if len(report.Candidates) != 2 {
+			t.Fatalf("expected 2 GOOGLE *SERVICES monthly candidates, got %d: %+v", len(report.Candidates), report.Candidates)
+		}
+		if report.TotalAnnualizedCost.Cents() != 29976 || report.TotalAnnualizedCreep.Cents() != 0 {
+			t.Fatalf("unexpected GOOGLE *SERVICES totals: cost=%s creep=%s", report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String())
+		}
+	})
+
+	// AC-3 / F-6: Negative controls — irregular retail, weekly coffee, 8-visit coffee, Whole Foods, and twice-weekly with skipped fortnight.
+	t.Run("F6_negative_controls_irregular_and_weekly_retail", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			// (a) Corner Coffee: 15 irregular visits over 3 months ($4.75-$7.25, including coincidental ~30d pairs).
+			"2026-01-03,Corner Coffee,cc-01,-5.50",
+			"2026-01-09,Corner Coffee,cc-02,-6.15",
+			"2026-01-14,Corner Coffee,cc-03,-4.75",
+			"2026-01-21,Corner Coffee,cc-04,-7.25",
+			"2026-01-28,Corner Coffee,cc-05,-5.80",
+			"2026-02-02,Corner Coffee,cc-06,-5.50",
+			"2026-02-08,Corner Coffee,cc-07,-6.40",
+			"2026-02-13,Corner Coffee,cc-08,-4.90",
+			"2026-02-19,Corner Coffee,cc-09,-6.95",
+			"2026-02-26,Corner Coffee,cc-10,-5.25",
+			"2026-03-04,Corner Coffee,cc-11,-5.50",
+			"2026-03-11,Corner Coffee,cc-12,-6.10",
+			"2026-03-16,Corner Coffee,cc-13,-7.10",
+			"2026-03-22,Corner Coffee,cc-14,-4.85",
+			"2026-03-29,Corner Coffee,cc-15,-6.00",
+			// (a2) Neighborhood Espresso: 8 irregular visits over 2 months ($5.50-$6.25).
+			"2026-01-05,Neighborhood Espresso,ne-1,-5.50",
+			"2026-01-12,Neighborhood Espresso,ne-2,-6.00",
+			"2026-01-19,Neighborhood Espresso,ne-3,-5.75",
+			"2026-01-27,Neighborhood Espresso,ne-4,-6.25",
+			"2026-02-04,Neighborhood Espresso,ne-5,-5.55",
+			"2026-02-11,Neighborhood Espresso,ne-6,-6.10",
+			"2026-02-18,Neighborhood Espresso,ne-7,-5.80",
+			"2026-02-26,Neighborhood Espresso,ne-8,-6.20",
+			// (b) Daily Drip: exact -$5.50 every Monday for 12 consecutive weeks (7-day weekly cadence).
+			"2026-01-05,Daily Drip,dd-01,-5.50",
+			"2026-01-12,Daily Drip,dd-02,-5.50",
+			"2026-01-19,Daily Drip,dd-03,-5.50",
+			"2026-01-26,Daily Drip,dd-04,-5.50",
+			"2026-02-02,Daily Drip,dd-05,-5.50",
+			"2026-02-09,Daily Drip,dd-06,-5.50",
+			"2026-02-16,Daily Drip,dd-07,-5.50",
+			"2026-02-23,Daily Drip,dd-08,-5.50",
+			"2026-03-02,Daily Drip,dd-09,-5.50",
+			"2026-03-09,Daily Drip,dd-10,-5.50",
+			"2026-03-16,Daily Drip,dd-11,-5.50",
+			"2026-03-23,Daily Drip,dd-12,-5.50",
+			// (b2) Twice-weekly constant-amount coffee with one skipped fortnight (14-day gap) — must still be rejected.
+			"2026-01-05,Twice Weekly Brew,tw-01,-5.50",
+			"2026-01-08,Twice Weekly Brew,tw-02,-5.50",
+			"2026-01-12,Twice Weekly Brew,tw-03,-5.50",
+			"2026-01-15,Twice Weekly Brew,tw-04,-5.50",
+			"2026-01-19,Twice Weekly Brew,tw-05,-5.50",
+			"2026-01-22,Twice Weekly Brew,tw-06,-5.50",
+			"2026-01-26,Twice Weekly Brew,tw-07,-5.50",
+			"2026-01-29,Twice Weekly Brew,tw-08,-5.50",
+			"2026-02-02,Twice Weekly Brew,tw-09,-5.50",
+			"2026-02-05,Twice Weekly Brew,tw-10,-5.50",
+			"2026-02-09,Twice Weekly Brew,tw-11,-5.50",
+			"2026-02-12,Twice Weekly Brew,tw-12,-5.50",
+			// Skipped fortnight (14-day gap from 2026-02-12 to 2026-02-26).
+			"2026-02-26,Twice Weekly Brew,tw-13,-5.50",
+			"2026-03-01,Twice Weekly Brew,tw-14,-5.50",
+			// (c) Whole Foods Market: irregular groceries with occasional same-day double visits.
+			"2026-01-02,Whole Foods Market,wf-1,-42.10",
+			"2026-01-02,Whole Foods Market,wf-2,-18.50",
+			"2026-01-14,Whole Foods Market,wf-3,-119.30",
+			"2026-02-01,Whole Foods Market,wf-4,-65.20",
+			"2026-02-19,Whole Foods Market,wf-5,-91.00",
+			"2026-02-19,Whole Foods Market,wf-6,-14.80",
+			"2026-03-05,Whole Foods Market,wf-7,-138.45",
+		}, "\n")+"\n", nil, nil)
+
+		report, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination: "card-1001",
+			AsOf:        "2026-03-31",
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges: %v", err)
+		}
+		if report.EvidenceStatus != "complete" || len(report.Candidates) != 0 ||
+			report.TotalAnnualizedCost.Cents() != 0 || report.TotalAnnualizedCreep.Cents() != 0 {
+			t.Fatalf("expected 0 false-positive candidates, got status=%s cost=%s creep=%s candidates=%+v",
+				report.EvidenceStatus, report.TotalAnnualizedCost.String(), report.TotalAnnualizedCreep.String(), report.Candidates)
+		}
+	})
+
+	// AC-4 / F-7: Scheduled-entry interaction with multi-series same-payee.
+	t.Run("F7_scheduled_policy_suppressed_unscheduled_policy_detected", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID:        "auto-ins",
+			Kind:      planning.Expense,
+			Name:      "ACME INSURANCE BLOOMINGTON",
+			StartDate: "2026-10-06",
+			Frequency: planning.Monthly,
+			Category:  "insurance",
+			Amount:    planning.USDFromCents(11049),
+		}, ""); err != nil {
+			t.Fatalf("SaveEntry: %v", err)
+		}
+
+		// Import 6 ACME INSURANCE postings on checking; Policy A (-110.49) matches auto-ins explicitly on import,
+		// while same-day Policy B (-248.24) remains unscheduled.
+		importRecurringCSV(t, h, "checking", "bank-1", "chk-1", "deposit", strings.Join([]string{
+			"Date,Payee,Ref,Amount",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-a1,-110.49",
+			"2026-10-06,ACME INSURANCE BLOOMINGTON,acme-b1,-248.24",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-a2,-110.49",
+			"2026-11-06,ACME INSURANCE BLOOMINGTON,acme-b2,-248.24",
+			"2026-12-06,ACME INSURANCE BLOOMINGTON,acme-a3,-110.49",
+			"2026-12-06,ACME INSURANCE BLOOMINGTON,acme-b3,-248.24",
+		}, "\n")+"\n", map[string]string{
+			"acme-a1": "auto-ins",
+			"acme-a2": "auto-ins",
+			"acme-a3": "auto-ins",
+		}, nil)
+
+		// Default (includeScheduled: false): Policy A suppressed (3 postings), Policy B detected.
+		defRep, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination: "checking",
+			AsOf:        "2026-12-20",
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges(default): %v", err)
+		}
+		if defRep.SuppressedScheduled != 3 || len(defRep.Candidates) != 1 ||
+			defRep.Candidates[0].EstimatedAnnualCost.Cents() != 297888 || defRep.Candidates[0].ScheduledEntryID != "" {
+			t.Fatalf("unexpected default report: suppressed=%d candidates=%+v", defRep.SuppressedScheduled, defRep.Candidates)
+		}
+
+		// Opt-in (includeScheduled: true): both policies detected; scheduledEntryId populated only on Policy A.
+		optRep, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+			Destination:      "checking",
+			AsOf:             "2026-12-20",
+			IncludeScheduled: true,
+		})
+		if err != nil {
+			t.Fatalf("DetectRecurringCharges(includeScheduled): %v", err)
+		}
+		if optRep.SuppressedScheduled != 0 || len(optRep.Candidates) != 2 || optRep.TotalAnnualizedCost.Cents() != 430476 {
+			t.Fatalf("unexpected opt-in report: suppressed=%d cost=%s candidates=%+v", optRep.SuppressedScheduled, optRep.TotalAnnualizedCost.String(), optRep.Candidates)
+		}
+		if optRep.Candidates[0].ScheduledEntryID != "" || optRep.Candidates[1].ScheduledEntryID != "auto-ins" {
+			t.Fatalf("expected scheduledEntryId on Policy A only, got [0]=%q [1]=%q", optRep.Candidates[0].ScheduledEntryID, optRep.Candidates[1].ScheduledEntryID)
+		}
+	})
+
+	// AC-6: Permutation determinism across memory and SQLite, plus cluster cap (>64 clusters).
+	t.Run("AC6_permutation_determinism_and_cluster_cap", func(t *testing.T) {
+		rows := []string{
+			"2026-01-03,APPLE.COM/BILL,ap-a1,-9.99",
+			"2026-01-18,APPLE.COM/BILL,ap-b1,-14.99",
+			"2026-02-03,APPLE.COM/BILL,ap-a2,-9.99",
+			"2026-02-18,APPLE.COM/BILL,ap-b2,-14.99",
+			"2026-03-03,APPLE.COM/BILL,ap-a3,-9.99",
+			"2026-03-18,APPLE.COM/BILL,ap-b3,-17.99",
+			"2026-01-06,ACME INSURANCE,ac-a1,-110.49",
+			"2026-01-06,ACME INSURANCE,ac-b1,-248.24",
+			"2026-02-06,ACME INSURANCE,ac-a2,-110.49",
+			"2026-02-06,ACME INSURANCE,ac-b2,-248.24",
+			"2026-03-06,ACME INSURANCE,ac-a3,-110.49",
+			"2026-03-06,ACME INSURANCE,ac-b3,-248.24",
+		}
+		reversed := slices.Clone(rows)
+		slices.Reverse(reversed)
+
+		runStore := func(t *testing.T, useSQLite bool, input []string) planning.DetectRecurringChargesReport {
+			t.Helper()
+			var h *planning.Household
+			var err error
+			if useSQLite {
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "det.sqlite"))
+			} else {
+				h, err = planning.WithStore(memory.New())
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Add >70 high-frequency distinct-amount postings for one noisy merchant to exercise the 64-cluster cap.
+			allRows := append(slices.Clone(input), func() []string {
+				noisy := make([]string, 0, 75)
+				for i := 0; i < 75; i++ {
+					day := (i % 28) + 1
+					month := (i / 28) + 1
+					amt := fmt.Sprintf("-%d.%02d", 10+i*7, (i*13)%100)
+					noisy = append(noisy, fmt.Sprintf("2026-%02d-%02d,MegaMart Random,mm-%03d,%s", month, day, i+1, amt))
+				}
+				return noisy
+			}()...)
+			csv := "Date,Payee,Ref,Amount\n" + strings.Join(allRows, "\n") + "\n"
+			importRecurringCSV(t, h, "card-1001", "bank-1", "1001", "credit-card", csv, nil, nil)
+
+			rep, err := h.DetectRecurringCharges(ctx, planning.DetectRecurringChargesRequest{
+				Destination: "card-1001",
+				AsOf:        "2026-03-31",
+			})
+			if err != nil {
+				t.Fatalf("DetectRecurringCharges: %v", err)
+			}
+			return rep
+		}
+
+		memFwd := runStore(t, false, rows)
+		memRev := runStore(t, false, reversed)
+
+		if len(memFwd.Candidates) != 4 {
+			t.Fatalf("expected 4 candidates (2 ACME + 2 APPLE, 0 MegaMart), got %d: %+v", len(memFwd.Candidates), memFwd.Candidates)
+		}
+		if !reflect.DeepEqual(memFwd, memRev) {
+			t.Fatalf("determinism mismatch vs memRev:\nwant=%+v\ngot =%+v", memFwd, memRev)
+		}
+
+		t.Run("sqlite", func(t *testing.T) {
+			requireSQLite(t)
+			sqlFwd := runStore(t, true, rows)
+			sqlRev := runStore(t, true, reversed)
+			for _, other := range []struct {
+				name string
+				rep  planning.DetectRecurringChargesReport
+			}{
+				{"sqlFwd", sqlFwd},
+				{"sqlRev", sqlRev},
+			} {
+				if !reflect.DeepEqual(memFwd, other.rep) {
+					t.Fatalf("determinism mismatch vs %s:\nwant=%+v\ngot =%+v", other.name, memFwd, other.rep)
+				}
+			}
+		})
 	})
 }
