@@ -31,6 +31,7 @@ For the concise, binary-embedded domain ownership and trust-boundary reference, 
 | `ADR-0004` | Bound Work-Item Retries, Retain Failure Diagnostics, and Preempt Cleanly on P0 | `Proposed` | `factorycontrol`, `companion factory controller`, `personal mcp` | `None` | [0004-bound-work-item-retries-and-retain-diagnostics.md](0004-bound-work-item-retries-and-retain-diagnostics.md) |
 | `ADR-0005` | Reconcile Authoritative Capability Graph Without Recent-Activity Truncation | `Proposed` | `factorycontrol`, `companion factory controller` | `None` | [0005-reconcile-authoritative-capability-graph.md](0005-reconcile-authoritative-capability-graph.md) |
 | `ADR-0006` | Capture and recover one household state in a family continuity bundle | `Proposed` | `packets`, `documents`, `household storage`, `cli` | `None` | [0006-family-continuity-bundle.md](0006-family-continuity-bundle.md) |
+| `ADR-0008` | Composable Household Visibility Policies and Trusted Data Projections | `Proposed` | `packets`, `documents`, `mcp`, `planning (view_scope)` | `None` | [0008-composable-household-visibility-policies.md](0008-composable-household-visibility-policies.md) |
 
 ## Cross-References & Automation Ownership
 
