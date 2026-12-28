@@ -431,7 +431,7 @@ def evaluate_pr(
     for path, lines in added_by_file.items():
         if path != "README.md" and not (path.startswith("docs/") and path.endswith(".md")):
             continue
-        if path == "docs/releases.md":
+        if path == "docs/releases.md" or path.startswith("docs/adr/"):
             continue
         for ln, text in lines:
             if DOC_RUNNER_RE.search(text):

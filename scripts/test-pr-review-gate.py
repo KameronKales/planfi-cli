@@ -278,6 +278,27 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertIn("gofmt_unformatted", res["blocking_categories"])
         self.assertIn("stale_go_generate", res["blocking_categories"])
 
+        # Architecture Decision Records under docs/adr/ are internal design records and may reference
+        # contributor verification scripts (e.g. ADR-0007 invariant verification commands).
+        adr_diff = (
+            "diff --git a/docs/adr/0007-standing-authorization-and-autonomous-close.md b/docs/adr/0007-standing-authorization-and-autonomous-close.md\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/docs/adr/0007-standing-authorization-and-autonomous-close.md\n"
+            "@@ -0,0 +1,2 @@\n"
+            "+# ADR-0007\n"
+            "+| `INV-0007-07` | `python3 scripts/test-conformance-gate.py && python3 scripts/check-schema-codegen.py` |\n"
+        )
+        adr_res = EVALUATE(
+            pr_number=1172,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text=adr_diff,
+            release_files=["docs/adr/0007-standing-authorization-and-autonomous-close.md"],
+        )
+        self.assertNotIn("doc_cli_example_runner", adr_res["blocking_categories"])
+
     def test_blocks_unbounded_xml_decoder_and_dsn_secrets(self):
         diff = (
             "diff --git a/planning/new_parser.go b/planning/new_parser.go\n"
