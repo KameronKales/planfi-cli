@@ -601,6 +601,10 @@ internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/backup_crypto.go
 internal/storage/backup_crypto_test.go
+internal/storage/bundle_archive.go
+internal/storage/bundle_crypto.go
+internal/storage/bundle_manifest.go
+internal/storage/bundle_test.go
 internal/storage/c11_verify.go
 internal/storage/c11_verify_test.go
 internal/storage/copy.go

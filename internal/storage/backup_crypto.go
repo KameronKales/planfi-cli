@@ -55,6 +55,9 @@ const (
 
 var (
 	encryptedBackupMagic = [7]byte{'P', 'L', 'F', 'I', 'E', 'N', 'C'}
+	sqliteHeaderMagic    = [16]byte{'S', 'Q', 'L', 'i', 't', 'e', ' ', 'f', 'o', 'r', 'm', 'a', 't', ' ', '3', 0x00}
+	bundleMagicPrefix    = [7]byte{'P', 'L', 'F', 'I', 'B', 'N', 'D'}
+	bundleMagicV1        = [8]byte{'P', 'L', 'F', 'I', 'B', 'N', 'D', '1'}
 	errEncryptedBackup   = errors.New("file is an encrypted PlanFi backup; use planfi data restore to decrypt and verify it")
 )
 
@@ -92,10 +95,10 @@ func validateCryptoParams(p cryptoParams) error {
 
 func validatePassphrase(passphrase []byte) error {
 	if len(passphrase) == 0 {
-		return errors.New("backup passphrase must not be empty")
+		return fmt.Errorf("%w: backup passphrase must not be empty", ErrBundleInvalidInput)
 	}
 	if len(passphrase) > MaxPassphraseBytes {
-		return fmt.Errorf("backup passphrase exceeds maximum length of %d bytes", MaxPassphraseBytes)
+		return fmt.Errorf("%w: backup passphrase exceeds maximum length of %d bytes", ErrBundleInvalidInput, MaxPassphraseBytes)
 	}
 	return nil
 }
@@ -114,12 +117,33 @@ func hasEncryptedBackupMagic(path string) (bool, error) {
 	return n == len(encryptedBackupMagic) && bytes.Equal(prefix[:], encryptedBackupMagic[:]), nil
 }
 
-func encryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte, params cryptoParams) error {
+type plfiencWriter struct {
+	ctx               context.Context
+	dst               io.Writer
+	aead              cipher.AEAD
+	key               []byte
+	chunkSize         int
+	maxPlaintextBytes int64
+	totalPlaintext    int64
+	buf               []byte
+	ctBuf             []byte
+	frameHdr          [encryptedFrameHeaderSize]byte
+	nonce             [encryptedGCMNonceSize]byte
+	aad               [encryptedAADSize]byte
+	chunkIndex        uint32
+	closed            bool
+	failed            bool
+}
+
+func newPLFIENCWriter(ctx context.Context, dst io.Writer, passphrase []byte, params cryptoParams, maxPlaintextBytes int64) (*plfiencWriter, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := validatePassphrase(passphrase); err != nil {
-		return err
+		return nil, err
 	}
 	if err := validateCryptoParams(params); err != nil {
-		return err
+		return nil, err
 	}
 
 	var header [encryptedHeaderSize]byte
@@ -133,118 +157,231 @@ func encryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase
 	binary.BigEndian.PutUint32(header[16:20], params.memoryKiB)
 	binary.BigEndian.PutUint32(header[20:24], params.chunkSize)
 	if _, err := io.ReadFull(rand.Reader, header[24:40]); err != nil {
-		return fmt.Errorf("generate backup salt: %w", err)
+		return nil, fmt.Errorf("generate backup salt: %w", err)
 	}
 	if _, err := io.ReadFull(rand.Reader, header[40:48]); err != nil {
-		return fmt.Errorf("generate backup nonce prefix: %w", err)
+		return nil, fmt.Errorf("generate backup nonce prefix: %w", err)
 	}
 
 	if _, err := dst.Write(header[:]); err != nil {
-		return fmt.Errorf("write encrypted backup header: %w", err)
+		return nil, fmt.Errorf("write encrypted backup header: %w", err)
 	}
 
 	key := argon2.IDKey(passphrase, header[24:40], params.time, params.memoryKiB, params.threads, 32)
-	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return err
+		clear(key)
+		return nil, err
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return err
+		clear(key)
+		return nil, err
 	}
 
 	chunkSize := int(params.chunkSize)
-	readBuf := make([]byte, chunkSize+1)
-	defer clear(readBuf)
-	ctBuf := make([]byte, 0, chunkSize+aead.Overhead())
+	w := &plfiencWriter{
+		ctx:               ctx,
+		dst:               dst,
+		aead:              aead,
+		key:               key,
+		chunkSize:         chunkSize,
+		maxPlaintextBytes: maxPlaintextBytes,
+		buf:               make([]byte, 0, chunkSize+1),
+		ctBuf:             make([]byte, 0, chunkSize+aead.Overhead()),
+	}
+	copy(w.nonce[0:8], header[40:48])
+	copy(w.aad[0:encryptedHeaderSize], header[:])
+	return w, nil
+}
 
-	var frameHdr [encryptedFrameHeaderSize]byte
-	var nonce [encryptedGCMNonceSize]byte
-	copy(nonce[0:8], header[40:48])
-	var aad [encryptedAADSize]byte
-	copy(aad[0:encryptedHeaderSize], header[:])
+func (w *plfiencWriter) clearSecrets() {
+	if w == nil {
+		return
+	}
+	clear(w.key)
+	clear(w.buf[:cap(w.buf)])
+	w.buf = w.buf[:0]
+}
 
-	carry := 0
-	var chunkIndex uint32
+func (w *plfiencWriter) sealAndWriteChunk(plain []byte, flags uint8) error {
+	if w.chunkIndex == math.MaxUint32 {
+		return errors.New("encrypted backup exceeds maximum chunk count")
+	}
+	binary.BigEndian.PutUint32(w.nonce[8:12], w.chunkIndex)
+	binary.BigEndian.PutUint32(w.aad[encryptedHeaderSize:encryptedHeaderSize+4], w.chunkIndex)
+	w.aad[encryptedHeaderSize+4] = flags
+
+	ct := w.aead.Seal(w.ctBuf[:0], w.nonce[:], plain, w.aad[:])
+	binary.BigEndian.PutUint32(w.frameHdr[0:4], uint32(len(ct)))
+	w.frameHdr[4] = flags
+
+	if _, err := w.dst.Write(w.frameHdr[:]); err != nil {
+		return fmt.Errorf("write encrypted chunk header: %w", err)
+	}
+	if _, err := w.dst.Write(ct); err != nil {
+		return fmt.Errorf("write encrypted chunk: %w", err)
+	}
+	if flags == chunkFlagIntermediate {
+		w.chunkIndex++
+	}
+	return nil
+}
+
+func (w *plfiencWriter) Write(p []byte) (int, error) {
+	if w.closed || w.failed {
+		return 0, errors.New("encrypted writer is closed")
+	}
+	if err := w.ctx.Err(); err != nil {
+		w.failed = true
+		w.clearSecrets()
+		return 0, err
+	}
+	if w.maxPlaintextBytes > 0 && int64(len(p)) > w.maxPlaintextBytes-w.totalPlaintext {
+		w.failed = true
+		w.clearSecrets()
+		return 0, fmt.Errorf("%w: encrypted bundle plaintext exceeds maximum of %d bytes", ErrBundleLimitExceeded, w.maxPlaintextBytes)
+	}
+
+	written := 0
+	for len(p) > 0 {
+		if err := w.ctx.Err(); err != nil {
+			w.failed = true
+			w.clearSecrets()
+			return written, err
+		}
+		avail := (w.chunkSize + 1) - len(w.buf)
+		take := len(p)
+		if take > avail {
+			take = avail
+		}
+		w.buf = append(w.buf, p[:take]...)
+		p = p[take:]
+		written += take
+		w.totalPlaintext += int64(take)
+
+		if len(w.buf) > w.chunkSize {
+			if err := w.sealAndWriteChunk(w.buf[:w.chunkSize], chunkFlagIntermediate); err != nil {
+				w.failed = true
+				w.clearSecrets()
+				return written, err
+			}
+			carry := w.buf[w.chunkSize]
+			clear(w.buf[:cap(w.buf)])
+			w.buf = w.buf[:1]
+			w.buf[0] = carry
+		}
+	}
+	return written, nil
+}
+
+func (w *plfiencWriter) Close() error {
+	if w.closed {
+		return nil
+	}
+	defer w.clearSecrets()
+	w.closed = true
+	if w.failed {
+		return errors.New("encrypted writer already failed")
+	}
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	return w.sealAndWriteChunk(w.buf, chunkFlagFinal)
+}
+
+func encryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte, params cryptoParams) error {
+	w, err := newPLFIENCWriter(ctx, dst, passphrase, params, 0)
+	if err != nil {
+		return err
+	}
+	defer w.clearSecrets()
+
+	copyBuf := make([]byte, int(params.chunkSize))
+	defer clear(copyBuf)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if chunkIndex == math.MaxUint32 {
-			return errors.New("encrypted backup exceeds maximum chunk count")
+		n, readErr := src.Read(copyBuf)
+		if n > 0 {
+			if _, err := w.Write(copyBuf[:n]); err != nil {
+				return err
+			}
 		}
-		n, readErr := io.ReadFull(src, readBuf[carry:])
-		if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
 			return fmt.Errorf("read backup plaintext: %w", readErr)
 		}
-		total := carry + n
-
-		var flags uint8
-		var plain []byte
-		if total > chunkSize {
-			flags = chunkFlagIntermediate
-			plain = readBuf[:chunkSize]
-		} else {
-			flags = chunkFlagFinal
-			plain = readBuf[:total]
-		}
-
-		binary.BigEndian.PutUint32(nonce[8:12], chunkIndex)
-		binary.BigEndian.PutUint32(aad[encryptedHeaderSize:encryptedHeaderSize+4], chunkIndex)
-		aad[encryptedHeaderSize+4] = flags
-
-		ct := aead.Seal(ctBuf[:0], nonce[:], plain, aad[:])
-		binary.BigEndian.PutUint32(frameHdr[0:4], uint32(len(ct)))
-		frameHdr[4] = flags
-
-		if _, err := dst.Write(frameHdr[:]); err != nil {
-			return fmt.Errorf("write encrypted chunk header: %w", err)
-		}
-		if _, err := dst.Write(ct); err != nil {
-			return fmt.Errorf("write encrypted chunk: %w", err)
-		}
-
-		if flags == chunkFlagFinal {
-			return nil
-		}
-		readBuf[0] = readBuf[chunkSize]
-		carry = 1
-		chunkIndex++
 	}
+	return w.Close()
 }
 
-func decryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte) error {
+type decryptOptions struct {
+	prefixLen         int
+	inspectPrefix     func(prefix []byte) (strip int, err error)
+	maxPlaintextBytes int64
+}
+
+type plfiencReader struct {
+	ctx               context.Context
+	src               io.Reader
+	aead              cipher.AEAD
+	key               []byte
+	params            cryptoParams
+	overhead          uint32
+	maxChunkCT        uint32
+	maxPlaintextBytes int64
+	totalPlaintext    int64
+	ctBuf             []byte
+	ptBuf             []byte
+	prefixBuf         []byte
+	unread            []byte
+	frameHdr          [encryptedFrameHeaderSize]byte
+	nonce             [encryptedGCMNonceSize]byte
+	aad               [encryptedAADSize]byte
+	chunkIndex        uint32
+	eof               bool
+	err               error
+	closed            bool
+}
+
+func newPLFIENCReader(ctx context.Context, src io.Reader, passphrase []byte, opts decryptOptions) (*plfiencReader, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := validatePassphrase(passphrase); err != nil {
-		return err
+		return nil, err
 	}
 
 	var header [encryptedHeaderSize]byte
 	n, err := io.ReadFull(src, header[:])
 	if n < len(encryptedBackupMagic) || !bytes.Equal(header[:len(encryptedBackupMagic)], encryptedBackupMagic[:]) {
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return fmt.Errorf("read encrypted backup header: %w", err)
+			return nil, fmt.Errorf("read encrypted backup header: %w", err)
 		}
-		return errors.New("source file is not an encrypted PlanFi backup")
+		return nil, fmt.Errorf("%w: source file is not an encrypted PlanFi backup", ErrBundleAuthenticationFailed)
 	}
 	if err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return errors.New("encrypted backup header is truncated")
+			return nil, fmt.Errorf("%w: encrypted backup header is truncated", ErrBundleAuthenticationFailed)
 		}
-		return fmt.Errorf("read encrypted backup header: %w", err)
+		return nil, fmt.Errorf("read encrypted backup header: %w", err)
 	}
 
 	if header[7] != encryptedBackupVersion {
-		return fmt.Errorf("unsupported encrypted backup version %d", header[7])
+		return nil, fmt.Errorf("%w: unsupported encrypted backup version %d", ErrBundleIncompatibleVersion, header[7])
 	}
 	if header[8] != encryptedBackupKDFArgon2id {
-		return fmt.Errorf("unsupported encrypted backup KDF %d", header[8])
+		return nil, fmt.Errorf("%w: unsupported encrypted backup KDF %d", ErrBundleIncompatibleVersion, header[8])
 	}
 	if header[9] != encryptedBackupAEADAES256GCM {
-		return fmt.Errorf("unsupported encrypted backup cipher %d", header[9])
+		return nil, fmt.Errorf("%w: unsupported encrypted backup cipher %d", ErrBundleIncompatibleVersion, header[9])
 	}
 	if header[11] != 0x00 {
-		return errors.New("unsupported encrypted backup header flags")
+		return nil, fmt.Errorf("%w: unsupported encrypted backup header flags", ErrBundleIncompatibleVersion)
 	}
 
 	params := cryptoParams{
@@ -254,99 +391,239 @@ func decryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase
 		chunkSize: binary.BigEndian.Uint32(header[20:24]),
 	}
 	if err := validateCryptoParams(params); err != nil {
-		return err
+		return nil, fmt.Errorf("%w: %v", ErrBundleAuthenticationFailed, err)
 	}
 
 	key := argon2.IDKey(passphrase, header[24:40], params.time, params.memoryKiB, params.threads, 32)
-	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return err
+		clear(key)
+		return nil, err
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return err
+		clear(key)
+		return nil, err
 	}
 
 	overhead := uint32(aead.Overhead())
 	maxChunkCT := params.chunkSize + overhead
-	ctBuf := make([]byte, maxChunkCT)
-	ptBuf := make([]byte, 0, params.chunkSize)
-	defer clear(ptBuf[:cap(ptBuf)])
+	r := &plfiencReader{
+		ctx:               ctx,
+		src:               src,
+		aead:              aead,
+		key:               key,
+		params:            params,
+		overhead:          overhead,
+		maxChunkCT:        maxChunkCT,
+		maxPlaintextBytes: opts.maxPlaintextBytes,
+		ctBuf:             make([]byte, maxChunkCT),
+		ptBuf:             make([]byte, 0, params.chunkSize),
+	}
+	copy(r.nonce[0:8], header[40:48])
+	copy(r.aad[0:encryptedHeaderSize], header[:])
 
-	var frameHdr [encryptedFrameHeaderSize]byte
-	var nonce [encryptedGCMNonceSize]byte
-	copy(nonce[0:8], header[40:48])
-	var aad [encryptedAADSize]byte
-	copy(aad[0:encryptedHeaderSize], header[:])
-
-	var chunkIndex uint32
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
+	if opts.inspectPrefix != nil {
+		need := opts.prefixLen
+		if need < 0 {
+			need = 0
 		}
-		if chunkIndex == math.MaxUint32 {
-			return errors.New("encrypted backup exceeds maximum chunk count")
-		}
-		if _, err := io.ReadFull(src, frameHdr[:]); err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				return errors.New("encrypted backup is truncated")
+		for !r.eof && len(r.prefixBuf) < need {
+			pt, err := r.readNextChunk()
+			if err != nil {
+				r.Close()
+				return nil, err
 			}
-			return fmt.Errorf("read encrypted chunk header: %w", err)
-		}
-
-		ctLen := binary.BigEndian.Uint32(frameHdr[0:4])
-		flags := frameHdr[4]
-		if flags != chunkFlagIntermediate && flags != chunkFlagFinal {
-			return fmt.Errorf("encrypted backup has invalid chunk flags 0x%02x", flags)
-		}
-		if ctLen < overhead || ctLen > maxChunkCT {
-			return errors.New("encrypted backup has invalid chunk length")
-		}
-		if flags == chunkFlagIntermediate && ctLen != maxChunkCT {
-			return errors.New("encrypted backup has short intermediate chunk")
-		}
-
-		if _, err := io.ReadFull(src, ctBuf[:ctLen]); err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				return errors.New("encrypted backup is truncated")
+			if len(r.prefixBuf) == 0 && (len(pt) >= need || r.eof) {
+				strip, inspectErr := opts.inspectPrefix(pt)
+				if inspectErr != nil {
+					r.Close()
+					return nil, inspectErr
+				}
+				if strip < 0 || strip > len(pt) {
+					r.Close()
+					return nil, fmt.Errorf("%w: invalid encrypted payload prefix", ErrBundleIncompatibleVersion)
+				}
+				r.unread = pt[strip:]
+				return r, nil
 			}
-			return fmt.Errorf("read encrypted chunk: %w", err)
+			r.prefixBuf = append(r.prefixBuf, pt...)
 		}
+		strip, inspectErr := opts.inspectPrefix(r.prefixBuf)
+		if inspectErr != nil {
+			r.Close()
+			return nil, inspectErr
+		}
+		if strip < 0 || strip > len(r.prefixBuf) {
+			r.Close()
+			return nil, fmt.Errorf("%w: invalid encrypted payload prefix", ErrBundleIncompatibleVersion)
+		}
+		r.unread = r.prefixBuf[strip:]
+	}
+	return r, nil
+}
 
-		binary.BigEndian.PutUint32(nonce[8:12], chunkIndex)
-		binary.BigEndian.PutUint32(aad[encryptedHeaderSize:encryptedHeaderSize+4], chunkIndex)
-		aad[encryptedHeaderSize+4] = flags
+func (r *plfiencReader) readNextChunk() ([]byte, error) {
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.chunkIndex == math.MaxUint32 {
+		return nil, fmt.Errorf("%w: encrypted backup exceeds maximum chunk count", ErrBundleAuthenticationFailed)
+	}
+	if _, err := io.ReadFull(r.src, r.frameHdr[:]); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("%w: encrypted backup is truncated", ErrBundleAuthenticationFailed)
+		}
+		return nil, fmt.Errorf("read encrypted chunk header: %w", err)
+	}
 
-		pt, err := aead.Open(ptBuf[:0], nonce[:], ctBuf[:ctLen], aad[:])
+	ctLen := binary.BigEndian.Uint32(r.frameHdr[0:4])
+	flags := r.frameHdr[4]
+	if flags != chunkFlagIntermediate && flags != chunkFlagFinal {
+		return nil, fmt.Errorf("%w: encrypted backup has invalid chunk flags 0x%02x", ErrBundleAuthenticationFailed, flags)
+	}
+	if ctLen < r.overhead || ctLen > r.maxChunkCT {
+		return nil, fmt.Errorf("%w: encrypted backup has invalid chunk length", ErrBundleAuthenticationFailed)
+	}
+	if flags == chunkFlagIntermediate && ctLen != r.maxChunkCT {
+		return nil, fmt.Errorf("%w: encrypted backup has short intermediate chunk", ErrBundleAuthenticationFailed)
+	}
+
+	if _, err := io.ReadFull(r.src, r.ctBuf[:ctLen]); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("%w: encrypted backup is truncated", ErrBundleAuthenticationFailed)
+		}
+		return nil, fmt.Errorf("read encrypted chunk: %w", err)
+	}
+
+	binary.BigEndian.PutUint32(r.nonce[8:12], r.chunkIndex)
+	binary.BigEndian.PutUint32(r.aad[encryptedHeaderSize:encryptedHeaderSize+4], r.chunkIndex)
+	r.aad[encryptedHeaderSize+4] = flags
+
+	pt, err := r.aead.Open(r.ptBuf[:0], r.nonce[:], r.ctBuf[:ctLen], r.aad[:])
+	if err != nil {
+		return nil, fmt.Errorf("%w: decrypt encrypted backup: authentication failed (wrong passphrase or corrupted file)", ErrBundleAuthenticationFailed)
+	}
+	if flags == chunkFlagIntermediate && uint32(len(pt)) != r.params.chunkSize {
+		return nil, fmt.Errorf("%w: encrypted backup has invalid intermediate chunk plaintext length", ErrBundleAuthenticationFailed)
+	}
+	if flags == chunkFlagFinal && uint32(len(pt)) > r.params.chunkSize {
+		return nil, fmt.Errorf("%w: encrypted backup has invalid final chunk plaintext length", ErrBundleAuthenticationFailed)
+	}
+	if r.maxPlaintextBytes > 0 && int64(len(pt)) > r.maxPlaintextBytes-r.totalPlaintext {
+		clear(pt)
+		return nil, fmt.Errorf("%w: encrypted bundle plaintext exceeds maximum of %d bytes", ErrBundleLimitExceeded, r.maxPlaintextBytes)
+	}
+	r.totalPlaintext += int64(len(pt))
+
+	if flags == chunkFlagFinal {
+		var trailing [1]byte
+		_, err := io.ReadFull(r.src, trailing[:])
+		if errors.Is(err, io.EOF) {
+			r.eof = true
+			return pt, nil
+		}
+		clear(pt)
+		if err == nil {
+			return nil, fmt.Errorf("%w: encrypted backup contains trailing bytes after final chunk", ErrBundleAuthenticationFailed)
+		}
+		return nil, fmt.Errorf("verify encrypted backup end of file: %w", err)
+	}
+	r.chunkIndex++
+	return pt, nil
+}
+
+func (r *plfiencReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	for len(r.unread) == 0 {
+		if r.eof {
+			r.clearSecrets()
+			return 0, io.EOF
+		}
+		pt, err := r.readNextChunk()
 		if err != nil {
-			return errors.New("decrypt encrypted backup: authentication failed (wrong passphrase or corrupted file)")
+			r.err = err
+			r.clearSecrets()
+			return 0, err
 		}
-		if flags == chunkFlagIntermediate && uint32(len(pt)) != params.chunkSize {
-			return errors.New("encrypted backup has invalid intermediate chunk plaintext length")
+		r.unread = pt
+	}
+	n := copy(p, r.unread)
+	r.unread = r.unread[n:]
+	if len(r.unread) == 0 && r.eof {
+		r.clearSecrets()
+	}
+	return n, nil
+}
+
+func (r *plfiencReader) clearSecrets() {
+	if r == nil {
+		return
+	}
+	clear(r.key)
+	clear(r.ptBuf[:cap(r.ptBuf)])
+	clear(r.prefixBuf[:cap(r.prefixBuf)])
+	r.unread = nil
+}
+
+func (r *plfiencReader) Close() error {
+	if r == nil || r.closed {
+		return nil
+	}
+	r.closed = true
+	r.clearSecrets()
+	return nil
+}
+
+func validateSQLiteInnerMagic(prefix []byte) (int, error) {
+	if bytes.HasPrefix(prefix, bundleMagicPrefix[:]) {
+		if len(prefix) >= len(bundleMagicV1) && bytes.Equal(prefix[:len(bundleMagicV1)], bundleMagicV1[:]) {
+			return 0, fmt.Errorf("%w: encrypted file is a PlanFi continuity bundle, not a SQLite backup; use planfi packet verify-bundle", ErrBundleIncompatibleVersion)
 		}
-		if flags == chunkFlagFinal && uint32(len(pt)) > params.chunkSize {
-			return errors.New("encrypted backup has invalid final chunk plaintext length")
-		}
-		if len(pt) > 0 && dst != nil {
-			if _, err := dst.Write(pt); err != nil {
+		return 0, fmt.Errorf("%w: encrypted file is an unsupported PlanFi bundle format, not a SQLite backup", ErrBundleIncompatibleVersion)
+	}
+	if len(prefix) < len(sqliteHeaderMagic) || !bytes.Equal(prefix[:len(sqliteHeaderMagic)], sqliteHeaderMagic[:]) {
+		return 0, fmt.Errorf("%w: decrypted backup is not a SQLite database", ErrBundleIncompatibleVersion)
+	}
+	return 0, nil
+}
+
+func decryptStreamWithOptions(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte, opts decryptOptions) error {
+	r, err := newPLFIENCReader(ctx, src, passphrase, opts)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+
+	copyBuf := make([]byte, int(r.params.chunkSize))
+	defer clear(copyBuf)
+	for {
+		n, readErr := r.Read(copyBuf)
+		if n > 0 && dst != nil {
+			if _, err := dst.Write(copyBuf[:n]); err != nil {
 				return fmt.Errorf("write restored backup: %w", err)
 			}
 		}
-
-		if flags == chunkFlagFinal {
-			var trailing [1]byte
-			_, err := io.ReadFull(src, trailing[:])
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err == nil {
-				return errors.New("encrypted backup contains trailing bytes after final chunk")
-			}
-			return fmt.Errorf("verify encrypted backup end of file: %w", err)
+		if errors.Is(readErr, io.EOF) {
+			return nil
 		}
-		chunkIndex++
+		if readErr != nil {
+			return readErr
+		}
 	}
+}
+
+func decryptStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte) error {
+	return decryptStreamWithOptions(ctx, src, dst, passphrase, decryptOptions{})
+}
+
+func decryptSQLiteStream(ctx context.Context, src io.Reader, dst io.Writer, passphrase []byte) error {
+	return decryptStreamWithOptions(ctx, src, dst, passphrase, decryptOptions{
+		prefixLen:     len(sqliteHeaderMagic),
+		inspectPrefix: validateSQLiteInnerMagic,
+	})
 }
 
 // BackupEncrypted snapshots committed household data, verifies the SQLite
@@ -452,7 +729,7 @@ func verifyEncryptedFile(ctx context.Context, path string, passphrase []byte) er
 		return err
 	}
 	defer f.Close()
-	return decryptStream(ctx, f, io.Discard, passphrase)
+	return decryptSQLiteStream(ctx, f, io.Discard, passphrase)
 }
 
 // RestoreEncrypted decrypts a PLFIENC v1 encrypted backup into a private
@@ -535,6 +812,17 @@ func decryptFile(ctx context.Context, srcPath, dstPath string, passphrase []byte
 	}
 	defer srcFile.Close()
 
+	// Authenticate and verify SQLite inner magic in memory before creating or
+	// writing a single byte to any destination file.
+	r, err := newPLFIENCReader(ctx, srcFile, passphrase, decryptOptions{
+		prefixLen:     len(sqliteHeaderMagic),
+		inspectPrefix: validateSQLiteInnerMagic,
+	})
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+
 	dstFile, err := os.OpenFile(dstPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return err
@@ -544,8 +832,21 @@ func decryptFile(ctx context.Context, srcPath, dstPath string, passphrase []byte
 	if err := protectPrivateFile(dstFile, "restore"); err != nil {
 		return fmt.Errorf("protect restored backup: %w", err)
 	}
-	if err := decryptStream(ctx, srcFile, dstFile, passphrase); err != nil {
-		return err
+	copyBuf := make([]byte, int(r.params.chunkSize))
+	defer clear(copyBuf)
+	for {
+		n, readErr := r.Read(copyBuf)
+		if n > 0 {
+			if _, err := dstFile.Write(copyBuf[:n]); err != nil {
+				return fmt.Errorf("write restored backup: %w", err)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return readErr
+		}
 	}
 	if err := dstFile.Sync(); err != nil {
 		return err
