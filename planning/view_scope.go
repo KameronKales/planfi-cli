@@ -413,7 +413,7 @@ func NewScopeProjectionMeta(scope ViewScope) (ScopeProjectionMeta, error) {
 // ViewScopeCustom, the 64-hex PolicyDigest, and static database-independent
 // PolicyOmittedDomains without echoing raw denyAssetRefs IDs.
 func NewScopeProjectionMetaForPolicy(policy *CompiledVisibilityPolicy) (ScopeProjectionMeta, error) {
-	if policy == nil {
+	if policy == nil || !isLowerHexSHA256(policy.digest) {
 		return ScopeProjectionMeta{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
 	}
 	if preset, ok := policy.PresetScope(); ok {

@@ -679,14 +679,28 @@ func TestContinuityPacketErrorsAndCancellation(t *testing.T) {
 	ctx := context.Background()
 	h := graphNewHousehold(t)
 
-	// Unknown property in realEstateMarketValues must fail with ErrInvalidInput at /realEstateMarketValues/ghost.
+	// Unknown property in realEstateMarketValues must fail with ErrInvalidInput:
+	// ViewScopeFull preserves /realEstateMarketValues/ghost, while the default
+	// restricted executor scope truncates the dynamic key to /realEstateMarketValues.
 	_, err := h.BuildContinuityPacket(ctx, planning.ContinuityPacketRequest{
-		AsOf: "2026-06-15",
+		AsOf:      "2026-06-15",
+		ViewScope: planning.ViewScopeFull,
 		RealEstateMarketValues: map[string]planning.USD{
 			"ghost": planning.USDFromCents(100_000),
 		},
 	})
 	assertGraphInvalidPointer(t, err, "/realEstateMarketValues/ghost")
+
+	_, err = h.BuildContinuityPacket(ctx, planning.ContinuityPacketRequest{
+		AsOf: "2026-06-15",
+		RealEstateMarketValues: map[string]planning.USD{
+			"ghost": planning.USDFromCents(100_000),
+		},
+	})
+	assertGraphInvalidPointer(t, err, "/realEstateMarketValues")
+	if strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("restricted ContinuityPacket error leaked property ID: %q", err.Error())
+	}
 
 	// Canceled context must preserve context.Canceled.
 	cctx, cancel := context.WithCancel(ctx)

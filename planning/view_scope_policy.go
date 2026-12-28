@@ -559,7 +559,7 @@ type VisibilityPolicy struct {
 	DenyOtherAssetKinds        []OtherAssetKind          `json:"denyOtherAssetKinds,omitempty"`
 	AllowAssetRefs             []AssetRef                `json:"allowAssetRefs,omitempty"`
 	DenyAssetRefs              []AssetRef                `json:"denyAssetRefs,omitempty"`
-	TaxYears                   []int                     `json:"taxYears,omitempty"`
+	TaxYears                   []int                     `json:"taxYears,omitzero"`
 	EffectiveRange             *VisibilityEffectiveRange `json:"effectiveRange,omitempty"`
 }
 
@@ -1155,7 +1155,7 @@ func buildPresetCompiledPolicy(scope ViewScope) *CompiledVisibilityPolicy {
 	return cp
 }
 
-// CompileViewScope returns the immutable compiled profile for one of the 6
+// CompileViewScope returns a caller-owned compiled profile for one of the 6
 // canonical ViewScope presets, failing closed with ErrInvalidInput at /viewScope
 // for unknown or output-only ("custom") scopes.
 func CompileViewScope(scope ViewScope) (*CompiledVisibilityPolicy, error) {
@@ -1163,7 +1163,17 @@ func CompileViewScope(scope ViewScope) (*CompiledVisibilityPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return compiledViewScopePresets[valid], nil
+	cp := *compiledViewScopePresets[valid]
+	return &cp, nil
+}
+
+func newDenyAllCompiledPolicy() *CompiledVisibilityPolicy {
+	cp := newEmptyCompiledPolicy()
+	cp.assetRefAllowlistMode = true
+	cp.taxYearRestricted = true
+	cp.effectiveRange = normalizedEffectiveRange{empty: true}
+	cp.finalizeDigest()
+	return cp
 }
 
 func validateUniqueList[T ~string](field string, list []T, parse func(string) (T, error)) ([]T, error) {
@@ -1333,6 +1343,9 @@ func CompileVisibilityPolicy(p VisibilityPolicy) (*CompiledVisibilityPolicy, err
 			if ref.Kind() == AssetRefDoc {
 				cp.deniedDocRefs[ref] = struct{}{}
 			}
+		}
+		if len(cp.allowAssetRefs) == 0 {
+			cp.deniedDocRefs = make(map[AssetRef]struct{})
 		}
 	} else {
 		for _, ref := range denyRefs {
@@ -1627,26 +1640,31 @@ func (p *CompiledVisibilityPolicy) IsSubsetOf(ceiling *CompiledVisibilityPolicy)
 	}
 
 	// AssetRef subset check (primary refs + explicit doc:* denials).
-	switch {
-	case ceiling.assetRefAllowlistMode && p.assetRefAllowlistMode:
-		if !isMapSubset(p.allowAssetRefs, ceiling.allowAssetRefs) {
+	// An empty allowlist denies every primary AssetRef and every document
+	// (neither directly allowed nor linked to any allowed primary ref), so it
+	// is automatically a subset of any ceiling's AssetRef and doc:* denials.
+	if !(p.assetRefAllowlistMode && len(p.allowAssetRefs) == 0) {
+		switch {
+		case ceiling.assetRefAllowlistMode && p.assetRefAllowlistMode:
+			if !isMapSubset(p.allowAssetRefs, ceiling.allowAssetRefs) {
+				return false
+			}
+		case ceiling.assetRefAllowlistMode && !p.assetRefAllowlistMode:
 			return false
-		}
-	case ceiling.assetRefAllowlistMode && !p.assetRefAllowlistMode:
-		return false
-	case !ceiling.assetRefAllowlistMode && p.assetRefAllowlistMode:
-		for ref := range p.allowAssetRefs {
-			if _, denied := ceiling.denyAssetRefs[ref]; denied {
+		case !ceiling.assetRefAllowlistMode && p.assetRefAllowlistMode:
+			for ref := range p.allowAssetRefs {
+				if _, denied := ceiling.denyAssetRefs[ref]; denied {
+					return false
+				}
+			}
+		default:
+			if !isMapSubset(ceiling.denyAssetRefs, p.denyAssetRefs) {
 				return false
 			}
 		}
-	default:
-		if !isMapSubset(ceiling.denyAssetRefs, p.denyAssetRefs) {
+		if !isMapSubset(ceiling.effectiveDeniedDocs(), p.effectiveDeniedDocs()) {
 			return false
 		}
-	}
-	if !isMapSubset(ceiling.effectiveDeniedDocs(), p.effectiveDeniedDocs()) {
-		return false
 	}
 
 	// TaxYears subset check.
@@ -1673,12 +1691,7 @@ func (p *CompiledVisibilityPolicy) IsSubsetOf(ceiling *CompiledVisibilityPolicy)
 // If either input is nil, fails closed to a deny-all policy.
 func IntersectVisibilityPolicies(a, b *CompiledVisibilityPolicy) *CompiledVisibilityPolicy {
 	if a == nil || b == nil {
-		cp := newEmptyCompiledPolicy()
-		cp.assetRefAllowlistMode = true
-		cp.taxYearRestricted = true
-		cp.effectiveRange = normalizedEffectiveRange{empty: true}
-		cp.finalizeDigest()
-		return cp
+		return newDenyAllCompiledPolicy()
 	}
 	cp := &CompiledVisibilityPolicy{
 		domains:               intersectMaps(a.domains, b.domains),
@@ -1722,6 +1735,9 @@ func IntersectVisibilityPolicies(a, b *CompiledVisibilityPolicy) *CompiledVisibi
 	default:
 		cp.assetRefAllowlistMode = false
 		cp.denyAssetRefs = unionMaps(a.denyAssetRefs, b.denyAssetRefs)
+	}
+	if cp.assetRefAllowlistMode && len(cp.allowAssetRefs) == 0 {
+		cp.deniedDocRefs = make(map[AssetRef]struct{})
 	}
 
 	// TaxYears lattice meet.
@@ -1965,6 +1981,9 @@ func (p *CompiledVisibilityPolicy) IsDocumentRefExplicitlyDenied(docRef AssetRef
 		return true
 	}
 	if p.assetRefAllowlistMode {
+		if len(p.allowAssetRefs) == 0 {
+			return true
+		}
 		_, denied := p.deniedDocRefs[canon]
 		return denied
 	}

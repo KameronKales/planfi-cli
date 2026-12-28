@@ -221,11 +221,53 @@ func TestVisibilityPolicyStrictParserRejections(t *testing.T) {
 	}
 
 	// Direct Go struct validation catches invalid fields with exact RFC 6901 pointers.
-	_, err := planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
+	emptyTaxYearsPolicy := planning.VisibilityPolicy{
 		SchemaVersion: 1,
+		BaseScope:     planning.ViewScopeFull,
 		TaxYears:      []int{},
-	})
+	}
+	_, err := planning.CompileVisibilityPolicy(emptyTaxYearsPolicy)
 	assertViewScopeInvalidPointer(t, err, "/taxYears")
+
+	// Go-to-JSON-to-parser regression: marshaling explicit empty TaxYears: []int{}
+	// must NOT omit taxYears and turn a rejected policy into unrestricted full visibility.
+	encodedEmptyTaxYears, err := json.Marshal(emptyTaxYearsPolicy)
+	if err != nil {
+		t.Fatalf("Marshal(emptyTaxYearsPolicy): %v", err)
+	}
+	if !strings.Contains(string(encodedEmptyTaxYears), `"taxYears":[]`) {
+		t.Fatalf("Marshal(emptyTaxYearsPolicy) dropped empty taxYears: %s", encodedEmptyTaxYears)
+	}
+	_, err = planning.ParseVisibilityPolicyJSON(encodedEmptyTaxYears)
+	assertViewScopeInvalidPointer(t, err, "/taxYears")
+	emptyTaxYearsFile := filepath.Join(t.TempDir(), "empty-tax-years.json")
+	if err := os.WriteFile(emptyTaxYearsFile, encodedEmptyTaxYears, 0o600); err != nil {
+		t.Fatalf("write empty-tax-years.json: %v", err)
+	}
+	_, err = planning.ParseVisibilityPolicyFile(emptyTaxYearsFile)
+	assertViewScopeInvalidPointer(t, err, "/taxYears")
+
+	// Nil TaxYears remains omitted on JSON marshal and parses as unrestricted.
+	nilTaxYearsPolicy := planning.VisibilityPolicy{
+		SchemaVersion: 1,
+		BaseScope:     planning.ViewScopeFull,
+		TaxYears:      nil,
+	}
+	encodedNilTaxYears, err := json.Marshal(nilTaxYearsPolicy)
+	if err != nil {
+		t.Fatalf("Marshal(nilTaxYearsPolicy): %v", err)
+	}
+	if strings.Contains(string(encodedNilTaxYears), "taxYears") {
+		t.Fatalf("Marshal(nilTaxYearsPolicy) unexpectedly emitted taxYears: %s", encodedNilTaxYears)
+	}
+	parsedNilTaxYears, err := planning.ParseVisibilityPolicyJSON(encodedNilTaxYears)
+	if err != nil {
+		t.Fatalf("ParseVisibilityPolicyJSON(nilTaxYears): %v", err)
+	}
+	compiledNilTaxYears, err := planning.CompileVisibilityPolicy(parsedNilTaxYears)
+	if err != nil || compiledNilTaxYears.HasTaxYearFilter() || !compiledNilTaxYears.IsFull() {
+		t.Fatalf("nilTaxYears round-trip unexpected: full=%v taxFilter=%v err=%v", compiledNilTaxYears.IsFull(), compiledNilTaxYears.HasTaxYearFilter(), err)
+	}
 
 	_, err = planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
 		SchemaVersion:  1,
@@ -442,7 +484,7 @@ func TestVisibilityPolicyPrecedenceAndCanonicalDigest(t *testing.T) {
 		t.Fatalf("equivalent policies produced different digests:\nA=%s\nB=%s", compA.Digest(), compB.Digest())
 	}
 
-	// All 6 presets have distinct digests.
+	// All 6 presets have distinct digests and return caller-owned isolated structs.
 	seenDigests := make(map[string]planning.ViewScope, 6)
 	for _, scope := range planning.AllViewScopes() {
 		cp, err := planning.CompileViewScope(scope)
@@ -453,6 +495,41 @@ func TestVisibilityPolicyPrecedenceAndCanonicalDigest(t *testing.T) {
 			t.Fatalf("preset %q collided digest with %q", scope, prev)
 		}
 		seenDigests[cp.Digest()] = scope
+	}
+
+	// Preset lookup isolation: whole-struct overwrite of one CompileViewScope result
+	// must NOT mutate another lookup, future lookups, or legacy ScopeAllows* helpers.
+	cpa1, err := planning.CompileViewScope(planning.ViewScopeCPA)
+	if err != nil {
+		t.Fatalf("CompileViewScope(cpa) #1: %v", err)
+	}
+	cpa2, err := planning.CompileViewScope(planning.ViewScopeCPA)
+	if err != nil {
+		t.Fatalf("CompileViewScope(cpa) #2: %v", err)
+	}
+	fullLookup, err := planning.CompileViewScope(planning.ViewScopeFull)
+	if err != nil {
+		t.Fatalf("CompileViewScope(full): %v", err)
+	}
+	if cpa1 == cpa2 {
+		t.Fatalf("CompileViewScope(cpa) returned shared pointer address across lookups")
+	}
+	cpaOrigDigest := cpa2.Digest()
+	*cpa1 = *fullLookup
+	if cpa2.Digest() != cpaOrigDigest || cpa2.IsFull() {
+		t.Fatalf("overwriting cpa1 corrupted existing cpa2 lookup")
+	}
+	cpa3, err := planning.CompileViewScope(planning.ViewScopeCPA)
+	if err != nil {
+		t.Fatalf("CompileViewScope(cpa) #3: %v", err)
+	}
+	if cpa3.Digest() != cpaOrigDigest || cpa3.IsFull() || cpa3.AllowsDomain("insurance-policy") || cpa3.AllowsFieldGroup(planning.VisibilityFieldDocumentURI) {
+		t.Fatalf("overwriting cpa1 corrupted subsequent CompileViewScope(cpa) lookups")
+	}
+	if planning.ScopeAllowsAuditDomain(planning.ViewScopeCPA, "insurance-policy") ||
+		planning.ScopeAllowsDocumentURI(planning.ViewScopeCPA) ||
+		planning.ScopeAllowsEstateInstrument(planning.ViewScopeCPA, planning.EstateInstrumentWill) {
+		t.Fatalf("overwriting cpa1 corrupted legacy ScopeAllows* helpers")
 	}
 }
 
@@ -725,16 +802,75 @@ func TestVisibilityPolicyLatticeLawsAndCeilingEnforcement(t *testing.T) {
 		t.Fatalf("allowOther against denyCeiling unexpected err: %v", err)
 	}
 
-	// Nil policies fail closed cleanly.
+	// Nil policies fail closed cleanly, and deny-all intersections satisfy ceiling
+	// checks in both operand orders even when the ceiling explicitly denies documents.
 	if _, err := planning.EnforceVisibilityCeiling(nil, full); !errors.Is(err, planning.ErrScopeWideningDenied) {
 		t.Fatalf("nil ceiling err = %v, want ErrScopeWideningDenied", err)
 	}
 	if _, err := planning.EnforceVisibilityCeiling(full, nil); !errors.Is(err, planning.ErrScopeWideningDenied) {
 		t.Fatalf("nil requested err = %v, want ErrScopeWideningDenied", err)
 	}
-	nilMeet := planning.IntersectVisibilityPolicies(nil, full)
-	if nilMeet.IsFull() || nilMeet.AllowsDomain("document-ref") {
-		t.Fatalf("Intersect(nil, full) did not fail closed")
+	cpaDenyDocCeiling := mustCompile(planning.VisibilityPolicy{
+		SchemaVersion: 1,
+		BaseScope:     planning.ViewScopeCPA,
+		DenyAssetRefs: []planning.AssetRef{"doc:secret-tax-doc"},
+	})
+	allowlistDenyDocCeiling := mustCompile(planning.VisibilityPolicy{
+		SchemaVersion:  1,
+		BaseScope:      planning.ViewScopeCPA,
+		AllowAssetRefs: []planning.AssetRef{"account:a1"},
+		DenyAssetRefs:  []planning.AssetRef{"doc:secret-tax-doc"},
+	})
+	for _, tc := range []struct {
+		name    string
+		ceiling *planning.CompiledVisibilityPolicy
+	}{
+		{"full", full},
+		{"cpa_deny_doc", cpaDenyDocCeiling},
+		{"allowlist_deny_doc", allowlistDenyDocCeiling},
+	} {
+		leftNil := planning.IntersectVisibilityPolicies(nil, tc.ceiling)
+		rightNil := planning.IntersectVisibilityPolicies(tc.ceiling, nil)
+		if leftNil.IsFull() || leftNil.AllowsDomain("document-ref") || rightNil.IsFull() || rightNil.AllowsDomain("document-ref") {
+			t.Fatalf("%s: nil intersection did not fail closed", tc.name)
+		}
+		if leftNil.Digest() != rightNil.Digest() {
+			t.Fatalf("%s: Intersect(nil, ceiling) != Intersect(ceiling, nil)", tc.name)
+		}
+		if !leftNil.IsSubsetOf(tc.ceiling) || !rightNil.IsSubsetOf(tc.ceiling) {
+			t.Fatalf("%s: deny-all nil intersection failed IsSubsetOf(ceiling)", tc.name)
+		}
+		if _, err := planning.EnforceVisibilityCeiling(tc.ceiling, leftNil); err != nil {
+			t.Fatalf("%s: EnforceVisibilityCeiling(ceiling, Intersect(nil, ceiling)) err = %v", tc.name, err)
+		}
+		if _, err := planning.EnforceVisibilityCeiling(tc.ceiling, rightNil); err != nil {
+			t.Fatalf("%s: EnforceVisibilityCeiling(ceiling, Intersect(ceiling, nil)) err = %v", tc.name, err)
+		}
+	}
+
+	// Disjoint allowlists collapse to an empty allowlist that satisfies a doc-denying ceiling
+	// and preserves lattice associativity.
+	allowA1 := mustCompile(planning.VisibilityPolicy{
+		SchemaVersion:  1,
+		BaseScope:      planning.ViewScopeCPA,
+		AllowAssetRefs: []planning.AssetRef{"account:a1"},
+	})
+	allowA2 := mustCompile(planning.VisibilityPolicy{
+		SchemaVersion:  1,
+		BaseScope:      planning.ViewScopeCPA,
+		AllowAssetRefs: []planning.AssetRef{"account:a2"},
+	})
+	emptyAllowMeet := planning.IntersectVisibilityPolicies(allowA1, allowA2)
+	if !emptyAllowMeet.IsSubsetOf(cpaDenyDocCeiling) {
+		t.Fatalf("empty allowlist meet should be subset of cpaDenyDocCeiling")
+	}
+	if !emptyAllowMeet.IsDocumentRefExplicitlyDenied("doc:secret-tax-doc") {
+		t.Fatalf("empty allowlist meet must treat all doc refs as denied")
+	}
+	assocLHS := planning.IntersectVisibilityPolicies(emptyAllowMeet, cpaDenyDocCeiling)
+	assocRHS := planning.IntersectVisibilityPolicies(allowA1, planning.IntersectVisibilityPolicies(allowA2, cpaDenyDocCeiling))
+	if assocLHS.Digest() != assocRHS.Digest() {
+		t.Fatalf("empty allowlist associativity violated: %s != %s", assocLHS.Digest(), assocRHS.Digest())
 	}
 }
 
@@ -1031,6 +1167,61 @@ func TestVisibilityPolicyRedactionAndCaseF4(t *testing.T) {
 		t.Fatalf("nil policy allowed doc2026")
 	}
 
+	// Denied owning domains fail closed even when subtype kind/role is permitted
+	// (both explicit denyDomains on full base and omitted baseScope granting only subtype).
+	denyDocAndAdvisorDomains, err := planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
+		SchemaVersion: 1,
+		BaseScope:     planning.ViewScopeFull,
+		DenyDomains:   []string{"document-ref", "advisor-contact"},
+	})
+	if err != nil {
+		t.Fatalf("compile denyDocAndAdvisorDomains: %v", err)
+	}
+	subtypeOnlyPolicy, err := planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
+		SchemaVersion:      1,
+		AllowDocumentKinds: []planning.DocumentKind{planning.DocumentKind1099},
+		AllowAdvisorRoles:  []planning.AdvisorRole{planning.AdvisorRoleCPA},
+	})
+	if err != nil {
+		t.Fatalf("compile subtypeOnlyPolicy: %v", err)
+	}
+	domainAndSubtypePolicy, err := planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
+		SchemaVersion:      1,
+		AllowDomains:       []string{"document-ref", "advisor-contact"},
+		AllowDocumentKinds: []planning.DocumentKind{planning.DocumentKind1099},
+		AllowAdvisorRoles:  []planning.AdvisorRole{planning.AdvisorRoleCPA},
+	})
+	if err != nil {
+		t.Fatalf("compile domainAndSubtypePolicy: %v", err)
+	}
+	cpaContact := planning.AdvisorContact{
+		ID:         "cpa-1",
+		Role:       planning.AdvisorRoleCPA,
+		Name:       "Pat CPA",
+		Notes:      canaryNotes,
+		LinkedRefs: []planning.AssetRef{"account:acct-a", "account:acct-b"},
+	}
+	for _, tc := range []struct {
+		name   string
+		policy *planning.CompiledVisibilityPolicy
+	}{
+		{"full_with_denyDomains", denyDocAndAdvisorDomains},
+		{"omitted_base_subtype_only", subtypeOnlyPolicy},
+	} {
+		if _, ok := planning.RedactDocumentRefWithPolicy(doc2026, tc.policy, visible); ok {
+			t.Fatalf("%s: RedactDocumentRefWithPolicy unexpectedly allowed doc when document-ref domain is denied", tc.name)
+		}
+		if _, ok := planning.RedactAdvisorContactWithPolicy(cpaContact, tc.policy, visible); ok {
+			t.Fatalf("%s: RedactAdvisorContactWithPolicy unexpectedly allowed contact when advisor-contact domain is denied", tc.name)
+		}
+	}
+	if _, ok := planning.RedactDocumentRefWithPolicy(doc2026, domainAndSubtypePolicy, visible); !ok {
+		t.Fatalf("domainAndSubtypePolicy unexpectedly rejected doc2026")
+	}
+	if _, ok := planning.RedactAdvisorContactWithPolicy(cpaContact, domainAndSubtypePolicy, visible); !ok {
+		t.Fatalf("domainAndSubtypePolicy unexpectedly rejected cpaContact")
+	}
+
 	// Custom policy explicitly allowing document_uri emits URI; advisor_notes controls Notes.
 	polWithURIAndNotes, err := planning.CompileVisibilityPolicy(planning.VisibilityPolicy{
 		SchemaVersion:    1,
@@ -1043,13 +1234,6 @@ func TestVisibilityPolicyRedactionAndCaseF4(t *testing.T) {
 	projURI, ok := planning.RedactDocumentRefWithPolicy(doc2026, polWithURIAndNotes, visible)
 	if !ok || projURI.URI != canaryURI {
 		t.Fatalf("custom policy allowing document_uri dropped URI: (%+v, %v)", projURI, ok)
-	}
-	cpaContact := planning.AdvisorContact{
-		ID:         "cpa-1",
-		Role:       planning.AdvisorRoleCPA,
-		Name:       "Pat CPA",
-		Notes:      canaryNotes,
-		LinkedRefs: []planning.AssetRef{"account:acct-a", "account:acct-b"},
 	}
 	projContact, ok := planning.RedactAdvisorContactWithPolicy(cpaContact, polWithURIAndNotes, visible)
 	if !ok || projContact.Notes != canaryNotes {
@@ -1149,18 +1333,106 @@ func TestVisibilityPolicyRedactionAndCaseF4(t *testing.T) {
 			redRowsOnly.Redacted, redRowsOnly.IntegrityDigest, redRowsOnly.EffectivePlan, len(redRowsOnly.Rows), redRowsOnly.Scenario)
 	}
 
-	// Nil policy fails closed to metadata-only envelope.
+	// Nil policy fails closed to a valid, JSON-serializable metadata-only envelope.
 	redNil := planning.RedactForecastReceiptWithPolicy(receipt, nil)
-	if !redNil.Redacted || redNil.IntegrityDigest != "" || redNil.EffectivePlan != nil || redNil.Rows != nil {
+	if !redNil.Redacted || redNil.IntegrityDigest != "" || redNil.OriginalIntegrityDigest != receipt.IntegrityDigest || redNil.EffectivePlan != nil || redNil.Rows != nil {
 		t.Fatalf("nil policy receipt redaction did not fail closed: %+v", redNil)
 	}
+	if err := redNil.ScopeMeta.Validate(); err != nil {
+		t.Fatalf("nil policy ScopeMeta.Validate(): %v", err)
+	}
+	if redNil.ScopeMeta.ViewScope != planning.ViewScopeCustom || len(redNil.ScopeMeta.PolicyDigest) != 64 {
+		t.Fatalf("nil policy ScopeMeta unexpected: %+v", redNil.ScopeMeta)
+	}
+	redNilJSON, err := json.Marshal(redNil)
+	if err != nil {
+		t.Fatalf("Marshal(RedactForecastReceiptWithPolicy(receipt, nil)): %v", err)
+	}
+	var roundTripNil planning.RedactedForecastReceipt
+	if err := json.Unmarshal(redNilJSON, &roundTripNil); err != nil {
+		t.Fatalf("Unmarshal nil-policy redacted receipt: %v", err)
+	}
+	if !roundTripNil.Redacted || roundTripNil.IntegrityDigest != "" ||
+		roundTripNil.OriginalIntegrityDigest != receipt.IntegrityDigest ||
+		!reflect.DeepEqual(roundTripNil.ScopeMeta, redNil.ScopeMeta) ||
+		!roundTripNil.CalculatedAt.Equal(redNil.CalculatedAt) ||
+		roundTripNil.EngineVersion != redNil.EngineVersion ||
+		roundTripNil.TaxRulesVersion != redNil.TaxRulesVersion {
+		t.Fatalf("nil-policy receipt JSON round-trip mismatch:\ngot:  %+v\nwant: %+v", roundTripNil, redNil)
+	}
+	var asReceiptFromNil planning.ForecastReceipt
+	if err := json.Unmarshal(redNilJSON, &asReceiptFromNil); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("nil-policy redacted receipt unexpectedly unmarshaled as ForecastReceipt: %v", err)
+	}
 
-	// 3. SanitizeErrorForPolicy preserves ErrScopeWideningDenied, safe RFC 6901 pointers, context errors, and ErrUnsupportedSchemaVersion while stripping canaries.
+	// 3. SanitizeErrorForPolicy & SanitizeErrorForScope preserve ErrScopeWideningDenied,
+	// known request-field RFC 6901 pointers & schema-defined array indices, context errors,
+	// and ErrUnsupportedSchemaVersion while truncating dynamic map keys / unknown fields
+	// and stripping canaries from both err.Error() and InputPointer(err).
 	fullPol, _ := planning.CompileViewScope(planning.ViewScopeFull)
 	const secret = "CANARY_DB_KEY_7731"
+	const secretPropID = "secret-beach-villa-42"
 	rawStorageErr := fmt.Errorf("corrupt %s", secret)
 	if got := planning.SanitizeErrorForPolicy(fullPol, rawStorageErr); got != rawStorageErr {
 		t.Fatalf("full policy altered error: %v", got)
+	}
+
+	pointerCases := []struct {
+		name       string
+		err        error
+		wantPtr    string
+		wantHasPtr bool
+		forbidden  string
+	}{
+		{
+			name:       "known nested policy field",
+			err:        contractjson.At("visibilityPolicy", contractjson.At("taxYears", fmt.Errorf("bad %s", secret))),
+			wantPtr:    "/visibilityPolicy/taxYears",
+			wantHasPtr: true,
+			forbidden:  secret,
+		},
+		{
+			name:       "known schema-defined array index",
+			err:        contractjson.At("visibilityPolicy", contractjson.At("allowAssetRefs", contractjson.At("2", fmt.Errorf("bad %s", secret)))),
+			wantPtr:    "/visibilityPolicy/allowAssetRefs/2",
+			wantHasPtr: true,
+			forbidden:  secret,
+		},
+		{
+			name:       "known targetRef keyParts array index",
+			err:        contractjson.At("targetRef", contractjson.At("keyParts", contractjson.At("1", fmt.Errorf("bad %s", secret)))),
+			wantPtr:    "/targetRef/keyParts/1",
+			wantHasPtr: true,
+			forbidden:  secret,
+		},
+		{
+			name:       "dynamic map key truncated to safe parent",
+			err:        contractjson.At("realEstateMarketValues", contractjson.At(secretPropID, fmt.Errorf("unknown real estate property %q", secretPropID))),
+			wantPtr:    "/realEstateMarketValues",
+			wantHasPtr: true,
+			forbidden:  secretPropID,
+		},
+		{
+			name:       "unknown nested field truncated to safe parent",
+			err:        contractjson.At("visibilityPolicy", contractjson.At("secretUnknownField", errors.New("unknown field"))),
+			wantPtr:    "/visibilityPolicy",
+			wantHasPtr: true,
+			forbidden:  "secretUnknownField",
+		},
+		{
+			name:       "non-index segment under array truncated to array parent",
+			err:        contractjson.At("visibilityPolicy", contractjson.At("allowAssetRefs", contractjson.At(secretPropID, errors.New("bad")))),
+			wantPtr:    "/visibilityPolicy/allowAssetRefs",
+			wantHasPtr: true,
+			forbidden:  secretPropID,
+		},
+		{
+			name:       "unknown top-level field drops pointer",
+			err:        contractjson.At(secretPropID, errors.New("unknown top-level")),
+			wantPtr:    "",
+			wantHasPtr: false,
+			forbidden:  secretPropID,
+		},
 	}
 
 	for _, p := range []*planning.CompiledVisibilityPolicy{fullMinusQuote, pol, nil} {
@@ -1175,10 +1447,18 @@ func TestVisibilityPolicyRedactionAndCaseF4(t *testing.T) {
 		if !errors.Is(gotWiden, planning.ErrScopeWideningDenied) || strings.Contains(gotWiden.Error(), secret) {
 			t.Fatalf("SanitizeErrorForPolicy widening error = %v", gotWiden)
 		}
-		gotPtr := planning.SanitizeErrorForPolicy(p, contractjson.At("visibilityPolicy", contractjson.At("taxYears", fmt.Errorf("bad %s", secret))))
-		assertViewScopeInvalidPointer(t, gotPtr, "/visibilityPolicy/taxYears")
-		if strings.Contains(gotPtr.Error(), secret) {
-			t.Fatalf("SanitizeErrorForPolicy leaked secret on safe pointer: %q", gotPtr.Error())
+		for _, pc := range pointerCases {
+			got := planning.SanitizeErrorForPolicy(p, pc.err)
+			if !errors.Is(got, planning.ErrInvalidInput) {
+				t.Fatalf("SanitizeErrorForPolicy(%s) lost ErrInvalidInput: %v", pc.name, got)
+			}
+			gotPtr, hasPtr := planning.InputPointer(got)
+			if hasPtr != pc.wantHasPtr || gotPtr != pc.wantPtr {
+				t.Fatalf("SanitizeErrorForPolicy(%s) pointer = (%q, %v), want (%q, %v); err=%v", pc.name, gotPtr, hasPtr, pc.wantPtr, pc.wantHasPtr, got)
+			}
+			if strings.Contains(got.Error(), pc.forbidden) || strings.Contains(gotPtr, pc.forbidden) {
+				t.Fatalf("SanitizeErrorForPolicy(%s) leaked %q in msg=%q ptr=%q", pc.name, pc.forbidden, got.Error(), gotPtr)
+			}
 		}
 		gotCancel := planning.SanitizeErrorForPolicy(p, fmt.Errorf("%s: %w", secret, context.Canceled))
 		if !errors.Is(gotCancel, context.Canceled) || strings.Contains(gotCancel.Error(), secret) {
@@ -1187,6 +1467,21 @@ func TestVisibilityPolicyRedactionAndCaseF4(t *testing.T) {
 		gotSchema := planning.SanitizeErrorForPolicy(p, fmt.Errorf("%s: %w", secret, planning.ErrUnsupportedSchemaVersion))
 		if !errors.Is(gotSchema, planning.ErrUnsupportedSchemaVersion) || strings.Contains(gotSchema.Error(), secret) {
 			t.Fatalf("SanitizeErrorForPolicy schema = %v", gotSchema)
+		}
+	}
+
+	// Verify SanitizeErrorForScope applies the exact same pointer sanitization.
+	for _, pc := range pointerCases {
+		got := planning.SanitizeErrorForScope(planning.ViewScopeCPA, pc.err)
+		if !errors.Is(got, planning.ErrInvalidInput) {
+			t.Fatalf("SanitizeErrorForScope(%s) lost ErrInvalidInput: %v", pc.name, got)
+		}
+		gotPtr, hasPtr := planning.InputPointer(got)
+		if hasPtr != pc.wantHasPtr || gotPtr != pc.wantPtr {
+			t.Fatalf("SanitizeErrorForScope(%s) pointer = (%q, %v), want (%q, %v); err=%v", pc.name, gotPtr, hasPtr, pc.wantPtr, pc.wantHasPtr, got)
+		}
+		if strings.Contains(got.Error(), pc.forbidden) || strings.Contains(gotPtr, pc.forbidden) {
+			t.Fatalf("SanitizeErrorForScope(%s) leaked %q in msg=%q ptr=%q", pc.name, pc.forbidden, got.Error(), gotPtr)
 		}
 	}
 }

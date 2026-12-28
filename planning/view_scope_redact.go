@@ -33,17 +33,18 @@ type ProjectedDocumentRef struct {
 
 // RedactDocumentRefWithPolicy constructs a fresh allowlisted ProjectedDocumentRef
 // for doc under policy. It fails closed (returns _, false) when policy is nil,
-// the document's kind/poaType is disallowed, its doc:<id> AssetRef is explicitly
-// denied, its taxYear/effectiveDate falls outside policy bounds, or (in
-// allowAssetRefs mode) neither doc:<id> is explicitly allowed nor any of its
-// LinkedRefs survives visibility filtering. URI is emitted only when policy
-// allows VisibilityFieldDocumentURI.
+// the "document-ref" domain is disallowed, the document's kind/poaType is
+// disallowed, its doc:<id> AssetRef is explicitly denied, its
+// taxYear/effectiveDate falls outside policy bounds, or (in allowAssetRefs
+// mode) neither doc:<id> is explicitly allowed nor any of its LinkedRefs
+// survives visibility filtering. URI is emitted only when policy allows
+// VisibilityFieldDocumentURI.
 func RedactDocumentRefWithPolicy(
 	doc DocumentRef,
 	policy *CompiledVisibilityPolicy,
 	visibleNodeRefs map[AssetRef]struct{},
 ) (ProjectedDocumentRef, bool) {
-	if policy == nil || !policy.AllowsDocumentRef(doc.Kind, doc.POAType) {
+	if policy == nil || !policy.AllowsDomain("document-ref") || !policy.AllowsDocumentRef(doc.Kind, doc.POAType) {
 		return ProjectedDocumentRef{}, false
 	}
 	docRef, refErr := FormatAssetRef(AssetRefDoc, doc.ID)
@@ -126,15 +127,16 @@ type ProjectedAdvisorContact struct {
 
 // RedactAdvisorContactWithPolicy constructs a fresh allowlisted
 // ProjectedAdvisorContact for contact under policy. It fails closed (returns _,
-// false) when policy is nil, contact.Role is disallowed, or (in allowAssetRefs
-// mode) no LinkedRef survives visibility filtering. Notes are emitted only when
-// policy allows VisibilityFieldAdvisorNotes.
+// false) when policy is nil, the "advisor-contact" domain is disallowed,
+// contact.Role is disallowed, or (in allowAssetRefs mode) no LinkedRef survives
+// visibility filtering. Notes are emitted only when policy allows
+// VisibilityFieldAdvisorNotes.
 func RedactAdvisorContactWithPolicy(
 	contact AdvisorContact,
 	policy *CompiledVisibilityPolicy,
 	visibleNodeRefs map[AssetRef]struct{},
 ) (ProjectedAdvisorContact, bool) {
-	if policy == nil || !policy.AllowsAdvisorContact(contact.Role) {
+	if policy == nil || !policy.AllowsDomain("advisor-contact") || !policy.AllowsAdvisorContact(contact.Role) {
 		return ProjectedAdvisorContact{}, false
 	}
 	linked := filterVisibleAssetRefsForPolicy(contact.LinkedRefs, policy, visibleNodeRefs)
@@ -256,18 +258,12 @@ type RedactedForecastReceipt struct {
 //     allowed.
 func RedactForecastReceiptWithPolicy(receipt ForecastReceipt, policy *CompiledVisibilityPolicy) RedactedForecastReceipt {
 	if policy == nil {
-		return RedactedForecastReceipt{
-			Redacted:                true,
-			ScopeMeta:               failClosedScopeMeta(""),
-			EngineVersion:           receipt.EngineVersion,
-			TaxRulesVersion:         receipt.TaxRulesVersion,
-			CalculatedAt:            receipt.CalculatedAt,
-			OriginalIntegrityDigest: receipt.IntegrityDigest,
-		}
+		policy = newDenyAllCompiledPolicy()
 	}
 	meta, err := NewScopeProjectionMetaForPolicy(policy)
 	if err != nil {
-		meta = failClosedScopeMeta("")
+		policy = newDenyAllCompiledPolicy()
+		meta, _ = NewScopeProjectionMetaForPolicy(policy)
 	}
 	if policy.IsFull() {
 		return RedactedForecastReceipt{
@@ -448,43 +444,178 @@ func (e *scopedInputError) Error() string        { return e.msg }
 func (e *scopedInputError) Unwrap() error        { return ErrInvalidInput }
 func (e *scopedInputError) InputPointer() string { return e.pointer }
 
-const maxSafeRFC6901PointerBytes = 128
+const maxSafeArrayIndexDigits = 6
 
-func isSafeRFC6901Pointer(ptr string) bool {
-	if len(ptr) < 2 || len(ptr) > maxSafeRFC6901PointerBytes || ptr[0] != '/' {
+type safePointerNode struct {
+	children map[string]*safePointerNode
+	arrayEl  *safePointerNode
+}
+
+var (
+	safePointerLeaf  = &safePointerNode{}
+	safePointerArray = &safePointerNode{arrayEl: safePointerLeaf}
+
+	safeVisibilityPolicyPointerNode = &safePointerNode{
+		children: map[string]*safePointerNode{
+			"schemaVersion":              safePointerLeaf,
+			"baseScope":                  safePointerLeaf,
+			"allowDomains":               safePointerArray,
+			"denyDomains":                safePointerArray,
+			"allowFieldGroups":           safePointerArray,
+			"denyFieldGroups":            safePointerArray,
+			"allowGraphNodeKinds":        safePointerArray,
+			"denyGraphNodeKinds":         safePointerArray,
+			"allowGraphEdgeKinds":        safePointerArray,
+			"denyGraphEdgeKinds":         safePointerArray,
+			"allowHealthFlagCategories":  safePointerArray,
+			"denyHealthFlagCategories":   safePointerArray,
+			"allowDocumentKinds":         safePointerArray,
+			"denyDocumentKinds":          safePointerArray,
+			"allowEstateInstrumentKinds": safePointerArray,
+			"denyEstateInstrumentKinds":  safePointerArray,
+			"allowAdvisorRoles":          safePointerArray,
+			"denyAdvisorRoles":           safePointerArray,
+			"allowDecisionCategories":    safePointerArray,
+			"denyDecisionCategories":     safePointerArray,
+			"allowOtherAssetKinds":       safePointerArray,
+			"denyOtherAssetKinds":        safePointerArray,
+			"allowAssetRefs":             safePointerArray,
+			"denyAssetRefs":              safePointerArray,
+			"taxYears":                   safePointerArray,
+			"effectiveRange": {
+				children: map[string]*safePointerNode{
+					"from":  safePointerLeaf,
+					"until": safePointerLeaf,
+				},
+			},
+		},
+	}
+
+	safeScopeMetaPointerNode = &safePointerNode{
+		children: map[string]*safePointerNode{
+			"viewScope":                   safePointerLeaf,
+			"policyDigest":                safePointerLeaf,
+			"policyOmittedDomains":        safePointerArray,
+			"authorizationBoundaryNotice": safePointerLeaf,
+		},
+	}
+
+	safeRequestPointerRoot = func() *safePointerNode {
+		children := map[string]*safePointerNode{
+			// Common scoped request fields (HouseholdGraph, AuditLog, Packets).
+			"asOf":                   safePointerLeaf,
+			"viewScope":              safePointerLeaf,
+			"visibilityPolicy":       safeVisibilityPolicyPointerNode,
+			"realEstateMarketValues": safePointerLeaf, // dynamic map: truncate <property-id> keys here
+			"includeHealthFlags":     safePointerLeaf,
+			"kind":                   safePointerLeaf,
+			"format":                 safePointerLeaf,
+			"taxYear":                safePointerLeaf,
+			"scenario":               safePointerLeaf,
+			"fromDate":               safePointerLeaf,
+			"targetRef": {
+				children: map[string]*safePointerNode{
+					"domain":   safePointerLeaf,
+					"keyParts": safePointerArray,
+				},
+			},
+			"actorEntityId":               safePointerLeaf,
+			"sourceDocId":                 safePointerLeaf,
+			"proposalId":                  safePointerLeaf,
+			"recordedFrom":                safePointerLeaf,
+			"recordedUntil":               safePointerLeaf,
+			"limit":                       safePointerLeaf,
+			"after":                       safePointerLeaf,
+			"scopeMeta":                   safeScopeMetaPointerNode,
+			"policyDigest":                safePointerLeaf,
+			"policyOmittedDomains":        safePointerArray,
+			"authorizationBoundaryNotice": safePointerLeaf,
+		}
+		// Allow direct VisibilityPolicy/v1 root pointers when validating standalone policies.
+		for k, v := range safeVisibilityPolicyPointerNode.children {
+			if _, exists := children[k]; !exists {
+				children[k] = v
+			}
+		}
+		return &safePointerNode{children: children}
+	}()
+)
+
+func isCanonicalArrayIndex(seg string) bool {
+	if len(seg) == 0 || len(seg) > maxSafeArrayIndexDigits {
 		return false
 	}
-	segments := strings.Split(ptr[1:], "/")
-	for _, seg := range segments {
-		if seg == "" || seg == "." || seg == ".." {
+	if seg == "0" {
+		return true
+	}
+	if seg[0] < '1' || seg[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
 			return false
-		}
-		for i := 0; i < len(seg); i++ {
-			b := seg[i]
-			ok := ('a' <= b && b <= 'z') ||
-				('A' <= b && b <= 'Z') ||
-				('0' <= b && b <= '9') ||
-				b == '_' || b == '-' || b == '.'
-			if !ok {
-				return false
-			}
 		}
 	}
 	return true
 }
 
+// sanitizeRFC6901Pointer preserves only schema-defined request-field paths and
+// canonical array indices, truncating dynamic map keys (such as property IDs
+// under /realEstateMarketValues) and unknown fields to their deepest safe
+// parent. Returns ("", false) when the root segment itself is unknown or unsafe.
+func sanitizeRFC6901Pointer(ptr string) (string, bool) {
+	if len(ptr) < 2 || ptr[0] != '/' {
+		return "", false
+	}
+	node := safeRequestPointerRoot
+	var safeSegments []string
+	rest := ptr[1:]
+	for rest != "" {
+		var seg string
+		if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+			seg = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			seg = rest
+			rest = ""
+		}
+		if seg == "" {
+			break
+		}
+		if node.children != nil {
+			if next, ok := node.children[seg]; ok {
+				safeSegments = append(safeSegments, seg)
+				node = next
+				continue
+			}
+		}
+		if node.arrayEl != nil && isCanonicalArrayIndex(seg) {
+			safeSegments = append(safeSegments, seg)
+			node = node.arrayEl
+			continue
+		}
+		break
+	}
+	if len(safeSegments) == 0 {
+		return "", false
+	}
+	return "/" + strings.Join(safeSegments, "/"), true
+}
+
 // SanitizeErrorForPolicy prevents restricted-policy errors from leaking raw
 // storage keys, local file URIs, account/policy numbers, FITIDs, medical POA
-// titles, or advisor contact details.
+// titles, advisor contact details, or record IDs in JSON pointers.
 //
 // For unrestricted ViewScopeFull, err is returned unchanged. For any restricted
 // or nil policy:
 //   - context.Canceled and context.DeadlineExceeded are preserved directly.
 //   - ErrScopeWideningDenied is preserved directly (stripping any wrapped text).
 //   - ErrUnsupportedSchemaVersion is preserved with a generic wrapper message.
-//   - ErrInvalidInput is preserved along with any safe RFC 6901 JSON Pointer
-//     (e.g. /asOf, /viewScope, /visibilityPolicy, /after) while stripping raw
-//     error text.
+//   - ErrInvalidInput is preserved along with any schema-defined request-field
+//     RFC 6901 JSON Pointer and array index (e.g. /asOf, /viewScope,
+//     /visibilityPolicy/taxYears/0, /after), truncating dynamic map keys (such
+//     as /realEstateMarketValues/<id> -> /realEstateMarketValues) and unknown
+//     fields to a safe parent while stripping raw error text.
 //   - All other storage/record-level errors are replaced with a generic
 //     domain-safe message.
 func SanitizeErrorForPolicy(policy *CompiledVisibilityPolicy, err error) error {
@@ -507,10 +638,12 @@ func SanitizeErrorForPolicy(policy *CompiledVisibilityPolicy, err error) error {
 		return fmt.Errorf("scoped read failed: %w", ErrUnsupportedSchemaVersion)
 	}
 	if errors.Is(err, ErrInvalidInput) {
-		if ptr, ok := InputPointer(err); ok && isSafeRFC6901Pointer(ptr) {
-			return &scopedInputError{
-				pointer: ptr,
-				msg:     "invalid input at " + ptr,
+		if ptr, ok := InputPointer(err); ok {
+			if safePtr, ok := sanitizeRFC6901Pointer(ptr); ok {
+				return &scopedInputError{
+					pointer: safePtr,
+					msg:     "invalid input at " + safePtr,
+				}
 			}
 		}
 		return fmt.Errorf("scoped request rejected: %w", ErrInvalidInput)

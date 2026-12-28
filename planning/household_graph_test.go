@@ -1508,7 +1508,18 @@ func TestHouseholdGraphKnownZeroVsUnvaluedRealEstateAndOtherAssets(t *testing.T)
 		}
 	}
 
-	// Case D: unknown property in realEstateMarketValues fails with ErrInvalidInput at /realEstateMarketValues/<id>.
+	// Case D: unknown property in realEstateMarketValues fails with ErrInvalidInput:
+	// ViewScopeFull preserves /realEstateMarketValues/<id>, while restricted scopes
+	// truncate dynamic map keys to /realEstateMarketValues without echoing the ID.
+	_, err = h.HouseholdGraph(ctx, planning.HouseholdGraphRequest{
+		AsOf:      "2026-06-15",
+		ViewScope: planning.ViewScopeFull,
+		RealEstateMarketValues: map[string]planning.USD{
+			"nonexistent": planning.USDFromCents(100_000),
+		},
+	})
+	assertGraphInvalidPointer(t, err, "/realEstateMarketValues/nonexistent")
+
 	_, err = h.HouseholdGraph(ctx, planning.HouseholdGraphRequest{
 		AsOf:      "2026-06-15",
 		ViewScope: planning.ViewScopeCPA,
@@ -1516,7 +1527,10 @@ func TestHouseholdGraphKnownZeroVsUnvaluedRealEstateAndOtherAssets(t *testing.T)
 			"nonexistent": planning.USDFromCents(100_000),
 		},
 	})
-	assertGraphInvalidPointer(t, err, "/realEstateMarketValues/nonexistent")
+	assertGraphInvalidPointer(t, err, "/realEstateMarketValues")
+	if strings.Contains(err.Error(), "nonexistent") {
+		t.Fatalf("restricted HouseholdGraph error leaked property ID: %q", err.Error())
+	}
 }
 
 func TestHouseholdGraphSanitizesCorruptStorageErrors(t *testing.T) {
