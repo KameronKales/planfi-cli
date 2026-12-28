@@ -259,6 +259,7 @@ docs/adr/0003-architectural-rework-and-contract-churn-metrics.md
 docs/adr/0004-bound-work-item-retries-and-retain-diagnostics.md
 docs/adr/0005-reconcile-authoritative-capability-graph.md
 docs/adr/0006-family-continuity-bundle.md
+docs/adr/0007-standing-authorization-and-autonomous-close.md
 docs/adr/0008-composable-household-visibility-policies.md
 docs/adr/0009-cross-domain-strategy-composition.md
 docs/adr/README.md
