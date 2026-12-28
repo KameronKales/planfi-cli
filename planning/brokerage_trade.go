@@ -28,7 +28,8 @@ const (
 // HoldingPeriodStart records an optional IRC section 1223(3) tacked start date
 // (YYYY-MM-DD, on or before Acquired) for wash-sale replacement shares.
 // WashSaleBasisAdjustment records the optional nonnegative IRC section 1091(d)
-// disallowed wash-sale loss already included in the holding's total CostBasis.
+// disallowed wash-sale loss basis adjustment (which may exceed current
+// CostBasis after subsequent basis reductions such as nondividend distributions).
 type BrokerageLot struct {
 	ID                      string                   `json:"id"`
 	Acquired                string                   `json:"acquired"`
@@ -125,6 +126,26 @@ func (l BrokerageLot) equal(other BrokerageLot) bool {
 		sameOptionalUSD(l.WashSaleBasisAdjustment, other.WashSaleBasisAdjustment)
 }
 
+// reconcilesWithPrior reports whether l matches an earlier executed lot while
+// allowing a later statement to supply previously absent wash-sale metadata
+// (HoldingPeriodStart and WashSaleBasisAdjustment). Once established in prior,
+// those fields cannot be changed or dropped.
+func (l BrokerageLot) reconcilesWithPrior(prior BrokerageLot) bool {
+	if l.ID != prior.ID ||
+		l.Acquired != prior.Acquired ||
+		l.AcquisitionType != prior.AcquisitionType ||
+		l.Quantity() != prior.Quantity() {
+		return false
+	}
+	if prior.HoldingPeriodStart != "" && l.HoldingPeriodStart != prior.HoldingPeriodStart {
+		return false
+	}
+	if prior.WashSaleBasisAdjustment != nil && !sameOptionalUSD(l.WashSaleBasisAdjustment, prior.WashSaleBasisAdjustment) {
+		return false
+	}
+	return true
+}
+
 func (l BrokerageLot) normalizedPurchase() BrokerageLot {
 	if l.AcquisitionType == "" {
 		l.AcquisitionType = BrokeragePurchase
@@ -161,9 +182,6 @@ func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	if h.Lot.WashSaleBasisAdjustment != nil {
 		if h.Lot.WashSaleBasisAdjustment.cents < 0 {
 			return contractjson.At("lot", contractjson.At("washSaleBasisAdjustment", errors.New("supply a nonnegative wash-sale basis adjustment")))
-		}
-		if h.CostBasis.cents >= 0 && h.Lot.WashSaleBasisAdjustment.cents > h.CostBasis.cents {
-			return contractjson.At("lot", contractjson.At("washSaleBasisAdjustment", errors.New("wash-sale basis adjustment cannot exceed the lot's total adjusted costBasis")))
 		}
 	}
 	return nil
@@ -255,7 +273,7 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 			return fmt.Errorf("statement lot %q has no matching execution", id)
 		}
 		x, y := current.Holdings[i], prior.Account.Holdings[j]
-		if !x.Lot.normalizedPurchase().equal(y.Lot.normalizedPurchase()) || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
+		if !x.Lot.normalizedPurchase().reconcilesWithPrior(y.Lot.normalizedPurchase()) || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
 			return fmt.Errorf("statement shares, security, acquisition date, holding period or basis differ for lot %q", id)
 		}
 	}

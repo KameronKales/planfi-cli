@@ -214,7 +214,6 @@ func TestBrokerageLotTackedJSONAndValidation(t *testing.T) {
 	}
 
 	negAdj := usd(-100)
-	overAdj := usd(100001)
 	invalidCases := []struct {
 		name    string
 		lot     *BrokerageLot
@@ -254,12 +253,6 @@ func TestBrokerageLotTackedJSONAndValidation(t *testing.T) {
 		{
 			name:    "washSaleBasisAdjustment-negative",
 			lot:     &BrokerageLot{ID: "bad-neg", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: &negAdj, Shares: 10},
-			basis:   usd(100000),
-			pointer: "/account/holdings/0/lot/washSaleBasisAdjustment",
-		},
-		{
-			name:    "washSaleBasisAdjustment-exceeds-costBasis",
-			lot:     &BrokerageLot{ID: "bad-over", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: &overAdj, Shares: 10},
 			basis:   usd(100000),
 			pointer: "/account/holdings/0/lot/washSaleBasisAdjustment",
 		},
@@ -344,7 +337,7 @@ func TestTackedReplacementLotPartialSaleSplitTransferAndReconcile(t *testing.T) 
 		t.Fatalf("unexpected remaining lot after partial sale: basis=%v lot=%+v", rem.CostBasis, rem.Lot)
 	}
 
-	// Statement reconciliation rejects silently dropping holdingPeriodStart or washSaleBasisAdjustment.
+	// Statement reconciliation rejects silently dropping or altering established holdingPeriodStart or washSaleBasisAdjustment.
 	badStmt := SaveInvestmentAccountRequest{Account: sold.Account, Revision: sold.Revision, ReconcileTrades: true}
 	badStmt.Account.AsOf = "2026-12-03"
 	badStmt.Account.Holdings = append([]InvestmentHolding(nil), sold.Account.Holdings...)
@@ -354,11 +347,24 @@ func TestTackedReplacementLotPartialSaleSplitTransferAndReconcile(t *testing.T) 
 	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
 		t.Fatal("reconciliation silently dropped holdingPeriodStart")
 	}
+	alteredStart := *rem.Lot
+	alteredStart.HoldingPeriodStart = "2025-05-01"
+	badStmt.Account.Holdings[1].Lot = &alteredStart
+	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
+		t.Fatal("reconciliation accepted altered holdingPeriodStart")
+	}
 	droppedAdj := *rem.Lot
 	droppedAdj.WashSaleBasisAdjustment = nil
 	badStmt.Account.Holdings[1].Lot = &droppedAdj
 	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
 		t.Fatal("reconciliation silently dropped washSaleBasisAdjustment")
+	}
+	alteredAdj := *rem.Lot
+	wrongAdj := usd(15000)
+	alteredAdj.WashSaleBasisAdjustment = &wrongAdj
+	badStmt.Account.Holdings[1].Lot = &alteredAdj
+	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
+		t.Fatal("reconciliation accepted altered washSaleBasisAdjustment")
 	}
 
 	// Reconciliation succeeds when tacked metadata is preserved (even with a distinct *USD pointer).
@@ -402,5 +408,264 @@ func TestTackedReplacementLotPartialSaleSplitTransferAndReconcile(t *testing.T) 
 		srcLot.Lot.WashSaleBasisAdjustment == nil || dstLot.Lot.WashSaleBasisAdjustment == nil ||
 		dstLot.Lot.WashSaleBasisAdjustment.Cents() != 5001 || srcLot.Lot.WashSaleBasisAdjustment.Cents() != 10001 {
 		t.Fatalf("transfer did not conserve tacked lot attributes: src=%+v dst=%+v", srcLot.Lot, dstLot.Lot)
+	}
+}
+
+// Regression for PR #606 finding 1: adding previously absent holdingPeriodStart /
+// washSaleBasisAdjustment to an existing lot whose core terms still match must
+// not block subsequent sales, while established metadata and executed positions
+// remain protected against conflicting edits.
+func TestSupplyingAbsentTackedMetadataOnExistingLotAllowsSale(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	usd := USDFromCents
+	basis := usd(100000)
+	initial := InvestmentAccount{
+		ID: "existing", Name: "Existing Taxable", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(95000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(10000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: &basis,
+				Lot: &BrokerageLot{
+					ID:       "repl-1",
+					Acquired: "2026-11-15",
+					Shares:   10,
+				},
+			},
+		},
+	}
+	saved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: initial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Account.Holdings[1].Term != "short" {
+		t.Fatalf("expected short term before tacked start is supplied, got %q", saved.Account.Holdings[1].Term)
+	}
+
+	// Unrelated $1 OTHER buy establishes a brokerage activity snapshot whose repl-1 lacks tacked metadata.
+	bought, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: saved.Revision,
+		Trade: BrokerageTrade{ID: "buy-other", Date: "2026-12-01", Side: "buy", Symbol: "OTHER", Shares: 1, Price: usd(100)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Statement adds previously absent holdingPeriodStart on repl-1 while core terms stay identical.
+	updatedAcct := bought.Account
+	updatedAcct.Holdings = append([]InvestmentHolding(nil), bought.Account.Holdings...)
+	replLot := *updatedAcct.Holdings[1].Lot
+	replLot.HoldingPeriodStart = "2025-06-01"
+	updatedAcct.Holdings[1].Lot = &replLot
+	annotated, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:  updatedAcct,
+		Revision: bought.Revision,
+	})
+	if err != nil {
+		t.Fatalf("save supplying holdingPeriodStart failed: %v", err)
+	}
+	if annotated.Revision != "3" || annotated.Account.Holdings[1].Term != "long" {
+		t.Fatalf("expected revision 3 with long term, got rev=%s term=%q", annotated.Revision, annotated.Account.Holdings[1].Term)
+	}
+
+	// Reconciling a statement that also adds previously absent washSaleBasisAdjustment succeeds.
+	reconcileAcct := annotated.Account
+	reconcileAcct.Holdings = append([]InvestmentHolding(nil), annotated.Account.Holdings...)
+	replWithAdj := *reconcileAcct.Holdings[1].Lot
+	adj := usd(20000)
+	replWithAdj.WashSaleBasisAdjustment = &adj
+	reconcileAcct.Holdings[1].Lot = &replWithAdj
+	reconciled, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         reconcileAcct,
+		Revision:        annotated.Revision,
+		ReconcileTrades: true,
+	})
+	if err != nil {
+		t.Fatalf("reconcileTrades supplying absent tacked metadata failed: %v", err)
+	}
+
+	// Subsequent sale of 10 DEMO shares at $85 succeeds with long-term character, $1,000 basis, -$150 loss.
+	sold, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: reconciled.Revision,
+		Trade: BrokerageTrade{ID: "sell-repl", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	})
+	if err != nil {
+		t.Fatalf("sale after supplying holdingPeriodStart failed: %v", err)
+	}
+	if sold.Execution == nil || sold.Execution.Term != "long" || sold.Execution.Acquired != "2026-11-15" ||
+		sold.Execution.HoldingPeriodStart != "2025-06-01" || sold.Execution.AllocatedBasis.Cents() != 100000 ||
+		sold.Execution.RealizedGain.Cents() != -15000 {
+		t.Fatalf("unexpected execution after supplying tacked metadata: %+v", sold.Execution)
+	}
+
+	// Conflicting edit to core position (basis changed) while supplying holdingPeriodStart still blocks trade.
+	tampered := InvestmentAccount{
+		ID: "tampered", Name: "Tampered", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(95000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(10000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: new(usd(100000)),
+				Lot: &BrokerageLot{ID: "repl-1", Acquired: "2026-11-15", Shares: 10},
+			},
+		},
+	}
+	tSaved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: tampered})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tBought, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "tampered", Revision: tSaved.Revision,
+		Trade: BrokerageTrade{ID: "buy-other", Date: "2026-12-01", Side: "buy", Symbol: "OTHER", Shares: 1, Price: usd(100)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tMut := tBought.Account
+	tMut.Holdings = append([]InvestmentHolding(nil), tBought.Account.Holdings...)
+	tLot := *tMut.Holdings[1].Lot
+	tLot.HoldingPeriodStart = "2025-06-01"
+	tMut.Holdings[1].Lot = &tLot
+	tMut.Holdings[1].CostBasis = new(usd(99900)) // altered basis must fail reconciliation and next sale
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: tMut, Revision: tBought.Revision, ReconcileTrades: true}); err == nil {
+		t.Fatal("reconcileTrades accepted altered costBasis alongside new holdingPeriodStart")
+	}
+	tMutSaved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: tMut, Revision: tBought.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "tampered", Revision: tMutSaved.Revision,
+		Trade: BrokerageTrade{ID: "sell-repl", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	}); err == nil {
+		t.Fatal("post-brokerage-trade accepted altered costBasis alongside new holdingPeriodStart")
+	}
+
+	// Conflicting edit to an already established holdingPeriodStart blocks subsequent sale.
+	estAcct := InvestmentAccount{
+		ID: "established", Name: "Established", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(95000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(10000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: new(usd(100000)),
+				Lot: &BrokerageLot{ID: "repl-1", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: new(usd(20000)), Shares: 10},
+			},
+		},
+	}
+	eSaved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: estAcct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eBought, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "established", Revision: eSaved.Revision,
+		Trade: BrokerageTrade{ID: "buy-other", Date: "2026-12-01", Side: "buy", Symbol: "OTHER", Shares: 1, Price: usd(100)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eConflict := eBought.Account
+	eConflict.Holdings = append([]InvestmentHolding(nil), eBought.Account.Holdings...)
+	eLot := *eConflict.Holdings[1].Lot
+	eLot.HoldingPeriodStart = "2025-05-01" // conflicts with established 2025-06-01
+	eConflict.Holdings[1].Lot = &eLot
+	eConflictSaved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: eConflict, Revision: eBought.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "established", Revision: eConflictSaved.Revision,
+		Trade: BrokerageTrade{ID: "sell-repl", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	}); err == nil {
+		t.Fatal("post-brokerage-trade accepted conflicting established holdingPeriodStart")
+	}
+}
+
+// Regression for PR #606 finding 2: a replacement lot with a $100 purchase plus
+// $200 disallowed wash-sale loss ($300 initial basis) followed by a $175
+// nondividend distribution has $125 current basis and $200 washSaleBasisAdjustment.
+// Both figures are valid on a broker statement and sale allocates $125 basis.
+func TestWashSaleAdjustmentExceedingReducedCurrentBasis(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	usd := USDFromCents
+	reducedBasis := usd(12500)
+	washAdj := usd(20000)
+	account := InvestmentAccount{
+		ID: "roc-wash", Name: "ROC After Wash", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(95000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(10000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: &reducedBasis,
+				Lot: &BrokerageLot{
+					ID:                      "repl-1",
+					Acquired:                "2026-11-15",
+					HoldingPeriodStart:      "2025-06-01",
+					WashSaleBasisAdjustment: &washAdj,
+					Shares:                  10,
+				},
+			},
+		},
+	}
+	saved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: account})
+	if err != nil {
+		t.Fatalf("expected save with washSaleBasisAdjustment > reduced costBasis to succeed, got: %v", err)
+	}
+	if saved.Account.Holdings[1].Term != "long" ||
+		saved.Account.Holdings[1].CostBasis.Cents() != 12500 ||
+		saved.Account.Holdings[1].Lot.WashSaleBasisAdjustment == nil ||
+		saved.Account.Holdings[1].Lot.WashSaleBasisAdjustment.Cents() != 20000 {
+		t.Fatalf("unexpected saved holding: %+v", saved.Account.Holdings[1])
+	}
+
+	// Full sale allocates $125 current basis and realizes $725 long-term gain ($850 - $125).
+	sold, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "roc-wash", Revision: saved.Revision,
+		Trade: BrokerageTrade{ID: "sell-all", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	})
+	if err != nil {
+		t.Fatalf("full sale failed: %v", err)
+	}
+	if sold.Execution == nil || sold.Execution.Term != "long" ||
+		sold.Execution.HoldingPeriodStart != "2025-06-01" ||
+		sold.Execution.AllocatedBasis.Cents() != 12500 ||
+		sold.Execution.RealizedGain.Cents() != 72500 {
+		t.Fatalf("unexpected execution on reduced-basis wash lot: %+v", sold.Execution)
+	}
+
+	// Partial sale of 5 of 10 shares allocates $62.50 basis and leaves $62.50 basis + $100.00 adjustment.
+	partialAcct := account
+	partialAcct.ID = "roc-wash-partial"
+	savedPartial, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: partialAcct})
+	if err != nil {
+		t.Fatal(err)
+	}
+	partSold, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "roc-wash-partial", Revision: savedPartial.Revision,
+		Trade: BrokerageTrade{ID: "sell-half", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 5, Price: usd(8500)},
+	})
+	if err != nil {
+		t.Fatalf("partial sale failed: %v", err)
+	}
+	rem := partSold.Account.Holdings[1]
+	if partSold.Execution.AllocatedBasis.Cents() != 6250 || partSold.Execution.RealizedGain.Cents() != 36250 ||
+		rem.CostBasis.Cents() != 6250 || rem.Lot.WashSaleBasisAdjustment == nil || rem.Lot.WashSaleBasisAdjustment.Cents() != 10000 {
+		t.Fatalf("unexpected partial sale on reduced-basis wash lot: exec=%+v rem=%+v lot=%+v", partSold.Execution, rem, rem.Lot)
 	}
 }

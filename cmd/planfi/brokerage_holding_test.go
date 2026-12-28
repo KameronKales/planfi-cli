@@ -431,7 +431,7 @@ func TestTackedWashSaleLotCLIAndLegacyCompatibility(t *testing.T) {
 		t.Fatalf("repl-1 missing from CLI screen candidates: %+v", screenRes.Candidates)
 	}
 
-	sellReq := `{"account":"wash","revision":1,"trade":{"id":"sell-repl","date":"2026-12-01","side":"sell","symbol":"DEMO","lotId":"repl-1","shares":10,"price":{"currency":"USD","amount":"85.00"},"commission":{"currency":"USD","amount":"0.00"}}}`
+	sellReq := `{"account":"wash","revision":"1","trade":{"id":"sell-repl","date":"2026-12-01","side":"sell","symbol":"DEMO","lotId":"repl-1","shares":10,"price":{"currency":"USD","amount":"85.00"},"commission":{"currency":"USD","amount":"0.00"}}}`
 	sellEnv, err := runCLIJSON(t, db, sellReq, "ops", "post-brokerage-trade")
 	if err != nil || sellEnv["ok"] != true {
 		t.Fatalf("sell failed: err=%v env=%+v", err, sellEnv)
@@ -479,4 +479,86 @@ func TestTackedWashSaleLotCLIAndLegacyCompatibility(t *testing.T) {
 			}
 		})
 	}
+
+	// Regression for PR #606 finding 1 via CLI/SQLite:
+	// Existing lot without tacked fields -> unrelated $1 OTHER buy -> save statement
+	// adding only holdingPeriodStart -> sell DEMO -> long-term, $1,000 basis, -$150 loss.
+	t.Run("retroactive-holding-period-start-allows-sale", func(t *testing.T) {
+		initAcct := `{"account":{"id":"retro","name":"Retro","owners":["Alex"],"institution":"Example","kind":"brokerage","asOf":"2026-12-01","balance":{"status":"known","value":{"currency":"USD","amount":"950.00"}},"holdings":[{"name":"Cash","assetClass":"cash","value":{"currency":"USD","amount":"100.00"}},{"name":"DEMO","symbol":"DEMO","assetClass":"us_equity","value":{"currency":"USD","amount":"850.00"},"costBasis":{"currency":"USD","amount":"1000.00"},"lot":{"id":"repl-1","acquired":"2026-11-15","shares":10}}]}}`
+		if env, err := runCLIJSON(t, db, initAcct, "ops", "save-investment-account"); err != nil || env["ok"] != true {
+			t.Fatalf("initial save failed: err=%v env=%+v", err, env)
+		}
+		buyOther := `{"account":"retro","revision":"1","trade":{"id":"buy-other","date":"2026-12-01","side":"buy","symbol":"OTHER","shares":1,"price":{"currency":"USD","amount":"1.00"},"commission":{"currency":"USD","amount":"0.00"}}}`
+		buyEnv, err := runCLIJSON(t, db, buyOther, "ops", "post-brokerage-trade")
+		if err != nil || buyEnv["ok"] != true {
+			t.Fatalf("unrelated buy failed: err=%v env=%+v", err, buyEnv)
+		}
+		buyBytes, _ := json.Marshal(buyEnv["result"])
+		var afterBuy planning.InvestmentAccountDetail
+		if err := json.Unmarshal(buyBytes, &afterBuy); err != nil {
+			t.Fatal(err)
+		}
+		afterBuy.Account.Holdings[1].Lot.HoldingPeriodStart = "2025-06-01"
+		saveReqBytes, err := json.Marshal(planning.SaveInvestmentAccountRequest{
+			Account:  afterBuy.Account,
+			Revision: afterBuy.Revision,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		saveEnv, err := runCLIJSON(t, db, string(saveReqBytes), "ops", "save-investment-account")
+		if err != nil || saveEnv["ok"] != true {
+			t.Fatalf("statement adding holdingPeriodStart failed: err=%v env=%+v", err, saveEnv)
+		}
+		saveBytes, _ := json.Marshal(saveEnv["result"])
+		var afterSave planning.InvestmentAccountDetail
+		if err := json.Unmarshal(saveBytes, &afterSave); err != nil {
+			t.Fatal(err)
+		}
+		if afterSave.Revision != "3" || afterSave.Account.Holdings[1].Term != "long" {
+			t.Fatalf("expected revision 3 and long term, got rev=%s term=%q", afterSave.Revision, afterSave.Account.Holdings[1].Term)
+		}
+		sellRetro := `{"account":"retro","revision":"3","trade":{"id":"sell-retro","date":"2026-12-01","side":"sell","symbol":"DEMO","lotId":"repl-1","shares":10,"price":{"currency":"USD","amount":"85.00"},"commission":{"currency":"USD","amount":"0.00"}}}`
+		retroSellEnv, err := runCLIJSON(t, db, sellRetro, "ops", "post-brokerage-trade")
+		if err != nil || retroSellEnv["ok"] != true {
+			t.Fatalf("sale after adding holdingPeriodStart failed: err=%v env=%+v", err, retroSellEnv)
+		}
+		retroSellBytes, _ := json.Marshal(retroSellEnv["result"])
+		var retroSold planning.InvestmentAccountDetail
+		if err := json.Unmarshal(retroSellBytes, &retroSold); err != nil {
+			t.Fatal(err)
+		}
+		if retroSold.Execution == nil || retroSold.Execution.Term != "long" ||
+			retroSold.Execution.HoldingPeriodStart != "2025-06-01" ||
+			retroSold.Execution.AllocatedBasis.Cents() != 100000 ||
+			retroSold.Execution.RealizedGain.Cents() != -15000 {
+			t.Fatalf("unexpected execution: %+v", retroSold.Execution)
+		}
+	})
+
+	// Regression for PR #606 finding 2 via CLI/SQLite:
+	// Nondividend distribution reduced current costBasis to $125 below $200 washSaleBasisAdjustment.
+	t.Run("wash-sale-adjustment-exceeds-reduced-current-basis", func(t *testing.T) {
+		rocAcct := `{"account":{"id":"roc-wash","name":"ROC Wash","owners":["Alex"],"institution":"Example","kind":"brokerage","asOf":"2026-12-01","balance":{"status":"known","value":{"currency":"USD","amount":"950.00"}},"holdings":[{"name":"Cash","assetClass":"cash","value":{"currency":"USD","amount":"100.00"}},{"name":"DEMO","symbol":"DEMO","assetClass":"us_equity","value":{"currency":"USD","amount":"850.00"},"costBasis":{"currency":"USD","amount":"125.00"},"lot":{"id":"repl-1","acquired":"2026-11-15","holdingPeriodStart":"2025-06-01","washSaleBasisAdjustment":{"currency":"USD","amount":"200.00"},"shares":10}}]}}`
+		rocSaveEnv, err := runCLIJSON(t, db, rocAcct, "ops", "save-investment-account")
+		if err != nil || rocSaveEnv["ok"] != true {
+			t.Fatalf("save with reduced basis < washSaleBasisAdjustment failed: err=%v env=%+v", err, rocSaveEnv)
+		}
+		rocSell := `{"account":"roc-wash","revision":"1","trade":{"id":"sell-roc","date":"2026-12-01","side":"sell","symbol":"DEMO","lotId":"repl-1","shares":10,"price":{"currency":"USD","amount":"85.00"},"commission":{"currency":"USD","amount":"0.00"}}}`
+		rocSellEnv, err := runCLIJSON(t, db, rocSell, "ops", "post-brokerage-trade")
+		if err != nil || rocSellEnv["ok"] != true {
+			t.Fatalf("sale of reduced-basis wash lot failed: err=%v env=%+v", err, rocSellEnv)
+		}
+		rocSellBytes, _ := json.Marshal(rocSellEnv["result"])
+		var rocSold planning.InvestmentAccountDetail
+		if err := json.Unmarshal(rocSellBytes, &rocSold); err != nil {
+			t.Fatal(err)
+		}
+		if rocSold.Execution == nil || rocSold.Execution.Term != "long" ||
+			rocSold.Execution.HoldingPeriodStart != "2025-06-01" ||
+			rocSold.Execution.AllocatedBasis.Cents() != 12500 ||
+			rocSold.Execution.RealizedGain.Cents() != 72500 {
+			t.Fatalf("unexpected execution on reduced-basis lot: %+v", rocSold.Execution)
+		}
+	})
 }

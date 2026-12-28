@@ -299,7 +299,7 @@
       ],
       "input": {
         "account": "tacked-acct",
-        "revision": 1,
+        "revision": "1",
         "trade": {
           "id": "sell-1",
           "date": "2026-12-01",

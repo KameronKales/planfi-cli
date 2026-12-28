@@ -569,7 +569,7 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case (owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageExecution]() || owner == reflect.TypeFor[planning.BrokerageLotMovement]()) && key == "holdingPeriodStart":
 		return schema{"type": "string", "format": "date", "description": "Optional IRC section 1223(3) tacked holding-period start date (YYYY-MM-DD, on or before acquired) for a wash-sale replacement lot."}
 	case owner == reflect.TypeFor[planning.BrokerageLot]() && key == "washSaleBasisAdjustment":
-		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Optional nonnegative IRC section 1091(d) disallowed wash-sale loss basis adjustment already included in the holding's total adjusted costBasis."}
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Optional nonnegative IRC section 1091(d) disallowed wash-sale loss basis adjustment reflected in the lot's adjusted basis (may exceed current costBasis after subsequent basis reductions such as nondividend distributions)."}
 	case owner == reflect.TypeFor[planning.BrokerageLot]() && key == "acquired":
 		return schema{"type": "string", "format": "date", "description": "Actual trade acquisition date of the lot (YYYY-MM-DD)."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "term":

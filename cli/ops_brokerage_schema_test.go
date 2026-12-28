@@ -315,7 +315,7 @@ func runBrokerageOperationContracts(h *contractHarness) {
 	}
 	h.run("save-investment-account", tackedLotReq)
 	h.run("post-brokerage-trade", object{
-		"account": "tacked-broker", "revision": 1,
+		"account": "tacked-broker", "revision": "1",
 		"trade": object{
 			"id": "sell-repl", "date": "2026-12-01", "side": "sell", "symbol": "DEMO",
 			"lotId": "repl-1", "shares": 10, "price": object{"currency": "USD", "amount": "85.00"},

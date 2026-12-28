@@ -304,7 +304,7 @@ func retainsTransferMark(history []InvestmentAccountDetail, holding InvestmentHo
 			return false
 		}
 		return slices.ContainsFunc(d.Account.Holdings, func(prior InvestmentHolding) bool {
-			return prior.Lot != nil && prior.Lot.equal(*holding.Lot) && prior.Value == holding.Value && prior.Symbol == holding.Symbol
+			return prior.Lot != nil && holding.Lot.normalizedPurchase().reconcilesWithPrior(prior.Lot.normalizedPurchase()) && prior.Value == holding.Value && prior.Symbol == holding.Symbol
 		})
 	}
 	return false
