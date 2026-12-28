@@ -54,6 +54,11 @@ const (
 	// (including policyNumber), fiduciaries, and custody notes while omitting
 	// daily bank/card swipes, FITIDs, advisor notes, and local document URIs.
 	ViewScopeExecutor ViewScope = "executor"
+	// ViewScopeCustom is the output-only marker emitted on ScopeProjectionMeta
+	// when a non-preset VisibilityPolicy/v1 is active. ParseViewScope("custom")
+	// and ViewScope.UnmarshalJSON always fail closed; ViewScopeCustom.IsRestricted()
+	// is always true.
+	ViewScopeCustom ViewScope = "custom"
 )
 
 // ViewScopeAuthorizationBoundaryNotice is the canonical machine-readable notice
@@ -153,25 +158,79 @@ func (s *ViewScope) UnmarshalJSON(data []byte) error {
 }
 
 // ScopeProjectionMeta/v1 accompanies scoped read outputs, reporting the active
-// ViewScope, the static policy-omitted domain list (independent of database
-// contents to preserve the zero-existence-oracle invariant), and the mandatory
-// redaction-vs-authorization boundary notice.
+// ViewScope (one of the 6 presets, or output-only "custom" for custom policies),
+// the canonical 64-hex PolicyDigest (populated only for custom policies and
+// omitted for pure 6 presets), the static policy-omitted domain list
+// (independent of database contents to preserve the zero-existence-oracle
+// invariant), and the mandatory redaction-vs-authorization boundary notice.
 type ScopeProjectionMeta struct {
 	ViewScope                   ViewScope `json:"viewScope"`
+	PolicyDigest                string    `json:"policyDigest,omitempty"`
 	PolicyOmittedDomains        []string  `json:"policyOmittedDomains"`
 	AuthorizationBoundaryNotice string    `json:"authorizationBoundaryNotice"`
 }
 
-func (m *ScopeProjectionMeta) UnmarshalJSON(raw []byte) error {
-	type wire ScopeProjectionMeta
-	return contractjson.Object(raw, (*wire)(m))
+func (m ScopeProjectionMeta) MarshalJSON() ([]byte, error) {
+	if m.ViewScope != ViewScopeCustom {
+		if err := validateViewScopeValue(m.ViewScope); err != nil {
+			return nil, contractjson.Invalid(err)
+		}
+	}
+	type wire struct {
+		ViewScope                   string   `json:"viewScope"`
+		PolicyDigest                string   `json:"policyDigest,omitempty"`
+		PolicyOmittedDomains        []string `json:"policyOmittedDomains"`
+		AuthorizationBoundaryNotice string   `json:"authorizationBoundaryNotice"`
+	}
+	return json.Marshal(wire{
+		ViewScope:                   string(m.ViewScope),
+		PolicyDigest:                m.PolicyDigest,
+		PolicyOmittedDomains:        m.PolicyOmittedDomains,
+		AuthorizationBoundaryNotice: m.AuthorizationBoundaryNotice,
+	})
 }
 
-// Validate checks that m carries a valid ViewScope, a non-nil sorted
-// PolicyOmittedDomains slice, and the exact ViewScopeAuthorizationBoundaryNotice.
-func (m ScopeProjectionMeta) Validate() error {
-	if _, err := ParseViewScope(string(m.ViewScope)); err != nil {
+func (m *ScopeProjectionMeta) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		ViewScope                   string   `json:"viewScope"`
+		PolicyDigest                string   `json:"policyDigest,omitempty"`
+		PolicyOmittedDomains        []string `json:"policyOmittedDomains"`
+		AuthorizationBoundaryNotice string   `json:"authorizationBoundaryNotice"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
+	}
+	vs := ViewScope(wire.ViewScope)
+	if vs != ViewScopeCustom {
+		if err := validateViewScopeValue(vs); err != nil {
+			return contractjson.At("viewScope", err)
+		}
+	}
+	*m = ScopeProjectionMeta{
+		ViewScope:                   vs,
+		PolicyDigest:                wire.PolicyDigest,
+		PolicyOmittedDomains:        wire.PolicyOmittedDomains,
+		AuthorizationBoundaryNotice: wire.AuthorizationBoundaryNotice,
+	}
+	return nil
+}
+
+// Validate checks that m carries a valid preset ViewScope (with empty
+// PolicyDigest) or ViewScopeCustom (with a valid 64-hex lowercase SHA-256
+// PolicyDigest), a non-nil sorted PolicyOmittedDomains slice, and the exact
+// ViewScopeAuthorizationBoundaryNotice.
+func (m ScopeProjectionMeta) Validate() error {
+	if m.ViewScope == ViewScopeCustom {
+		if !isLowerHexSHA256(m.PolicyDigest) {
+			return contractjson.At("policyDigest", errors.New("policyDigest must be a 64-character lowercase hex SHA-256 digest when viewScope is custom"))
+		}
+	} else {
+		if _, err := ParseViewScope(string(m.ViewScope)); err != nil {
+			return err
+		}
+		if m.PolicyDigest != "" {
+			return contractjson.At("policyDigest", errors.New("policyDigest must be omitted for preset viewScope"))
+		}
 	}
 	if m.PolicyOmittedDomains == nil {
 		return contractjson.At("policyOmittedDomains", errors.New("policyOmittedDomains must be a non-nil array"))
@@ -344,6 +403,26 @@ func NewScopeProjectionMeta(scope ViewScope) (ScopeProjectionMeta, error) {
 	return ScopeProjectionMeta{
 		ViewScope:                   valid,
 		PolicyOmittedDomains:        ScopePolicyOmittedDomains(valid),
+		AuthorizationBoundaryNotice: ViewScopeAuthorizationBoundaryNotice,
+	}, nil
+}
+
+// NewScopeProjectionMetaForPolicy constructs the canonical ScopeProjectionMeta/v1
+// for a CompiledVisibilityPolicy. Pure 6-preset policies return byte-identical
+// preset metadata (with PolicyDigest omitted); custom policies emit
+// ViewScopeCustom, the 64-hex PolicyDigest, and static database-independent
+// PolicyOmittedDomains without echoing raw denyAssetRefs IDs.
+func NewScopeProjectionMetaForPolicy(policy *CompiledVisibilityPolicy) (ScopeProjectionMeta, error) {
+	if policy == nil || !isLowerHexSHA256(policy.digest) {
+		return ScopeProjectionMeta{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	if preset, ok := policy.PresetScope(); ok {
+		return NewScopeProjectionMeta(preset)
+	}
+	return ScopeProjectionMeta{
+		ViewScope:                   ViewScopeCustom,
+		PolicyDigest:                policy.Digest(),
+		PolicyOmittedDomains:        policy.PolicyOmittedDomains(),
 		AuthorizationBoundaryNotice: ViewScopeAuthorizationBoundaryNotice,
 	}, nil
 }
@@ -614,305 +693,188 @@ var auditDomainScopeDispositions = map[string]auditDomainScopePolicy{
 // scanned and emitted under scope. Unknown scopes and unknown domains fail
 // closed (false).
 func ScopeAllowsAuditDomain(scope ViewScope, domain string) bool {
-	if _, ok := auditLogSourceByDomain[domain]; !ok {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	if scope == ViewScopeFull {
-		return true
-	}
-	policy, ok := auditDomainScopeDispositions[domain]
-	if !ok {
-		return false
-	}
-	disp, ok := policy.forScope(scope)
-	if !ok {
-		return false
-	}
-	return disp.allow
+	return p.AllowsAuditDomain(domain)
 }
 
 // ScopeAllowsAuditProposalID reports whether AuditLogEntry.ProposalID is
 // permitted under scope. External advisor scopes (cpa, estate_attorney,
 // insurance_broker) and unknown scopes omit proposalId.
 func ScopeAllowsAuditProposalID(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldAuditProposalID)
 }
 
 // ScopeAllowsEstateInstrument reports whether an EstateInstrument of kind is
 // permitted under scope according to the canonical 6-Scope Policy Matrix.
 func ScopeAllowsEstateInstrument(scope ViewScope, kind EstateInstrumentKind) bool {
-	if !kind.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
-		return true
-	case ViewScopeCPA:
-		return kind == EstateInstrumentRevocableTrust || kind == EstateInstrumentIrrevocableTrust
-	case ViewScopeInsuranceBroker:
-		return false
-	default:
-		return false
-	}
+	return p.AllowsEstateInstrument(kind)
 }
 
 // ScopeAllowsEstateAppointments reports whether EstateInstrument fiduciary
 // appointments (trustees, executors, guardians, POA agents) are permitted
 // under scope. CPA sees trust entity/title only (no appointments).
 func ScopeAllowsEstateAppointments(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldEstateAppointments)
 }
 
 // ScopeAllowsDocumentRef reports whether a DocumentRef with kind and poaType
 // is permitted under scope according to the canonical 6-Scope Policy Matrix.
 // Invalid kind/poaType combinations fail closed (false).
 func ScopeAllowsDocumentRef(scope ViewScope, kind DocumentKind, poaType POAType) bool {
-	if !kind.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	if kind == DocumentKindPOA {
-		if !poaType.IsValid() {
-			return false
-		}
-	} else if poaType != "" {
-		return false
-	}
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	case ViewScopeEstateAttorney:
-		switch kind {
-		case DocumentKindTrust,
-			DocumentKindWill,
-			DocumentKindPOA,
-			DocumentKindDeed,
-			DocumentKindPolicyDec:
-			return true
-		default:
-			return false
-		}
-	case ViewScopeCPA:
-		switch kind {
-		case DocumentKind1040,
-			DocumentKindW2,
-			DocumentKindPaystub,
-			DocumentKindCapitalImprovement,
-			DocumentKindStatement,
-			DocumentKindTrust,
-			DocumentKindDeed,
-			DocumentKindK1,
-			DocumentKind1099,
-			DocumentKindEstimatedTaxReceipt:
-			return true
-		default:
-			return false
-		}
-	case ViewScopeInsuranceBroker:
-		return kind == DocumentKindPolicyDec
-	default:
-		return false
-	}
+	return p.AllowsDocumentRef(kind, poaType)
 }
 
 // ScopeAllowsDocumentURI reports whether local filesystem/vault DocumentRef.URI
 // paths may be emitted under scope. Only ViewScopeFull permits URI emission.
 func ScopeAllowsDocumentURI(scope ViewScope) bool {
-	return scope == ViewScopeFull
+	p, err := CompileViewScope(scope)
+	if err != nil {
+		return false
+	}
+	return p.AllowsFieldGroup(VisibilityFieldDocumentURI)
 }
 
 // ScopeAllowsAdvisorContact reports whether an AdvisorContact with role is
 // permitted under scope according to the canonical 6-Scope Policy Matrix.
 func ScopeAllowsAdvisorContact(scope ViewScope, role AdvisorRole) bool {
-	if !role.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	case ViewScopeEstateAttorney:
-		return role == AdvisorRoleEstateAttorney
-	case ViewScopeCPA:
-		return role == AdvisorRoleCPA
-	case ViewScopeInsuranceBroker:
-		return role == AdvisorRoleInsurance
-	default:
-		return false
-	}
+	return p.AllowsAdvisorContact(role)
 }
 
 // ScopeAllowsAdvisorNotes reports whether AdvisorContact.Notes may be emitted
 // under scope (full and spouse only; omitted for executor and external advisors).
 func ScopeAllowsAdvisorNotes(scope ViewScope) bool {
-	return scope == ViewScopeFull || scope == ViewScopeSpouse
+	p, err := CompileViewScope(scope)
+	if err != nil {
+		return false
+	}
+	return p.AllowsFieldGroup(VisibilityFieldAdvisorNotes)
 }
 
 // ScopeAllowsDecisionRecord reports whether a DecisionRecord in category is
 // permitted under scope according to the canonical 6-Scope Policy Matrix.
 func ScopeAllowsDecisionRecord(scope ViewScope, category DecisionCategory) bool {
-	if !category.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse:
-		return true
-	case ViewScopeExecutor:
-		switch category {
-		case DecisionCategoryEstate,
-			DecisionCategoryInsurance,
-			DecisionCategoryRealEstate,
-			DecisionCategoryCashReserve:
-			return true
-		default:
-			return false
-		}
-	case ViewScopeEstateAttorney:
-		return category == DecisionCategoryEstate
-	case ViewScopeCPA:
-		return category == DecisionCategoryTax || category == DecisionCategoryRetirement
-	case ViewScopeInsuranceBroker:
-		return category == DecisionCategoryInsurance
-	default:
-		return false
-	}
+	return p.AllowsDecisionRecord(category)
 }
 
 // ScopeAllowsDecisionRationale reports whether DecisionRecord.Rationale may be
 // emitted under scope (omitted for external advisor scopes).
 func ScopeAllowsDecisionRationale(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldDecisionRationale)
 }
 
 // ScopeAllowsOtherAsset reports whether an OtherAsset of kind is permitted
 // under scope. Insurance brokers see only insurable tangible kinds (vehicle,
 // boat, collectible).
 func ScopeAllowsOtherAsset(scope ViewScope, kind OtherAssetKind) bool {
-	if !kind.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney, ViewScopeCPA:
-		return true
-	case ViewScopeInsuranceBroker:
-		switch kind {
-		case OtherAssetVehicle, OtherAssetBoat, OtherAssetCollectible:
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
+	return p.AllowsOtherAsset(kind)
 }
 
 // ScopeAllowsOtherAssetCustodyNote reports whether OtherAsset.CustodyNote may
 // be emitted under scope (full, spouse, executor only).
 func ScopeAllowsOtherAssetCustodyNote(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldOtherAssetCustodyNote)
 }
 
 // ScopeAllowsOtherAssetCostBasis reports whether OtherAsset.CostBasisUSD may be
 // emitted under scope (full, spouse, executor, cpa).
 func ScopeAllowsOtherAssetCostBasis(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldOtherAssetCostBasis)
 }
 
 // ScopeAllowsInsurancePolicyNumber reports whether InsurancePolicy.PolicyNumber
 // may be emitted under scope (full, spouse, executor only).
 func ScopeAllowsInsurancePolicyNumber(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldInsurancePolicyNumber)
 }
 
 // ScopeAllowsPropertyUtilities reports whether per-property utility and
 // RecurringObligationMeta records (provider, autopay, accountNumberLast4,
 // paymentMethodRef, portalUrl) are permitted under scope.
 func ScopeAllowsPropertyUtilities(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
 }
 
 // ScopeAllowsPropertyCostBasis reports whether real estate cost basis / IRC
 // §121/§1016 adjustment figures are permitted under scope.
 func ScopeAllowsPropertyCostBasis(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
 }
 
 // ScopeAllowsBankRegister reports whether raw daily bank/card register details
 // (BankPosting, card swipes, FITID, raw Bank/Account, MerchantRule) are
 // permitted under scope. Only ViewScopeFull permits raw daily bank registers.
 func ScopeAllowsBankRegister(scope ViewScope) bool {
-	return scope == ViewScopeFull
+	p, err := CompileViewScope(scope)
+	if err != nil {
+		return false
+	}
+	return p.AllowsFieldGroup(VisibilityFieldBankRegister)
 }
 
 // ScopeAllowsHealthFlagCategory reports whether a HouseholdGraph health flag
 // category (ownership, documents, coverage, continuity) is permitted under
 // scope. Unknown scopes and unknown categories fail closed (false).
 func ScopeAllowsHealthFlagCategory(scope ViewScope, category string) bool {
-	switch category {
-	case "ownership":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
-			return true
-		default:
-			return false
-		}
-	case "documents":
-		return scope.IsValid()
-	case "coverage":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeInsuranceBroker:
-			return true
-		default:
-			return false
-		}
-	case "continuity":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-			return true
-		default:
-			return false
-		}
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsHealthFlagCategory(GraphHealthFlagCategory(category))
 }
 
 // ScopeAllowsGraphNodeKind reports whether a HouseholdGraph node kind
@@ -921,26 +883,11 @@ func ScopeAllowsHealthFlagCategory(scope ViewScope, category string) bool {
 // Mixed-sensitivity node kinds (estate_instrument, other_asset, document,
 // contact) must additionally pass their record-level policy helper.
 func ScopeAllowsGraphNodeKind(scope ViewScope, kind string) bool {
-	if !scope.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch kind {
-	case "entity", "property", "other_asset", "document", "contact":
-		return true
-	case "estate_instrument", "account", "loan", "grant":
-		return scope != ViewScopeInsuranceBroker
-	case "policy":
-		return scope != ViewScopeCPA
-	case "obligation":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
+	return p.AllowsGraphNodeKind(GraphNodeKind(kind))
 }
 
 // ScopeAllowsGraphEdgeKind reports whether a HouseholdGraph edge kind
@@ -948,59 +895,30 @@ func ScopeAllowsGraphNodeKind(scope ViewScope, kind string) bool {
 // insures_asset, secured_by, payment_autopay, document_provenance,
 // advisor_link) is permitted under scope.
 func ScopeAllowsGraphEdgeKind(scope ViewScope, kind string) bool {
-	if !scope.IsValid() {
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
-	switch kind {
-	case "document_provenance", "advisor_link":
-		return true
-	case "ownership":
-		return scope != ViewScopeInsuranceBroker
-	case "trust_funding", "fiduciary_appointment":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeEstateAttorney:
-			return true
-		default:
-			return false
-		}
-	case "beneficiary":
-		return scope != ViewScopeCPA
-	case "insured_by", "insures_asset":
-		return scope != ViewScopeCPA
-	case "secured_by":
-		return scope != ViewScopeInsuranceBroker
-	case "payment_autopay":
-		switch scope {
-		case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
+	return p.AllowsGraphEdgeKind(GraphEdgeKind(kind))
 }
 
 // AuditLogCoveredDomainsForScope returns the deterministic sorted list of C0
 // audit-log domains permitted under scope. For ViewScopeFull it matches
 // AuditLogCoveredDomains(). Unknown scopes return a non-nil empty slice.
 func AuditLogCoveredDomainsForScope(scope ViewScope) []string {
-	out := make([]string, 0, len(auditLogSources))
-	for _, src := range auditLogSources {
-		if ScopeAllowsAuditDomain(scope, src.domain) {
-			out = append(out, src.domain)
-		}
+	p, err := CompileViewScope(scope)
+	if err != nil {
+		return []string{}
 	}
-	return out
+	return p.AuditLogCoveredDomains()
 }
 
 func scopeAllowsAllDocumentKinds(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	default:
+	p, err := CompileViewScope(scope)
+	if err != nil {
 		return false
 	}
+	return p.AllowsAllDocumentKinds()
 }
 
 func failClosedScopeMeta(scope ViewScope) ScopeProjectionMeta {
