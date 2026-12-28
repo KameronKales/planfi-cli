@@ -1248,6 +1248,18 @@ func TestScreenTaxLossHarvestingExternalAndEquivalentsCLI(t *testing.T) {
 			pointer: "/externalPurchases/0/owners/1",
 		},
 		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":""}]}`,
+			pointer: "/externalPurchases/0/eventId",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15"},{"accountId":"ext-2","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-16","eventId":""}]}`,
+			pointer: "/externalPurchases/1/eventId",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":"   "}]}`,
+			pointer: "/externalPurchases/0/eventId",
+		},
+		{
 			body:    `{"asOf":"2026-12-01","equivalentSymbolGroups":[["VTI"]]}`,
 			pointer: "/equivalentSymbolGroups/0",
 		},
@@ -1261,6 +1273,103 @@ func TestScreenTaxLossHarvestingExternalAndEquivalentsCLI(t *testing.T) {
 		if callErr == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.pointer {
 			t.Fatalf("body %s: expected invalid_input at %s, got err=%v out=%s", tc.body, tc.pointer, callErr, out)
 		}
+	}
+
+	// Verify CLI boundary handling of omitted vs nonempty eventId.
+	omittedRaw := operationResult(t, c, `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-omitted","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15"}]}`, "ops", "screen-tax-loss-harvesting")
+	var omittedRes planning.ScreenTaxLossHarvestingResult
+	if err := json.Unmarshal(omittedRaw, &omittedRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(omittedRes.Candidates) != 1 || len(omittedRes.Candidates[0].Conflicts) != 1 || omittedRes.Candidates[0].Conflicts[0].EventID != "" || strings.Contains(string(omittedRaw), `"eventId"`) {
+		t.Fatalf("expected omitted eventId to succeed without eventId field, got %s", omittedRaw)
+	}
+
+	nonemptyRaw := operationResult(t, c, `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-nonempty","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":"ext-ira-1"}]}`, "ops", "screen-tax-loss-harvesting")
+	var nonemptyRes planning.ScreenTaxLossHarvestingResult
+	if err := json.Unmarshal(nonemptyRaw, &nonemptyRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(nonemptyRes.Candidates) != 1 || len(nonemptyRes.Candidates[0].Conflicts) != 1 || nonemptyRes.Candidates[0].Conflicts[0].EventID != "ext-ira-1" {
+		t.Fatalf("expected nonempty eventId ext-ira-1 echoed in conflict, got %s", nonemptyRaw)
+	}
+}
+
+func TestScreenTaxLossHarvestingExternalRepeatedSavedIdentityCLI(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	price80, err := planning.ParseUnitPrice("80.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := isolatedCLI(t)
+	dbPath := filepath.Join(c.dir, "household.sqlite")
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "broker-a", Name: "Broker A", Owners: []string{"Alex"}, Institution: "Example Brokerage", Kind: "brokerage", AsOf: "2026-11-20",
+			Balance: planning.KnownBalance(usd(10000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Settled cash", AssetClass: "cash", Value: usd(10000)},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{
+		Account:  "broker-a",
+		Revision: acct.Revision,
+		Trade: planning.BrokerageTrade{
+			ID: "buy-1", Date: "2026-11-21", Side: "buy", Symbol: "DEMO", Shares: 1, Price: usd(10000),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "DEMO", Price: price80, AsOf: time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC), Source: "example-feed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Baseline: single DEMO buy-1 lot has zero conflicts.
+	baseRaw := operationResult(t, c, `{"asOf":"2026-12-01"}`, "ops", "screen-tax-loss-harvesting")
+	var baseRes planning.ScreenTaxLossHarvestingResult
+	if err := json.Unmarshal(baseRaw, &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(baseRes.Candidates) != 1 || baseRes.Candidates[0].LotID != "buy-1" || len(baseRes.Candidates[0].Conflicts) != 0 {
+		t.Fatalf("expected 1 candidate with zero conflicts in baseline, got %s", baseRaw)
+	}
+
+	// Repeating saved (broker-a, buy-1) in externalPurchases fails closed with invalid_input at /externalPurchases/0/eventId.
+	dupBody := `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"broker-a","accountKind":"brokerage","owners":["Alex"],"symbol":"DEMO","date":"2026-11-21","eventId":"buy-1"}]}`
+	out, callErr := c.call(dupBody, "--json", "ops", "screen-tax-loss-harvesting")
+	var e envelope
+	if callErr == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != "/externalPurchases/0/eventId" {
+		t.Fatalf("expected invalid_input at /externalPurchases/0/eventId for repeated saved trade, got err=%v out=%s", callErr, out)
+	}
+
+	// Positive control: distinct same-day purchase (broker-a, buy-2) succeeds and flags taxable_deferral clearing 2026-12-22.
+	posBody := `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"broker-a","accountKind":"brokerage","owners":["Alex"],"symbol":"DEMO","date":"2026-11-21","eventId":"buy-2"}]}`
+	posRaw := operationResult(t, c, posBody, "ops", "screen-tax-loss-harvesting")
+	var posRes planning.ScreenTaxLossHarvestingResult
+	if err := json.Unmarshal(posRaw, &posRes); err != nil {
+		t.Fatal(err)
+	}
+	if len(posRes.Candidates) != 1 || len(posRes.Candidates[0].Conflicts) != 1 ||
+		posRes.Candidates[0].LookbackClearsOn != "2026-12-22" ||
+		posRes.Candidates[0].Conflicts[0].Source != "external" ||
+		posRes.Candidates[0].Conflicts[0].PotentialTreatment != "taxable_deferral" ||
+		posRes.Candidates[0].Conflicts[0].EventID != "buy-2" {
+		t.Fatalf("unexpected positive control CLI result: %s", posRaw)
 	}
 }
 

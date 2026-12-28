@@ -1698,7 +1698,7 @@ func TestScreenTaxLossHarvestingExternalAndEquivalentValidation(t *testing.T) {
 		})
 	}
 
-	// JSON wire decoding checks (null optional arrays, unknown nested fields, missing required fields).
+	// JSON wire decoding checks (null optional arrays, unknown nested fields, missing required fields, explicit empty eventId).
 	jsonCases := []struct {
 		name    string
 		raw     string
@@ -1708,6 +1708,10 @@ func TestScreenTaxLossHarvestingExternalAndEquivalentValidation(t *testing.T) {
 		{name: "null_equiv_groups", raw: `{"asOf":"2026-12-01","equivalentSymbolGroups":null}`, pointer: "/equivalentSymbolGroups"},
 		{name: "unknown_external_field", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","extra":1}]}`, pointer: "/externalPurchases/0/extra"},
 		{name: "missing_external_date", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI"}]}`, pointer: "/externalPurchases/0/date"},
+		{name: "empty_event_id", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":""}]}`, pointer: "/externalPurchases/0/eventId"},
+		{name: "empty_event_id_second_item", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15"},{"accountId":"e2","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-16","eventId":""}]}`, pointer: "/externalPurchases/1/eventId"},
+		{name: "whitespace_event_id", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":"   "}]}`, pointer: "/externalPurchases/0/eventId"},
+		{name: "null_event_id", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","eventId":null}]}`, pointer: "/externalPurchases/0/eventId"},
 	}
 	for _, tc := range jsonCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1716,10 +1720,177 @@ func TestScreenTaxLossHarvestingExternalAndEquivalentValidation(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected unmarshal error for %s", tc.raw)
 			}
+			if !errors.Is(err, contractjson.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for %s, got %v", tc.name, err)
+			}
 			ptr, ok := contractjson.Pointer(err)
 			if !ok || ptr != tc.pointer {
 				t.Fatalf("expected pointer %q, got %q (ok=%v, err=%v)", tc.pointer, ptr, ok, err)
 			}
 		})
+	}
+}
+
+func TestScreenTaxLossHarvestingExternalRepeatedSavedIdentity(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	dec1 := time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC)
+
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Seed Alex's taxable brokerage with $100.00 cash on 2026-11-20, then post a 1-share DEMO buy on 2026-11-21 for $100.00.
+	acct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "broker-a", Name: "Broker A", Owners: []string{"Alex"}, Institution: "Example Brokerage", Kind: "brokerage", AsOf: "2026-11-20",
+			Balance: planning.KnownBalance(usd(10000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Settled cash", AssetClass: "cash", Value: usd(10000)},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct, err = h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{
+		Account:  "broker-a",
+		Revision: acct.Revision,
+		Trade: planning.BrokerageTrade{
+			ID: "buy-1", Date: "2026-11-21", Side: "buy", Symbol: "DEMO", Shares: 1, Price: usd(10000),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Also save a second account with an open lot (no PostBrokerageTrade execution) and a DRIP.
+	otherBasis := usd(12000)
+	acctB, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "broker-b", Name: "Broker B", Owners: []string{"Alex"}, Institution: "Example Brokerage", Kind: "brokerage", AsOf: "2026-11-20",
+			Balance: planning.KnownBalance(usd(20000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "Settled cash", AssetClass: "cash", Value: usd(10000)},
+				{Name: "OTHER", Symbol: "OTHER", AssetClass: "us_equity", Value: usd(10000), CostBasis: &otherBasis, Lot: &planning.BrokerageLot{ID: "lot-other", Acquired: "2026-11-20", Shares: 1}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PostBrokerageDividend(ctx, planning.PostBrokerageDividendRequest{
+		Account:  "broker-b",
+		Revision: acctB.Revision,
+		Dividend: planning.BrokerageDividend{
+			ID: "drip-1", Date: "2026-11-22", Symbol: "OTHER", Amount: usd(5000),
+			Reinvestment: &planning.BrokerageReinvestment{Shares: 1, Price: usd(5000)},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "DEMO", Price: mustUnitPrice(t, "80.00"), AsOf: dec1, Source: "feed"},
+		{Symbol: "OTHER", Price: mustUnitPrice(t, "90.00"), AsOf: dec1, Source: "feed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Baseline without externalPurchases: DEMO lot buy-1 has zero conflicts (self-lot excluded).
+	base, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var demoCand *planning.TaxLossHarvestingCandidate
+	for i := range base.Candidates {
+		if base.Candidates[i].AccountID == "broker-a" && base.Candidates[i].LotID == "buy-1" {
+			demoCand = &base.Candidates[i]
+		}
+	}
+	if demoCand == nil || len(demoCand.Conflicts) != 0 || demoCand.LookbackClearsOn != "" {
+		t.Fatalf("expected buy-1 candidate with zero conflicts in baseline, got %+v", demoCand)
+	}
+
+	// Repeating saved buy-1, saved lot-other, or saved drip-1 fails closed with indexed ErrInvalidInput.
+	for _, tc := range []struct {
+		name      string
+		purchases []planning.TaxLossHarvestingExternalPurchase
+		pointer   string
+	}{
+		{
+			name: "repeat_saved_buy_index_0",
+			purchases: []planning.TaxLossHarvestingExternalPurchase{
+				{AccountID: "broker-a", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "DEMO", Date: "2026-11-21", EventID: "buy-1"},
+			},
+			pointer: "/externalPurchases/0/eventId",
+		},
+		{
+			name: "repeat_saved_buy_index_1",
+			purchases: []planning.TaxLossHarvestingExternalPurchase{
+				{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "DEMO", Date: "2026-11-20", EventID: "ext-1"},
+				{AccountID: "broker-a", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "DEMO", Date: "2026-11-21", EventID: "buy-1"},
+			},
+			pointer: "/externalPurchases/1/eventId",
+		},
+		{
+			name: "repeat_saved_lot",
+			purchases: []planning.TaxLossHarvestingExternalPurchase{
+				{AccountID: "broker-b", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "OTHER", Date: "2026-11-20", EventID: "lot-other"},
+			},
+			pointer: "/externalPurchases/0/eventId",
+		},
+		{
+			name: "repeat_saved_drip",
+			purchases: []planning.TaxLossHarvestingExternalPurchase{
+				{AccountID: "broker-b", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "OTHER", Date: "2026-11-22", EventID: "drip-1"},
+			},
+			pointer: "/externalPurchases/0/eventId",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+				AsOf:              "2026-12-01",
+				ExternalPurchases: tc.purchases,
+			})
+			if err == nil {
+				t.Fatalf("expected invalid_input for %s", tc.name)
+			}
+			if !errors.Is(err, contractjson.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for %s, got %v", tc.name, err)
+			}
+			ptr, ok := contractjson.Pointer(err)
+			if !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got %q (ok=%v, err=%v)", tc.pointer, ptr, ok, err)
+			}
+		})
+	}
+
+	// Positive control: a distinct same-day purchase in the same account (buy-2) and same eventId in a different external account (ext-ira/buy-1) are accepted and flagged.
+	pos, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf: "2026-12-01",
+		ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{
+			{AccountID: "broker-a", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "DEMO", Date: "2026-11-21", EventID: "buy-2"},
+			{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "DEMO", Date: "2026-11-19", EventID: "buy-1"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("positive control failed: %v", err)
+	}
+	demoCand = nil
+	for i := range pos.Candidates {
+		if pos.Candidates[i].AccountID == "broker-a" && pos.Candidates[i].LotID == "buy-1" {
+			demoCand = &pos.Candidates[i]
+		}
+	}
+	if demoCand == nil {
+		t.Fatalf("missing buy-1 candidate in positive control: %+v", pos.Candidates)
+	}
+	wantConflicts := []planning.TaxLossHarvestingConflict{
+		{AccountID: "ext-ira", AccountKind: "roth-ira", Date: "2026-11-19", Source: "external", PotentialTreatment: "ira_permanent_disallowance", EventID: "buy-1"},
+		{AccountID: "broker-a", AccountKind: "brokerage", Date: "2026-11-21", Source: "external", PotentialTreatment: "taxable_deferral", EventID: "buy-2"},
+	}
+	if !slices.Equal(demoCand.Conflicts, wantConflicts) || demoCand.LookbackClearsOn != "2026-12-22" {
+		t.Fatalf("unexpected positive control conflicts:\ngot:  %+v (clears %q)\nwant: %+v (clears 2026-12-22)", demoCand.Conflicts, demoCand.LookbackClearsOn, wantConflicts)
 	}
 }

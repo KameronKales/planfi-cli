@@ -32,8 +32,32 @@ type TaxLossHarvestingExternalPurchase struct {
 }
 
 func (p *TaxLossHarvestingExternalPurchase) UnmarshalJSON(raw []byte) error {
-	type wire TaxLossHarvestingExternalPurchase
-	return contractjson.Object(raw, (*wire)(p))
+	type wire struct {
+		AccountID   string   `json:"accountId"`
+		AccountKind string   `json:"accountKind"`
+		Owners      []string `json:"owners"`
+		Symbol      string   `json:"symbol"`
+		Date        string   `json:"date"`
+		EventID     *string  `json:"eventId,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	if w.EventID != nil && !inventoryLabel(*w.EventID) {
+		return contractjson.At("eventId", errors.New("supply a nonempty eventId without surrounding whitespace or control characters"))
+	}
+	*p = TaxLossHarvestingExternalPurchase{
+		AccountID:   w.AccountID,
+		AccountKind: w.AccountKind,
+		Owners:      w.Owners,
+		Symbol:      w.Symbol,
+		Date:        w.Date,
+	}
+	if w.EventID != nil {
+		p.EventID = *w.EventID
+	}
+	return nil
 }
 
 // ScreenTaxLossHarvestingRequest names the proposed sale date and inclusive
@@ -133,6 +157,7 @@ type tlhPurchaseEvent struct {
 	source      string // "buy" | "drip" | "lot" | "reported_date" | "external"
 	eventID     string
 	origin      *tlhLotRef
+	inputIndex  int
 }
 
 type tlhScreenOptions struct {
@@ -271,6 +296,7 @@ func parseScreenTLHOptions(q ScreenTaxLossHarvestingRequest) (tlhScreenOptions, 
 				date:        p.Date,
 				source:      "external",
 				eventID:     p.EventID,
+				inputIndex:  i,
 			})
 		}
 	}
@@ -448,6 +474,23 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 	accounts, err := readTLHAccountSnapshots(ctx, tx, asOf)
 	if err != nil {
 		return ScreenTaxLossHarvestingResult{}, err
+	}
+	if len(opts.externalEvents) > 0 {
+		savedIdentities := collectSavedTLHTradeIdentities(accounts, asOf)
+		for _, ev := range opts.externalEvents {
+			if ev.eventID == "" {
+				continue
+			}
+			if savedIdentities[tlhLotRef{accountID: ev.accountID, lotID: ev.eventID}] {
+				return ScreenTaxLossHarvestingResult{}, contractjson.At(
+					"externalPurchases",
+					contractjson.At(
+						strconv.Itoa(ev.inputIndex),
+						contractjson.At("eventId", errors.New("external purchase repeats a saved household trade or lot identity")),
+					),
+				)
+			}
+		}
 	}
 	resolveOrigin := buildTLHOriginResolver(accounts, asOf)
 
@@ -766,6 +809,41 @@ func readTLHAccountSnapshots(ctx context.Context, tx household.Reader, asOf stri
 		return nil, err
 	}
 	return accounts, nil
+}
+
+func collectSavedTLHTradeIdentities(accounts []tlhAccountSnapshot, asOf string) map[tlhLotRef]bool {
+	ids := map[tlhLotRef]bool{}
+	add := func(accountID, id string) {
+		if accountID != "" && id != "" {
+			ids[tlhLotRef{accountID: accountID, lotID: id}] = true
+		}
+	}
+	for _, acct := range accounts {
+		for _, d := range acct.history {
+			if d.Account.AsOf == "" || d.Account.AsOf > asOf {
+				continue
+			}
+			if d.Execution != nil && d.Execution.Trade.Side == "buy" {
+				add(acct.id, d.Execution.Trade.ID)
+			}
+			if d.Dividend != nil && d.Dividend.Dividend.Reinvestment != nil {
+				add(acct.id, d.Dividend.Dividend.ID)
+			}
+			for _, holding := range d.Account.Holdings {
+				if holding.Lot != nil {
+					add(acct.id, holding.Lot.ID)
+				}
+			}
+		}
+		if acct.hasUndated {
+			for _, holding := range acct.undated.Account.Holdings {
+				if holding.Lot != nil {
+					add(acct.id, holding.Lot.ID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func buildTLHOriginResolver(accounts []tlhAccountSnapshot, asOf string) func(tlhLotRef) (tlhLotRef, bool, bool) {
