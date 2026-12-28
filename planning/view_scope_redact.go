@@ -31,6 +31,64 @@ type ProjectedDocumentRef struct {
 	LinkedRefs    []AssetRef   `json:"linkedRefs"`
 }
 
+// RedactDocumentRefWithPolicy constructs a fresh allowlisted ProjectedDocumentRef
+// for doc under policy. It fails closed (returns _, false) when policy is nil,
+// the document's kind/poaType is disallowed, its doc:<id> AssetRef is explicitly
+// denied, its taxYear/effectiveDate falls outside policy bounds, or (in
+// allowAssetRefs mode) neither doc:<id> is explicitly allowed nor any of its
+// LinkedRefs survives visibility filtering. URI is emitted only when policy
+// allows VisibilityFieldDocumentURI.
+func RedactDocumentRefWithPolicy(
+	doc DocumentRef,
+	policy *CompiledVisibilityPolicy,
+	visibleNodeRefs map[AssetRef]struct{},
+) (ProjectedDocumentRef, bool) {
+	if policy == nil || !policy.AllowsDocumentRef(doc.Kind, doc.POAType) {
+		return ProjectedDocumentRef{}, false
+	}
+	docRef, refErr := FormatAssetRef(AssetRefDoc, doc.ID)
+	if refErr == nil && policy.IsDocumentRefExplicitlyDenied(docRef) {
+		return ProjectedDocumentRef{}, false
+	}
+	if policy.HasTaxYearFilter() {
+		if isTaxSpecificDocumentKind(doc.Kind) {
+			if doc.TaxYear <= 0 || !policy.AllowsTaxYear(doc.TaxYear) {
+				return ProjectedDocumentRef{}, false
+			}
+		} else if doc.TaxYear > 0 && !policy.AllowsTaxYear(doc.TaxYear) {
+			return ProjectedDocumentRef{}, false
+		}
+	}
+	if policy.HasEffectiveRange() {
+		if !policy.AllowsCivilDate(doc.EffectiveDate) {
+			return ProjectedDocumentRef{}, false
+		}
+	}
+	linked := filterVisibleAssetRefsForPolicy(doc.LinkedRefs, policy, visibleNodeRefs)
+	if policy.HasAllowAssetRefs() {
+		explicitlyAllowed := refErr == nil && policy.IsAssetRefExplicitlyAllowed(docRef)
+		if !explicitlyAllowed && len(linked) == 0 {
+			return ProjectedDocumentRef{}, false
+		}
+	}
+	out := ProjectedDocumentRef{
+		ID:            doc.ID,
+		Kind:          doc.Kind,
+		Title:         doc.Title,
+		SHA256:        doc.SHA256,
+		EffectiveDate: doc.EffectiveDate,
+		ExpiresOn:     doc.ExpiresOn,
+		VerifiedAt:    doc.VerifiedAt,
+		TaxYear:       doc.TaxYear,
+		POAType:       doc.POAType,
+		LinkedRefs:    linked,
+	}
+	if policy.AllowsFieldGroup(VisibilityFieldDocumentURI) {
+		out.URI = doc.URI
+	}
+	return out, true
+}
+
 // RedactDocumentRef constructs a fresh allowlisted ProjectedDocumentRef for
 // doc under scope. It fails closed (returns _, false) when scope or the
 // document's kind/poaType is not permitted, strips URI whenever scope != full,
@@ -44,25 +102,11 @@ func RedactDocumentRef(
 	scope ViewScope,
 	visibleNodeRefs map[AssetRef]struct{},
 ) (ProjectedDocumentRef, bool) {
-	if !ScopeAllowsDocumentRef(scope, doc.Kind, doc.POAType) {
+	policy, err := CompileViewScope(scope)
+	if err != nil {
 		return ProjectedDocumentRef{}, false
 	}
-	out := ProjectedDocumentRef{
-		ID:            doc.ID,
-		Kind:          doc.Kind,
-		Title:         doc.Title,
-		SHA256:        doc.SHA256,
-		EffectiveDate: doc.EffectiveDate,
-		ExpiresOn:     doc.ExpiresOn,
-		VerifiedAt:    doc.VerifiedAt,
-		TaxYear:       doc.TaxYear,
-		POAType:       doc.POAType,
-		LinkedRefs:    filterVisibleAssetRefs(doc.LinkedRefs, scope, visibleNodeRefs),
-	}
-	if ScopeAllowsDocumentURI(scope) {
-		out.URI = doc.URI
-	}
-	return out, true
+	return RedactDocumentRefWithPolicy(doc, policy, visibleNodeRefs)
 }
 
 // ProjectedAdvisorContact is the fail-closed ViewScope allowlist projection of
@@ -80,6 +124,38 @@ type ProjectedAdvisorContact struct {
 	LinkedRefs []AssetRef  `json:"linkedRefs"`
 }
 
+// RedactAdvisorContactWithPolicy constructs a fresh allowlisted
+// ProjectedAdvisorContact for contact under policy. It fails closed (returns _,
+// false) when policy is nil, contact.Role is disallowed, or (in allowAssetRefs
+// mode) no LinkedRef survives visibility filtering. Notes are emitted only when
+// policy allows VisibilityFieldAdvisorNotes.
+func RedactAdvisorContactWithPolicy(
+	contact AdvisorContact,
+	policy *CompiledVisibilityPolicy,
+	visibleNodeRefs map[AssetRef]struct{},
+) (ProjectedAdvisorContact, bool) {
+	if policy == nil || !policy.AllowsAdvisorContact(contact.Role) {
+		return ProjectedAdvisorContact{}, false
+	}
+	linked := filterVisibleAssetRefsForPolicy(contact.LinkedRefs, policy, visibleNodeRefs)
+	if policy.HasAllowAssetRefs() && len(linked) == 0 {
+		return ProjectedAdvisorContact{}, false
+	}
+	out := ProjectedAdvisorContact{
+		ID:         contact.ID,
+		Role:       contact.Role,
+		Name:       contact.Name,
+		Firm:       contact.Firm,
+		Email:      contact.Email,
+		Phone:      contact.Phone,
+		LinkedRefs: linked,
+	}
+	if policy.AllowsFieldGroup(VisibilityFieldAdvisorNotes) {
+		out.Notes = contact.Notes
+	}
+	return out, true
+}
+
 // RedactAdvisorContact constructs a fresh allowlisted ProjectedAdvisorContact
 // for contact under scope. It fails closed (returns _, false) when scope or
 // contact.Role is not permitted, strips Notes on restricted advisor/executor
@@ -90,41 +166,34 @@ func RedactAdvisorContact(
 	scope ViewScope,
 	visibleNodeRefs map[AssetRef]struct{},
 ) (ProjectedAdvisorContact, bool) {
-	if !ScopeAllowsAdvisorContact(scope, contact.Role) {
+	policy, err := CompileViewScope(scope)
+	if err != nil {
 		return ProjectedAdvisorContact{}, false
 	}
-	out := ProjectedAdvisorContact{
-		ID:         contact.ID,
-		Role:       contact.Role,
-		Name:       contact.Name,
-		Firm:       contact.Firm,
-		Email:      contact.Email,
-		Phone:      contact.Phone,
-		LinkedRefs: filterVisibleAssetRefs(contact.LinkedRefs, scope, visibleNodeRefs),
-	}
-	if ScopeAllowsAdvisorNotes(scope) {
-		out.Notes = contact.Notes
-	}
-	return out, true
+	return RedactAdvisorContactWithPolicy(contact, policy, visibleNodeRefs)
 }
 
-func filterVisibleAssetRefs(
+func filterVisibleAssetRefsForPolicy(
 	refs []AssetRef,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleNodeRefs map[AssetRef]struct{},
 ) []AssetRef {
-	if len(refs) == 0 {
+	if len(refs) == 0 || policy == nil {
 		return []AssetRef{}
 	}
-	if visibleNodeRefs == nil && scope != ViewScopeFull {
+	if visibleNodeRefs == nil && policy.IsRestricted() {
 		return []AssetRef{}
 	}
+	hasAssetFilter := policy.HasAssetRefFilter()
 	filtered := make([]AssetRef, 0, len(refs))
 	for _, ref := range refs {
 		if visibleNodeRefs != nil {
 			if _, ok := visibleNodeRefs[ref]; !ok {
 				continue
 			}
+		}
+		if hasAssetFilter && !policy.AllowsAssetRef(ref) {
+			continue
 		}
 		filtered = append(filtered, ref)
 	}
@@ -134,6 +203,18 @@ func filterVisibleAssetRefs(
 	SortAssetRefs(filtered)
 	filtered = slices.Compact(filtered)
 	return slices.Clip(filtered)
+}
+
+func filterVisibleAssetRefs(
+	refs []AssetRef,
+	scope ViewScope,
+	visibleNodeRefs map[AssetRef]struct{},
+) []AssetRef {
+	policy, err := CompileViewScope(scope)
+	if err != nil {
+		return []AssetRef{}
+	}
+	return filterVisibleAssetRefsForPolicy(refs, policy, visibleNodeRefs)
 }
 
 // RedactedForecastReceipt is the fail-closed ViewScope projection of a
@@ -162,21 +243,33 @@ type RedactedForecastReceipt struct {
 	Rows                    []MonthBalance            `json:"rows,omitempty"`
 }
 
-// RedactForecastReceipt constructs a fresh, deep-copied RedactedForecastReceipt
-// for receipt under scope without mutating receipt:
-//   - ViewScopeFull preserves all receipt fields with Redacted=false.
-//   - ViewScopeSpouse preserves envelope metadata, Scenario/ScenarioRevision,
-//     Months, and projected Rows while stripping EffectivePlan, History,
-//     Quotes, RentalMarkets, AccountSources, and BudgetCashSource and clearing
-//     IntegrityDigest (recording OriginalIntegrityDigest and Redacted=true).
-//   - External/executor scopes (cpa, estate_attorney, insurance_broker,
-//     executor) and any unknown scope emit only non-sensitive envelope metadata
-//     (EngineVersion, TaxRulesVersion, CalculatedAt, OriginalIntegrityDigest,
-//     Redacted=true, ScopeMeta).
-func RedactForecastReceipt(receipt ForecastReceipt, scope ViewScope) RedactedForecastReceipt {
-	meta := failClosedScopeMeta(scope)
-	switch scope {
-	case ViewScopeFull:
+// RedactForecastReceiptWithPolicy constructs a fresh, deep-copied
+// RedactedForecastReceipt for receipt under policy without mutating receipt
+// (Financial Case F-4):
+//   - Unrestricted ViewScopeFull preserves all receipt fields with Redacted=false.
+//   - Any non-full policy (including custom policies derived from baseScope: full
+//     with any restriction, or a nil policy) MUST set Redacted=true, clear
+//     IntegrityDigest, record OriginalIntegrityDigest, include EffectivePlan /
+//     History / Quotes / RentalMarkets / AccountSources / BudgetCashSource ONLY
+//     when VisibilityFieldReceiptInputs is allowed, and include Scenario /
+//     ScenarioRevision / Months / Rows ONLY when VisibilityFieldReceiptRows is
+//     allowed.
+func RedactForecastReceiptWithPolicy(receipt ForecastReceipt, policy *CompiledVisibilityPolicy) RedactedForecastReceipt {
+	if policy == nil {
+		return RedactedForecastReceipt{
+			Redacted:                true,
+			ScopeMeta:               failClosedScopeMeta(""),
+			EngineVersion:           receipt.EngineVersion,
+			TaxRulesVersion:         receipt.TaxRulesVersion,
+			CalculatedAt:            receipt.CalculatedAt,
+			OriginalIntegrityDigest: receipt.IntegrityDigest,
+		}
+	}
+	meta, err := NewScopeProjectionMetaForPolicy(policy)
+	if err != nil {
+		meta = failClosedScopeMeta("")
+	}
+	if policy.IsFull() {
 		return RedactedForecastReceipt{
 			Redacted:         false,
 			ScopeMeta:        meta,
@@ -197,31 +290,57 @@ func RedactForecastReceipt(receipt ForecastReceipt, scope ViewScope) RedactedFor
 			BudgetCashSource: cloneForecastBudgetSource(receipt.BudgetCashSource),
 			Rows:             cloneMonthBalances(receipt.Rows),
 		}
-	case ViewScopeSpouse:
+	}
+	out := RedactedForecastReceipt{
+		Redacted:                true,
+		ScopeMeta:               meta,
+		EngineVersion:           receipt.EngineVersion,
+		TaxRulesVersion:         receipt.TaxRulesVersion,
+		CalculatedAt:            receipt.CalculatedAt,
+		OriginalIntegrityDigest: receipt.IntegrityDigest,
+	}
+	if policy.AllowsFieldGroup(VisibilityFieldReceiptInputs) {
+		out.EffectivePlan = bytes.Clone(receipt.EffectivePlan)
+		out.HistorySource = receipt.HistorySource
+		out.History = bytes.Clone(receipt.History)
+		out.Quotes = cloneForecastQuotes(receipt.Quotes)
+		out.RentalMarkets = cloneRentalMarkets(receipt.RentalMarkets)
+		out.AccountSources = cloneInventoryForecastSources(receipt.AccountSources)
+		out.BudgetCashSource = cloneForecastBudgetSource(receipt.BudgetCashSource)
+	}
+	if policy.AllowsFieldGroup(VisibilityFieldReceiptRows) {
+		out.Scenario = receipt.Scenario
+		out.ScenarioRevision = receipt.ScenarioRevision
+		out.Months = receipt.Months
+		out.Rows = cloneMonthBalances(receipt.Rows)
+	}
+	return out
+}
+
+// RedactForecastReceipt constructs a fresh, deep-copied RedactedForecastReceipt
+// for receipt under scope without mutating receipt:
+//   - ViewScopeFull preserves all receipt fields with Redacted=false.
+//   - ViewScopeSpouse preserves envelope metadata, Scenario/ScenarioRevision,
+//     Months, and projected Rows while stripping EffectivePlan, History,
+//     Quotes, RentalMarkets, AccountSources, and BudgetCashSource and clearing
+//     IntegrityDigest (recording OriginalIntegrityDigest and Redacted=true).
+//   - External/executor scopes (cpa, estate_attorney, insurance_broker,
+//     executor) and any unknown scope emit only non-sensitive envelope metadata
+//     (EngineVersion, TaxRulesVersion, CalculatedAt, OriginalIntegrityDigest,
+//     Redacted=true, ScopeMeta).
+func RedactForecastReceipt(receipt ForecastReceipt, scope ViewScope) RedactedForecastReceipt {
+	policy, err := CompileViewScope(scope)
+	if err != nil {
 		return RedactedForecastReceipt{
 			Redacted:                true,
-			ScopeMeta:               meta,
-			EngineVersion:           receipt.EngineVersion,
-			TaxRulesVersion:         receipt.TaxRulesVersion,
-			CalculatedAt:            receipt.CalculatedAt,
-			OriginalIntegrityDigest: receipt.IntegrityDigest,
-			Scenario:                receipt.Scenario,
-			ScenarioRevision:        receipt.ScenarioRevision,
-			Months:                  receipt.Months,
-			Rows:                    cloneMonthBalances(receipt.Rows),
-		}
-	default:
-		// Fail closed to metadata-only envelope for cpa, estate_attorney,
-		// insurance_broker, executor, and any unrecognized ViewScope value.
-		return RedactedForecastReceipt{
-			Redacted:                true,
-			ScopeMeta:               meta,
+			ScopeMeta:               failClosedScopeMeta(scope),
 			EngineVersion:           receipt.EngineVersion,
 			TaxRulesVersion:         receipt.TaxRulesVersion,
 			CalculatedAt:            receipt.CalculatedAt,
 			OriginalIntegrityDigest: receipt.IntegrityDigest,
 		}
 	}
+	return RedactForecastReceiptWithPolicy(receipt, policy)
 }
 
 func cloneForecastQuotes(in map[string]ForecastQuote) map[string]ForecastQuote {
@@ -354,23 +473,25 @@ func isSafeRFC6901Pointer(ptr string) bool {
 	return true
 }
 
-// SanitizeErrorForScope prevents restricted-scope errors from leaking raw
+// SanitizeErrorForPolicy prevents restricted-policy errors from leaking raw
 // storage keys, local file URIs, account/policy numbers, FITIDs, medical POA
 // titles, or advisor contact details.
 //
-// For ViewScopeFull, err is returned unchanged. For any restricted or invalid
-// scope:
+// For unrestricted ViewScopeFull, err is returned unchanged. For any restricted
+// or nil policy:
 //   - context.Canceled and context.DeadlineExceeded are preserved directly.
+//   - ErrScopeWideningDenied is preserved directly (stripping any wrapped text).
 //   - ErrUnsupportedSchemaVersion is preserved with a generic wrapper message.
 //   - ErrInvalidInput is preserved along with any safe RFC 6901 JSON Pointer
-//     (e.g. /asOf, /viewScope, /after) while stripping raw error text.
+//     (e.g. /asOf, /viewScope, /visibilityPolicy, /after) while stripping raw
+//     error text.
 //   - All other storage/record-level errors are replaced with a generic
 //     domain-safe message.
-func SanitizeErrorForScope(scope ViewScope, err error) error {
+func SanitizeErrorForPolicy(policy *CompiledVisibilityPolicy, err error) error {
 	if err == nil {
 		return nil
 	}
-	if scope == ViewScopeFull {
+	if policy != nil && policy.IsFull() {
 		return err
 	}
 	if errors.Is(err, context.Canceled) {
@@ -378,6 +499,9 @@ func SanitizeErrorForScope(scope ViewScope, err error) error {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
+	}
+	if errors.Is(err, ErrScopeWideningDenied) {
+		return ErrScopeWideningDenied
 	}
 	if errors.Is(err, ErrUnsupportedSchemaVersion) {
 		return fmt.Errorf("scoped read failed: %w", ErrUnsupportedSchemaVersion)
@@ -392,4 +516,18 @@ func SanitizeErrorForScope(scope ViewScope, err error) error {
 		return fmt.Errorf("scoped request rejected: %w", ErrInvalidInput)
 	}
 	return errors.New("scoped read failed: corrupt stored metadata")
+}
+
+// SanitizeErrorForScope prevents restricted-scope errors from leaking raw
+// storage keys, local file URIs, account/policy numbers, FITIDs, medical POA
+// titles, or advisor contact details.
+func SanitizeErrorForScope(scope ViewScope, err error) error {
+	if err == nil {
+		return nil
+	}
+	policy, compileErr := CompileViewScope(scope)
+	if compileErr != nil {
+		return SanitizeErrorForPolicy(nil, err)
+	}
+	return SanitizeErrorForPolicy(policy, err)
 }

@@ -1515,8 +1515,10 @@ planning/missing_evidence.go
 planning/missing_evidence_test.go
 planning/c11_storage_parity_test.go
 planning/view_scope.go
+planning/view_scope_policy.go
 planning/view_scope_redact.go
 planning/view_scope_export_test.go
+planning/view_scope_policy_test.go
 planning/view_scope_test.go
 planning/audit_log_view_scope_test.go
 planning/household_graph_types.go
