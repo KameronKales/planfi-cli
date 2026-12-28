@@ -10553,7 +10553,9 @@ type ScopeProjectionMeta struct {
 }
 
 type ScreenTaxLossHarvestingRequest struct {
-	AsOf string `json:"asOf"`
+	AsOf                   string                              `json:"asOf"`
+	ExternalPurchases      []TaxLossHarvestingExternalPurchase `json:"externalPurchases,omitempty"`
+	EquivalentSymbolGroups [][]string                          `json:"equivalentSymbolGroups,omitempty"`
 }
 
 type ScreenTaxLossHarvestingResult struct {
@@ -11471,6 +11473,7 @@ type TaxLossHarvestingConflict struct {
 	Source             string `json:"source"`
 	PotentialTreatment string `json:"potentialTreatment"`
 	EventID            string `json:"eventId,omitempty"`
+	Symbol             string `json:"symbol,omitempty"`
 }
 
 type TaxLossHarvestingDiagnostic struct {
@@ -11480,6 +11483,15 @@ type TaxLossHarvestingDiagnostic struct {
 	LotID     string  `json:"lotId,omitempty"`
 	Symbol    string  `json:"symbol,omitempty"`
 	QuoteAsOf *string `json:"quoteAsOf,omitempty"`
+}
+
+type TaxLossHarvestingExternalPurchase struct {
+	AccountID   string   `json:"accountId"`
+	AccountKind string   `json:"accountKind"`
+	Owners      []string `json:"owners"`
+	Symbol      string   `json:"symbol"`
+	Date        string   `json:"date"`
+	EventID     string   `json:"eventId,omitempty"`
 }
 
 type TaxLossHarvestingLotsTermKind string
