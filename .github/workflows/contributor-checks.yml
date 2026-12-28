@@ -148,6 +148,32 @@ jobs:
       - name: Verify golden SQLite upgrade and receipt replay corpus
         run: go test -race -count=1 ./internal/storage/... ./cmd/planfi -run 'UpgradeCorpus'
 
+  check-storage-native:
+    needs: candidate
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          persist-credentials: false
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Run native private staging and atomic publication tests
+        shell: bash
+        run: |
+          go test -v -count=1 ./internal/storage -run 'TestContinuityBundlePublish'
+          go test -v -count=1 -tags planfi_nosqlite ./internal/storage -run 'TestContinuityBundlePublish'
+
   check-conformance:
     needs: candidate
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
@@ -310,7 +336,7 @@ jobs:
         run: python3 scripts/package-release.py --output "$RUNNER_TEMP/proposed-release"
 
   check:
-    needs: [candidate, check-go-coverage, check-go-race, check-conformance, check-policy-release]
+    needs: [candidate, check-go-coverage, check-go-race, check-storage-native, check-conformance, check-policy-release]
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main') || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
