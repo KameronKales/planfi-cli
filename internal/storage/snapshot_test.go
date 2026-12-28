@@ -3812,3 +3812,125 @@ func TestSnapshotC11EvidenceAndIntakeRoundTripAndLegacyCompatibility(t *testing.
 		}
 	})
 }
+
+func TestExportSnapshotFromReader(t *testing.T) {
+	ctx := t.Context()
+	fixedNow := time.Date(2026, 6, 15, 12, 34, 56, 0, time.UTC)
+	prevNow := snapshotNow
+	snapshotNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() { snapshotNow = prevNow })
+
+	t.Run("byte_identical_memory_single_reader_tx", func(t *testing.T) {
+		src, store := registerMemoryStore(t)
+		seedMinimalSnapshotSource(t, src)
+
+		var wantBuf bytes.Buffer
+		wantReceipt, err := ExportSnapshot(ctx, src, &wantBuf)
+		if err != nil {
+			t.Fatalf("ExportSnapshot: %v", err)
+		}
+
+		var gotBuf bytes.Buffer
+		var gotReceipt SnapshotReceipt
+		viewCalls := 0
+		err = store.View(ctx, func(r household.Reader) error {
+			viewCalls++
+			var err error
+			gotReceipt, err = ExportSnapshotFromReader(ctx, r, CurrentModel, &gotBuf)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("ExportSnapshotFromReader: %v", err)
+		}
+		if viewCalls != 1 {
+			t.Fatalf("viewCalls = %d, want 1", viewCalls)
+		}
+		if !bytes.Equal(gotBuf.Bytes(), wantBuf.Bytes()) {
+			t.Fatalf("ExportSnapshotFromReader output differs from ExportSnapshot\ngot:  %s\nwant: %s", gotBuf.String(), wantBuf.String())
+		}
+		if !reflect.DeepEqual(gotReceipt, wantReceipt) {
+			t.Fatalf("receipt mismatch:\ngot:  %+v\nwant: %+v", gotReceipt, wantReceipt)
+		}
+
+		dst, _ := registerMemoryStore(t)
+		impReceipt, err := ImportSnapshot(ctx, dst, bytes.NewReader(gotBuf.Bytes()))
+		if err != nil {
+			t.Fatalf("ImportSnapshot(from reader): %v", err)
+		}
+		if impReceipt.SHA256 != wantReceipt.SHA256 {
+			t.Fatalf("imported SHA256 = %q, want %q", impReceipt.SHA256, wantReceipt.SHA256)
+		}
+	})
+
+	t.Run("byte_identical_sqlite_inspect_records", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("sqlite disabled under planfi_nosqlite")
+		}
+		dbPath := filepath.Join(t.TempDir(), "household.sqlite")
+		seedMinimalSnapshotSource(t, dbPath)
+
+		var wantBuf bytes.Buffer
+		wantReceipt, err := ExportSnapshot(ctx, dbPath, &wantBuf)
+		if err != nil {
+			t.Fatalf("ExportSnapshot(sqlite): %v", err)
+		}
+
+		var gotBuf bytes.Buffer
+		var gotReceipt SnapshotReceipt
+		err = InspectRecords(ctx, dbPath, func(r Reader, version int) error {
+			var err error
+			gotReceipt, err = ExportSnapshotFromReader(ctx, r, version, &gotBuf)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("InspectRecords+ExportSnapshotFromReader(sqlite): %v", err)
+		}
+		if !bytes.Equal(gotBuf.Bytes(), wantBuf.Bytes()) {
+			t.Fatalf("sqlite ExportSnapshotFromReader bytes differ from ExportSnapshot")
+		}
+		if !reflect.DeepEqual(gotReceipt, wantReceipt) {
+			t.Fatalf("sqlite receipt mismatch:\ngot:  %+v\nwant: %+v", gotReceipt, wantReceipt)
+		}
+	})
+
+	t.Run("validation_and_older_schema_version", func(t *testing.T) {
+		src, store := registerMemoryStore(t)
+		seedMinimalSnapshotSource(t, src)
+
+		var buf bytes.Buffer
+		if _, err := ExportSnapshotFromReader(ctx, nil, CurrentModel, &buf); err == nil {
+			t.Fatal("expected error for nil reader")
+		}
+		err := store.View(ctx, func(r household.Reader) error {
+			if _, err := ExportSnapshotFromReader(ctx, r, CurrentModel, nil); err == nil {
+				t.Fatal("expected error for nil writer")
+			}
+			if _, err := ExportSnapshotFromReader(ctx, r, -1, &buf); err == nil {
+				t.Fatal("expected error for negative schemaVersion")
+			}
+			if _, err := ExportSnapshotFromReader(ctx, r, Version+1, &buf); err == nil {
+				t.Fatal("expected error for schemaVersion > Version")
+			}
+			canceledCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := ExportSnapshotFromReader(canceledCtx, r, CurrentModel, &buf); !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled ctx err = %v, want context.Canceled", err)
+			}
+			var v1Buf bytes.Buffer
+			v1Receipt, err := ExportSnapshotFromReader(ctx, r, 1, &v1Buf)
+			if err != nil {
+				t.Fatalf("ExportSnapshotFromReader(v1): %v", err)
+			}
+			if v1Receipt.SchemaVersion != 1 {
+				t.Fatalf("v1 receipt SchemaVersion = %d, want 1", v1Receipt.SchemaVersion)
+			}
+			if _, hasDocRef := v1Receipt.Records["document_ref"]; hasDocRef {
+				t.Fatalf("v1 snapshot unexpectedly included v15 document_ref collection")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("store.View: %v", err)
+		}
+	})
+}

@@ -667,7 +667,7 @@ footer.packet-footer{
   </section>
 
   <footer class="packet-footer">
-    <p>Generated offline by PlanFi with zero scripts and zero external resources. Effective ViewScope: <code>{{.ViewScope}}</code>.</p>
+    <p>Generated offline by PlanFi{{if .EngineVersion}} {{.EngineVersion}}{{end}} with zero scripts and zero external resources. Effective ViewScope: <code>{{.ViewScope}}</code>.</p>
   </footer>
 </main>
 </body>

@@ -1,6 +1,7 @@
 package planning_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -1369,4 +1370,212 @@ func TestDocumentRefTaxYearExpansionAndFiltering(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDocumentRefsAsOfFromReader(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h, st := openDocumentTestHousehold(t, backend)
+
+			// Empty store returns empty non-nil slice.
+			if err := st.View(ctx, func(r household.Reader) error {
+				got, err := planning.DocumentRefsAsOfFromReader(ctx, r, "2026-06-15")
+				if err != nil {
+					return err
+				}
+				if got == nil || len(got) != 0 {
+					t.Fatalf("empty store got = %#v, want empty non-nil slice", got)
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("empty view: %v", err)
+			}
+
+			// Save records out of ID order using nonexistent file:/// URIs (zero filesystem opens).
+			zTrust, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				EffectiveAt: "2026-01-10",
+				Payload: planning.DocumentRef{
+					ID:            "z-trust",
+					Kind:          planning.DocumentKindTrust,
+					Title:         "Family Trust",
+					URI:           "file:///nonexistent/vault/never-open/z-trust.pdf",
+					SHA256:        testDocSHA1,
+					EffectiveDate: "2026-01-10",
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveDocumentRef(z-trust): %v", err)
+			}
+			_ = zTrust
+
+			aDeed1, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				EffectiveAt: "2026-02-01",
+				Payload: planning.DocumentRef{
+					ID:            "a-deed",
+					Kind:          planning.DocumentKindDeed,
+					Title:         "Home Deed v1",
+					URI:           "file:///nonexistent/vault/never-open/deed-v1.pdf",
+					SHA256:        testDocSHA1,
+					EffectiveDate: "2026-02-01",
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveDocumentRef(a-deed v1): %v", err)
+			}
+
+			// Update a-deed at rev 2 on 2026-07-01.
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				EffectiveAt:      "2026-07-01",
+				ExpectedRevision: aDeed1.Revision,
+				Payload: planning.DocumentRef{
+					ID:            "a-deed",
+					Kind:          planning.DocumentKindDeed,
+					Title:         "Home Deed v2",
+					URI:           "file:///nonexistent/vault/never-open/deed-v2.pdf",
+					SHA256:        testDocSHA2,
+					EffectiveDate: "2026-07-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef(a-deed v2): %v", err)
+			}
+
+			// Save m-will on 2026-03-01 and archive it on 2026-06-01.
+			mWill, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				EffectiveAt: "2026-03-01",
+				Payload: planning.DocumentRef{
+					ID:            "m-will",
+					Kind:          planning.DocumentKindWill,
+					Title:         "Old Will",
+					URI:           "file:///nonexistent/vault/never-open/old-will.pdf",
+					SHA256:        testDocSHA3,
+					EffectiveDate: "2026-03-01",
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveDocumentRef(m-will): %v", err)
+			}
+			if _, err := h.ArchiveDocumentRef(ctx, planning.ArchiveDocumentRefRequest{
+				ID:               "m-will",
+				EffectiveAt:      "2026-06-01",
+				ExpectedRevision: mWill.Revision,
+			}); err != nil {
+				t.Fatalf("ArchiveDocumentRef(m-will): %v", err)
+			}
+
+			// Save a document whose envelope effectiveAt is earlier but payload effectiveDate is in the future.
+			if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+				EffectiveAt: "2026-04-01",
+				Payload: planning.DocumentRef{
+					ID:            "f-future-payload",
+					Kind:          planning.DocumentKindWill,
+					Title:         "Future Effective Will",
+					URI:           "file:///nonexistent/vault/never-open/future-will.pdf",
+					SHA256:        testDocSHA2,
+					EffectiveDate: "2026-08-01",
+				},
+			}); err != nil {
+				t.Fatalf("SaveDocumentRef(f-future-payload): %v", err)
+			}
+
+			// Seed a current-only legacy row (no revision row) to exercise decodeDocumentStoredEnvelope fallback.
+			if err := st.Update(ctx, func(w household.Writer) error {
+				legacyEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T00:00:00Z","payload":{"id":"b-legacy","kind":"deed","title":"Legacy Current Deed","uri":"file:///nonexistent/vault/legacy.pdf","sha256":"` + testDocSHA1 + `","effectiveDate":"2026-05-01","linkedRefs":[]}}`
+				row, err := json.Marshal(storage.RevisionRecord{
+					Revision: 1,
+					Envelope: legacyEnv,
+				})
+				if err != nil {
+					return err
+				}
+				return w.Put(storage.K("documentref", "b-legacy"), row)
+			}); err != nil {
+				t.Fatalf("seed legacy current row: %v", err)
+			}
+
+			readIDs := func(asOf string) ([]planning.DocumentRef, []string) {
+				t.Helper()
+				var docs []planning.DocumentRef
+				if err := st.View(ctx, func(r household.Reader) error {
+					var err error
+					docs, err = planning.DocumentRefsAsOfFromReader(ctx, r, asOf)
+					return err
+				}); err != nil {
+					t.Fatalf("DocumentRefsAsOfFromReader(%s): %v", asOf, err)
+				}
+				ids := make([]string, len(docs))
+				for i, d := range docs {
+					ids[i] = d.ID
+				}
+				return docs, ids
+			}
+
+			// 2026-04-15: a-deed (v1), m-will (active before archive), z-trust; b-legacy and f-future-payload excluded.
+			docsApr, idsApr := readIDs("2026-04-15")
+			if !slices.Equal(idsApr, []string{"a-deed", "m-will", "z-trust"}) {
+				t.Fatalf("2026-04-15 IDs = %v, want [a-deed m-will z-trust]", idsApr)
+			}
+			if docsApr[0].Title != "Home Deed v1" || docsApr[0].SHA256 != testDocSHA1 {
+				t.Fatalf("2026-04-15 a-deed = %+v, want v1", docsApr[0])
+			}
+
+			// 2026-06-15: a-deed (still v1), b-legacy (active), z-trust; m-will archived, f-future-payload still future.
+			docsJun, idsJun := readIDs("2026-06-15")
+			if !slices.Equal(idsJun, []string{"a-deed", "b-legacy", "z-trust"}) {
+				t.Fatalf("2026-06-15 IDs = %v, want [a-deed b-legacy z-trust]", idsJun)
+			}
+			if docsJun[0].Title != "Home Deed v1" || docsJun[0].URI != "file:///nonexistent/vault/never-open/deed-v1.pdf" {
+				t.Fatalf("2026-06-15 a-deed = %+v, want v1", docsJun[0])
+			}
+
+			// 2026-08-15: a-deed (v2), b-legacy, f-future-payload, z-trust.
+			docsAug, idsAug := readIDs("2026-08-15")
+			if !slices.Equal(idsAug, []string{"a-deed", "b-legacy", "f-future-payload", "z-trust"}) {
+				t.Fatalf("2026-08-15 IDs = %v, want [a-deed b-legacy f-future-payload z-trust]", idsAug)
+			}
+			if docsAug[0].Title != "Home Deed v2" || docsAug[0].SHA256 != testDocSHA2 {
+				t.Fatalf("2026-08-15 a-deed = %+v, want v2", docsAug[0])
+			}
+		})
+	}
+
+	t.Run("validation_cancellation_and_future_schema", func(t *testing.T) {
+		if _, err := planning.DocumentRefsAsOfFromReader(ctx, nil, "2026-06-15"); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("nil reader err = %v, want ErrInvalidInput", err)
+		}
+		_, st := openDocumentTestHousehold(t, "memory")
+		_ = st.View(ctx, func(r household.Reader) error {
+			if _, err := planning.DocumentRefsAsOfFromReader(ctx, r, "2026-02-30"); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("bad asOf err = %v, want ErrInvalidInput", err)
+			} else if ptr, _ := contractjson.Pointer(err); ptr != "/asOf" {
+				t.Fatalf("bad asOf pointer = %q, want /asOf", ptr)
+			}
+			canceledCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := planning.DocumentRefsAsOfFromReader(canceledCtx, r, "2026-06-15"); !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled ctx err = %v, want context.Canceled", err)
+			}
+			return nil
+		})
+
+		if err := st.Update(ctx, func(w household.Writer) error {
+			row, err := json.Marshal(storage.RevisionRecord{
+				Revision: 1,
+				Envelope: `{"schemaVersion":99,"revision":"1","status":"active","effectiveAt":"2026-05-01","recordedAt":"2026-05-01T12:00:00Z","payload":{"id":"future-doc"}}`,
+			})
+			if err != nil {
+				return err
+			}
+			return w.Put(household.Key{Collection: "v1/documentrefrev", Parts: []string{"future-doc", storage.FormatRevisionKey(1)}}, row)
+		}); err != nil {
+			t.Fatalf("seed v99 rev: %v", err)
+		}
+		_ = st.View(ctx, func(r household.Reader) error {
+			if _, err := planning.DocumentRefsAsOfFromReader(ctx, r, "2026-06-15"); !errors.Is(err, planning.ErrUnsupportedSchemaVersion) {
+				t.Fatalf("v99 err = %v, want ErrUnsupportedSchemaVersion", err)
+			}
+			return nil
+		})
+	})
 }

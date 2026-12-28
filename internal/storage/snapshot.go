@@ -144,73 +144,96 @@ func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollectio
 	return hex.EncodeToString(sum[:]), nil
 }
 
+var snapshotNow = time.Now
+
+// ExportSnapshotFromReader writes one consistent, SHA-256-verified
+// HouseholdSnapshot/v1 JSON document from an active household.Reader at
+// schemaVersion to w without opening a new transaction.
+func ExportSnapshotFromReader(ctx context.Context, reader Reader, schemaVersion int, w io.Writer) (SnapshotReceipt, error) {
+	if err := ctx.Err(); err != nil {
+		return SnapshotReceipt{}, err
+	}
+	if reader == nil {
+		return SnapshotReceipt{}, errors.New("household reader is required")
+	}
+	if w == nil {
+		return SnapshotReceipt{}, errors.New("snapshot output writer is required")
+	}
+	if schemaVersion < 0 || schemaVersion > Version {
+		return SnapshotReceipt{}, fmt.Errorf("unsupported snapshot schema version %d", schemaVersion)
+	}
+	receipt := SnapshotReceipt{
+		Format:        SnapshotFormat,
+		SchemaVersion: schemaVersion,
+		Records:       map[string]int64{},
+	}
+	cols := make([]SnapshotCollection, 0, len(collections))
+	for _, c := range collections {
+		if schemaVersion < c.since {
+			continue
+		}
+		recs := []SnapshotRecord{}
+		err := walk(reader, c.name, func(row Record) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, row.Value); err != nil {
+				return fmt.Errorf("invalid %s record: %w", c.name, err)
+			}
+			parts := slices.Clone(row.Parts)
+			if parts == nil {
+				parts = []string{}
+			}
+			recs = append(recs, SnapshotRecord{
+				Parts: parts,
+				Value: json.RawMessage(compact.Bytes()),
+			})
+			return nil
+		})
+		if err != nil {
+			return SnapshotReceipt{}, err
+		}
+		cols = append(cols, SnapshotCollection{
+			Name:    c.name,
+			Records: recs,
+		})
+		receipt.Records[c.receipt] = int64(len(recs))
+	}
+	digest, err := snapshotChecksum(SnapshotFormat, schemaVersion, cols)
+	if err != nil {
+		return SnapshotReceipt{}, err
+	}
+	snap := Snapshot{
+		Format:        SnapshotFormat,
+		SchemaVersion: schemaVersion,
+		ExportedAt:    snapshotNow().UTC().Format(time.RFC3339),
+		SHA256:        digest,
+		Collections:   cols,
+	}
+	receipt.SHA256 = digest
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(snap); err != nil {
+		return SnapshotReceipt{}, fmt.Errorf("write snapshot: %w", err)
+	}
+	return receipt, nil
+}
+
 // ExportSnapshot writes one consistent, SHA-256-verified HouseholdSnapshot/v1 JSON
 // document from source (SQLite, PostgreSQL, or any registered household.Store) to w.
 func ExportSnapshot(ctx context.Context, source string, w io.Writer) (SnapshotReceipt, error) {
 	if w == nil {
 		return SnapshotReceipt{}, errors.New("snapshot output writer is required")
 	}
-	receipt := SnapshotReceipt{
-		Format:  SnapshotFormat,
-		Records: map[string]int64{},
-	}
-	var snap Snapshot
+	var receipt SnapshotReceipt
 	err := InspectRecords(ctx, source, func(r Reader, version int) error {
-		cols := make([]SnapshotCollection, 0, len(collections))
-		for _, c := range collections {
-			if version < c.since {
-				continue
-			}
-			recs := []SnapshotRecord{}
-			err := walk(r, c.name, func(row Record) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				var compact bytes.Buffer
-				if err := json.Compact(&compact, row.Value); err != nil {
-					return fmt.Errorf("invalid %s record: %w", c.name, err)
-				}
-				parts := slices.Clone(row.Parts)
-				if parts == nil {
-					parts = []string{}
-				}
-				recs = append(recs, SnapshotRecord{
-					Parts: parts,
-					Value: json.RawMessage(compact.Bytes()),
-				})
-				return nil
-			})
-			if err != nil {
-				return err
-			}
-			cols = append(cols, SnapshotCollection{
-				Name:    c.name,
-				Records: recs,
-			})
-			receipt.Records[c.receipt] = int64(len(recs))
-		}
-		digest, err := snapshotChecksum(SnapshotFormat, version, cols)
-		if err != nil {
-			return err
-		}
-		snap = Snapshot{
-			Format:        SnapshotFormat,
-			SchemaVersion: version,
-			ExportedAt:    time.Now().UTC().Format(time.RFC3339),
-			SHA256:        digest,
-			Collections:   cols,
-		}
-		receipt.SchemaVersion = version
-		receipt.SHA256 = digest
-		return nil
+		var err error
+		receipt, err = ExportSnapshotFromReader(ctx, r, version, w)
+		return err
 	})
 	if err != nil {
 		return SnapshotReceipt{}, err
-	}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(snap); err != nil {
-		return SnapshotReceipt{}, fmt.Errorf("write snapshot: %w", err)
 	}
 	return receipt, nil
 }
