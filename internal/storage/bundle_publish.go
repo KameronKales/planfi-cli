@@ -506,6 +506,13 @@ func protectAndSyncPrivateTree(ctx context.Context, root string) error {
 	return nil
 }
 
+// IsReparsePoint reports whether path is a Windows reparse point (including
+// symlinks, junctions, and mount points). On non-Windows platforms it returns
+// false, nil because symlinks are detected via os.Lstat.
+func IsReparsePoint(path string) (bool, error) {
+	return isReparsePoint(path)
+}
+
 func resolveLocalPublishPath(raw, label string) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", fmt.Errorf("%s path is required", label)

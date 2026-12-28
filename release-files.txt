@@ -1580,3 +1580,12 @@ examples/financial-cases/groups/whole-household-reconciliation.json
 docs/walkthroughs/household-reconciliation.md
 examples/financial-cases/groups/field-level-evidence-and-intake.json
 docs/walkthroughs/field-level-evidence-intake.md
+planning/continuity/types.go
+planning/continuity/errors.go
+planning/continuity/export.go
+planning/continuity/documents.go
+planning/continuity/sqlite_enabled.go
+planning/continuity/sqlite_disabled.go
+planning/continuity/export_test.go
+planning/continuity/sqlite_enabled_test.go
+planning/continuity/sqlite_disabled_test.go

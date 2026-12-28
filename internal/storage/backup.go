@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Inspect opens one consistent read-only snapshot. It can also inspect the
@@ -62,7 +63,7 @@ func Inspect(ctx context.Context, path string, inspect func(*sql.Tx, int) error)
 			return err
 		}
 	default:
-		return fmt.Errorf("unsupported database identity %x or schema version %d", id, version)
+		return fmt.Errorf("%w: unsupported database identity %x or schema version %d", ErrUnsupportedSchemaVersion, id, version)
 	}
 	if err = inspect(tx, version); err != nil {
 		return err
@@ -158,6 +159,47 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 		return Verification{}, fmt.Errorf("publish backup: %w", err)
 	}
 	report.Path = dest
+	return report, nil
+}
+
+// SnapshotSQLiteToFile creates a private, verified VACUUM INTO copy of a local
+// SQLite database (including committed WAL data) at destination without
+// mutating the source database or its schema version. On error, destination and
+// any SQLite sidecars are removed before returning.
+func SnapshotSQLiteToFile(ctx context.Context, source, destination string) (Verification, error) {
+	if err := ctx.Err(); err != nil {
+		return Verification{}, err
+	}
+	if !sqliteEnabled {
+		return Verification{}, errNoSQLite
+	}
+	if strings.TrimSpace(source) == "" {
+		return Verification{}, fmt.Errorf("%w: source SQLite path is required", ErrBundleInvalidInput)
+	}
+	if Scheme(source) != "" {
+		return Verification{}, fmt.Errorf("%w: SQLite snapshot requires a local SQLite database path", ErrBundleInvalidInput)
+	}
+	if strings.TrimSpace(destination) == "" || Scheme(destination) != "" {
+		return Verification{}, fmt.Errorf("%w: SQLite snapshot destination must be a local file path", ErrBundleInvalidInput)
+	}
+	src, err := filepath.Abs(source)
+	if err != nil {
+		return Verification{}, err
+	}
+	dst, err := filepath.Abs(destination)
+	if err != nil {
+		return Verification{}, err
+	}
+	if err = Inspect(ctx, src, func(*sql.Tx, int) error { return nil }); err != nil {
+		return Verification{}, err
+	}
+	report, err := createVerifiedSnapshot(ctx, src, dst)
+	if err != nil {
+		_ = os.Remove(dst)
+		_ = os.Remove(dst + "-wal")
+		_ = os.Remove(dst + "-shm")
+		return Verification{}, err
+	}
 	return report, nil
 }
 
