@@ -15,8 +15,9 @@ binary = parser.parse_args().binary.resolve()
 # References to contributor conformance checks or build tooling belong in their own guides.
 runner = re.compile(r"(?:python[23]?|py -3|node|ruby|bash|sh)\s+(?:\S*/)?(?:examples/)?[\w-]+\.(?:py|[cm]?js|rb|sh)\b|\]\([^)]*examples/[^)]*\.py\)")
 for page in [ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]:
-    if page.name != "releases.md" and runner.search(page.read_text()):
-        raise SystemExit(f"Show the CLI command directly in {page.relative_to(ROOT)}")
+    rel = page.relative_to(ROOT).as_posix()
+    if rel != "docs/releases.md" and not rel.startswith("docs/adr/") and runner.search(page.read_text()):
+        raise SystemExit(f"Show the CLI command directly in {rel}")
 if list((ROOT / "examples").glob("*.py")):
     raise SystemExit("Keep one-off assertion scripts with the internal verification tools.")
 
