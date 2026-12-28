@@ -47,13 +47,16 @@ func validateBundleInnerMagic(prefix []byte) (int, error) {
 // EncryptBundleStream writes a PLFIENC v1 encrypted stream whose authenticated
 // plaintext starts with PLFIBND1 followed immediately by a deterministic
 // restricted uncompressed USTAR archive within ADR-0006 streaming bounds.
+// Before writing any encrypted bytes or reading entry bodies, manifestRaw and
+// entries are strictly validated against opts and ADR-0006 bounds, and each
+// member's SHA-256 is verified while streaming before closing the stream.
 // The caller's passphrase slice is borrowed read-only and never mutated; all
 // derived keys and plaintext buffers are zeroed via clear(...) before return.
-func EncryptBundleStream(ctx context.Context, dst io.Writer, passphrase []byte, manifestRaw []byte, entries []BundleArchiveEntry) error {
-	return encryptBundleStreamWithParams(ctx, dst, passphrase, manifestRaw, entries, defaultCryptoParams(), defaultBundleLimits())
+func EncryptBundleStream(ctx context.Context, dst io.Writer, passphrase []byte, manifestRaw []byte, opts BundleManifestOptions, entries []BundleArchiveEntry) error {
+	return encryptBundleStreamWithParams(ctx, dst, passphrase, manifestRaw, opts, entries, defaultCryptoParams(), defaultBundleLimits())
 }
 
-func encryptBundleStreamWithParams(ctx context.Context, dst io.Writer, passphrase []byte, manifestRaw []byte, entries []BundleArchiveEntry, params cryptoParams, limits bundleLimits) error {
+func encryptBundleStreamWithParams(ctx context.Context, dst io.Writer, passphrase []byte, manifestRaw []byte, opts BundleManifestOptions, entries []BundleArchiveEntry, params cryptoParams, limits bundleLimits) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -64,6 +67,17 @@ func encryptBundleStreamWithParams(ctx context.Context, dst io.Writer, passphras
 	passCopy := append([]byte(nil), passphrase...)
 	defer clear(passCopy)
 
+	if err := validatePassphrase(passCopy); err != nil {
+		return err
+	}
+	if err := validateCryptoParams(params); err != nil {
+		return err
+	}
+	manifest, err := validateBundleWritePlan(manifestRaw, opts, entries, limits)
+	if err != nil {
+		return err
+	}
+
 	enc, err := newPLFIENCWriter(ctx, dst, passCopy, params, limits.maxPlaintextBytes)
 	if err != nil {
 		return err
@@ -73,7 +87,7 @@ func encryptBundleStreamWithParams(ctx context.Context, dst io.Writer, passphras
 	if _, err := enc.Write(bundleMagicV1[:]); err != nil {
 		return err
 	}
-	if err := writeBundleArchiveWithLimits(ctx, enc, manifestRaw, entries, limits); err != nil {
+	if err := writeValidatedBundleArchive(ctx, enc, manifest, manifestRaw, entries); err != nil {
 		return err
 	}
 	return enc.Close()

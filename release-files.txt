@@ -636,6 +636,7 @@ internal/storage/backfill_test.go
 internal/storage/scenario_dual_write_test.go
 internal/storage/db.go
 internal/storage/db_test.go
+internal/storage/document_uri.go
 internal/storage/envelope.go
 internal/storage/envelope_test.go
 internal/storage/private_business_k1_verify.go

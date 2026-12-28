@@ -218,63 +218,109 @@ func decodeUSTARHeader(hdr [tarBlockSize]byte) (string, int64, error) {
 	return name, size, nil
 }
 
-// WriteBundleArchive writes a deterministic restricted uncompressed USTAR
-// archive with bundle-manifest.json first, followed by entries in strictly
-// ascending ASCII path order, terminated by exactly two 512-byte zero blocks.
-func WriteBundleArchive(ctx context.Context, w io.Writer, manifestRaw []byte, entries []BundleArchiveEntry) error {
-	return writeBundleArchiveWithLimits(ctx, w, manifestRaw, entries, defaultBundleLimits())
+// WriteBundleArchive validates manifestRaw against opts and matches entries to
+// the declared manifest descriptors before writing a deterministic restricted
+// uncompressed USTAR archive with bundle-manifest.json first, followed by
+// entries in strictly ascending ASCII path order, terminated by exactly two
+// 512-byte zero blocks. Each entry's streamed bytes are hashed and checked
+// against its declared SHA-256 before returning nil.
+func WriteBundleArchive(ctx context.Context, w io.Writer, manifestRaw []byte, opts BundleManifestOptions, entries []BundleArchiveEntry) error {
+	return writeBundleArchiveWithLimits(ctx, w, manifestRaw, opts, entries, defaultBundleLimits())
 }
 
-func writeBundleArchiveWithLimits(ctx context.Context, w io.Writer, manifestRaw []byte, entries []BundleArchiveEntry, limits bundleLimits) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if w == nil {
-		return fmt.Errorf("%w: archive writer is required", ErrBundleInvalidInput)
-	}
+func validateBundleWritePlan(manifestRaw []byte, opts BundleManifestOptions, entries []BundleArchiveEntry, limits bundleLimits) (BundleManifest, error) {
 	if len(manifestRaw) == 0 {
-		return fmt.Errorf("%w: bundle manifest is empty", ErrBundleInvalid)
+		return BundleManifest{}, fmt.Errorf("%w: bundle manifest is empty", ErrBundleInvalid)
 	}
 	if int64(len(manifestRaw)) > limits.maxManifestBytes {
-		return fmt.Errorf("%w: bundle manifest exceeds maximum size of %d bytes", ErrBundleLimitExceeded, limits.maxManifestBytes)
+		return BundleManifest{}, fmt.Errorf("%w: bundle manifest exceeds maximum size of %d bytes", ErrBundleLimitExceeded, limits.maxManifestBytes)
 	}
 	if 1+len(entries) > limits.maxMembers {
-		return fmt.Errorf("%w: bundle member count %d exceeds maximum of %d", ErrBundleLimitExceeded, 1+len(entries), limits.maxMembers)
+		return BundleManifest{}, fmt.Errorf("%w: bundle member count %d exceeds maximum of %d", ErrBundleLimitExceeded, 1+len(entries), limits.maxMembers)
+	}
+
+	manifest, err := decodeBundleManifestWithLimits(manifestRaw, opts, limits)
+	if err != nil {
+		return BundleManifest{}, err
+	}
+
+	artByPath := make(map[string]BundleArtifact, len(manifest.Artifacts))
+	for _, a := range manifest.Artifacts {
+		artByPath[a.Path] = a
 	}
 
 	maxArchiveBytes := limits.maxPlaintextBytes - int64(len(bundleMagicV1))
 	var written int64 = 2 * tarBlockSize // reserve two zero-block trailer
 	manifestSpan, ok := tarMemberBlockSpan(int64(len(manifestRaw)))
 	if !ok || manifestSpan > maxArchiveBytes-written {
-		return fmt.Errorf("%w: bundle archive exceeds maximum plaintext size of %d bytes", ErrBundleLimitExceeded, limits.maxPlaintextBytes)
+		return BundleManifest{}, fmt.Errorf("%w: bundle archive exceeds maximum plaintext size of %d bytes", ErrBundleLimitExceeded, limits.maxPlaintextBytes)
 	}
 	written += manifestSpan
 
 	for i, e := range entries {
 		if err := validatePortableArchivePath(e.Path); err != nil {
-			return err
+			return BundleManifest{}, err
 		}
 		if e.Path == BundleManifestPath {
-			return fmt.Errorf("%w: duplicate bundle-manifest.json entry", ErrBundleInvalid)
+			return BundleManifest{}, fmt.Errorf("%w: duplicate bundle-manifest.json entry", ErrBundleInvalid)
 		}
 		if i > 0 && !(entries[i-1].Path < e.Path) {
-			return fmt.Errorf("%w: archive entries must be in strictly ascending ASCII path order", ErrBundleInvalid)
+			return BundleManifest{}, fmt.Errorf("%w: archive entries must be in strictly ascending ASCII path order", ErrBundleInvalid)
 		}
-		if e.Size < 0 || e.Body == nil {
-			return fmt.Errorf("%w: invalid archive entry", ErrBundleInvalid)
+		if e.Size <= 0 || e.Body == nil {
+			return BundleManifest{}, fmt.Errorf("%w: invalid archive entry", ErrBundleInvalid)
+		}
+		if art, declared := artByPath[e.Path]; declared {
+			maxKindBytes, ok := limits.maxBytesForKind(art.Kind)
+			if !ok {
+				return BundleManifest{}, fmt.Errorf("%w: unsupported bundle artifact kind", ErrBundleInvalid)
+			}
+			if e.Size > maxKindBytes {
+				return BundleManifest{}, fmt.Errorf("%w: archive entry exceeds maximum size for kind %s", ErrBundleLimitExceeded, art.Kind)
+			}
 		}
 		span, ok := tarMemberBlockSpan(e.Size)
 		if !ok || span > maxArchiveBytes-written {
-			return fmt.Errorf("%w: bundle archive exceeds maximum plaintext size of %d bytes", ErrBundleLimitExceeded, limits.maxPlaintextBytes)
+			return BundleManifest{}, fmt.Errorf("%w: bundle archive exceeds maximum plaintext size of %d bytes", ErrBundleLimitExceeded, limits.maxPlaintextBytes)
 		}
 		written += span
 	}
 
-	if err := writeUSTARMember(ctx, w, BundleManifestPath, int64(len(manifestRaw)), bytes.NewReader(manifestRaw)); err != nil {
+	if len(entries) != len(manifest.Artifacts) {
+		return BundleManifest{}, fmt.Errorf("%w: archive entries do not match declared manifest artifacts", ErrBundleInvalid)
+	}
+	for i, e := range entries {
+		art := manifest.Artifacts[i]
+		if e.Path != art.Path {
+			return BundleManifest{}, fmt.Errorf("%w: archive entry does not match manifest declaration", ErrBundleInvalid)
+		}
+		if e.Size != art.ByteLength {
+			return BundleManifest{}, fmt.Errorf("%w: archive entry size does not match manifest byteLength", ErrBundleInvalid)
+		}
+	}
+	return manifest, nil
+}
+
+func writeBundleArchiveWithLimits(ctx context.Context, w io.Writer, manifestRaw []byte, opts BundleManifestOptions, entries []BundleArchiveEntry, limits bundleLimits) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for _, e := range entries {
-		if err := writeUSTARMember(ctx, w, e.Path, e.Size, e.Body); err != nil {
+	if w == nil {
+		return fmt.Errorf("%w: archive writer is required", ErrBundleInvalidInput)
+	}
+	manifest, err := validateBundleWritePlan(manifestRaw, opts, entries, limits)
+	if err != nil {
+		return err
+	}
+	return writeValidatedBundleArchive(ctx, w, manifest, manifestRaw, entries)
+}
+
+func writeValidatedBundleArchive(ctx context.Context, w io.Writer, manifest BundleManifest, manifestRaw []byte, entries []BundleArchiveEntry) error {
+	if err := writeUSTARMember(ctx, w, BundleManifestPath, int64(len(manifestRaw)), bytes.NewReader(manifestRaw), ""); err != nil {
+		return err
+	}
+	for i, e := range entries {
+		if err := writeUSTARMember(ctx, w, e.Path, e.Size, e.Body, manifest.Artifacts[i].SHA256); err != nil {
 			return err
 		}
 	}
@@ -287,7 +333,7 @@ func writeBundleArchiveWithLimits(ctx context.Context, w io.Writer, manifestRaw 
 	return nil
 }
 
-func writeUSTARMember(ctx context.Context, w io.Writer, name string, size int64, body io.Reader) error {
+func writeUSTARMember(ctx context.Context, w io.Writer, name string, size int64, body io.Reader, expectedSHA256 string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -297,6 +343,11 @@ func writeUSTARMember(ctx context.Context, w io.Writer, name string, size int64,
 	}
 	if _, err := w.Write(hdr[:]); err != nil {
 		return fmt.Errorf("write archive header: %w", err)
+	}
+	var hasher io.Writer
+	var sumHash = sha256.New()
+	if expectedSHA256 != "" {
+		hasher = sumHash
 	}
 	if size > 0 {
 		buf := make([]byte, 32*1024)
@@ -312,6 +363,9 @@ func writeUSTARMember(ctx context.Context, w io.Writer, name string, size int64,
 			}
 			n, readErr := body.Read(chunk)
 			if n > 0 {
+				if hasher != nil {
+					_, _ = hasher.Write(chunk[:n])
+				}
 				if _, err := w.Write(chunk[:n]); err != nil {
 					return fmt.Errorf("write archive member body: %w", err)
 				}
@@ -330,11 +384,18 @@ func writeUSTARMember(ctx context.Context, w io.Writer, name string, size int64,
 	}
 	var extra [1]byte
 	n, extraErr := body.Read(extra[:])
+	clear(extra[:])
 	if n > 0 || (extraErr != nil && !errors.Is(extraErr, io.EOF)) {
 		if n > 0 {
 			return fmt.Errorf("%w: archive member body longer than declared size", ErrBundleInvalid)
 		}
 		return fmt.Errorf("verify archive member body end: %w", extraErr)
+	}
+	if expectedSHA256 != "" {
+		gotHex := hex.EncodeToString(sumHash.Sum(nil))
+		if subtle.ConstantTimeCompare([]byte(gotHex), []byte(expectedSHA256)) != 1 {
+			return fmt.Errorf("%w: archive member sha256 does not match manifest declaration", ErrBundleInvalid)
+		}
 	}
 	if pad := tarPaddingLen(size); pad > 0 {
 		if _, err := w.Write(tarZeroBlock[:pad]); err != nil {

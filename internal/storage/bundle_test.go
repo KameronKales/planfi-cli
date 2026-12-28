@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -209,7 +211,7 @@ func TestContinuityBundleDiscriminator(t *testing.T) {
 	// Build an encrypted PLFIBND1 bundle.
 	_, manifestRaw, entries, wantByPath := makeSampleBundlePayload(t, true, true)
 	var bundleEnc bytes.Buffer
-	if err := encryptBundleStreamWithParams(ctx, &bundleEnc, pass, manifestRaw, entries, params, defaultBundleLimits()); err != nil {
+	if err := encryptBundleStreamWithParams(ctx, &bundleEnc, pass, manifestRaw, opts, entries, params, defaultBundleLimits()); err != nil {
 		t.Fatalf("encrypt bundle: %v", err)
 	}
 	if !bytes.Equal(pass, passOrig) {
@@ -318,14 +320,14 @@ func TestContinuityBundleDiscriminator(t *testing.T) {
 	maxPass := bytes.Repeat([]byte("p"), MaxPassphraseBytes)
 	var maxPassEnc bytes.Buffer
 	_, mRaw2, entries2, _ := makeSampleBundlePayload(t, false, false)
-	if err := encryptBundleStreamWithParams(ctx, &maxPassEnc, maxPass, mRaw2, entries2, params, defaultBundleLimits()); err != nil {
+	if err := encryptBundleStreamWithParams(ctx, &maxPassEnc, maxPass, mRaw2, opts, entries2, params, defaultBundleLimits()); err != nil {
 		t.Fatalf("MaxPassphraseBytes encrypt failed: %v", err)
 	}
 	if _, _, err := DecryptAndReadBundle(ctx, bytes.NewReader(maxPassEnc.Bytes()), maxPass, opts, nil); err != nil {
 		t.Fatalf("MaxPassphraseBytes decrypt failed: %v", err)
 	}
 	overPass := bytes.Repeat([]byte("p"), MaxPassphraseBytes+1)
-	if err := encryptBundleStreamWithParams(ctx, &bytes.Buffer{}, overPass, mRaw2, entries2, params, defaultBundleLimits()); !errors.Is(err, ErrBundleInvalidInput) {
+	if err := encryptBundleStreamWithParams(ctx, &bytes.Buffer{}, overPass, mRaw2, opts, entries2, params, defaultBundleLimits()); !errors.Is(err, ErrBundleInvalidInput) {
 		t.Fatalf("MaxPassphraseBytes+1 encrypt err = %v, want ErrBundleInvalidInput", err)
 	}
 	if _, _, err := DecryptAndReadBundle(ctx, bytes.NewReader(bundleCipher), overPass, opts, nil); !errors.Is(err, ErrBundleInvalidInput) {
@@ -431,10 +433,10 @@ func TestBundleArchive(t *testing.T) {
 	_, manifestRaw1, entries1, wantByPath := makeSampleBundlePayload(t, true, true)
 	_, manifestRaw2, entries2, _ := makeSampleBundlePayload(t, true, true)
 	var arch1, arch2 bytes.Buffer
-	if err := WriteBundleArchive(ctx, &arch1, manifestRaw1, entries1); err != nil {
+	if err := WriteBundleArchive(ctx, &arch1, manifestRaw1, opts, entries1); err != nil {
 		t.Fatalf("WriteBundleArchive 1: %v", err)
 	}
-	if err := WriteBundleArchive(ctx, &arch2, manifestRaw2, entries2); err != nil {
+	if err := WriteBundleArchive(ctx, &arch2, manifestRaw2, opts, entries2); err != nil {
 		t.Fatalf("WriteBundleArchive 2: %v", err)
 	}
 	rawArchive := arch1.Bytes()
@@ -745,6 +747,110 @@ func TestBundleArchive(t *testing.T) {
 	if _, _, err := ReadBundleArchive(ctx, bytes.NewReader(unsortedTar), opts, nil); !errors.Is(err, ErrBundleInvalid) {
 		t.Fatalf("unsorted archive err = %v, want ErrBundleInvalid", err)
 	}
+
+	// Writer-side validation: WriteBundleArchive and EncryptBundleStream must reject
+	// missing, extra, mismatched-size, oversized, and same-length changed bodies.
+	t.Run("writer_manifest_and_digest_enforcement", func(t *testing.T) {
+		pass := []byte("writer-enforcement-pass-2026!")
+		params := fastTestCryptoParams(4096)
+
+		// 1. Missing declared member (remove trailing spouse.html).
+		_, mRawMissing, entriesMissing, _ := makeSampleBundlePayload(t, true, true)
+		entriesMissing = entriesMissing[:len(entriesMissing)-1]
+		wMissing := &countingWriter{}
+		if err := WriteBundleArchive(ctx, wMissing, mRawMissing, opts, entriesMissing); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("WriteBundleArchive(missing spouse.html) err = %v, want ErrBundleInvalid", err)
+		}
+		if wMissing.bytesWritten != 0 {
+			t.Fatalf("WriteBundleArchive(missing) wrote %d bytes, want 0", wMissing.bytesWritten)
+		}
+		encMissing := &countingWriter{}
+		if err := encryptBundleStreamWithParams(ctx, encMissing, pass, mRawMissing, opts, entriesMissing, params, defaultBundleLimits()); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("EncryptBundleStream(missing spouse.html) err = %v, want ErrBundleInvalid", err)
+		}
+		if encMissing.bytesWritten != 0 {
+			t.Fatalf("EncryptBundleStream(missing) wrote %d bytes, want 0", encMissing.bytesWritten)
+		}
+
+		// 2. Extra unlisted member.
+		_, mRawExtra, entriesExtra, _ := makeSampleBundlePayload(t, false, false)
+		entriesExtra = append(entriesExtra, BundleArchiveEntry{
+			Path: "z-extra.html",
+			Size: 4,
+			Body: bytes.NewReader([]byte("test")),
+		})
+		wExtra := &countingWriter{}
+		if err := WriteBundleArchive(ctx, wExtra, mRawExtra, opts, entriesExtra); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("WriteBundleArchive(extra member) err = %v, want ErrBundleInvalid", err)
+		}
+		if wExtra.bytesWritten != 0 {
+			t.Fatalf("WriteBundleArchive(extra) wrote %d bytes, want 0", wExtra.bytesWritten)
+		}
+		encExtra := &countingWriter{}
+		if err := encryptBundleStreamWithParams(ctx, encExtra, pass, mRawExtra, opts, entriesExtra, params, defaultBundleLimits()); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("EncryptBundleStream(extra member) err = %v, want ErrBundleInvalid", err)
+		}
+		if encExtra.bytesWritten != 0 {
+			t.Fatalf("EncryptBundleStream(extra) wrote %d bytes, want 0", encExtra.bytesWritten)
+		}
+
+		// 3. Oversized HTML body (16 MiB + 1 byte) fails before reading body or writing bytes.
+		_, mRawOver, entriesOver, _ := makeSampleBundlePayload(t, false, false)
+		for i := range entriesOver {
+			if entriesOver[i].Path == BundleContinuityPacketPath {
+				entriesOver[i].Size = MaxBundlePacketBytes + 1
+				entriesOver[i].Body = &repeatByteReader{remaining: MaxBundlePacketBytes + 1, b: 'A'}
+			}
+		}
+		wOver := &countingWriter{}
+		if err := WriteBundleArchive(ctx, wOver, mRawOver, opts, entriesOver); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("WriteBundleArchive(16 MiB + 1 HTML) err = %v, want ErrBundleLimitExceeded", err)
+		}
+		if wOver.bytesWritten != 0 {
+			t.Fatalf("WriteBundleArchive(oversized) wrote %d bytes, want 0", wOver.bytesWritten)
+		}
+		encOver := &countingWriter{}
+		if err := encryptBundleStreamWithParams(ctx, encOver, pass, mRawOver, opts, entriesOver, params, defaultBundleLimits()); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("EncryptBundleStream(16 MiB + 1 HTML) err = %v, want ErrBundleLimitExceeded", err)
+		}
+		if encOver.bytesWritten != 0 {
+			t.Fatalf("EncryptBundleStream(oversized) wrote %d bytes, want 0", encOver.bytesWritten)
+		}
+
+		// 4. Mismatched entry length within kind cap.
+		_, mRawLen, entriesLen, _ := makeSampleBundlePayload(t, false, false)
+		entriesLen[0].Size++
+		entriesLen[0].Body = bytes.NewReader(bytes.Repeat([]byte("x"), int(entriesLen[0].Size)))
+		if err := WriteBundleArchive(ctx, io.Discard, mRawLen, opts, entriesLen); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("WriteBundleArchive(mismatched size) err = %v, want ErrBundleInvalid", err)
+		}
+
+		// 5. Same-length changed body fails streaming SHA-256 verification before returning success.
+		_, mRawChanged, entriesChanged, byPathChanged := makeSampleBundlePayload(t, false, false)
+		mutated := append([]byte(nil), byPathChanged[BundleContinuityPacketPath]...)
+		mutated[0] ^= 0x01
+		for i := range entriesChanged {
+			if entriesChanged[i].Path == BundleContinuityPacketPath {
+				entriesChanged[i].Body = bytes.NewReader(mutated)
+			}
+		}
+		if err := WriteBundleArchive(ctx, io.Discard, mRawChanged, opts, entriesChanged); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("WriteBundleArchive(same-length changed body) err = %v, want ErrBundleInvalid", err)
+		}
+		_, mRawChanged2, entriesChanged2, _ := makeSampleBundlePayload(t, false, false)
+		for i := range entriesChanged2 {
+			if entriesChanged2[i].Path == BundleContinuityPacketPath {
+				entriesChanged2[i].Body = bytes.NewReader(mutated)
+			}
+		}
+		var partialEnc bytes.Buffer
+		if err := encryptBundleStreamWithParams(ctx, &partialEnc, pass, mRawChanged2, opts, entriesChanged2, params, defaultBundleLimits()); !errors.Is(err, ErrBundleInvalid) {
+			t.Fatalf("EncryptBundleStream(same-length changed body) err = %v, want ErrBundleInvalid", err)
+		}
+		if _, _, err := DecryptAndReadBundle(ctx, bytes.NewReader(partialEnc.Bytes()), pass, opts, nil); !errors.Is(err, ErrBundleAuthenticationFailed) {
+			t.Fatalf("partial ciphertext from failed EncryptBundleStream err = %v, want ErrBundleAuthenticationFailed", err)
+		}
+	})
 }
 
 func TestBundleManifest(t *testing.T) {
@@ -765,6 +871,18 @@ func TestBundleManifest(t *testing.T) {
 	}
 	if strings.Contains(string(rawNilDocs), `"documents":null`) {
 		t.Fatalf("empty documents encoded as null: %s", rawNilDocs)
+	}
+	// Verify streaming canonical encoder matches stdlib json.Encoder (SetEscapeHTML(false)) byte-for-byte.
+	var stdBuf bytes.Buffer
+	stdEnc := json.NewEncoder(&stdBuf)
+	stdEnc.SetEscapeHTML(false)
+	m1Copy := m1
+	m1Copy.Documents = []BundleDocument{}
+	if err := stdEnc.Encode(m1Copy); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(rawNilDocs, stdBuf.Bytes()) {
+		t.Fatalf("canonical manifest bytes diverged from stdlib JSON encoding:\ngot:  %s\nwant: %s", rawNilDocs, stdBuf.Bytes())
 	}
 
 	// Valid additional recognized packet identity (ownership/estate_attorney) alongside family baseline.
@@ -820,7 +938,23 @@ func TestBundleManifest(t *testing.T) {
 		{"trailing_json", append(append([]byte(nil), raw1...), []byte(`{"extra":1}`)...), ErrBundleInvalid},
 		{"unknown_field", bytes.Replace(raw1, []byte(`"format":`), []byte(`"unknown":1,"format":`), 1), ErrBundleInvalid},
 		{"duplicate_key", bytes.Replace(raw1, []byte(`"asOf":"2026-06-15"`), []byte(`"asOf":"2026-06-15","asOf":"2026-06-15"`), 1), ErrBundleInvalid},
+		{"case_variant_top_level_key", bytes.Replace(raw1, []byte(`"asOf":"2026-06-15"`), []byte(`"asOf":"2026-06-15","AsOf":"2026-06-16"`), 1), ErrBundleInvalid},
+		{"case_variant_nested_byteLength", bytes.Replace(raw1, []byte(`"byteLength":`), []byte(`"ByteLength":`), 1), ErrBundleInvalid},
+		{"case_variant_nested_extra_byteLength", bytes.Replace(raw1, []byte(`"byteLength":55`), []byte(`"byteLength":55,"ByteLength":55`), 1), ErrBundleInvalid},
+		{"case_variant_nested_doc_key", bytes.Replace(rawFull, []byte(`"uri":`), []byte(`"URI":`), 1), ErrBundleInvalid},
+		{"null_sqlite_included", bytes.Replace(raw1, []byte(`"sqliteIncluded":false`), []byte(`"sqliteIncluded":null`), 1), ErrBundleInvalid},
+		{"null_as_of", bytes.Replace(raw1, []byte(`"asOf":"2026-06-15"`), []byte(`"asOf":null`), 1), ErrBundleInvalid},
+		{"null_byte_length", bytes.Replace(raw1, []byte(`"byteLength":55`), []byte(`"byteLength":null`), 1), ErrBundleInvalid},
+		{"float_byte_length", bytes.Replace(raw1, []byte(`"byteLength":55`), []byte(`"byteLength":55.0`), 1), ErrBundleInvalid},
+		{"string_byte_length", bytes.Replace(raw1, []byte(`"byteLength":55`), []byte(`"byteLength":"55"`), 1), ErrBundleInvalid},
+		{"non_packet_with_empty_packet_kind_field", bytes.Replace(raw1, []byte(`"kind":"snapshot",`), []byte(`"kind":"snapshot","packetKind":"",`), 1), ErrBundleInvalid},
+		{"non_packet_with_null_packet_kind_field", bytes.Replace(raw1, []byte(`"kind":"snapshot",`), []byte(`"kind":"snapshot","packetKind":null,`), 1), ErrBundleInvalid},
+		{"packet_with_null_view_scope", bytes.Replace(raw1, []byte(`"viewScope":"executor"`), []byte(`"viewScope":null`), 1), ErrBundleInvalid},
+		{"reference_only_with_empty_path_field", bytes.Replace(rawFull2, []byte(`"status":"reference_only"`), []byte(`"status":"reference_only","path":""`), 1), ErrBundleInvalid},
+		{"reference_only_with_null_path_field", bytes.Replace(rawFull2, []byte(`"status":"reference_only"`), []byte(`"status":"reference_only","path":null`), 1), ErrBundleInvalid},
+		{"embedded_with_null_path_field", bytes.Replace(rawFull, []byte(`"path":"documents/`), []byte(`"path":null,"x":"`), 1), ErrBundleInvalid},
 		{"null_documents", bytes.Replace(raw1, []byte(`"documents":[]`), []byte(`"documents":null`), 1), ErrBundleInvalid},
+		{"null_artifacts", bytes.Replace(raw1, []byte(`"artifacts":[`), []byte(`"artifacts":null,"x":[`), 1), ErrBundleInvalid},
 		{"missing_sqlite_included", bytes.Replace(raw1, []byte(`"sqliteIncluded":false,`), nil, 1), ErrBundleInvalid},
 		{"unsupported_version", bytes.Replace(raw1, []byte(BundleFormatV1), []byte("FamilyContinuityBundle/v2"), 1), ErrBundleIncompatibleVersion},
 		{"unrecognized_format", bytes.Replace(raw1, []byte(BundleFormatV1), []byte("OtherBundle/v1"), 1), ErrBundleInvalid},
@@ -938,6 +1072,55 @@ func TestBundleManifest(t *testing.T) {
 				}
 			}
 		}, opts, ErrBundleInvalid},
+		{"doc_id_over_128_runes", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: strings.Repeat("a", MaxDocumentIDChars+1), URI: "file:///vault/over.pdf",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_https_txt", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-https", URI: "https://example.com/report.txt",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_local_txt", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-txt", URI: "file:///vault/notes.txt",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_dir_pdf_file_txt", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-dirpdf", URI: "file:///vault/folder.pdf/notes.txt",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_dot_pdf_only", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-dotpdf", URI: "file:///vault/.pdf",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_remote_authority", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-remote", URI: "file://server/share/deed.pdf",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
+		{"doc_uri_traversal", func(m *BundleManifest) {
+			m.Documents = append(m.Documents, BundleDocument{
+				ID: "doc-trav", URI: "file:///vault/../secret.pdf",
+				SHA256: strings.Repeat("e", 64), Status: BundleDocumentStatusReferenceOnly,
+			})
+			slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		}, opts, ErrBundleInvalid},
 	}
 
 	for _, tc := range badManifests {
@@ -949,6 +1132,77 @@ func TestBundleManifest(t *testing.T) {
 			}
 		})
 	}
+
+	// Valid multibyte DocumentRef ID (100 three-byte Unicode chars = 300 UTF-8 bytes <= 128 chars)
+	// and case-insensitive / percent-encoded local PDF URIs must be accepted.
+	t.Run("document_ref_contract_parity", func(t *testing.T) {
+		m := cloneValid()
+		id100Multibyte := strings.Repeat("漢", 100) // 300 UTF-8 bytes, 100 runes
+		id128Multibyte := strings.Repeat("€", 128) // 384 UTF-8 bytes, 128 runes
+		m.Documents = append(m.Documents,
+			BundleDocument{
+				ID: id100Multibyte, URI: "file:///vault/will%2EPDF",
+				SHA256: strings.Repeat("a", 64), Status: BundleDocumentStatusReferenceOnly,
+			},
+			BundleDocument{
+				ID: id128Multibyte, URI: "file:///C:/Users/family/2025%20Return.Pdf",
+				SHA256: strings.Repeat("b", 64), Status: BundleDocumentStatusReferenceOnly,
+			},
+		)
+		slices.SortFunc(m.Documents, func(a, b BundleDocument) int { return strings.Compare(a.ID, b.ID) })
+		if err := ValidateBundleManifest(m, opts); err != nil {
+			t.Fatalf("ValidateBundleManifest(multibyte IDs + valid local PDF URIs): %v", err)
+		}
+		raw, err := EncodeBundleManifest(m, opts)
+		if err != nil {
+			t.Fatalf("EncodeBundleManifest(multibyte IDs): %v", err)
+		}
+		if _, err := DecodeBundleManifest(raw, opts); err != nil {
+			t.Fatalf("DecodeBundleManifest(multibyte IDs): %v", err)
+		}
+	})
+
+	// Portable packet & archive path grammar: reject Windows reserved DOS device names
+	// (bare or with extensions) on every producer and verifier platform.
+	t.Run("portable_windows_device_name_grammar", func(t *testing.T) {
+		reservedPackets := []string{
+			"nul.html", "con.html", "prn.html", "aux.html",
+			"com0.html", "com1.html", "com9.html",
+			"lpt0.html", "lpt1.html", "lpt9.html",
+			"nul.v2.html", "aux.report.html",
+		}
+		for _, p := range reservedPackets {
+			if isValidPacketArtifactPath(p) {
+				t.Fatalf("isValidPacketArtifactPath(%q) = true, want false", p)
+			}
+			if err := validatePortableArchivePath(p); !errors.Is(err, ErrBundleInvalid) {
+				t.Fatalf("validatePortableArchivePath(%q) err = %v, want ErrBundleInvalid", p, err)
+			}
+			m := cloneValid()
+			m.Artifacts = append(m.Artifacts, BundleArtifact{
+				Kind: BundleArtifactKindPacket, Path: p, ByteLength: 10, SHA256: strings.Repeat("d", 64),
+				PacketKind: "cpa", ViewScope: "cpa",
+			})
+			slices.SortFunc(m.Artifacts, func(a, b BundleArtifact) int { return strings.Compare(a.Path, b.Path) })
+			if err := ValidateBundleManifest(m, opts); !errors.Is(err, ErrBundleInvalid) {
+				t.Fatalf("ValidateBundleManifest(%q) err = %v, want ErrBundleInvalid", p, err)
+			}
+		}
+		for _, badSegPath := range []string{"nul", "CON", "documents/prn.pdf", "aux/file.pdf", "dir./file.html", "file.html."} {
+			if err := validatePortableArchivePath(badSegPath); !errors.Is(err, ErrBundleInvalid) {
+				t.Fatalf("validatePortableArchivePath(%q) err = %v, want ErrBundleInvalid", badSegPath, err)
+			}
+		}
+		// Non-reserved similar names remain permitted.
+		for _, okPacket := range []string{"null.html", "console.html", "com10.html", "lpt10.html", "my-nul.html", "plan-2026.v1.html"} {
+			if !isValidPacketArtifactPath(okPacket) {
+				t.Fatalf("isValidPacketArtifactPath(%q) = false, want true", okPacket)
+			}
+			if err := validatePortableArchivePath(okPacket); err != nil {
+				t.Fatalf("validatePortableArchivePath(%q) unexpected err = %v", okPacket, err)
+			}
+		}
+	})
 }
 
 func TestContinuityBundleBounds(t *testing.T) {
@@ -1082,10 +1336,9 @@ func TestContinuityBundleBounds(t *testing.T) {
 		}
 	})
 
-	// 2. Declared 512 MiB total plaintext boundary & boundary+1.
+	// 2. Declared 512 MiB total plaintext boundary & boundary+1 accounting for
+	// the mandatory bundle-manifest.json header, body, and padding.
 	t.Run("declared_total_plaintext_512MiB", func(t *testing.T) {
-		// 256 MiB SQLite + 64 MiB snapshot + 11*16 MiB PDFs = 496 MiB payload.
-		// Add a 12th PDF tuned to hit exact maxArchiveBytes (512 MiB - 512) vs +512.
 		build := func(lastPDFBytes int64) BundleManifest {
 			var arts []BundleArtifact
 			var docs []BundleDocument
@@ -1109,16 +1362,92 @@ func TestContinuityBundleBounds(t *testing.T) {
 				Artifacts: arts, Documents: docs,
 			}
 		}
-		// Overhead for 14 artifacts + 2 zero blocks + 8-byte magic:
-		// 8 + 1024 + 14*512 = 8200 bytes.
-		// Fixed payloads: 256 MiB + 64 MiB + 11*16 MiB = 496 MiB = 520,093,696 bytes.
-		// Remaining budget for 12th PDF padded body: 536,870,912 - 520,093,696 - 8200 = 16,769,016 -> floor to 512 = 16,768,512 bytes (16 MiB - 17*512).
-		exactLastPDF := int64(16*1024*1024 - 17*512) // total = 536,870,408 <= 536,870,912
-		if err := ValidateBundleManifest(build(exactLastPDF), opts); err != nil {
-			t.Fatalf("at 512 MiB boundary: unexpected err: %v", err)
+
+		// Measure exact canonical manifest size for an 8-digit lastPDFBytes value.
+		probe := build(10000000)
+		probeRaw, err := EncodeBundleManifest(probe, opts)
+		if err != nil {
+			t.Fatalf("encode probe manifest: %v", err)
 		}
-		if err := ValidateBundleManifest(build(exactLastPDF+1), opts); !errors.Is(err, ErrBundleLimitExceeded) {
-			t.Fatalf("over 512 MiB boundary: err = %v, want ErrBundleLimitExceeded", err)
+		manifestSpan, ok := tarMemberBlockSpan(int64(len(probeRaw)))
+		if !ok {
+			t.Fatal("manifest span overflow")
+		}
+		// Total overhead = 8-byte magic + 2 zero blocks + manifestSpan + 14*512 artifact headers.
+		// Fixed payloads = 256 MiB + 64 MiB + 11*16 MiB = 496 MiB.
+		fixedPlaintext := int64(len(bundleMagicV1)) + 2*tarBlockSize + manifestSpan + 14*tarBlockSize +
+			MaxBundleSQLiteBytes + MaxBundleSnapshotBytes + 11*MaxBundlePDFBytes
+		remainingForLastPDF := MaxBundlePlaintextBytes - fixedPlaintext
+		exactLastPDF := (remainingForLastPDF / tarBlockSize) * tarBlockSize
+		if exactLastPDF < 10000000 || exactLastPDF > MaxBundlePDFBytes {
+			t.Fatalf("unexpected exactLastPDF = %d", exactLastPDF)
+		}
+		totalExact := fixedPlaintext + exactLastPDF
+		if totalExact > MaxBundlePlaintextBytes || totalExact+tarBlockSize <= MaxBundlePlaintextBytes {
+			t.Fatalf("boundary math error: totalExact=%d max=%d", totalExact, MaxBundlePlaintextBytes)
+		}
+
+		// Largest fitting complete archive must pass Validate, Encode, and Decode.
+		fitManifest := build(exactLastPDF)
+		if err := ValidateBundleManifest(fitManifest, opts); err != nil {
+			t.Fatalf("ValidateBundleManifest at 512 MiB boundary: %v", err)
+		}
+		fitRaw, err := EncodeBundleManifest(fitManifest, opts)
+		if err != nil {
+			t.Fatalf("EncodeBundleManifest at 512 MiB boundary: %v", err)
+		}
+		if len(fitRaw) != len(probeRaw) {
+			t.Fatalf("manifest length changed unexpectedly: %d vs %d", len(fitRaw), len(probeRaw))
+		}
+		if _, err := DecodeBundleManifest(fitRaw, opts); err != nil {
+			t.Fatalf("DecodeBundleManifest at 512 MiB boundary: %v", err)
+		}
+
+		// Next padded size (+1 byte crosses into next 512-byte block -> total = 512 MiB + 8)
+		// must fail Validate, Encode, and Decode with ErrBundleLimitExceeded.
+		overManifest := build(exactLastPDF + 1)
+		if err := ValidateBundleManifest(overManifest, opts); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("ValidateBundleManifest over 512 MiB boundary: err = %v, want ErrBundleLimitExceeded", err)
+		}
+		if _, err := EncodeBundleManifest(overManifest, opts); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("EncodeBundleManifest over 512 MiB boundary: err = %v, want ErrBundleLimitExceeded", err)
+		}
+		// Whitespace-padding fitRaw so bundle-manifest.json occupies one additional 512-byte block
+		// must also fail DecodeBundleManifest with ErrBundleLimitExceeded.
+		nextManifestBlockRaw := append(append([]byte(nil), fitRaw...), bytes.Repeat([]byte(" "), tarBlockSize)...)
+		if _, err := DecodeBundleManifest(nextManifestBlockRaw, opts); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("DecodeBundleManifest with +1 manifest block: err = %v, want ErrBundleLimitExceeded", err)
+		}
+	})
+
+	// 2b. Standalone ValidateBundleManifest and EncodeBundleManifest must agree on
+	// rejecting a manifest whose own encoded JSON exceeds 1 MiB (e.g., 600 reference_only documents).
+	t.Run("manifest_own_size_validation_agrees_with_encode", func(t *testing.T) {
+		longURI := "file:///vault/" + strings.Repeat("a", 1800) + ".pdf"
+		docs := make([]BundleDocument, 0, 600)
+		for i := 0; i < 600; i++ {
+			docs = append(docs, BundleDocument{
+				ID:     fmt.Sprintf("doc-%04d", i),
+				URI:    longURI,
+				SHA256: fmt.Sprintf("%064x", i+1),
+				Status: BundleDocumentStatusReferenceOnly,
+			})
+		}
+		oversized := BundleManifest{
+			Format:        BundleFormatV1,
+			AsOf:          "2026-06-15",
+			EngineVersion: "0.12.0",
+			Artifacts: []BundleArtifact{{
+				Kind: BundleArtifactKindSnapshot, Path: BundleSnapshotPath,
+				ByteLength: 128, SHA256: strings.Repeat("1", 64),
+			}},
+			Documents: docs,
+		}
+		if err := ValidateBundleManifest(oversized, opts); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("ValidateBundleManifest(600 large reference_only docs) err = %v, want ErrBundleLimitExceeded", err)
+		}
+		if _, err := EncodeBundleManifest(oversized, opts); !errors.Is(err, ErrBundleLimitExceeded) {
+			t.Fatalf("EncodeBundleManifest(600 large reference_only docs) err = %v, want ErrBundleLimitExceeded", err)
 		}
 	})
 
@@ -1149,7 +1478,7 @@ func TestContinuityBundleBounds(t *testing.T) {
 
 		// Also verify USTAR reader accepts exact 1 MiB manifest and rejects 1 MiB + 1 header BEFORE reading/allocating!
 		var exactEnc bytes.Buffer
-		if err := encryptBundleStreamWithParams(ctx, &exactEnc, pass, exact1MiB, []BundleArchiveEntry{{
+		if err := encryptBundleStreamWithParams(ctx, &exactEnc, pass, exact1MiB, opts, []BundleArchiveEntry{{
 			Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes),
 		}}, params, defaultBundleLimits()); err != nil {
 			t.Fatalf("encrypt exact 1 MiB manifest: %v", err)
@@ -1208,7 +1537,7 @@ func TestContinuityBundleBounds(t *testing.T) {
 			t.Fatalf("EncodeBundleManifest(1024): %v", err)
 		}
 		var enc1024 bytes.Buffer
-		if err := encryptBundleStreamWithParams(ctx, &enc1024, pass, raw1024, entries1024, params, defaultBundleLimits()); err != nil {
+		if err := encryptBundleStreamWithParams(ctx, &enc1024, pass, raw1024, opts, entries1024, params, defaultBundleLimits()); err != nil {
 			t.Fatalf("encrypt 1024 members: %v", err)
 		}
 		seen := 0
@@ -1227,13 +1556,13 @@ func TestContinuityBundleBounds(t *testing.T) {
 		if err := ValidateBundleManifest(m1025, opts); !errors.Is(err, ErrBundleLimitExceeded) {
 			t.Fatalf("ValidateBundleManifest(1025) err = %v, want ErrBundleLimitExceeded", err)
 		}
-		if err := WriteBundleArchive(ctx, io.Discard, raw1024, entries1025); !errors.Is(err, ErrBundleLimitExceeded) {
+		if err := WriteBundleArchive(ctx, io.Discard, raw1024, opts, entries1025); !errors.Is(err, ErrBundleLimitExceeded) {
 			t.Fatalf("WriteBundleArchive(1025) err = %v, want ErrBundleLimitExceeded", err)
 		}
 		// Craft a stream with 1,024 valid members + 1 extra tar header (1,025th member) and verify reader returns ErrBundleLimitExceeded.
 		var rawTar bytes.Buffer
 		_, entries1024Again := buildMembers(MaxBundleMembers - 2)
-		if err := WriteBundleArchive(ctx, &rawTar, raw1024, entries1024Again); err != nil {
+		if err := WriteBundleArchive(ctx, &rawTar, raw1024, opts, entries1024Again); err != nil {
 			t.Fatal(err)
 		}
 		tarBytes := rawTar.Bytes()
@@ -1266,7 +1595,7 @@ func TestContinuityBundleBounds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = encryptBundleStreamWithParams(ctx, f, pass, rawM, []BundleArchiveEntry{
+		err = encryptBundleStreamWithParams(ctx, f, pass, rawM, opts, []BundleArchiveEntry{
 			{Path: BundleContinuityPacketPath, Size: MaxBundlePacketBytes, Body: &repeatByteReader{remaining: MaxBundlePacketBytes, b: 'A'}},
 			{Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes)},
 		}, params, defaultBundleLimits())
@@ -1355,7 +1684,7 @@ func TestContinuityBundleBounds(t *testing.T) {
 		limExact := defaultBundleLimits()
 		limExact.maxPlaintextBytes = 8 + 6*tarBlockSize
 		var okBuf bytes.Buffer
-		if err := encryptBundleStreamWithParams(ctx, &okBuf, pass, rawM, []BundleArchiveEntry{{Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes)}}, fastTestCryptoParams(4096), limExact); err != nil {
+		if err := encryptBundleStreamWithParams(ctx, &okBuf, pass, rawM, opts, []BundleArchiveEntry{{Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes)}}, fastTestCryptoParams(4096), limExact); err != nil {
 			t.Fatalf("encrypt at exact archive plaintext bound: %v", err)
 		}
 		if _, _, err := decryptAndReadBundleWithLimits(ctx, bytes.NewReader(okBuf.Bytes()), pass, opts, nil, limExact); err != nil {
@@ -1363,7 +1692,7 @@ func TestContinuityBundleBounds(t *testing.T) {
 		}
 		limUnder := limExact
 		limUnder.maxPlaintextBytes-- // 1 byte under
-		if err := encryptBundleStreamWithParams(ctx, io.Discard, pass, rawM, []BundleArchiveEntry{{Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes)}}, fastTestCryptoParams(4096), limUnder); !errors.Is(err, ErrBundleLimitExceeded) {
+		if err := encryptBundleStreamWithParams(ctx, io.Discard, pass, rawM, opts, []BundleArchiveEntry{{Path: BundleSnapshotPath, Size: int64(len(snapBytes)), Body: bytes.NewReader(snapBytes)}}, fastTestCryptoParams(4096), limUnder); !errors.Is(err, ErrBundleLimitExceeded) {
 			t.Fatalf("encrypt 1 byte over plaintext bound err = %v, want ErrBundleLimitExceeded", err)
 		}
 		if _, _, err := decryptAndReadBundleWithLimits(ctx, bytes.NewReader(okBuf.Bytes()), pass, opts, nil, limUnder); !errors.Is(err, ErrBundleLimitExceeded) {
@@ -1467,5 +1796,19 @@ func TestBundleManifestJSONSchemaWireFormat(t *testing.T) {
 	}
 	if generic["format"] != BundleFormatV1 || generic["asOf"] != m.AsOf || generic["engineVersion"] != m.EngineVersion || generic["sqliteIncluded"] != true {
 		t.Fatalf("unexpected top-level values: %+v", generic)
+	}
+}
+
+func TestStorageDocumentURINoOSOrNetImports(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "document_uri.go", nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatalf("parse document_uri.go imports: %v", err)
+	}
+	for _, imp := range file.Imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		if path == "os" || path == "net" || strings.HasPrefix(path, "net/") || path == "path/filepath" || path == "io/fs" {
+			t.Fatalf("document_uri.go must perform zero filesystem or network I/O, found forbidden import %q", path)
+		}
 	}
 }

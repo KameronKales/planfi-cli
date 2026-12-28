@@ -17,9 +17,9 @@ import (
 const (
 	// MaxDocumentIDChars caps DocumentRef, AdvisorContact, and provenance IDs
 	// to match C0's 128-character provenance bound.
-	MaxDocumentIDChars = 128
+	MaxDocumentIDChars = storage.MaxDocumentIDChars
 	// MaxDocumentURIBytes caps local file:/// URIs in UTF-8 bytes.
-	MaxDocumentURIBytes = 2048
+	MaxDocumentURIBytes = storage.MaxDocumentURIBytes
 	// MaxAdvisorNotesBytes caps AdvisorContact.Notes in UTF-8 bytes.
 	MaxAdvisorNotesBytes = 4096
 	// MaxDocumentTextBytes caps free-text metadata fields (title, name, firm,
@@ -43,126 +43,10 @@ const (
 // non-file schemes, queries, fragments, raw or encoded traversal segments
 // ('.' and '..'), control characters, decoded backslashes, and invalid UTF-8.
 func ValidateLocalDocumentURI(raw string) error {
-	if raw == "" {
-		return contractjson.Invalid(errors.New("uri must be nonempty"))
-	}
-	if !utf8.ValidString(raw) {
-		return contractjson.Invalid(errors.New("uri must be valid UTF-8"))
-	}
-	if len(raw) > MaxDocumentURIBytes {
-		return contractjson.Invalid(fmt.Errorf("uri exceeds %d UTF-8 bytes", MaxDocumentURIBytes))
-	}
-	if strings.TrimSpace(raw) != raw {
-		return contractjson.Invalid(errors.New("uri must not have surrounding whitespace"))
-	}
-	for _, r := range raw {
-		if r == 0 || unicode.IsControl(r) {
-			return contractjson.Invalid(errors.New("uri must not contain control characters"))
-		}
-		if unicode.IsSpace(r) {
-			return contractjson.Invalid(errors.New("uri must not contain unencoded whitespace"))
-		}
-		if r == '?' || r == '#' {
-			return contractjson.Invalid(errors.New("uri must not contain query or fragment"))
-		}
-		if r == '\\' {
-			return contractjson.Invalid(errors.New("uri must not contain backslashes"))
-		}
-	}
-
-	schemeEnd := strings.IndexByte(raw, ':')
-	if schemeEnd <= 0 {
-		return contractjson.Invalid(errors.New("uri must use portable absolute file:/// scheme with empty authority"))
-	}
-	scheme := raw[:schemeEnd]
-	if scheme != "file" {
-		return contractjson.Invalid(fmt.Errorf("uri scheme %q is unsupported; must use portable file:///", scheme))
-	}
-	if !strings.HasPrefix(raw, "file://") {
-		return contractjson.Invalid(errors.New("uri must use portable absolute file:/// scheme with empty authority"))
-	}
-	if !strings.HasPrefix(raw, "file:///") {
-		return contractjson.Invalid(errors.New("uri must have an empty authority (remote authorities are forbidden)"))
-	}
-
-	rawPath := raw[len("file:///"):]
-	if rawPath == "" {
-		return contractjson.Invalid(errors.New("uri path must be nonempty"))
-	}
-	if strings.HasPrefix(rawPath, "/") {
-		return contractjson.Invalid(errors.New("uri must not use UNC or double-leading slashes"))
-	}
-
-	segments := strings.Split(rawPath, "/")
-	for i, seg := range segments {
-		if seg == "" {
-			return contractjson.Invalid(errors.New("uri must not contain empty path segments or trailing slashes"))
-		}
-		decoded, err := percentDecodeURISegment(seg)
-		if err != nil {
-			return contractjson.Invalid(err)
-		}
-		if decoded == "." || decoded == ".." {
-			return contractjson.Invalid(errors.New("uri must not contain traversal segments '.' or '..'"))
-		}
-		if i == 0 && len(segments) == 1 && isWindowsDriveSegment(decoded) {
-			return contractjson.Invalid(errors.New("Windows file:/// uri must include a path after the drive letter"))
-		}
+	if err := storage.ValidateLocalDocumentURI(raw); err != nil {
+		return contractjson.Invalid(err)
 	}
 	return nil
-}
-
-func fromAnyHex(b byte) (byte, bool) {
-	switch {
-	case '0' <= b && b <= '9':
-		return b - '0', true
-	case 'a' <= b && b <= 'f':
-		return b - 'a' + 10, true
-	case 'A' <= b && b <= 'F':
-		return b - 'A' + 10, true
-	default:
-		return 0, false
-	}
-}
-
-func percentDecodeURISegment(seg string) (string, error) {
-	buf := make([]byte, 0, len(seg))
-	for i := 0; i < len(seg); i++ {
-		if seg[i] != '%' {
-			buf = append(buf, seg[i])
-			continue
-		}
-		if i+2 >= len(seg) {
-			return "", errors.New("uri has truncated percent-encoding")
-		}
-		hi, okHi := fromAnyHex(seg[i+1])
-		lo, okLo := fromAnyHex(seg[i+2])
-		if !okHi || !okLo {
-			return "", errors.New("uri has invalid percent-encoding")
-		}
-		buf = append(buf, (hi<<4)|lo)
-		i += 2
-	}
-	if !utf8.Valid(buf) {
-		return "", errors.New("decoded uri must be valid UTF-8")
-	}
-	decoded := string(buf)
-	for _, r := range decoded {
-		if r == 0 || unicode.IsControl(r) {
-			return "", errors.New("decoded uri must not contain control characters")
-		}
-		if r == '\\' {
-			return "", errors.New("decoded uri must not contain backslashes")
-		}
-		if r == '/' {
-			return "", errors.New("decoded uri must not contain encoded path separators")
-		}
-	}
-	return decoded, nil
-}
-
-func isWindowsDriveSegment(seg string) bool {
-	return len(seg) == 2 && (('A' <= seg[0] && seg[0] <= 'Z') || ('a' <= seg[0] && seg[0] <= 'z')) && seg[1] == ':'
 }
 
 // ValidateDocumentSHA256 verifies that digest is exactly 64 lowercase ASCII
@@ -184,20 +68,8 @@ func ValidateDocumentSHA256(digest string) error {
 // surrounding whitespace or control characters, and is at most
 // MaxDocumentIDChars Unicode characters.
 func ValidateDocumentID(id string) error {
-	if id == "" {
-		return contractjson.Invalid(errors.New("id must be nonempty"))
-	}
-	if !utf8.ValidString(id) {
-		return contractjson.Invalid(errors.New("id must be valid UTF-8"))
-	}
-	if strings.TrimSpace(id) != id {
-		return contractjson.Invalid(errors.New("id must not have surrounding whitespace"))
-	}
-	if strings.IndexFunc(id, unicode.IsControl) >= 0 {
-		return contractjson.Invalid(errors.New("id must not contain control characters"))
-	}
-	if utf8.RuneCountInString(id) > MaxDocumentIDChars {
-		return contractjson.Invalid(fmt.Errorf("id must be at most %d characters", MaxDocumentIDChars))
+	if err := storage.ValidateDocumentID(id); err != nil {
+		return contractjson.Invalid(err)
 	}
 	return nil
 }
