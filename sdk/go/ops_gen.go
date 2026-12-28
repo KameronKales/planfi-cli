@@ -10548,6 +10548,7 @@ type ScheduledInvestmentDeposit struct {
 
 type ScopeProjectionMeta struct {
 	ViewScope                   ViewScope `json:"viewScope"`
+	PolicyDigest                string    `json:"policyDigest,omitempty"`
 	PolicyOmittedDomains        []string  `json:"policyOmittedDomains"`
 	AuthorizationBoundaryNotice string    `json:"authorizationBoundaryNotice"`
 }
