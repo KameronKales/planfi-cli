@@ -1,0 +1,255 @@
+{
+  "id": "tax-loss-harvesting-external-and-equivalents",
+  "kind": "statute",
+  "edition": "2026 U.S. federal rules (IRC §1091, Rev. Rul. 2008-5, IRC §1222)",
+  "scope": "U.S. household screening a recent taxable VTI loss lot against saved accounts, caller-supplied external IRA/spouse purchases, and caller-declared equivalent symbol groups (VTI/VTSAX) while preserving self-lot exclusion.",
+  "authority": [
+    "26 USC §1091(a) (Wash sales of substantially identical stock or securities within 30 days before or after sale), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+    "IRS Rev. Rul. 2008-5 (Same-owner IRA replacement purchase permanently disallows loss without IRA basis increase), https://www.irs.gov/pub/irs-drop/rr-08-05.pdf",
+    "IRS Publication 550 (2025), chapter 4 (Wash Sales — spouse and substantially identical securities), https://www.irs.gov/publications/p550"
+  ],
+  "assumptions": "Single owner Alex holds 10 VTI shares bought 2026-11-20 for $2,500.00 in a reconciled 2026-12-01 taxable brokerage, a saved Roth IRA holding VTSAX with recentPurchaseDates [2026-11-18], and a 2026-12-01 UTC quote for VTI of $230.00.",
+  "units": "USD to cents, exact 6-decimal share quantities, calendar dates YYYY-MM-DD.",
+  "derivation": "VTI loss lot: 10 * $230.00 - $2,500.00 = -$200.00 short-term. Its own 2026-11-20 acquisition is excluded as self. Omitting optional fields gives purchaseCoverage saved_same_symbol_only and 0 conflicts. Adding externalPurchases for Alex's traditional IRA on 2026-11-15 (ira_permanent_disallowance), spouse Jordan's Roth IRA on 2026-11-25 (review_required), and an out-of-window 2026-10-31 buy (day -31, ignored) yields 2 conflicts clearing 2026-12-26 (2026-11-25 + 31 days). Adding equivalentSymbolGroups [[VTI, VTSAX]] plus spouse external VTSAX on 2026-11-22 flags saved Roth VTSAX (2026-11-18, ira_permanent_disallowance, symbol VTSAX) and external spouse VTSAX (2026-11-22, review_required, symbol VTSAX) clearing 2026-12-23 while keeping self-lot exclusion intact.",
+  "command": [
+    "ops",
+    "screen-tax-loss-harvesting"
+  ],
+  "setup": [
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "taxable-alex",
+          "name": "Taxable Alex",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example Brokerage",
+          "kind": "brokerage",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "2300.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "VTI",
+              "symbol": "VTI",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "2300.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "2500.00"
+              },
+              "recentPurchaseDates": [
+                "2026-11-20"
+              ],
+              "lot": {
+                "id": "lot-vti",
+                "acquired": "2026-11-20",
+                "shares": 10
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "roth-alex",
+          "name": "Roth Alex",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example IRA",
+          "kind": "roth-ira",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "VTSAX",
+              "symbol": "VTSAX",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "1000.00"
+              },
+              "recentPurchaseDates": [
+                "2026-11-18"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-quotes",
+      "input": {
+        "items": [
+          {
+            "symbol": "VTI",
+            "price": {
+              "currency": "USD",
+              "amount": "230.00"
+            },
+            "asOf": "2026-12-01T21:00:00Z",
+            "source": "synthetic-feed"
+          }
+        ]
+      }
+    }
+  ],
+  "input": {
+    "asOf": "2026-12-01",
+    "externalPurchases": [],
+    "equivalentSymbolGroups": []
+  },
+  "cases": [
+    {
+      "id": "v1-baseline-omitted-fields",
+      "omit": [
+        "/externalPurchases",
+        "/equivalentSymbolGroups"
+      ],
+      "changes": {},
+      "expected": {
+        "/valuationStatus": "complete",
+        "/purchaseCoverage": "saved_same_symbol_only",
+        "/grossLoss": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        },
+        "/candidates/0/lotId": "lot-vti",
+        "/candidates/0/unrealizedGainLoss/amount": "-200.00",
+        "/candidates/0/conflicts": [],
+        "/issues": []
+      }
+    },
+    {
+      "id": "external-same-owner-ira-and-spouse",
+      "omit": [
+        "/equivalentSymbolGroups"
+      ],
+      "changes": {
+        "/externalPurchases": [
+          {
+            "accountId": "ext-before-window",
+            "accountKind": "roth-ira",
+            "owners": [
+              "Alex"
+            ],
+            "symbol": "VTI",
+            "date": "2026-10-31"
+          },
+          {
+            "accountId": "ext-alex-ira",
+            "accountKind": "traditional-ira",
+            "owners": [
+              "Alex"
+            ],
+            "symbol": "VTI",
+            "date": "2026-11-15",
+            "eventId": "ira-buy-1"
+          },
+          {
+            "accountId": "spouse-roth",
+            "accountKind": "roth-ira",
+            "owners": [
+              "Jordan"
+            ],
+            "symbol": "VTI",
+            "date": "2026-11-25"
+          }
+        ]
+      },
+      "expected": {
+        "/purchaseCoverage": "saved_and_external_same_symbol",
+        "/candidates/0/lookbackClearsOn": "2026-12-26",
+        "/candidates/0/conflicts": [
+          {
+            "accountId": "ext-alex-ira",
+            "accountKind": "traditional-ira",
+            "date": "2026-11-15",
+            "source": "external",
+            "potentialTreatment": "ira_permanent_disallowance",
+            "eventId": "ira-buy-1"
+          },
+          {
+            "accountId": "spouse-roth",
+            "accountKind": "roth-ira",
+            "date": "2026-11-25",
+            "source": "external",
+            "potentialTreatment": "review_required"
+          }
+        ]
+      }
+    },
+    {
+      "id": "equivalent-vti-vtsax-and-external-spouse",
+      "changes": {
+        "/equivalentSymbolGroups": [
+          [
+            "VTI",
+            "VTSAX"
+          ]
+        ],
+        "/externalPurchases": [
+          {
+            "accountId": "spouse-brokerage",
+            "accountKind": "brokerage",
+            "owners": [
+              "Jordan"
+            ],
+            "symbol": "VTSAX",
+            "date": "2026-11-22"
+          }
+        ]
+      },
+      "expected": {
+        "/purchaseCoverage": "saved_and_external_with_equivalent_groups",
+        "/candidates/0/lookbackClearsOn": "2026-12-23",
+        "/candidates/0/conflicts": [
+          {
+            "accountId": "roth-alex",
+            "accountKind": "roth-ira",
+            "date": "2026-11-18",
+            "source": "reported_date",
+            "potentialTreatment": "ira_permanent_disallowance",
+            "symbol": "VTSAX"
+          },
+          {
+            "accountId": "spouse-brokerage",
+            "accountKind": "brokerage",
+            "date": "2026-11-22",
+            "source": "external",
+            "potentialTreatment": "review_required",
+            "symbol": "VTSAX"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hardcoded-substantially-identical-table",
+      "unsupported": "PlanFi does not hardcode an IRS substantially-identical ticker table; cross-ticker matching requires explicit caller-supplied equivalentSymbolGroups.",
+      "expected_behavior": "Substantially identical determinations depend on fund structure and tax advice; callers must declare equivalentSymbolGroups explicitly rather than relying on an automatic built-in ticker table."
+    }
+  ]
+}

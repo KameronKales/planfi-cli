@@ -18,10 +18,56 @@ import (
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
+// TaxLossHarvestingExternalPurchase describes a caller-supplied security
+// purchase in an external or unmodeled account (such as a spouse's account or
+// an outside IRA) checked within the inclusive 30-day lookback window
+// [asOf - 30 days, asOf].
+type TaxLossHarvestingExternalPurchase struct {
+	AccountID   string   `json:"accountId"`
+	AccountKind string   `json:"accountKind"`
+	Owners      []string `json:"owners"`
+	Symbol      string   `json:"symbol"`
+	Date        string   `json:"date"`
+	EventID     string   `json:"eventId,omitempty"`
+}
+
+func (p *TaxLossHarvestingExternalPurchase) UnmarshalJSON(raw []byte) error {
+	type wire struct {
+		AccountID   string   `json:"accountId"`
+		AccountKind string   `json:"accountKind"`
+		Owners      []string `json:"owners"`
+		Symbol      string   `json:"symbol"`
+		Date        string   `json:"date"`
+		EventID     *string  `json:"eventId,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	if w.EventID != nil && !inventoryLabel(*w.EventID) {
+		return contractjson.At("eventId", errors.New("supply a nonempty eventId without surrounding whitespace or control characters"))
+	}
+	*p = TaxLossHarvestingExternalPurchase{
+		AccountID:   w.AccountID,
+		AccountKind: w.AccountKind,
+		Owners:      w.Owners,
+		Symbol:      w.Symbol,
+		Date:        w.Date,
+	}
+	if w.EventID != nil {
+		p.EventID = *w.EventID
+	}
+	return nil
+}
+
 // ScreenTaxLossHarvestingRequest names the proposed sale date and inclusive
-// household observation cutoff for a read-only tax-loss harvesting screen.
+// household observation cutoff for a read-only tax-loss harvesting screen,
+// along with optional external-account purchases and caller-declared
+// substantially identical symbol groups.
 type ScreenTaxLossHarvestingRequest struct {
-	AsOf string `json:"asOf"`
+	AsOf                   string                              `json:"asOf"`
+	ExternalPurchases      []TaxLossHarvestingExternalPurchase `json:"externalPurchases,omitempty"`
+	EquivalentSymbolGroups [][]string                          `json:"equivalentSymbolGroups,omitempty"`
 }
 
 func (q *ScreenTaxLossHarvestingRequest) UnmarshalJSON(raw []byte) error {
@@ -61,7 +107,7 @@ type TaxLossHarvestingCandidate struct {
 	Conflicts          []TaxLossHarvestingConflict `json:"conflicts"`
 }
 
-// TaxLossHarvestingConflict identifies a saved same-symbol purchase within the
+// TaxLossHarvestingConflict identifies a matching purchase within the
 // inclusive 30-day lookback window [asOf - 30 days, asOf].
 type TaxLossHarvestingConflict struct {
 	AccountID          string `json:"accountId"`
@@ -70,6 +116,7 @@ type TaxLossHarvestingConflict struct {
 	Source             string `json:"source"`
 	PotentialTreatment string `json:"potentialTreatment"`
 	EventID            string `json:"eventId,omitempty"`
+	Symbol             string `json:"symbol,omitempty"`
 }
 
 // TaxLossHarvestingDiagnostic reports a valuation or purchase-coverage gap.
@@ -107,9 +154,17 @@ type tlhPurchaseEvent struct {
 	owners      []string
 	symbol      string
 	date        string
-	source      string // "buy" | "drip" | "lot" | "reported_date"
+	source      string // "buy" | "drip" | "lot" | "reported_date" | "external"
 	eventID     string
 	origin      *tlhLotRef
+	inputIndex  int
+}
+
+type tlhScreenOptions struct {
+	externalEvents []tlhPurchaseEvent
+	equivalentMap  map[string]int
+	hasExternal    bool
+	hasEquivalents bool
 }
 
 type tlhCandidateWork struct {
@@ -186,6 +241,117 @@ func normalizeScreenSymbol(raw string) string {
 		return sym
 	}
 	return strings.ToUpper(trimmed)
+}
+
+func validISODate(raw string) bool {
+	if len(raw) != len(time.DateOnly) {
+		return false
+	}
+	d, err := time.Parse(time.DateOnly, raw)
+	return err == nil && d.Format(time.DateOnly) == raw && d.Year() >= 1 && d.Year() <= 9999
+}
+
+func parseScreenTLHOptions(q ScreenTaxLossHarvestingRequest) (tlhScreenOptions, error) {
+	var opts tlhScreenOptions
+	if len(q.ExternalPurchases) > 0 {
+		opts.hasExternal = true
+		opts.externalEvents = make([]tlhPurchaseEvent, 0, len(q.ExternalPurchases))
+		for i, p := range q.ExternalPurchases {
+			idx := strconv.Itoa(i)
+			if !inventoryLabel(p.AccountID) {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("accountId", errors.New("supply a nonempty label without surrounding whitespace or control characters"))))
+			}
+			if !investmentKind(p.AccountKind) {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("accountKind", errors.New("use 401k, 403b, 457b, traditional-ira, roth-ira, hsa, 529, brokerage or other"))))
+			}
+			if len(p.Owners) == 0 {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("owners", errors.New("supply at least one owner"))))
+			}
+			if len(p.Owners) > 1 && p.AccountKind != "brokerage" && p.AccountKind != "other" {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("owners", errors.New("supply one owner for this individual account type"))))
+			}
+			for j, owner := range p.Owners {
+				if !inventoryLabel(owner) {
+					return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("owners", contractjson.At(strconv.Itoa(j), errors.New("supply a nonempty owner name without surrounding whitespace or control characters")))))
+				}
+				if slices.ContainsFunc(p.Owners[:j], func(o string) bool { return strings.EqualFold(owner, o) }) {
+					return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("owners", contractjson.At(strconv.Itoa(j), errors.New("duplicate owner name")))))
+				}
+			}
+			sym, err := quotes.NormalizeSymbol(p.Symbol)
+			if err != nil {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("symbol", err)))
+			}
+			if !validISODate(p.Date) {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("date", errors.New("supply the purchase date as YYYY-MM-DD"))))
+			}
+			if p.EventID != "" && !inventoryLabel(p.EventID) {
+				return tlhScreenOptions{}, contractjson.At("externalPurchases", contractjson.At(idx, contractjson.At("eventId", errors.New("supply a nonempty eventId without surrounding whitespace or control characters"))))
+			}
+			opts.externalEvents = append(opts.externalEvents, tlhPurchaseEvent{
+				accountID:   p.AccountID,
+				accountKind: p.AccountKind,
+				owners:      slices.Clone(p.Owners),
+				symbol:      sym,
+				date:        p.Date,
+				source:      "external",
+				eventID:     p.EventID,
+				inputIndex:  i,
+			})
+		}
+	}
+	if len(q.EquivalentSymbolGroups) > 0 {
+		opts.hasEquivalents = true
+		opts.equivalentMap = map[string]int{}
+		for i, group := range q.EquivalentSymbolGroups {
+			gIdx := strconv.Itoa(i)
+			if len(group) < 2 {
+				return tlhScreenOptions{}, contractjson.At("equivalentSymbolGroups", contractjson.At(gIdx, errors.New("supply at least two distinct symbols per equivalent symbol group")))
+			}
+			seenInGroup := make(map[string]bool, len(group))
+			for j, rawSym := range group {
+				sIdx := strconv.Itoa(j)
+				sym, err := quotes.NormalizeSymbol(rawSym)
+				if err != nil {
+					return tlhScreenOptions{}, contractjson.At("equivalentSymbolGroups", contractjson.At(gIdx, contractjson.At(sIdx, err)))
+				}
+				if seenInGroup[sym] {
+					return tlhScreenOptions{}, contractjson.At("equivalentSymbolGroups", contractjson.At(gIdx, contractjson.At(sIdx, errors.New("duplicate symbol in equivalent symbol group"))))
+				}
+				if _, exists := opts.equivalentMap[sym]; exists {
+					return tlhScreenOptions{}, contractjson.At("equivalentSymbolGroups", contractjson.At(gIdx, contractjson.At(sIdx, errors.New("symbol already appears in another equivalent symbol group; combine equivalent symbols into one group"))))
+				}
+				seenInGroup[sym] = true
+				opts.equivalentMap[sym] = i
+			}
+		}
+	}
+	return opts, nil
+}
+
+func symbolsEquivalent(a, b string, eqMap map[string]int) bool {
+	if a == b {
+		return true
+	}
+	if len(eqMap) == 0 {
+		return false
+	}
+	ga, okA := eqMap[a]
+	gb, okB := eqMap[b]
+	return okA && okB && ga == gb
+}
+
+func tlhPurchaseCoverage(opts tlhScreenOptions) string {
+	switch {
+	case opts.hasExternal && opts.hasEquivalents:
+		return "saved_and_external_with_equivalent_groups"
+	case opts.hasExternal:
+		return "saved_and_external_same_symbol"
+	case opts.hasEquivalents:
+		return "saved_with_equivalent_groups"
+	default:
+		return "saved_same_symbol_only"
+	}
 }
 
 func inDateWindow(date, from, through string) bool {
@@ -280,19 +446,24 @@ func classifyWashTreatment(candOwners, evOwners []string, accountKind string, am
 
 // ScreenTaxLossHarvesting inspects all active taxable brokerage accounts in a
 // single read transaction for open tracked US-equity lots with an unrealized
-// gross loss at a same-day saved quote, and flags saved same-symbol purchases
-// across the household within the inclusive 30-day lookback window.
+// gross loss at a same-day saved quote, and flags matching purchases across
+// saved household accounts and optional external purchases within the inclusive
+// 30-day lookback window.
 func (h *Household) ScreenTaxLossHarvesting(ctx context.Context, q ScreenTaxLossHarvestingRequest) (ScreenTaxLossHarvestingResult, error) {
 	lookbackFrom, forwardThrough, err := screenAsOfDates(q.AsOf)
 	if err != nil {
 		return ScreenTaxLossHarvestingResult{}, err
 	}
+	opts, err := parseScreenTLHOptions(q)
+	if err != nil {
+		return ScreenTaxLossHarvestingResult{}, err
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (ScreenTaxLossHarvestingResult, error) {
-		return screenTaxLossHarvestingTx(ctx, tx, q.AsOf, lookbackFrom, forwardThrough)
+		return screenTaxLossHarvestingTx(ctx, tx, q.AsOf, lookbackFrom, forwardThrough, opts)
 	})
 }
 
-func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, lookbackFrom, forwardThrough string) (ScreenTaxLossHarvestingResult, error) {
+func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, lookbackFrom, forwardThrough string, opts tlhScreenOptions) (ScreenTaxLossHarvestingResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ScreenTaxLossHarvestingResult{}, err
 	}
@@ -303,6 +474,23 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 	accounts, err := readTLHAccountSnapshots(ctx, tx, asOf)
 	if err != nil {
 		return ScreenTaxLossHarvestingResult{}, err
+	}
+	if len(opts.externalEvents) > 0 {
+		savedIdentities := collectSavedTLHTradeIdentities(accounts, asOf)
+		for _, ev := range opts.externalEvents {
+			if ev.eventID == "" {
+				continue
+			}
+			if savedIdentities[tlhLotRef{accountID: ev.accountID, lotID: ev.eventID}] {
+				return ScreenTaxLossHarvestingResult{}, contractjson.At(
+					"externalPurchases",
+					contractjson.At(
+						strconv.Itoa(ev.inputIndex),
+						contractjson.At("eventId", errors.New("external purchase repeats a saved household trade or lot identity")),
+					),
+				)
+			}
+		}
 	}
 	resolveOrigin := buildTLHOriginResolver(accounts, asOf)
 
@@ -437,9 +625,15 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 
 		includedIdentifiedDays := map[acctSymDate]bool{}
 		excludedSelfDays := map[acctSymDate]bool{}
+		conflictSymbol := func(evSym string) string {
+			if evSym != c.Symbol {
+				return evSym
+			}
+			return ""
+		}
 
 		for _, ev := range identifiedEvents {
-			if ev.symbol != c.Symbol {
+			if !symbolsEquivalent(ev.symbol, c.Symbol, opts.equivalentMap) {
 				continue
 			}
 			dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
@@ -460,11 +654,12 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 				Source:             ev.source,
 				PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
 				EventID:            ev.eventID,
+				Symbol:             conflictSymbol(ev.symbol),
 			})
 		}
 
 		for _, ev := range reportedEvents {
-			if ev.symbol != c.Symbol {
+			if !symbolsEquivalent(ev.symbol, c.Symbol, opts.equivalentMap) {
 				continue
 			}
 			dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
@@ -488,6 +683,22 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 				Date:               ev.date,
 				Source:             ev.source,
 				PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
+				Symbol:             conflictSymbol(ev.symbol),
+			})
+		}
+
+		for _, ev := range opts.externalEvents {
+			if !inDateWindow(ev.date, lookbackFrom, asOf) || !symbolsEquivalent(ev.symbol, c.Symbol, opts.equivalentMap) {
+				continue
+			}
+			c.Conflicts = append(c.Conflicts, TaxLossHarvestingConflict{
+				AccountID:          ev.accountID,
+				AccountKind:        ev.accountKind,
+				Date:               ev.date,
+				Source:             ev.source,
+				PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, false),
+				EventID:            ev.eventID,
+				Symbol:             conflictSymbol(ev.symbol),
 			})
 		}
 
@@ -501,7 +712,16 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 			if n := cmp.Compare(a.Source, b.Source); n != 0 {
 				return n
 			}
-			return cmp.Compare(a.EventID, b.EventID)
+			if n := cmp.Compare(a.EventID, b.EventID); n != 0 {
+				return n
+			}
+			if n := cmp.Compare(a.Symbol, b.Symbol); n != 0 {
+				return n
+			}
+			if n := cmp.Compare(a.AccountKind, b.AccountKind); n != 0 {
+				return n
+			}
+			return cmp.Compare(a.PotentialTreatment, b.PotentialTreatment)
 		})
 		if len(c.Conflicts) > 0 {
 			latest, _ := time.Parse(time.DateOnly, c.Conflicts[len(c.Conflicts)-1].Date)
@@ -547,7 +767,7 @@ func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, l
 		ForwardWindowThrough: forwardThrough,
 		ValuationStatus:      "complete",
 		GrossLoss:            KnownBalance(totalLoss),
-		PurchaseCoverage:     "saved_same_symbol_only",
+		PurchaseCoverage:     tlhPurchaseCoverage(opts),
 		Candidates:           finalCandidates,
 		Issues:               issues,
 	}
@@ -589,6 +809,41 @@ func readTLHAccountSnapshots(ctx context.Context, tx household.Reader, asOf stri
 		return nil, err
 	}
 	return accounts, nil
+}
+
+func collectSavedTLHTradeIdentities(accounts []tlhAccountSnapshot, asOf string) map[tlhLotRef]bool {
+	ids := map[tlhLotRef]bool{}
+	add := func(accountID, id string) {
+		if accountID != "" && id != "" {
+			ids[tlhLotRef{accountID: accountID, lotID: id}] = true
+		}
+	}
+	for _, acct := range accounts {
+		for _, d := range acct.history {
+			if d.Account.AsOf == "" || d.Account.AsOf > asOf {
+				continue
+			}
+			if d.Execution != nil && d.Execution.Trade.Side == "buy" {
+				add(acct.id, d.Execution.Trade.ID)
+			}
+			if d.Dividend != nil && d.Dividend.Dividend.Reinvestment != nil {
+				add(acct.id, d.Dividend.Dividend.ID)
+			}
+			for _, holding := range d.Account.Holdings {
+				if holding.Lot != nil {
+					add(acct.id, holding.Lot.ID)
+				}
+			}
+		}
+		if acct.hasUndated {
+			for _, holding := range acct.undated.Account.Holdings {
+				if holding.Lot != nil {
+					add(acct.id, holding.Lot.ID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func buildTLHOriginResolver(accounts []tlhAccountSnapshot, asOf string) func(tlhLotRef) (tlhLotRef, bool, bool) {

@@ -626,12 +626,28 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "format": "date"}
 	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingRequest]() && key == "asOf":
 		return schema{"type": "string", "format": "date", "description": "Proposed sale date and inclusive household observation cutoff (YYYY-MM-DD)."}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingRequest]() && key == "externalPurchases":
+		return schema{"type": "array", "items": w.describe(t.Elem()), "description": "Optional caller-supplied purchases from external or unmodeled accounts (such as a spouse's account or outside IRA) checked within [asOf - 30 days, asOf]."}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingRequest]() && key == "equivalentSymbolGroups":
+		return schema{"type": "array", "items": schema{"type": "array", "minItems": 2, "items": schema{"type": "string", "minLength": 1}}, "description": "Optional disjoint groups of two or more caller-declared substantially identical symbols (for example [[\"VTI\", \"VTSAX\"]]) matched symmetrically during lookback wash-sale screening."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "accountId":
+		return schema{"type": "string", "minLength": 1, "description": "Identifier for the external account reported in matching conflicts."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "accountKind":
+		return schema{"type": "string", "enum": []string{"401k", "403b", "457b", "traditional-ira", "roth-ira", "hsa", "529", "brokerage", "other"}, "description": "Account type used with owners to classify potential wash-sale treatment."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "owners":
+		return schema{"type": "array", "minItems": 1, "items": schema{"type": "string", "minLength": 1}, "description": "Account owner names compared case-insensitively against the candidate lot's account owners."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "symbol":
+		return schema{"type": "string", "minLength": 1, "description": "Security ticker normalized before exact or equivalent-group matching."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "date":
+		return schema{"type": "string", "format": "date", "description": "External purchase date (YYYY-MM-DD); only dates in [asOf - 30 days, asOf] flag conflicts."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingExternalPurchase]() && key == "eventId":
+		return schema{"type": "string", "minLength": 1, "description": "Optional caller-supplied trade or confirmation identifier echoed on matching conflicts."}
 	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && (key == "asOf" || key == "lookbackFrom" || key == "forwardWindowThrough"):
 		return schema{"type": "string", "format": "date"}
 	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && key == "valuationStatus":
 		return schema{"type": "string", "enum": []string{"complete", "incomplete"}}
 	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && key == "purchaseCoverage":
-		return schema{"type": "string", "const": "saved_same_symbol_only", "description": "Covers saved household records for exact normalized symbols only; missing date lists, outside accounts, options, other substantially identical securities and future purchases are not certified."}
+		return schema{"type": "string", "enum": []string{"saved_same_symbol_only", "saved_and_external_same_symbol", "saved_with_equivalent_groups", "saved_and_external_with_equivalent_groups"}, "description": "Purchase sources and symbol matching scope included in the screen; unlisted outside accounts, missing date lists, options, ungrouped substantially identical securities and future purchases are not certified."}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingCandidate]() && (key == "statementAsOf" || key == "acquired" || key == "lookbackClearsOn"):
 		return schema{"type": "string", "format": "date"}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingCandidate]() && key == "term":
@@ -639,9 +655,11 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "date":
 		return schema{"type": "string", "format": "date"}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "source":
-		return schema{"type": "string", "enum": []string{"buy", "drip", "lot", "reported_date"}}
+		return schema{"type": "string", "enum": []string{"buy", "drip", "lot", "reported_date", "external"}}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "potentialTreatment":
 		return schema{"type": "string", "enum": []string{"taxable_deferral", "ira_permanent_disallowance", "review_required"}}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "symbol":
+		return schema{"type": "string", "minLength": 1, "description": "Normalized conflicting symbol when matched via equivalentSymbolGroups and different from the candidate lot's symbol."}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingDiagnostic]() && key == "scope":
 		return schema{"type": "string", "enum": []string{"valuation", "purchases"}}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingDiagnostic]() && key == "code":
