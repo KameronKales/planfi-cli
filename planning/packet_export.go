@@ -577,6 +577,36 @@ func ComputeExportPacketDigest(res ExportPacketResult) (string, error) {
 	return ComputePacketPayloadDigest(raw), nil
 }
 
+// ExportPacketFromReader dispatches to the requested C8 packet builder using an
+// active read-only household.Reader without opening a new transaction. It
+// canonicalizes req, enforces canonical least-privilege ViewScope defaults and
+// ViewScope error sanitization, populates SVG for ownership/estate when
+// format == svg, and computes the deterministic SHA-256 PacketDigest.
+//
+// When req.Format == PacketFormatHTML, ExportPacketFromReader builds and
+// validates the structured packet payload with Format == html; callers render
+// the embedded CSP-hardened HTML template and update HTML and PacketDigest to
+// SHA-256 of the rendered HTML.
+func ExportPacketFromReader(
+	ctx context.Context,
+	reader household.Reader,
+	req ExportPacketRequest,
+) (ExportPacketResult, error) {
+	if reader == nil {
+		return ExportPacketResult{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	canon, err := req.Canonical()
+	if err != nil {
+		return ExportPacketResult{}, err
+	}
+	scope := canon.EffectiveViewScope()
+	res, err := exportPacketTx(ctx, reader, canon, scope)
+	if err != nil {
+		return ExportPacketResult{}, SanitizeErrorForScope(scope, err)
+	}
+	return res, nil
+}
+
 // ExportPacket dispatches to the requested C8 packet builder inside one
 // read-only h.db.View snapshot, enforcing canonical least-privilege role
 // defaults, strict cross-kind/format validation, SVG population for
@@ -600,7 +630,7 @@ func (h *Household) ExportPacket(
 	}
 	scope := canon.EffectiveViewScope()
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (ExportPacketResult, error) {
-		return exportPacketTx(ctx, tx, canon, scope)
+		return ExportPacketFromReader(ctx, tx, canon)
 	})
 	if err != nil {
 		return ExportPacketResult{}, SanitizeErrorForScope(scope, err)

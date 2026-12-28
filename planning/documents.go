@@ -304,6 +304,107 @@ func (h *Household) GetDocumentRef(ctx context.Context, req GetDocumentRefReques
 	})
 }
 
+// DocumentRefsAsOfFromReader returns active dated DocumentRef records as of
+// civil date asOf from an active read-only household.Reader, sorted
+// deterministically in ascending ID order. It honors historical revisions,
+// tombstones, and future effective-date exclusions via C0 revision history
+// (with a current-row fallback for legacy rows lacking revision history) and
+// performs zero filesystem or URI I/O.
+func DocumentRefsAsOfFromReader(ctx context.Context, reader household.Reader, asOf string) ([]DocumentRef, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if reader == nil {
+		return nil, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if err := validateDocumentCivilDate(asOf); err != nil {
+		return nil, contractjson.At("asOf", err)
+	}
+
+	records, seen, err := storage.ScanAsOfWithSeen[DocumentRef](
+		reader,
+		documentRefRevisionCollection,
+		nil,
+		storage.AsOfQuery{
+			EffectiveDate:     asOf,
+			RecordedCutoff:    nil,
+			IncludeTombstoned: false,
+		},
+		documentSchemaVersion,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]DocumentRef, 0, len(records))
+	for _, rec := range records {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(rec.EntityParts) != 1 || rec.EntityParts[0] == "" {
+			return nil, fmt.Errorf("stored document ref revision key %v is invalid", rec.EntityParts)
+		}
+		if rec.Envelope.Status != storage.EnvelopeStatusActive {
+			continue
+		}
+		id := rec.EntityParts[0]
+		if rec.Envelope.Payload.ID != id {
+			return nil, fmt.Errorf("stored document ref payload id %q does not match key %q", rec.Envelope.Payload.ID, id)
+		}
+		doc, err := rec.Envelope.Payload.Canonical()
+		if err != nil {
+			return nil, err
+		}
+		if doc.EffectiveDate > asOf {
+			continue
+		}
+		out = append(out, doc)
+	}
+
+	rows, err := storage.Scan(reader, documentRefCollection)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(row.Parts) != 1 || row.Parts[0] == "" {
+			return nil, fmt.Errorf("stored document ref key %v is invalid", row.Parts)
+		}
+		if _, hasHistory := seen[storage.EntityKeyID(row.Parts)]; hasHistory {
+			continue
+		}
+		_, env, err := decodeDocumentStoredEnvelope[DocumentRef](row.Value)
+		if err != nil {
+			return nil, err
+		}
+		if env.Status != EnvelopeStatusActive {
+			continue
+		}
+		if env.Payload.ID != row.Parts[0] {
+			return nil, fmt.Errorf("stored document ref payload id %q does not match key %q", env.Payload.ID, row.Parts[0])
+		}
+		if env.EffectiveAt != "" && env.EffectiveAt > asOf {
+			continue
+		}
+		doc, err := env.Payload.Canonical()
+		if err != nil {
+			return nil, err
+		}
+		if doc.EffectiveDate > asOf {
+			continue
+		}
+		out = append(out, doc)
+	}
+
+	slices.SortFunc(out, func(a, b DocumentRef) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
 // ListDocumentRefs returns active DocumentRef envelopes ordered by ascending
 // ID, filtered conjunctively by optional exact canonical C1 AssetRef link and
 // optional 4-digit taxYear, hiding tombstoned records. Returns an empty

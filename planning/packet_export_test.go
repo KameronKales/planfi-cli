@@ -532,3 +532,160 @@ func TestExportPacketErrorsAndCancellation(t *testing.T) {
 		t.Fatalf("canceled ExportPacket err = %v, want context.Canceled", err)
 	}
 }
+
+type failingPacketReader struct {
+	err error
+}
+
+func (f failingPacketReader) Get(household.Key) ([]byte, error) {
+	return nil, f.err
+}
+
+func (f failingPacketReader) Scan(string, household.ScanOptions) ([]household.Record, error) {
+	return nil, f.err
+}
+
+func TestExportPacketFromReader(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("parity_with_ExportPacket_inside_single_reader_tx", func(t *testing.T) {
+		st := memory.New()
+		h, err := planning.WithStore(st)
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+
+		if _, err := h.SetOpeningCash(ctx, "2026-05-01", cpaUSD(t, "12500.00"), ""); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-01-01",
+			Payload: planning.HouseholdEntity{
+				ID:          "alice",
+				Kind:        planning.HouseholdEntityPerson,
+				DisplayName: "Alice Example",
+			},
+		}); err != nil {
+			t.Fatalf("SaveHouseholdEntity: %v", err)
+		}
+		if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+			EffectiveAt: "2026-01-15",
+			Payload: planning.DocumentRef{
+				ID:            "will-alice",
+				Kind:          planning.DocumentKindWill,
+				Title:         "Alice Will",
+				URI:           "file:///vault/private/alice-will.pdf",
+				SHA256:        strings.Repeat("a", 64),
+				EffectiveDate: "2026-01-15",
+				LinkedRefs:    []planning.AssetRef{"entity:alice"},
+			},
+		}); err != nil {
+			t.Fatalf("SaveDocumentRef: %v", err)
+		}
+
+		requests := []planning.ExportPacketRequest{
+			{Kind: planning.PacketKindSpouse, AsOf: "2026-06-15", Format: planning.PacketFormatJSON},
+			{Kind: planning.PacketKindSpouse, AsOf: "2026-06-15", Format: planning.PacketFormatHTML},
+			{Kind: planning.PacketKindContinuity, AsOf: "2026-06-15", Format: planning.PacketFormatJSON},
+			{Kind: planning.PacketKindContinuity, AsOf: "2026-06-15", Format: planning.PacketFormatHTML},
+			{Kind: planning.PacketKindOwnership, AsOf: "2026-06-15", Format: planning.PacketFormatSVG},
+			{Kind: planning.PacketKindCPA, AsOf: "2026-06-15", TaxYear: 2026, Format: planning.PacketFormatJSON},
+			{Kind: planning.PacketKindEstate, AsOf: "2026-06-15", Format: planning.PacketFormatSVG},
+		}
+
+		wantByIdx := make([]planning.ExportPacketResult, len(requests))
+		for i, req := range requests {
+			res, err := h.ExportPacket(ctx, req)
+			if err != nil {
+				t.Fatalf("ExportPacket(%s/%s): %v", req.Kind, req.Format, err)
+			}
+			wantByIdx[i] = res
+		}
+
+		err = st.View(ctx, func(r household.Reader) error {
+			for i, req := range requests {
+				got, err := planning.ExportPacketFromReader(ctx, r, req)
+				if err != nil {
+					t.Fatalf("ExportPacketFromReader(%s/%s): %v", req.Kind, req.Format, err)
+				}
+				if got.PacketDigest != wantByIdx[i].PacketDigest {
+					t.Fatalf("(%s/%s) PacketDigest = %q, want %q", req.Kind, req.Format, got.PacketDigest, wantByIdx[i].PacketDigest)
+				}
+				gotJSON, err := json.Marshal(got)
+				if err != nil {
+					t.Fatalf("marshal got: %v", err)
+				}
+				wantJSON, err := json.Marshal(wantByIdx[i])
+				if err != nil {
+					t.Fatalf("marshal want: %v", err)
+				}
+				if string(gotJSON) != string(wantJSON) {
+					t.Fatalf("(%s/%s) ExportPacketFromReader differs from ExportPacket", req.Kind, req.Format)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("st.View: %v", err)
+		}
+	})
+
+	t.Run("canonicalization_validation_and_scope_error_sanitization", func(t *testing.T) {
+		if _, err := planning.ExportPacketFromReader(ctx, nil, planning.ExportPacketRequest{
+			Kind: planning.PacketKindSpouse,
+			AsOf: "2026-06-15",
+		}); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("nil reader err = %v, want ErrInvalidInput", err)
+		}
+
+		st := memory.New()
+		t.Cleanup(func() { _ = st.Close() })
+		_ = st.View(ctx, func(r household.Reader) error {
+			if _, err := planning.ExportPacketFromReader(ctx, r, planning.ExportPacketRequest{
+				Kind:    planning.PacketKindSpouse,
+				AsOf:    "2026-06-15",
+				TaxYear: 2026,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("invalid req err = %v, want ErrInvalidInput", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/taxYear" {
+				t.Fatalf("invalid req pointer = (%q, %v), want /taxYear", ptr, ok)
+			}
+
+			canceledCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := planning.ExportPacketFromReader(canceledCtx, r, planning.ExportPacketRequest{
+				Kind: planning.PacketKindContinuity,
+				AsOf: "2026-06-15",
+			}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("canceled ctx err = %v, want context.Canceled", err)
+			}
+			return nil
+		})
+
+		secretCanary := "file:///Users/alice/secret/CANARY_URI.pdf balance=$987654.32"
+		failReader := failingPacketReader{err: errors.New("corrupt record: " + secretCanary)}
+
+		for _, req := range []planning.ExportPacketRequest{
+			{Kind: planning.PacketKindContinuity, AsOf: "2026-06-15"},
+			{Kind: planning.PacketKindSpouse, AsOf: "2026-06-15"},
+		} {
+			_, err := planning.ExportPacketFromReader(ctx, failReader, req)
+			if err == nil {
+				t.Fatalf("expected error for failing reader (%s)", req.Kind)
+			}
+			if strings.Contains(err.Error(), "CANARY_URI") || strings.Contains(err.Error(), "987654") {
+				t.Fatalf("scoped ExportPacketFromReader(%s) leaked secret canary: %v", req.Kind, err)
+			}
+		}
+
+		_, fullErr := planning.ExportPacketFromReader(ctx, failReader, planning.ExportPacketRequest{
+			Kind:      planning.PacketKindContinuity,
+			AsOf:      "2026-06-15",
+			ViewScope: planning.ViewScopeFull,
+		})
+		if fullErr == nil || !strings.Contains(fullErr.Error(), "CANARY_URI") {
+			t.Fatalf("ViewScopeFull error = %v, want detailed error preserved", fullErr)
+		}
+	})
+}
