@@ -99,12 +99,24 @@ func verifyBundleDatabases(
 		return "", newError(ErrorCodeInvalidBundle, "continuity bundle is missing declared SQLite database")
 	}
 
-	sqliteVerify, err := storage.Verify(ctx, stagedSQLitePath)
+	// Always run SQLite verification and snapshot export on a disposable work copy
+	// inside workDir rather than opening stagedSQLitePath in the publish directory,
+	// because even a read-only SQLite connection can materialize -wal/-shm sidecars
+	// for a WAL-mode database.
+	sqliteWorkPath := stagedSQLitePath
+	if filepath.Dir(stagedSQLitePath) != workDir {
+		sqliteWorkPath, err = copySQLiteToPrivateWorkFile(ctx, workDir, stagedSQLitePath, "sqlite-verify.sqlite")
+		if err != nil {
+			return "", err
+		}
+	}
+
+	sqliteVerify, err := storage.Verify(ctx, sqliteWorkPath)
 	if err != nil {
 		return "", classifyBundleIntegrityError(err, "SQLite household database failed verification")
 	}
 
-	if err := verifySQLiteSnapshotParity(ctx, workDir, snapBytes, portableSQLitePath, stagedSQLitePath, sqliteVerify.SchemaVersion); err != nil {
+	if err := verifySQLiteSnapshotParity(ctx, workDir, snapBytes, portableSQLitePath, sqliteWorkPath, sqliteVerify.SchemaVersion); err != nil {
 		return "", err
 	}
 	return SQLiteCheckVerified, nil
@@ -115,19 +127,18 @@ func verifySQLiteSnapshotParity(
 	workDir string,
 	origSnapBytes []byte,
 	portableSQLitePath string,
-	stagedSQLitePath string,
+	sqliteWorkPath string,
 	sqliteSchemaVersion int,
 ) error {
 	origSnap, err := decodeCanonicalSnapshot(origSnapBytes)
 	if err != nil {
 		return err
 	}
-	origHasStart := snapshotHasRecords(origSnap, "start")
 
 	if sqliteSchemaVersion < storage.Version {
 		if sqliteSchemaVersion == origSnap.SchemaVersion {
 			var nativeBuf bytes.Buffer
-			if _, err := storage.ExportSnapshot(ctx, stagedSQLitePath, &nativeBuf); err != nil {
+			if _, err := storage.ExportSnapshot(ctx, sqliteWorkPath, &nativeBuf); err != nil {
 				return classifyBundleIntegrityError(err, "failed to export native SQLite database snapshot")
 			}
 			defer clear(nativeBuf.Bytes())
@@ -135,14 +146,15 @@ func verifySQLiteSnapshotParity(
 			if err != nil {
 				return err
 			}
-			if err := compareCanonicalSnapshots(origSnap, nativeSnap, false, true); err != nil {
+			if err := compareCanonicalSnapshots(origSnap, nativeSnap, true); err != nil {
 				return err
 			}
 		}
 
-		// Upgrade a private disposable copy so stagedSQLitePath remains untouched
-		// and byte-identical to its manifest digest.
-		upgradedPath, err := copySQLiteToPrivateWorkFile(ctx, workDir, stagedSQLitePath, "sqlite-upgraded.sqlite")
+		// Upgrade a separate private disposable copy to storage.Version and compare
+		// both actual recovery paths (upgraded SQLite vs imported portable snapshot)
+		// at the same schema version without modifying any extracted artifact.
+		upgradedPath, err := copySQLiteToPrivateWorkFile(ctx, workDir, sqliteWorkPath, "sqlite-upgraded.sqlite")
 		if err != nil {
 			return err
 		}
@@ -157,47 +169,26 @@ func verifySQLiteSnapshotParity(
 			return classifyBundleIntegrityError(err, "upgraded SQLite household database failed verification")
 		}
 
-		if origSnap.SchemaVersion < 13 {
-			st, err := storage.OpenStore(ctx, portableSQLitePath)
-			if err != nil {
-				return classifyBundleIntegrityError(err, "failed to open portable verification database")
-			}
-			backfillErr := storage.BackfillRevisions(ctx, st)
-			closeErr := st.Close()
-			if backfillErr != nil {
-				return classifyBundleIntegrityError(backfillErr, "failed to backfill legacy portable snapshot revisions")
-			}
-			if closeErr != nil {
-				return classifyError(closeErr, "failed to close portable verification database")
-			}
-			if _, err := storage.Verify(ctx, portableSQLitePath); err != nil {
-				return classifyBundleIntegrityError(err, "portable household snapshot failed post-backfill verification")
-			}
+		portableSnap, err := exportCanonicalSQLiteSnapshot(ctx, portableSQLitePath)
+		if err != nil {
+			return err
 		}
-
-		if sqliteSchemaVersion == 0 || sqliteSchemaVersion >= 8 || sqliteSchemaVersion != origSnap.SchemaVersion {
-			portableSnap, err := exportCanonicalSQLiteSnapshot(ctx, portableSQLitePath)
-			if err != nil {
-				return err
-			}
-			upgradedSnap, err := exportCanonicalSQLiteSnapshot(ctx, upgradedPath)
-			if err != nil {
-				return err
-			}
-			return compareCanonicalSnapshots(portableSnap, upgradedSnap, !origHasStart, false)
+		upgradedSnap, err := exportCanonicalSQLiteSnapshot(ctx, upgradedPath)
+		if err != nil {
+			return err
 		}
-		return nil
+		return compareCanonicalSnapshots(portableSnap, upgradedSnap, false)
 	}
 
 	portableSnap, err := exportCanonicalSQLiteSnapshot(ctx, portableSQLitePath)
 	if err != nil {
 		return err
 	}
-	sqliteSnap, err := exportCanonicalSQLiteSnapshot(ctx, stagedSQLitePath)
+	sqliteSnap, err := exportCanonicalSQLiteSnapshot(ctx, sqliteWorkPath)
 	if err != nil {
 		return err
 	}
-	return compareCanonicalSnapshots(portableSnap, sqliteSnap, !origHasStart, false)
+	return compareCanonicalSnapshots(portableSnap, sqliteSnap, false)
 }
 
 func exportCanonicalSQLiteSnapshot(ctx context.Context, sqlitePath string) (storage.Snapshot, error) {

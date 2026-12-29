@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -710,6 +711,480 @@ func TestContinuityBundleMatrix(t *testing.T) {
 		assertNoScratchEntries(t, dir)
 	})
 
+	t.Run("LegacySQLiteV7_Populated_BothRecoveryPathsMatch", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("legacy SQLite v7 parity requires SQLite build")
+		}
+		v7DB := createLegacySQLiteV7(t, 1_250_000, 10_000_000)
+		dir := t.TempDir()
+		bundlePath := filepath.Join(dir, "legacy-v7.bundle")
+
+		expReceipt, err := Export(ctx, ExportRequest{
+			Source:      v7DB,
+			Destination: bundlePath,
+			AsOf:        "2026-06-15",
+		}, pass)
+		if err != nil {
+			t.Fatalf("Export(legacy v7): %v", err)
+		}
+		if expReceipt.SQLiteCheck != SQLiteCheckVerified || expReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Export(legacy v7) receipt = %+v", expReceipt)
+		}
+		if ver := readSQLiteUserVersion(t, v7DB); ver != 7 {
+			t.Fatalf("source v7 sqlite user_version mutated to %d, want 7", ver)
+		}
+
+		verReceipt, err := Verify(ctx, bundlePath, pass)
+		if err != nil {
+			t.Fatalf("Verify(legacy v7): %v", err)
+		}
+		if verReceipt.SQLiteCheck != SQLiteCheckVerified || verReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Verify(legacy v7) receipt = %+v", verReceipt)
+		}
+
+		outDir := filepath.Join(dir, "extracted-v7")
+		extReceipt, err := Extract(ctx, bundlePath, outDir, pass)
+		if err != nil {
+			t.Fatalf("Extract(legacy v7): %v", err)
+		}
+		if extReceipt.SQLiteCheck != SQLiteCheckVerified || extReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Extract(legacy v7) receipt = %+v", extReceipt)
+		}
+
+		// Extracted household.sqlite must remain untouched at v7.
+		extractedSQLite := filepath.Join(outDir, storage.BundleSQLitePath)
+		if ver := readSQLiteUserVersion(t, extractedSQLite); ver != 7 {
+			t.Fatalf("extracted v7 household.sqlite user_version = %d, want 7", ver)
+		}
+
+		// Actual Recovery Path A: open a copy of extracted household.sqlite (migrating v7 -> Version).
+		recoveredSQLite := filepath.Join(dir, "recovered-sqlite.sqlite")
+		rawExtractedSQLite, err := os.ReadFile(extractedSQLite)
+		if err != nil {
+			t.Fatalf("read extracted v7 sqlite: %v", err)
+		}
+		if err := os.WriteFile(recoveredSQLite, rawExtractedSQLite, 0o600); err != nil {
+			t.Fatalf("write recoveredSQLite copy: %v", err)
+		}
+		migDB, err := storage.Open(ctx, recoveredSQLite)
+		if err != nil {
+			t.Fatalf("storage.Open(migrated v7 sqlite): %v", err)
+		}
+		if err := migDB.Close(); err != nil {
+			t.Fatalf("close migrated v7 sqlite: %v", err)
+		}
+		verSQLite, err := storage.Verify(ctx, recoveredSQLite)
+		if err != nil {
+			t.Fatalf("storage.Verify(migrated v7 sqlite): %v", err)
+		}
+
+		// Actual Recovery Path B: import extracted household-snapshot.json into a fresh SQLite store.
+		recoveredPortableSQLite := filepath.Join(dir, "recovered-portable.sqlite")
+		if _, err := storage.ImportSnapshotFile(ctx, recoveredPortableSQLite, filepath.Join(outDir, storage.BundleSnapshotPath)); err != nil {
+			t.Fatalf("ImportSnapshotFile(v7 -> sqlite): %v", err)
+		}
+		verPortableSQLite, err := storage.Verify(ctx, recoveredPortableSQLite)
+		if err != nil {
+			t.Fatalf("storage.Verify(v7 portable -> sqlite): %v", err)
+		}
+
+		// Actual Recovery Path C: import extracted household-snapshot.json into a fresh Memory store.
+		recoveredPortableMem, _ := registerTestMemoryStore(t)
+		if _, err := storage.ImportSnapshotFile(ctx, recoveredPortableMem, filepath.Join(outDir, storage.BundleSnapshotPath)); err != nil {
+			t.Fatalf("ImportSnapshotFile(v7 -> memory): %v", err)
+		}
+		verPortableMem, err := storage.Verify(ctx, recoveredPortableMem)
+		if err != nil {
+			t.Fatalf("storage.Verify(v7 portable -> memory): %v", err)
+		}
+
+		// All three actual recovery paths must preserve backfilled investment_valuation and quote_observation rows.
+		for label, ver := range map[string]storage.Verification{
+			"sqlite-migrated": verSQLite,
+			"portable-sqlite": verPortableSQLite,
+			"portable-memory": verPortableMem,
+		} {
+			if ver.Records["investment_valuation"] != 1 {
+				t.Fatalf("%s: investment_valuation = %d, want 1", label, ver.Records["investment_valuation"])
+			}
+			if ver.Records["quote_observation"] != 1 {
+				t.Fatalf("%s: quote_observation = %d, want 1", label, ver.Records["quote_observation"])
+			}
+		}
+
+		// Full canonical snapshots of both actual recovery paths must agree identically.
+		exportSnap := func(target string) storage.Snapshot {
+			var buf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, target, &buf); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", target, err)
+			}
+			snap, err := decodeCanonicalSnapshot(buf.Bytes())
+			if err != nil {
+				t.Fatalf("decodeCanonicalSnapshot(%s): %v", target, err)
+			}
+			return snap
+		}
+		snapSQLite := exportSnap(recoveredSQLite)
+		snapPortableSQLite := exportSnap(recoveredPortableSQLite)
+		snapPortableMem := exportSnap(recoveredPortableMem)
+		if err := compareCanonicalSnapshots(snapSQLite, snapPortableSQLite, false); err != nil {
+			t.Fatalf("v7 migrated SQLite vs portable SQLite recovery diverged: %v", err)
+		}
+		if err := compareCanonicalSnapshots(snapSQLite, snapPortableMem, true); err != nil {
+			t.Fatalf("v7 migrated SQLite vs portable memory recovery diverged: %v", err)
+		}
+
+		// Negative control: divergent v7 SQLite vs v7 snapshot must fail closed with invalid_bundle.
+		v7DBAlt := createLegacySQLiteV7(t, 1_250_000, 10_000_001)
+		bundleAlt := filepath.Join(dir, "legacy-v7-alt.bundle")
+		if _, err := Export(ctx, ExportRequest{Source: v7DBAlt, Destination: bundleAlt, AsOf: "2026-06-15"}, pass); err != nil {
+			t.Fatalf("Export(legacy v7 alt): %v", err)
+		}
+		uOrig := unpackBundleForTest(t, bundlePath, pass)
+		uAlt := unpackBundleForTest(t, bundleAlt, pass)
+		mismatchedV7 := filepath.Join(dir, "mismatched-v7.bundle")
+		buildCustomBundleFile(
+			t,
+			mismatchedV7,
+			pass,
+			"2026-06-15",
+			true,
+			uAlt.members[storage.BundleSQLitePath],
+			uOrig.members[storage.BundleSnapshotPath],
+			uOrig.members[storage.BundleContinuityPacketPath],
+			uOrig.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+		if _, err := Verify(ctx, mismatchedV7, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Verify(mismatched v7) = %v, want invalid_bundle", err)
+		}
+		badV7Out := filepath.Join(dir, "bad-v7-out")
+		if _, err := Extract(ctx, mismatchedV7, badV7Out, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Extract(mismatched v7) = %v, want invalid_bundle", err)
+		}
+		if _, statErr := os.Lstat(badV7Out); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("Extract published destination for mismatched v7 bundle: %v", statErr)
+		}
+		assertNoScratchEntries(t, dir)
+	})
+
+	t.Run("WALModeSQLite_ExtractPublishesExactManifestMembersNoSidecars", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("WAL-mode SQLite extraction test requires SQLite build")
+		}
+		dir := t.TempDir()
+		srcDB := filepath.Join(dir, "wal-source.sqlite")
+		seedContinuitySource(t, srcDB, 1_250_000, false)
+		walSQLiteBytes := createCleanWALSQLite(t, srcDB)
+
+		// Capture matching portable snapshot and rendered packets from the same committed state.
+		baseBundle := filepath.Join(dir, "wal-base.bundle")
+		if _, err := Export(ctx, ExportRequest{Source: srcDB, Destination: baseBundle, AsOf: "2026-06-15"}, pass); err != nil {
+			t.Fatalf("Export(wal base): %v", err)
+		}
+		u := unpackBundleForTest(t, baseBundle, pass)
+
+		// Package the cleanly closed WAL-mode database directly with its matching portable snapshot.
+		walBundle := filepath.Join(dir, "wal-packaged.bundle")
+		buildCustomBundleFile(
+			t,
+			walBundle,
+			pass,
+			"2026-06-15",
+			true,
+			walSQLiteBytes,
+			u.members[storage.BundleSnapshotPath],
+			u.members[storage.BundleContinuityPacketPath],
+			u.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+
+		verReceipt, err := Verify(ctx, walBundle, pass)
+		if err != nil {
+			t.Fatalf("Verify(WAL bundle): %v", err)
+		}
+		if verReceipt.SQLiteCheck != SQLiteCheckVerified || verReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Verify(WAL bundle) receipt = %+v", verReceipt)
+		}
+
+		outDir := filepath.Join(dir, "extracted-wal")
+		extReceipt, err := Extract(ctx, walBundle, outDir, pass)
+		if err != nil {
+			t.Fatalf("Extract(WAL bundle): %v", err)
+		}
+		if extReceipt.SQLiteCheck != SQLiteCheckVerified || extReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Extract(WAL bundle) receipt = %+v", extReceipt)
+		}
+
+		entries, err := os.ReadDir(outDir)
+		if err != nil {
+			t.Fatalf("ReadDir(outDir): %v", err)
+		}
+		gotNames := make([]string, len(entries))
+		for i, e := range entries {
+			gotNames[i] = e.Name()
+		}
+		wantNames := []string{
+			storage.BundleContinuityPacketPath,
+			storage.BundleSnapshotPath,
+			storage.BundleSQLitePath,
+			storage.BundleManifestPath,
+			storage.BundleSpousePacketPath,
+		}
+		slices.Sort(wantNames)
+		if !slices.Equal(gotNames, wantNames) {
+			t.Fatalf("WAL extraction published unexpected files: got=%v want=%v", gotNames, wantNames)
+		}
+
+		// Verify exact member bytes match packaged inputs byte-for-byte.
+		wantBodies := map[string][]byte{
+			storage.BundleSQLitePath:           walSQLiteBytes,
+			storage.BundleSnapshotPath:         u.members[storage.BundleSnapshotPath],
+			storage.BundleContinuityPacketPath: u.members[storage.BundleContinuityPacketPath],
+			storage.BundleSpousePacketPath:     u.members[storage.BundleSpousePacketPath],
+		}
+		for name, want := range wantBodies {
+			got, err := os.ReadFile(filepath.Join(outDir, name))
+			if err != nil {
+				t.Fatalf("read extracted %s: %v", name, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("extracted %s bytes differ from packaged archive member", name)
+			}
+		}
+		assertNoScratchEntries(t, dir)
+		assertPrivatePermsUnix(t, outDir)
+	})
+
+	t.Run("EmptyMemoryStore_CanonicalMissingStart_And_DivergentStartDateRejected", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("SQLite-vs-snapshot start-date parity requires SQLite build")
+		}
+		dir := t.TempDir()
+		emptyMem, _ := registerTestMemoryStore(t)
+
+		// 1. Normal empty memory-source round trip keeps history_start canonically absent in both forms.
+		emptyBundle := filepath.Join(dir, "empty-mem.bundle")
+		expReceipt, err := Export(ctx, ExportRequest{
+			Source:      emptyMem,
+			Destination: emptyBundle,
+			AsOf:        "2026-06-15",
+		}, pass)
+		if err != nil {
+			t.Fatalf("Export(empty memory): %v", err)
+		}
+		if expReceipt.SQLiteCheck != SQLiteCheckVerified || expReceipt.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("Export(empty memory) receipt = %+v", expReceipt)
+		}
+		if _, err := Verify(ctx, emptyBundle, pass); err != nil {
+			t.Fatalf("Verify(empty memory): %v", err)
+		}
+		outDir := filepath.Join(dir, "extracted-empty")
+		if _, err := Extract(ctx, emptyBundle, outDir, pass); err != nil {
+			t.Fatalf("Extract(empty memory): %v", err)
+		}
+		extractedSQLVer, err := storage.Verify(ctx, filepath.Join(outDir, storage.BundleSQLitePath))
+		if err != nil {
+			t.Fatalf("storage.Verify(extracted empty sqlite): %v", err)
+		}
+		if extractedSQLVer.Records["history_start"] != 0 {
+			t.Fatalf("extracted empty sqlite history_start count = %d, want 0", extractedSQLVer.Records["history_start"])
+		}
+		reimportedSQL := filepath.Join(dir, "reimported-empty.sqlite")
+		if _, err := storage.ImportSnapshotFile(ctx, reimportedSQL, filepath.Join(outDir, storage.BundleSnapshotPath)); err != nil {
+			t.Fatalf("ImportSnapshotFile(empty): %v", err)
+		}
+		reimportedVer, err := storage.Verify(ctx, reimportedSQL)
+		if err != nil {
+			t.Fatalf("storage.Verify(reimported empty sqlite): %v", err)
+		}
+		if reimportedVer.Records["history_start"] != 0 {
+			t.Fatalf("reimported empty sqlite history_start count = %d, want 0", reimportedVer.Records["history_start"])
+		}
+
+		// 2. Pairing empty memory-source snapshot (no start) with a valid SQLite member
+		// having history_start.since_ms = 946684800000 (2000-01-01 UTC) must fail closed.
+		uEmpty := unpackBundleForTest(t, emptyBundle, pass)
+		divergentSQLPath := filepath.Join(dir, "divergent-start.sqlite")
+		if err := os.WriteFile(divergentSQLPath, uEmpty.members[storage.BundleSQLitePath], 0o600); err != nil {
+			t.Fatalf("write divergentSQLPath: %v", err)
+		}
+		setSQLiteHistoryStart(t, divergentSQLPath, 946684800000)
+		divergentSQLBytes, err := os.ReadFile(divergentSQLPath)
+		if err != nil {
+			t.Fatalf("read divergentSQLPath: %v", err)
+		}
+
+		divergentBundle := filepath.Join(dir, "divergent-start.bundle")
+		buildCustomBundleFile(
+			t,
+			divergentBundle,
+			pass,
+			"2026-06-15",
+			true,
+			divergentSQLBytes,
+			uEmpty.members[storage.BundleSnapshotPath],
+			uEmpty.members[storage.BundleContinuityPacketPath],
+			uEmpty.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+
+		if _, err := Verify(ctx, divergentBundle, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Verify(divergent missing vs populated start) = %v, want invalid_bundle", err)
+		}
+		badOutDir := filepath.Join(dir, "divergent-start-out")
+		if _, err := Extract(ctx, divergentBundle, badOutDir, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Extract(divergent missing vs populated start) = %v, want invalid_bundle", err)
+		}
+		if _, statErr := os.Lstat(badOutDir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("Extract published destination on divergent start date: %v", statErr)
+		}
+
+		// 3. Two non-empty divergent start dates (946684800000 vs 946684800001) must also fail closed.
+		startABundle := filepath.Join(dir, "start-a.bundle")
+		if _, err := Export(ctx, ExportRequest{Source: divergentSQLPath, Destination: startABundle, AsOf: "2026-06-15"}, pass); err != nil {
+			t.Fatalf("Export(start-a): %v", err)
+		}
+		uStartA := unpackBundleForTest(t, startABundle, pass)
+		setSQLiteHistoryStart(t, divergentSQLPath, 946684800001)
+		startBSQLBytes, err := os.ReadFile(divergentSQLPath)
+		if err != nil {
+			t.Fatalf("read start-b sqlite: %v", err)
+		}
+		divergentNonEmptyBundle := filepath.Join(dir, "divergent-nonempty-start.bundle")
+		buildCustomBundleFile(
+			t,
+			divergentNonEmptyBundle,
+			pass,
+			"2026-06-15",
+			true,
+			startBSQLBytes,
+			uStartA.members[storage.BundleSnapshotPath],
+			uStartA.members[storage.BundleContinuityPacketPath],
+			uStartA.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+		if _, err := Verify(ctx, divergentNonEmptyBundle, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Verify(divergent non-empty start) = %v, want invalid_bundle", err)
+		}
+		assertNoScratchEntries(t, dir)
+	})
+
+	t.Run("RealCrossBuild2x2Exchange", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("2x2 cross-build orchestrator runs from default build and invokes real -tags planfi_nosqlite binary")
+		}
+		goBin, err := exec.LookPath("go")
+		if err != nil {
+			t.Skip("go binary not found on PATH")
+		}
+		dir := t.TempDir()
+		binName := "continuity_nosqlite.test"
+		if runtime.GOOS == "windows" {
+			binName += ".exe"
+		}
+		noSQLiteBin := filepath.Join(dir, binName)
+		buildCmd := exec.CommandContext(ctx, goBin, "test", "-c", "-tags", "planfi_nosqlite", "-o", noSQLiteBin, ".")
+		if out, err := buildCmd.CombinedOutput(); err != nil {
+			t.Fatalf("compile -tags planfi_nosqlite test binary: %v\n%s", err, string(out))
+		}
+
+		runNoSQLiteHelper := func(t *testing.T, extraEnv ...string) {
+			t.Helper()
+			cmd := exec.CommandContext(ctx, noSQLiteBin, "-test.run", "^TestContinuityBundleCrossBuildHelper$", "-test.count=1")
+			cmd.Env = append(os.Environ(), extraEnv...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("planfi_nosqlite helper failed: %v\n%s", err, string(out))
+			}
+		}
+
+		// Producer 1: real standard build (!planfi_nosqlite) from a real SQLite household.
+		srcDB := filepath.Join(dir, "std-source.sqlite")
+		seedContinuitySource(t, srcDB, 1_250_000, true)
+		stdBundle := filepath.Join(dir, "real-standard.bundle")
+		stdExp, err := Export(ctx, ExportRequest{
+			Source:      srcDB,
+			Destination: stdBundle,
+			AsOf:        "2026-06-15",
+		}, pass)
+		if err != nil {
+			t.Fatalf("standard Export: %v", err)
+		}
+		if stdExp.SQLiteCheck != SQLiteCheckVerified || stdExp.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("standard Export receipt = %+v", stdExp)
+		}
+		uStd := unpackBundleForTest(t, stdBundle, pass)
+
+		// Producer 2: real -tags planfi_nosqlite build from a real memory household.
+		taggedBundle := filepath.Join(dir, "real-nosqlite.bundle")
+		runNoSQLiteHelper(t,
+			"PLANFI_CROSSBUILD_HELPER_MODE=export",
+			"PLANFI_CROSSBUILD_OUT="+taggedBundle,
+			"PLANFI_CROSSBUILD_PASS="+string(pass),
+		)
+
+		// Cell 1: standard producer -> standard reader (verified).
+		if r, err := Verify(ctx, stdBundle, pass); err != nil || r.SQLiteCheck != SQLiteCheckVerified || r.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("standard -> standard Verify = (%+v, %v)", r, err)
+		}
+		stdToStdDir := filepath.Join(dir, "extract-std-to-std")
+		if r, err := Extract(ctx, stdBundle, stdToStdDir, pass); err != nil || r.SQLiteCheck != SQLiteCheckVerified {
+			t.Fatalf("standard -> standard Extract = (%+v, %v)", r, err)
+		}
+
+		// Cell 2: standard producer -> real planfi_nosqlite reader (unsupported, SQLite extracted byte-identically).
+		stdToTaggedDir := filepath.Join(dir, "extract-std-to-tagged")
+		runNoSQLiteHelper(t,
+			"PLANFI_CROSSBUILD_HELPER_MODE=verify",
+			"PLANFI_CROSSBUILD_IN="+stdBundle,
+			"PLANFI_CROSSBUILD_EXTRACT_DIR="+stdToTaggedDir,
+			"PLANFI_CROSSBUILD_PASS="+string(pass),
+			"PLANFI_CROSSBUILD_WANT_SQLITE_CHECK="+string(SQLiteCheckUnsupported),
+		)
+		gotTaggedSQLite, err := os.ReadFile(filepath.Join(stdToTaggedDir, storage.BundleSQLitePath))
+		if err != nil {
+			t.Fatalf("read household.sqlite extracted by planfi_nosqlite reader: %v", err)
+		}
+		if !bytes.Equal(gotTaggedSQLite, uStd.members[storage.BundleSQLitePath]) {
+			t.Fatal("planfi_nosqlite extracted household.sqlite bytes differ from real standard producer output")
+		}
+
+		// Cell 3: real planfi_nosqlite producer -> standard reader (omitted, portable snapshot imports cleanly into SQLite).
+		if r, err := Verify(ctx, taggedBundle, pass); err != nil || r.SQLiteCheck != SQLiteCheckOmitted || r.PortableRestore != PortableRestoreVerified {
+			t.Fatalf("planfi_nosqlite -> standard Verify = (%+v, %v)", r, err)
+		}
+		taggedToStdDir := filepath.Join(dir, "extract-tagged-to-std")
+		if r, err := Extract(ctx, taggedBundle, taggedToStdDir, pass); err != nil || r.SQLiteCheck != SQLiteCheckOmitted {
+			t.Fatalf("planfi_nosqlite -> standard Extract = (%+v, %v)", r, err)
+		}
+		if _, err := os.Lstat(filepath.Join(taggedToStdDir, storage.BundleSQLitePath)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("planfi_nosqlite -> standard unexpectedly extracted household.sqlite: %v", err)
+		}
+		restoredFromTagged := filepath.Join(dir, "restored-from-tagged.sqlite")
+		if _, err := storage.ImportSnapshotFile(ctx, restoredFromTagged, filepath.Join(taggedToStdDir, storage.BundleSnapshotPath)); err != nil {
+			t.Fatalf("ImportSnapshotFile(planfi_nosqlite bundle -> sqlite): %v", err)
+		}
+		if _, err := storage.Verify(ctx, restoredFromTagged); err != nil {
+			t.Fatalf("storage.Verify(restored from planfi_nosqlite bundle): %v", err)
+		}
+
+		// Cell 4: real planfi_nosqlite producer -> real planfi_nosqlite reader (omitted).
+		taggedToTaggedDir := filepath.Join(dir, "extract-tagged-to-tagged")
+		runNoSQLiteHelper(t,
+			"PLANFI_CROSSBUILD_HELPER_MODE=verify",
+			"PLANFI_CROSSBUILD_IN="+taggedBundle,
+			"PLANFI_CROSSBUILD_EXTRACT_DIR="+taggedToTaggedDir,
+			"PLANFI_CROSSBUILD_PASS="+string(pass),
+			"PLANFI_CROSSBUILD_WANT_SQLITE_CHECK="+string(SQLiteCheckOmitted),
+		)
+		if _, err := os.Lstat(filepath.Join(taggedToTaggedDir, storage.BundleSQLitePath)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("planfi_nosqlite -> planfi_nosqlite unexpectedly extracted household.sqlite: %v", err)
+		}
+
+		assertNoScratchEntries(t, dir)
+		assertPoisonUntouched(t)
+	})
+
 	t.Run("MismatchedSQLiteVsSnapshot_RejectedFailClosed", func(t *testing.T) {
 		if !sqliteEnabled {
 			t.Skip("SQLite-vs-snapshot parity rejection requires SQLite build")
@@ -1303,5 +1778,65 @@ func assertSanitizedError(t *testing.T, err error, forbidden ...string) {
 		if secret != "" && strings.Contains(msg, secret) {
 			t.Fatalf("error message leaked sensitive token %q: %s", secret, msg)
 		}
+	}
+}
+
+// TestContinuityBundleCrossBuildHelper is invoked as a subprocess by
+// TestContinuityBundleMatrix/RealCrossBuild2x2Exchange using a real
+// -tags planfi_nosqlite compiled test binary to exchange genuine encrypted
+// bundles across both build tags.
+func TestContinuityBundleCrossBuildHelper(t *testing.T) {
+	mode := os.Getenv("PLANFI_CROSSBUILD_HELPER_MODE")
+	if mode == "" {
+		return
+	}
+	ctx := t.Context()
+	pass := []byte(os.Getenv("PLANFI_CROSSBUILD_PASS"))
+	if len(pass) == 0 {
+		t.Fatal("PLANFI_CROSSBUILD_PASS is required")
+	}
+
+	switch mode {
+	case "export":
+		outPath := os.Getenv("PLANFI_CROSSBUILD_OUT")
+		memTarget, _ := registerTestMemoryStore(t)
+		seedContinuitySource(t, memTarget, 1_250_000, true)
+		receipt, err := Export(ctx, ExportRequest{
+			Source:      memTarget,
+			Destination: outPath,
+			AsOf:        "2026-06-15",
+		}, pass)
+		if err != nil {
+			t.Fatalf("helper Export: %v", err)
+		}
+		wantCheck := SQLiteCheckOmitted
+		if sqliteEnabled {
+			wantCheck = SQLiteCheckVerified
+		}
+		if receipt.SQLiteCheck != wantCheck || receipt.PortableRestore != PortableRestoreVerified || !receipt.Encrypted {
+			t.Fatalf("helper Export receipt = %+v, want sqliteCheck=%q", receipt, wantCheck)
+		}
+	case "verify":
+		inPath := os.Getenv("PLANFI_CROSSBUILD_IN")
+		extractDir := os.Getenv("PLANFI_CROSSBUILD_EXTRACT_DIR")
+		wantCheck := SQLiteCheckStatus(os.Getenv("PLANFI_CROSSBUILD_WANT_SQLITE_CHECK"))
+		verReceipt, err := Verify(ctx, inPath, pass)
+		if err != nil {
+			t.Fatalf("helper Verify: %v", err)
+		}
+		if verReceipt.SQLiteCheck != wantCheck || verReceipt.PortableRestore != PortableRestoreVerified || !verReceipt.Encrypted || verReceipt.AsOf != "2026-06-15" {
+			t.Fatalf("helper Verify receipt = %+v, want sqliteCheck=%q", verReceipt, wantCheck)
+		}
+		extReceipt, err := Extract(ctx, inPath, extractDir, pass)
+		if err != nil {
+			t.Fatalf("helper Extract: %v", err)
+		}
+		if extReceipt != verReceipt {
+			t.Fatalf("helper Extract receipt = %+v, want %+v", extReceipt, verReceipt)
+		}
+		assertPrivatePermsUnix(t, extractDir)
+		assertNoScratchEntries(t, filepath.Dir(extractDir))
+	default:
+		t.Fatalf("unknown PLANFI_CROSSBUILD_HELPER_MODE %q", mode)
 	}
 }

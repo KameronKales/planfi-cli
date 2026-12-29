@@ -99,15 +99,6 @@ func decodeCanonicalSnapshot(raw []byte) (storage.Snapshot, error) {
 	return snap, nil
 }
 
-func snapshotHasRecords(snap storage.Snapshot, collectionName string) bool {
-	for _, col := range snap.Collections {
-		if col.Name == collectionName {
-			return len(col.Records) > 0
-		}
-	}
-	return false
-}
-
 type parityChecksumBody struct {
 	Format        string                       `json:"format"`
 	SchemaVersion int                          `json:"schema_version"`
@@ -145,46 +136,18 @@ func canonicalizeJSONValue(raw json.RawMessage) ([]byte, error) {
 	return out, nil
 }
 
-func isValidAutoSeededStartRecords(recs []storage.SnapshotRecord) bool {
-	if len(recs) == 0 {
-		return true
-	}
-	if len(recs) != 1 {
-		return false
-	}
-	if !slices.Equal(recs[0].Parts, []string{"1"}) {
-		return false
-	}
-	dec := json.NewDecoder(bytes.NewReader(recs[0].Value))
-	dec.UseNumber()
-	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil || len(obj) != 1 {
-		return false
-	}
-	num, ok := obj["since_ms"].(json.Number)
-	if !ok {
-		return false
-	}
-	val, err := num.Int64()
-	return err == nil && val >= 0
-}
-
 // compareCanonicalSnapshots enforces exact logical parity across two
 // HouseholdSnapshot/v1 snapshots at the same schema version: every collection
-// name, record key, canonical value, revision entry, and deterministic SHA-256
-// digest must agree. When allowAutoSeededStart is true (meaning the original
-// portable snapshot exported from a non-SQLite source contained zero start
-// rows), the singleton history_start timestamp seeded by SQLite 001.sql is
-// validated structurally and normalized out of the parity digest so export-time
-// and verify-time timestamps do not cause false mismatches.
-func compareCanonicalSnapshots(a, b storage.Snapshot, allowAutoSeededStart bool, canonicalizeValues bool) error {
+// name (including history_start), record key, canonical value, revision entry,
+// and deterministic SHA-256 digest must agree.
+func compareCanonicalSnapshots(a, b storage.Snapshot, canonicalizeValues bool) error {
 	if a.Format != storage.SnapshotFormat || b.Format != storage.SnapshotFormat {
 		return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot formats disagree")
 	}
 	if a.SchemaVersion != b.SchemaVersion {
 		return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot schema versions disagree")
 	}
-	if !allowAutoSeededStart && !canonicalizeValues {
+	if !canonicalizeValues {
 		if subtle.ConstantTimeCompare([]byte(a.SHA256), []byte(b.SHA256)) != 1 {
 			return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot disagree")
 		}
@@ -201,14 +164,6 @@ func compareCanonicalSnapshots(a, b storage.Snapshot, allowAutoSeededStart bool,
 		colB := b.Collections[i]
 		if colA.Name != colB.Name {
 			return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot collection order disagrees")
-		}
-		if allowAutoSeededStart && colA.Name == "start" {
-			if !isValidAutoSeededStartRecords(colA.Records) || !isValidAutoSeededStartRecords(colB.Records) {
-				return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot start records disagree")
-			}
-			normA[i] = storage.SnapshotCollection{Name: colA.Name, Records: []storage.SnapshotRecord{}}
-			normB[i] = storage.SnapshotCollection{Name: colB.Name, Records: []storage.SnapshotRecord{}}
-			continue
 		}
 		if len(colA.Records) != len(colB.Records) {
 			return newError(ErrorCodeInvalidBundle, "SQLite database and portable snapshot record counts disagree")
