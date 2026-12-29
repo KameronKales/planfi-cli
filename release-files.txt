@@ -1574,6 +1574,10 @@ planning/tax_year_hydration_test.go
 planning/goal_feasibility.go
 planning/goal_feasibility_test.go
 planning/goal_feasibility_types.go
+planning/strategy_types.go
+planning/strategy_types_test.go
+planning/strategy_extract.go
+planning/strategy_extract_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json
