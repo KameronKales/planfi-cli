@@ -461,7 +461,20 @@ func importSnapshot(ctx context.Context, dest string, r io.Reader, maxBytes int6
 		for _, c := range collections {
 			recs, present := byName[c.name]
 			if !present {
+				if c.name == "start" {
+					// Keep missing history_start canonically absent across SQLite and
+					// non-SQLite stores rather than retaining SQLite 001.sql's
+					// import-time auto-seeded row.
+					if err := w.Delete(K("start", "1")); err != nil {
+						return fmt.Errorf("clear auto-seeded start: %w", err)
+					}
+				}
 				continue
+			}
+			if c.name == "start" && len(recs) == 0 {
+				if err := w.Delete(K("start", "1")); err != nil {
+					return fmt.Errorf("clear auto-seeded start: %w", err)
+				}
 			}
 			for _, rec := range recs {
 				if err := ctx.Err(); err != nil {
@@ -472,6 +485,18 @@ func importSnapshot(ctx context.Context, dest string, r io.Reader, maxBytes int6
 				}
 			}
 			records[c.receipt] = int64(len(recs))
+		}
+		// Apply legacy SQLite schema migration backfills atomically so portable
+		// snapshot recovery matches migrating a legacy SQLite database to Version.
+		if snap.SchemaVersion < 8 {
+			if err := backfillValuationsTx(w); err != nil {
+				return fmt.Errorf("backfill legacy valuations: %w", err)
+			}
+		}
+		if snap.SchemaVersion < 13 {
+			if err := BackfillRevisionsTx(w); err != nil {
+				return fmt.Errorf("backfill legacy revisions: %w", err)
+			}
 		}
 		return nil
 	})
@@ -610,6 +635,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 			}
 			if c.name == "scenario" && rec.Parts[0] == "" {
 				return nil, fmt.Errorf("malformed scenario record %d: empty scenario id", idx)
+			}
+			if c.name == "history" {
+				if _, err := ParseRevisionKey(rec.Parts[0]); err != nil {
+					return nil, fmt.Errorf("malformed history record %d: non-canonical sequence key %q", idx, rec.Parts[0])
+				}
+			}
+			if c.name == "start" && rec.Parts[0] != "1" {
+				return nil, fmt.Errorf("malformed start record %d: non-canonical singleton key %q", idx, rec.Parts[0])
 			}
 			keyID := strings.Join(rec.Parts, "\x00")
 			if _, dup := seenKeys[keyID]; dup {

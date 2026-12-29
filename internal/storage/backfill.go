@@ -128,6 +128,50 @@ func BackfillRevisionsTx(tx household.Writer) error {
 	return backfillCurrencyTx(tx)
 }
 
+// backfillValuationsTx idempotently seeds missing investment_valuation rows from
+// investment_account inside an existing write transaction, mirroring the
+// deterministic 008.sql migration backfill for pre-v8 snapshots.
+func backfillValuationsTx(tx household.Writer) error {
+	if tx == nil {
+		return errors.New("household writer is required")
+	}
+	return walk(tx, "inventory", func(row Record) error {
+		if len(row.Parts) != 1 {
+			return fmt.Errorf("invalid inventory key %v", row.Parts)
+		}
+		seeded, err := hasAnyRevision(tx, "valuation", row.Parts)
+		if err != nil || seeded {
+			return err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(row.Value, &fields); err != nil {
+			return fmt.Errorf("decode inventory %q for valuation backfill: %w", row.Parts[0], err)
+		}
+		rev, err := parseExactPositiveInt64(fields["revision"])
+		if err != nil {
+			return fmt.Errorf("decode inventory %q revision: %w", row.Parts[0], err)
+		}
+		var accountJSON string
+		if err := json.Unmarshal(fields["account_json"], &accountJSON); err != nil {
+			return fmt.Errorf("decode inventory %q account_json: %w", row.Parts[0], err)
+		}
+		if !json.Valid([]byte(accountJSON)) {
+			return fmt.Errorf("invalid inventory %q account_json", row.Parts[0])
+		}
+		valBytes, err := marshalNoEscapeHTML(struct {
+			AccountJSON string `json:"account_json"`
+			Revision    int64  `json:"revision"`
+		}{
+			AccountJSON: accountJSON,
+			Revision:    rev,
+		})
+		if err != nil {
+			return fmt.Errorf("encode valuation %q: %w", row.Parts[0], err)
+		}
+		return tx.Put(K("valuation", row.Parts[0], FormatRevisionKey(rev)), valBytes)
+	})
+}
+
 func hasAnyRevision(r household.Reader, revName string, entityParts []string) (bool, error) {
 	rows, err := r.Scan("v1/"+revName, ScanOptions{
 		Prefix: cloneStrings(entityParts),

@@ -3934,3 +3934,191 @@ func TestExportSnapshotFromReader(t *testing.T) {
 		}
 	})
 }
+
+func TestImportSnapshotLegacyBackfillsAndMissingStartParity(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("missing_start_remains_absent_on_sqlite", func(t *testing.T) {
+		src, _ := registerMemoryStore(t)
+		var buf bytes.Buffer
+		if _, err := ExportSnapshot(ctx, src, &buf); err != nil {
+			t.Fatalf("ExportSnapshot(empty memory): %v", err)
+		}
+		if sqliteEnabled {
+			sqlPath := filepath.Join(t.TempDir(), "empty-from-mem.sqlite")
+			if _, err := ImportSnapshot(ctx, sqlPath, bytes.NewReader(buf.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(sqlite): %v", err)
+			}
+			ver, err := Verify(ctx, sqlPath)
+			if err != nil {
+				t.Fatalf("Verify(sqlite): %v", err)
+			}
+			if ver.Records["history_start"] != 0 {
+				t.Fatalf("history_start count = %d, want 0 for empty-start snapshot", ver.Records["history_start"])
+			}
+		}
+	})
+
+	t.Run("legacy_v7_snapshot_backfills_valuations_and_revisions", func(t *testing.T) {
+		v7Snap := Snapshot{
+			Format:        SnapshotFormat,
+			SchemaVersion: 7,
+			ExportedAt:    "2026-06-15T00:00:00Z",
+			Collections: []SnapshotCollection{
+				{
+					Name: "start",
+					Records: []SnapshotRecord{
+						{Parts: []string{"1"}, Value: json.RawMessage(`{"since_ms":1700000000000}`)},
+					},
+				},
+				{
+					Name: "quote",
+					Records: []SnapshotRecord{
+						{Parts: []string{"VTI"}, Value: json.RawMessage(`{"as_of":"2026-06-15T16:00:00Z","price_usd":285.5,"source":"test"}`)},
+					},
+				},
+				{
+					Name: "inventory",
+					Records: []SnapshotRecord{
+						{
+							Parts: []string{"acct-v7"},
+							Value: json.RawMessage(`{"account_json":"{\"id\":\"acct-v7\",\"name\":\"Brokerage\",\"kind\":\"brokerage\",\"asOf\":\"2026-06-15\",\"balance\":{\"known\":true,\"amount\":{\"currency\":\"USD\",\"amount\":\"100000.00\"}}}","revision":2}`),
+						},
+					},
+				},
+			},
+		}
+		raw := resignSnapshot(t, v7Snap)
+
+		memDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, memDst, bytes.NewReader(raw)); err != nil {
+			t.Fatalf("ImportSnapshot(v7->memory): %v", err)
+		}
+		memVer, err := VerifyStore(ctx, memDst)
+		if err != nil {
+			t.Fatalf("VerifyStore(v7->memory): %v", err)
+		}
+		if memVer.Records["investment_valuation"] != 1 {
+			t.Fatalf("memory investment_valuation = %d, want 1", memVer.Records["investment_valuation"])
+		}
+		if memVer.Records["quote_observation"] != 1 {
+			t.Fatalf("memory quote_observation = %d, want 1", memVer.Records["quote_observation"])
+		}
+
+		if sqliteEnabled {
+			sqlDst := filepath.Join(t.TempDir(), "v7-import.sqlite")
+			if _, err := ImportSnapshot(ctx, sqlDst, bytes.NewReader(raw)); err != nil {
+				t.Fatalf("ImportSnapshot(v7->sqlite): %v", err)
+			}
+			sqlVer, err := Verify(ctx, sqlDst)
+			if err != nil {
+				t.Fatalf("Verify(v7->sqlite): %v", err)
+			}
+			if sqlVer.Records["investment_valuation"] != 1 {
+				t.Fatalf("sqlite investment_valuation = %d, want 1", sqlVer.Records["investment_valuation"])
+			}
+			if sqlVer.Records["quote_observation"] != 1 {
+				t.Fatalf("sqlite quote_observation = %d, want 1", sqlVer.Records["quote_observation"])
+			}
+
+			var memOut, sqlOut bytes.Buffer
+			if _, err := ExportSnapshot(ctx, memDst, &memOut); err != nil {
+				t.Fatalf("ExportSnapshot(mem): %v", err)
+			}
+			// Round-tripping the memory-backfilled snapshot through SQLite must match
+			// direct v7 SQLite import byte-for-byte.
+			sqlFromMem := filepath.Join(t.TempDir(), "v7-from-mem.sqlite")
+			if _, err := ImportSnapshot(ctx, sqlFromMem, bytes.NewReader(memOut.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(memOut->sqlite): %v", err)
+			}
+			var fromMemSQLOut bytes.Buffer
+			if _, err := ExportSnapshot(ctx, sqlFromMem, &fromMemSQLOut); err != nil {
+				t.Fatalf("ExportSnapshot(sqlFromMem): %v", err)
+			}
+			if _, err := ExportSnapshot(ctx, sqlDst, &sqlOut); err != nil {
+				t.Fatalf("ExportSnapshot(sql): %v", err)
+			}
+			var fromMemSnap, sqlSnap Snapshot
+			if err := json.Unmarshal(fromMemSQLOut.Bytes(), &fromMemSnap); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(sqlOut.Bytes(), &sqlSnap); err != nil {
+				t.Fatal(err)
+			}
+			if fromMemSnap.SHA256 != sqlSnap.SHA256 {
+				t.Fatalf("v7 backfill snapshot SHA256 mismatch: fromMem=%s sql=%s", fromMemSnap.SHA256, sqlSnap.SHA256)
+			}
+		}
+	})
+
+	t.Run("non-canonical history and start keys rejected before import and verify", func(t *testing.T) {
+		collidingHistorySnap := Snapshot{
+			Format:        SnapshotFormat,
+			SchemaVersion: Version,
+			ExportedAt:    "2026-06-15T00:00:00Z",
+			Collections: []SnapshotCollection{
+				{
+					Name: "history",
+					Records: []SnapshotRecord{
+						{
+							Parts: []string{"1"},
+							Value: json.RawMessage(`{"actor":"local","at_ms":1000,"id":"@cash","new_payload":"{\"cash_cents\":100,\"as_of\":\"2026-05-01\"}","old_payload":null}`),
+						},
+						{
+							Parts: []string{"00000000000000000001"},
+							Value: json.RawMessage(`{"actor":"local","at_ms":2000,"id":"@cash","new_payload":"{\"cash_cents\":200,\"as_of\":\"2026-05-01\"}","old_payload":null}`),
+						},
+					},
+				},
+			},
+		}
+		rawHist := resignSnapshot(t, collidingHistorySnap)
+
+		memDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, memDst, bytes.NewReader(rawHist)); err == nil {
+			t.Fatal("ImportSnapshot(memory) accepted non-canonical colliding history keys, want error")
+		}
+		if sqliteEnabled {
+			sqlDst := filepath.Join(t.TempDir(), "colliding-history.sqlite")
+			if _, err := ImportSnapshot(ctx, sqlDst, bytes.NewReader(rawHist)); err == nil {
+				t.Fatal("ImportSnapshot(sqlite) accepted non-canonical colliding history keys, want error")
+			}
+		}
+
+		// VerifyStore must also flag non-canonical history and start keys directly in a store.
+		badMemTarget, badMem := registerMemoryStore(t)
+		if err := badMem.Update(ctx, func(w household.Writer) error {
+			if err := w.Put(K("history", "1"), []byte(`{"actor":"local","at_ms":1000,"id":"@cash","new_payload":"{\"cash_cents\":100}","old_payload":null}`)); err != nil {
+				return err
+			}
+			return w.Put(K("history", "00000000000000000001"), []byte(`{"actor":"local","at_ms":2000,"id":"@cash","new_payload":"{\"cash_cents\":200}","old_payload":null}`))
+		}); err != nil {
+			t.Fatalf("seed bad memory history: %v", err)
+		}
+		if _, err := VerifyStore(ctx, badMemTarget); err == nil {
+			t.Fatal("VerifyStore accepted non-canonical history key \"1\", want error")
+		}
+
+		badStartSnap := Snapshot{
+			Format:        SnapshotFormat,
+			SchemaVersion: Version,
+			ExportedAt:    "2026-06-15T00:00:00Z",
+			Collections: []SnapshotCollection{
+				{
+					Name: "start",
+					Records: []SnapshotRecord{
+						{
+							Parts: []string{"01"},
+							Value: json.RawMessage(`{"since_ms":1700000000000}`),
+						},
+					},
+				},
+			},
+		}
+		rawStart := resignSnapshot(t, badStartSnap)
+		memStartDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, memStartDst, bytes.NewReader(rawStart)); err == nil {
+			t.Fatal("ImportSnapshot accepted non-canonical start key \"01\", want error")
+		}
+	})
+}

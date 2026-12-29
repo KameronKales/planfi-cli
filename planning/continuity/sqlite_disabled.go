@@ -16,3 +16,19 @@ func buildSQLiteFromSnapshot(_ context.Context, _ string, _ []byte) (sqliteArtif
 		check:    SQLiteCheckOmitted,
 	}, nil
 }
+
+func verifyBundleDatabases(
+	ctx context.Context,
+	_ func() (string, error),
+	snapBytes []byte,
+	_ string,
+	sqliteIncluded bool,
+) (SQLiteCheckStatus, error) {
+	if err := verifyPortableSnapshotInMemory(ctx, snapBytes); err != nil {
+		return "", err
+	}
+	if sqliteIncluded {
+		return SQLiteCheckUnsupported, nil
+	}
+	return SQLiteCheckOmitted, nil
+}
