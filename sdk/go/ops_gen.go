@@ -411,21 +411,23 @@ type AuditLogEntry struct {
 }
 
 type AuditLogRequest struct {
-	TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
-	ActorEntityID string             `json:"actorEntityId,omitempty"`
-	SourceDocID   string             `json:"sourceDocId,omitempty"`
-	ProposalID    string             `json:"proposalId,omitempty"`
-	RecordedFrom  string             `json:"recordedFrom,omitempty"`
-	RecordedUntil string             `json:"recordedUntil,omitempty"`
-	Limit         int                `json:"limit,omitempty"`
-	After         string             `json:"after,omitempty"`
-	ViewScope     ViewScope          `json:"viewScope,omitempty"`
+	TargetRef        *AuditLogTargetRef `json:"targetRef,omitempty"`
+	ActorEntityID    string             `json:"actorEntityId,omitempty"`
+	SourceDocID      string             `json:"sourceDocId,omitempty"`
+	ProposalID       string             `json:"proposalId,omitempty"`
+	RecordedFrom     string             `json:"recordedFrom,omitempty"`
+	RecordedUntil    string             `json:"recordedUntil,omitempty"`
+	Limit            int                `json:"limit,omitempty"`
+	After            string             `json:"after,omitempty"`
+	ViewScope        ViewScope          `json:"viewScope,omitempty"`
+	VisibilityPolicy *VisibilityPolicy  `json:"visibilityPolicy,omitempty"`
 }
 
 type AuditLogResult struct {
-	Entries        []AuditLogEntry `json:"entries"`
-	CoveredDomains []string        `json:"coveredDomains"`
-	NextCursor     string          `json:"nextCursor,omitempty"`
+	Entries        []AuditLogEntry      `json:"entries"`
+	CoveredDomains []string             `json:"coveredDomains"`
+	NextCursor     string               `json:"nextCursor,omitempty"`
+	ScopeMeta      *ScopeProjectionMeta `json:"scopeMeta,omitempty"`
 }
 
 type AuditLogTargetRef struct {
