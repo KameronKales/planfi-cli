@@ -196,6 +196,65 @@ func lastBrokerageActivity(history []InvestmentAccountDetail) *InvestmentAccount
 	return nil
 }
 
+// brokeragePositionBaseline returns the latest brokerage activity snapshot
+// enriched with any wash-sale lot metadata (HoldingPeriodStart and
+// WashSaleBasisAdjustment) established by subsequent reconciling statements in
+// history. When stopBeforeRevision is non-empty, snapshots at or after that
+// revision are excluded so the current snapshot being validated is compared
+// against all prior snapshots since the last brokerage activity.
+func brokeragePositionBaseline(history []InvestmentAccountDetail, stopBeforeRevision Revision) *InvestmentAccountDetail {
+	lastIdx := -1
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].isBrokerageActivity() {
+			lastIdx = i
+			break
+		}
+	}
+	if lastIdx < 0 {
+		return nil
+	}
+	stopRev := int64(0)
+	if stopBeforeRevision != "" {
+		stopRev = parseCanonicalCounterRevision(stopBeforeRevision)
+	}
+	baseline := cloneInvestmentAccountDetail(history[lastIdx])
+	baselineLots := map[string]int{}
+	for i, h := range baseline.Account.Holdings {
+		if h.Lot != nil {
+			baselineLots[h.Lot.ID] = i
+		}
+	}
+	for i := lastIdx + 1; i < len(history); i++ {
+		snap := history[i]
+		if stopRev > 0 && parseCanonicalCounterRevision(snap.Revision) >= stopRev {
+			break
+		}
+		if snap.Account.AsOf < baseline.Account.AsOf {
+			continue
+		}
+		if err := matchTradePositions(snap.Account, baseline, false); err != nil {
+			continue
+		}
+		for _, h := range snap.Account.Holdings {
+			if h.Lot == nil {
+				continue
+			}
+			idx, ok := baselineLots[h.Lot.ID]
+			if !ok {
+				continue
+			}
+			baseLot := baseline.Account.Holdings[idx].Lot
+			if baseLot.HoldingPeriodStart == "" && h.Lot.HoldingPeriodStart != "" {
+				baseLot.HoldingPeriodStart = h.Lot.HoldingPeriodStart
+			}
+			if baseLot.WashSaleBasisAdjustment == nil && h.Lot.WashSaleBasisAdjustment != nil {
+				baseLot.WashSaleBasisAdjustment = cloneUSD(h.Lot.WashSaleBasisAdjustment)
+			}
+		}
+	}
+	return &baseline
+}
+
 // Keep an explicitly reported par basis on domestic cash at par through later
 // activity. An absent or ambiguous statement basis retains its original meaning.
 func (h *InvestmentHolding) setCashValue(value USD) {
@@ -477,7 +536,7 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 		if current.Account.Archived {
 			return current, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot accept brokerage activity", account))
 		}
-		if prior := lastBrokerageActivity(history); prior != nil {
+		if prior := brokeragePositionBaseline(history, current.Revision); prior != nil {
 			if date < prior.Account.AsOf {
 				return current, contractjson.At(field, errors.New("activity date precedes latest execution"))
 			}

@@ -323,7 +323,7 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 			if err != nil {
 				return detail, err
 			}
-			last := lastBrokerageActivity(history)
+			last := brokeragePositionBaseline(history, "")
 			if last == nil {
 				return detail, errors.New("this account has no posted brokerage activity to reconcile")
 			}

@@ -488,7 +488,7 @@ func evaluateNormalizedBrokerageActivities(
 				continue
 			}
 
-			if prior := lastBrokerageActivity(acctState.history); prior != nil {
+			if prior := brokeragePositionBaseline(acctState.history, acctState.current.Revision); prior != nil {
 				if item.EffectiveDate < prior.Account.AsOf {
 					return contractjson.At("brokerageActivities", contractjson.At(strconv.Itoa(i), contractjson.At("effectiveDate",
 						errors.New("activity date precedes latest execution"))))

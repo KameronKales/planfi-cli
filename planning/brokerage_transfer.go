@@ -124,7 +124,7 @@ func transferAccountState(tx household.Reader, id, date string, revision Revisio
 	if current.Account.AsOf > date {
 		return current, errors.New("transfer date precedes the latest account observation")
 	}
-	if prior := lastBrokerageActivity(history); prior != nil {
+	if prior := brokeragePositionBaseline(history, current.Revision); prior != nil {
 		if err := matchTradePositions(current.Account, *prior, false); err != nil {
 			return current, err
 		}

@@ -669,3 +669,180 @@ func TestWashSaleAdjustmentExceedingReducedCurrentBasis(t *testing.T) {
 		t.Fatalf("unexpected partial sale on reduced-basis wash lot: exec=%+v rem=%+v lot=%+v", partSold.Execution, rem, rem.Lot)
 	}
 }
+
+// Regression for PR #606 review 2 finding 2: after an intervening statement
+// establishes holdingPeriodStart and/or washSaleBasisAdjustment on an existing
+// lot (post-activity), a subsequent reconciled statement or next brokerage
+// activity must not allow dropping or replacing that established metadata with
+// conflicting values, while still allowing first-time enrichment and recovery.
+func TestInterveningStatementMetadataCannotBeDroppedOrReplaced(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	usd := USDFromCents
+	initial := InvestmentAccount{
+		ID: "existing", Name: "Existing", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(95000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(10000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: new(usd(100000)),
+				Lot: &BrokerageLot{ID: "repl-1", Acquired: "2026-11-15", Shares: 10},
+			},
+		},
+	}
+	saved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: initial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unrelated $1 OTHER buy establishes last brokerage activity with empty tacked metadata on repl-1.
+	bought, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: saved.Revision,
+		Trade: BrokerageTrade{ID: "buy-other", Date: "2026-12-01", Side: "buy", Symbol: "OTHER", Shares: 1, Price: usd(100)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cloneWithLot := func(base InvestmentAccount, holdingPeriodStart string, washAdj *USD) InvestmentAccount {
+		a := base
+		a.Holdings = append([]InvestmentHolding(nil), base.Holdings...)
+		lot := *a.Holdings[1].Lot
+		lot.HoldingPeriodStart = holdingPeriodStart
+		lot.WashSaleBasisAdjustment = cloneUSD(washAdj)
+		a.Holdings[1].Lot = &lot
+		return a
+	}
+
+	// First enrichment: supply holdingPeriodStart (reconcileTrades=false).
+	annotated, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:  cloneWithLot(bought.Account, "2025-06-01", nil),
+		Revision: bought.Revision,
+	})
+	if err != nil {
+		t.Fatalf("first enrichment (holdingPeriodStart) failed: %v", err)
+	}
+
+	// Second enrichment: keep holdingPeriodStart and add $200 washSaleBasisAdjustment (reconcileTrades=true).
+	adj200 := usd(20000)
+	reconciled, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(annotated.Account, "2025-06-01", &adj200),
+		Revision:        annotated.Revision,
+		ReconcileTrades: true,
+	})
+	if err != nil {
+		t.Fatalf("second enrichment (washSaleBasisAdjustment) failed: %v", err)
+	}
+
+	// 1. Reconciled statement omitting BOTH established fields must fail.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "", nil),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	}); err == nil {
+		t.Fatal("reconcileTrades accepted dropping both holdingPeriodStart and washSaleBasisAdjustment")
+	}
+
+	// 2. Reconciled statement omitting only holdingPeriodStart must fail.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "", &adj200),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	}); err == nil {
+		t.Fatal("reconcileTrades accepted dropping established holdingPeriodStart")
+	}
+
+	// 3. Reconciled statement omitting only washSaleBasisAdjustment must fail.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "2025-06-01", nil),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	}); err == nil {
+		t.Fatal("reconcileTrades accepted dropping established washSaleBasisAdjustment")
+	}
+
+	// 4. Reconciled statement with conflicting holdingPeriodStart must fail.
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "2025-05-01", &adj200),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	}); err == nil {
+		t.Fatal("reconcileTrades accepted conflicting holdingPeriodStart replacement")
+	}
+
+	// 5. Reconciled statement with conflicting washSaleBasisAdjustment must fail.
+	adj150 := usd(15000)
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "2025-06-01", &adj150),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	}); err == nil {
+		t.Fatal("reconcileTrades accepted conflicting washSaleBasisAdjustment replacement")
+	}
+
+	// 6. Reconciled statement preserving both established fields succeeds.
+	preserved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(reconciled.Account, "2025-06-01", &adj200),
+		Revision:        reconciled.Revision,
+		ReconcileTrades: true,
+	})
+	if err != nil {
+		t.Fatalf("reconcileTrades preserving established metadata failed: %v", err)
+	}
+
+	// 7. Unreconciled statement dropping established metadata blocks subsequent sale.
+	droppedRaw, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:  cloneWithLot(preserved.Account, "", nil),
+		Revision: preserved.Revision,
+	})
+	if err != nil {
+		t.Fatalf("unreconciled statement save failed: %v", err)
+	}
+	if _, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: droppedRaw.Revision,
+		Trade: BrokerageTrade{ID: "sell-after-drop", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	}); err == nil {
+		t.Fatal("post-brokerage-trade accepted sale after unreconciled statement dropped established metadata")
+	}
+
+	// 8. Unreconciled statement replacing established metadata with conflicting date blocks subsequent sale.
+	conflictRaw, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:  cloneWithLot(droppedRaw.Account, "2025-05-01", &adj200),
+		Revision: droppedRaw.Revision,
+	})
+	if err != nil {
+		t.Fatalf("unreconciled conflicting statement save failed: %v", err)
+	}
+	if _, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: conflictRaw.Revision,
+		Trade: BrokerageTrade{ID: "sell-after-conflict", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	}); err == nil {
+		t.Fatal("post-brokerage-trade accepted sale after unreconciled statement replaced established holdingPeriodStart")
+	}
+
+	// 9. Recovery: reconciled statement restoring established metadata succeeds and allows long-term sale.
+	restored, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account:         cloneWithLot(conflictRaw.Account, "2025-06-01", &adj200),
+		Revision:        conflictRaw.Revision,
+		ReconcileTrades: true,
+	})
+	if err != nil {
+		t.Fatalf("recovery reconcileTrades restoring established metadata failed: %v", err)
+	}
+	sold, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "existing", Revision: restored.Revision,
+		Trade: BrokerageTrade{ID: "sell-repl", Date: "2026-12-01", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 10, Price: usd(8500)},
+	})
+	if err != nil {
+		t.Fatalf("sale after restoring established metadata failed: %v", err)
+	}
+	if sold.Execution == nil || sold.Execution.Term != "long" || sold.Execution.HoldingPeriodStart != "2025-06-01" ||
+		sold.Execution.AllocatedBasis.Cents() != 100000 || sold.Execution.RealizedGain.Cents() != -15000 {
+		t.Fatalf("unexpected execution after recovery: %+v", sold.Execution)
+	}
+}

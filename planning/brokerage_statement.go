@@ -1392,7 +1392,7 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	})
 
 	sim := current
-	if prior := lastBrokerageActivity(history); prior != nil {
+	if prior := brokeragePositionBaseline(history, current.Revision); prior != nil {
 		if err := matchTradePositions(current.Account, *prior, false); err != nil {
 			return BrokerageStatementResult{}, nil, nil, err
 		}
