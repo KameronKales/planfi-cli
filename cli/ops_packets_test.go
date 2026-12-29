@@ -1195,3 +1195,122 @@ func TestExportCPAPacketTaxYearPositionJSONAndHTML(t *testing.T) {
 		t.Fatalf("CPA HTML contained unescaped <script> tag")
 	}
 }
+
+func TestPacketsOpsHouseholdGraphVisibilityPolicy(t *testing.T) {
+	requireSQLite(t)
+	ctx := context.Background()
+	db := filepath.Join(t.TempDir(), "packets-vis-policy.sqlite")
+	cfg := cli.Config{}
+	seedPacketsTestHousehold(t, db)
+
+	// Add a non-round dollar account to verify exact Go API == CLI JSON parity.
+	hRW, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hRW.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "acct-trust-scoped",
+			Name:        "Trust Scoped Brokerage",
+			Kind:        "brokerage",
+			Institution: "Vanguard",
+			Owners:      []string{"alex"},
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(25_000_037)),
+		},
+	}); err != nil {
+		_ = hRW.Close()
+		t.Fatal(err)
+	}
+	if err := hRW.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	policy := &planning.VisibilityPolicy{
+		SchemaVersion: planning.VisibilityPolicySchemaVersion,
+		BaseScope:     planning.ViewScopeFull,
+		AllowAssetRefs: []planning.AssetRef{
+			"entity:alex",
+			"entity:rivera-trust",
+			"account:acct-trust-scoped",
+		},
+		DenyDomains: []string{"insurance-policy"},
+		EffectiveRange: &planning.VisibilityEffectiveRange{
+			From:  "2026-01-01",
+			Until: "2026-12-31",
+		},
+	}
+
+	hRO, err := planning.OpenReadOnly(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hRO.Close() }()
+
+	req := planning.HouseholdGraphRequest{
+		AsOf:             "2026-06-15",
+		VisibilityPolicy: policy,
+	}
+	goGraph, err := hRO.HouseholdGraph(ctx, req)
+	if err != nil {
+		t.Fatalf("Go HouseholdGraph(visibilityPolicy): %v", err)
+	}
+
+	reqRaw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRaw := mustCommand(t, cfg, db, string(reqRaw), "ops", "household-graph")
+	var cliGraph planning.HouseholdGraphResult
+	if err := json.Unmarshal(cliRaw, &cliGraph); err != nil {
+		t.Fatalf("unmarshal CLI household-graph: %v", err)
+	}
+	if !reflect.DeepEqual(goGraph, cliGraph) {
+		t.Fatalf("Go vs CLI household-graph visibilityPolicy mismatch")
+	}
+	if cliGraph.ScopeMeta.ViewScope != planning.ViewScopeCustom {
+		t.Fatalf("scopeMeta.viewScope = %q, want custom", cliGraph.ScopeMeta.ViewScope)
+	}
+	if len(cliGraph.ScopeMeta.PolicyDigest) != 64 {
+		t.Fatalf("scopeMeta.policyDigest len = %d, want 64", len(cliGraph.ScopeMeta.PolicyDigest))
+	}
+	if !slices.Contains(cliGraph.ScopeMeta.PolicyOmittedDomains, "asset-ref-subset") ||
+		!slices.Contains(cliGraph.ScopeMeta.PolicyOmittedDomains, "effective-date-window") {
+		t.Fatalf("unexpected policyOmittedDomains: %v", cliGraph.ScopeMeta.PolicyOmittedDomains)
+	}
+	if err := cliGraph.Validate(); err != nil {
+		t.Fatalf("cliGraph.Validate(): %v", err)
+	}
+
+	var sawScopedAcct bool
+	for _, n := range cliGraph.Nodes {
+		if n.ID == "account:acct-trust-scoped" {
+			sawScopedAcct = true
+			if n.Valuation == nil {
+				t.Fatalf("expected valuation on account:acct-trust-scoped")
+			}
+			val, known := n.Valuation.Value()
+			if !known || val.Cents() != 25_000_037 {
+				t.Fatalf("account:acct-trust-scoped valuation = (%v, %v), want $250,000.37", val, known)
+			}
+		}
+		if n.ID == "account:acct-taxable" || n.ID == "account:hsa-acct" || n.ID == "property:home" {
+			t.Fatalf("excluded node %q leaked in CLI household-graph", n.ID)
+		}
+	}
+	if !sawScopedAcct {
+		t.Fatalf("expected account:acct-trust-scoped in CLI household-graph")
+	}
+
+	// Simultaneous viewScope + visibilityPolicy fails closed at /visibilityPolicy.
+	rep, err := command(t, cfg, db, `{"asOf":"2026-06-15","viewScope":"cpa","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa"}}`, "ops", "household-graph")
+	if err == nil || rep.Error == nil || rep.Error.Code != "invalid_input" || rep.Error.Pointer != "/visibilityPolicy" {
+		t.Fatalf("expected invalid_input at /visibilityPolicy, got rep=%+v err=%v", rep, err)
+	}
+
+	// asOf outside effectiveRange fails closed at /asOf.
+	rep, err = command(t, cfg, db, `{"asOf":"2025-12-31","visibilityPolicy":{"schemaVersion":1,"baseScope":"full","effectiveRange":{"from":"2026-01-01","until":"2026-12-31"}}}`, "ops", "household-graph")
+	if err == nil || rep.Error == nil || rep.Error.Code != "invalid_input" || rep.Error.Pointer != "/asOf" {
+		t.Fatalf("expected invalid_input at /asOf, got rep=%+v err=%v", rep, err)
+	}
+}

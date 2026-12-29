@@ -5582,10 +5582,11 @@ type HouseholdGoalPriority string
 type HouseholdGoalStatus string
 
 type HouseholdGraphRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
-	IncludeHealthFlags     *bool          `json:"includeHealthFlags,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
+	IncludeHealthFlags     *bool             `json:"includeHealthFlags,omitempty"`
 }
 
 type HouseholdGraphResult struct {
@@ -11903,6 +11904,42 @@ type VerifyEvidenceRefRequest struct {
 }
 
 type ViewScope string
+
+type VisibilityEffectiveRange struct {
+	From  string `json:"from,omitempty"`
+	Until string `json:"until,omitempty"`
+}
+
+type VisibilityFieldGroup string
+
+type VisibilityPolicy struct {
+	SchemaVersion              int                       `json:"schemaVersion"`
+	BaseScope                  ViewScope                 `json:"baseScope,omitempty"`
+	AllowDomains               []string                  `json:"allowDomains,omitempty"`
+	DenyDomains                []string                  `json:"denyDomains,omitempty"`
+	AllowFieldGroups           []VisibilityFieldGroup    `json:"allowFieldGroups,omitempty"`
+	DenyFieldGroups            []VisibilityFieldGroup    `json:"denyFieldGroups,omitempty"`
+	AllowGraphNodeKinds        []GraphNodeKind           `json:"allowGraphNodeKinds,omitempty"`
+	DenyGraphNodeKinds         []GraphNodeKind           `json:"denyGraphNodeKinds,omitempty"`
+	AllowGraphEdgeKinds        []GraphEdgeKind           `json:"allowGraphEdgeKinds,omitempty"`
+	DenyGraphEdgeKinds         []GraphEdgeKind           `json:"denyGraphEdgeKinds,omitempty"`
+	AllowHealthFlagCategories  []GraphHealthFlagCategory `json:"allowHealthFlagCategories,omitempty"`
+	DenyHealthFlagCategories   []GraphHealthFlagCategory `json:"denyHealthFlagCategories,omitempty"`
+	AllowDocumentKinds         []DocumentKind            `json:"allowDocumentKinds,omitempty"`
+	DenyDocumentKinds          []DocumentKind            `json:"denyDocumentKinds,omitempty"`
+	AllowEstateInstrumentKinds []EstateInstrumentKind    `json:"allowEstateInstrumentKinds,omitempty"`
+	DenyEstateInstrumentKinds  []EstateInstrumentKind    `json:"denyEstateInstrumentKinds,omitempty"`
+	AllowAdvisorRoles          []AdvisorRole             `json:"allowAdvisorRoles,omitempty"`
+	DenyAdvisorRoles           []AdvisorRole             `json:"denyAdvisorRoles,omitempty"`
+	AllowDecisionCategories    []DecisionCategory        `json:"allowDecisionCategories,omitempty"`
+	DenyDecisionCategories     []DecisionCategory        `json:"denyDecisionCategories,omitempty"`
+	AllowOtherAssetKinds       []OtherAssetKind          `json:"allowOtherAssetKinds,omitempty"`
+	DenyOtherAssetKinds        []OtherAssetKind          `json:"denyOtherAssetKinds,omitempty"`
+	AllowAssetRefs             []AssetRef                `json:"allowAssetRefs,omitempty"`
+	DenyAssetRefs              []AssetRef                `json:"denyAssetRefs,omitempty"`
+	TaxYears                   []int                     `json:"taxYears,omitzero"`
+	EffectiveRange             *VisibilityEffectiveRange `json:"effectiveRange,omitempty"`
+}
 
 type VoidManualPostingRequest struct {
 	ID          string   `json:"id"`

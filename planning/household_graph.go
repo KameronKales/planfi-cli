@@ -19,18 +19,18 @@ import (
 )
 
 // HouseholdGraph projects the household as of civil date req.AsOf under the
-// requested ViewScope (defaulting to ViewScopeFull) inside a single read-only
-// h.db.View snapshot.
+// requested ViewScope or VisibilityPolicy (defaulting to ViewScopeFull) inside
+// a single read-only h.db.View snapshot.
 //
 // The result contains insertion-order-invariant, canonically sorted typed nodes,
 // referentially intact edges, scoped health flags derived directly from
 // PlanFi's canonical audit/risk/document/property engines, visibility-scoped
 // completeness metadata, and a post-redaction SHA-256 GraphDigest.
 //
-// Security invariant: ViewScope is output redaction only (never authentication
-// or write authorization). Restricted scopes construct fresh allowlisted
-// outputs, never leak excluded canary fields or redacted counts, and sanitize
-// unexpected storage errors via SanitizeErrorForScope.
+// Security invariant: ViewScope and VisibilityPolicy are output redaction only
+// (never authentication or write authorization). Restricted policies construct
+// fresh allowlisted outputs, never leak excluded canary fields or redacted
+// counts, and sanitize unexpected storage errors via SanitizeErrorForPolicy.
 func (h *Household) HouseholdGraph(
 	ctx context.Context,
 	req HouseholdGraphRequest,
@@ -39,12 +39,15 @@ func (h *Household) HouseholdGraph(
 	if err != nil {
 		return HouseholdGraphResult{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeFull)
+	if err != nil {
+		return HouseholdGraphResult{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (HouseholdGraphResult, error) {
-		return householdGraphTx(ctx, tx, canon)
+		return householdGraphTxWithPolicy(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return HouseholdGraphResult{}, SanitizeErrorForScope(scope, err)
+		return HouseholdGraphResult{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -68,16 +71,37 @@ func householdGraphTx(
 	if err != nil {
 		return HouseholdGraphResult{}, err
 	}
-	scope := canon.EffectiveViewScope()
-	res, err := buildHouseholdGraphTx(ctx, tx, canon, scope)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeFull)
 	if err != nil {
-		return HouseholdGraphResult{}, SanitizeErrorForScope(scope, err)
+		return HouseholdGraphResult{}, err
+	}
+	return householdGraphTxWithPolicy(ctx, tx, canon, policy)
+}
+
+func householdGraphTxWithPolicy(
+	ctx context.Context,
+	tx household.Reader,
+	req HouseholdGraphRequest,
+	policy *CompiledVisibilityPolicy,
+) (HouseholdGraphResult, error) {
+	if err := ctx.Err(); err != nil {
+		return HouseholdGraphResult{}, err
+	}
+	if tx == nil {
+		return HouseholdGraphResult{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return HouseholdGraphResult{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	res, err := buildHouseholdGraphTx(ctx, tx, req, policy)
+	if err != nil {
+		return HouseholdGraphResult{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
 
 type graphBuilder struct {
-	scope          ViewScope
+	policy         *CompiledVisibilityPolicy
 	asOf           string
 	endOfAsOfDay   time.Time
 	nodes          []GraphNode
@@ -87,9 +111,9 @@ type graphBuilder struct {
 	missingInputs  []string
 }
 
-func newGraphBuilder(scope ViewScope, asOf string, endOfAsOfDay time.Time) *graphBuilder {
+func newGraphBuilder(policy *CompiledVisibilityPolicy, asOf string, endOfAsOfDay time.Time) *graphBuilder {
 	return &graphBuilder{
-		scope:          scope,
+		policy:         policy,
 		asOf:           asOf,
 		endOfAsOfDay:   endOfAsOfDay,
 		nodes:          []GraphNode{},
@@ -101,7 +125,7 @@ func newGraphBuilder(scope ViewScope, asOf string, endOfAsOfDay time.Time) *grap
 }
 
 func (g *graphBuilder) addNode(node GraphNode) {
-	if !ScopeAllowsGraphNodeKind(g.scope, string(node.Kind)) {
+	if !g.policy.AllowsGraphNodeKind(node.Kind) {
 		return
 	}
 	if _, exists := g.visibleNodeIDs[node.ID]; exists {
@@ -112,7 +136,7 @@ func (g *graphBuilder) addNode(node GraphNode) {
 }
 
 func (g *graphBuilder) addEdge(edge GraphEdge) {
-	if !ScopeAllowsGraphEdgeKind(g.scope, string(edge.Kind)) {
+	if !g.policy.AllowsGraphEdgeKind(edge.Kind) {
 		return
 	}
 	if _, ok := g.visibleNodeIDs[edge.FromNodeID]; !ok {
@@ -125,7 +149,7 @@ func (g *graphBuilder) addEdge(edge GraphEdge) {
 }
 
 func (g *graphBuilder) addHealthFlag(flag GraphHealthFlag) {
-	if !ScopeAllowsHealthFlagCategory(g.scope, string(flag.Category)) {
+	if !g.policy.AllowsHealthFlagCategory(flag.Category) {
 		return
 	}
 	if flag.NodeID != "" {
@@ -146,53 +170,99 @@ func (g *graphBuilder) visibleAssetRefSet() map[AssetRef]struct{} {
 	return out
 }
 
+func policyAllowsDocumentCandidate(policy *CompiledVisibilityPolicy, doc DocumentRef, docRef AssetRef) bool {
+	if policy == nil || !policy.AllowsDomain("document-ref") || !policy.AllowsDocumentRef(doc.Kind, doc.POAType) {
+		return false
+	}
+	if policy.IsDocumentRefExplicitlyDenied(docRef) {
+		return false
+	}
+	if policy.HasTaxYearFilter() {
+		if isTaxSpecificDocumentKind(doc.Kind) {
+			if doc.TaxYear <= 0 || !policy.AllowsTaxYear(doc.TaxYear) {
+				return false
+			}
+		} else if doc.TaxYear > 0 && !policy.AllowsTaxYear(doc.TaxYear) {
+			return false
+		}
+	}
+	if policy.HasEffectiveRange() {
+		if !policy.AllowsCivilDate(doc.EffectiveDate) {
+			return false
+		}
+	}
+	return true
+}
+
+func allowUmbrellaGapAmount(policy *CompiledVisibilityPolicy) bool {
+	if policy == nil {
+		return false
+	}
+	return policy.AllowsFieldGroup(VisibilityFieldUmbrellaGapAmount) &&
+		policy.AllowsGraphNodeKind(GraphNodeAccount) &&
+		policy.AllowsDomain("investment-account") &&
+		policy.AllowsGraphNodeKind(GraphNodeLoan) &&
+		policy.AllowsDomain("lender-loan") &&
+		policy.AllowsGraphNodeKind(GraphNodeProperty) &&
+		policy.AllowsDomain("real-estate-property") &&
+		policy.AllowsGraphNodeKind(GraphNodeOtherAsset) &&
+		policy.AllowsDomain("other-asset") &&
+		!policy.HasAssetRefFilter()
+}
+
 func buildHouseholdGraphTx(
 	ctx context.Context,
 	tx household.Reader,
 	req HouseholdGraphRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (HouseholdGraphResult, error) {
-	scopeMeta, err := NewScopeProjectionMeta(scope)
+	scopeMeta, err := NewScopeProjectionMetaForPolicy(policy)
 	if err != nil {
 		return HouseholdGraphResult{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(req.AsOf) {
+		return HouseholdGraphResult{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", req.AsOf))
 	}
 	endOfAsOfDay, err := endOfCivilUTCDay(req.AsOf)
 	if err != nil {
 		return HouseholdGraphResult{}, contractjson.At("asOf", err)
 	}
 
-	g := newGraphBuilder(scope, req.AsOf, endOfAsOfDay)
+	g := newGraphBuilder(policy, req.AsOf, endOfAsOfDay)
 	sq := storage.AsOfQuery{EffectiveDate: req.AsOf}
 
-	// 1. Entities (visible across all 6 scopes).
-	entities, err := loadHouseholdEntitiesAsOf(ctx, tx, req.AsOf)
-	if err != nil {
-		return HouseholdGraphResult{}, err
-	}
-	for ref, ent := range entities {
-		g.addNode(GraphNode{
-			ID:      ref.String(),
-			Kind:    GraphNodeEntity,
-			Subtype: string(ent.Kind),
-			Label:   ent.DisplayName,
-		})
+	// 1. Entities.
+	visibleEntities := make(map[AssetRef]HouseholdEntity)
+	if policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity") {
+		entities, err := loadHouseholdEntitiesAsOf(ctx, tx, req.AsOf)
+		if err != nil {
+			return HouseholdGraphResult{}, err
+		}
+		for ref, ent := range entities {
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
+			}
+			visibleEntities[ref] = ent
+			g.addNode(GraphNode{
+				ID:      ref.String(),
+				Kind:    GraphNodeEntity,
+				Subtype: string(ent.Kind),
+				Label:   ent.DisplayName,
+			})
+		}
 	}
 
-	// 2. Estate instruments (filtered by scope and kind).
+	// 2. Estate instruments (filtered by policy domain, kind, and subject attachment).
 	var visibleInstruments []EstateInstrument
 	trustInstrumentsByEntity := make(map[AssetRef][]string)
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeEstateInstrument)) {
+	if policy.AllowsGraphNodeKind(GraphNodeEstateInstrument) && policy.AllowsDomain("estate-instrument") {
 		instruments, err := loadEstateInstrumentsAsOf(ctx, tx, req.AsOf)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
 		for _, inst := range instruments {
-			if !ScopeAllowsEstateInstrument(scope, inst.Kind) {
+			if !policy.AllowsEstateInstrument(inst.Kind) {
 				continue
-			}
-			nodeID, err := FormatGraphNodeID(GraphNodeEstateInstrument, inst.ID)
-			if err != nil {
-				return HouseholdGraphResult{}, err
 			}
 			visibleSubjects := make([]string, 0, len(inst.SubjectRefs))
 			for _, subRef := range inst.SubjectRefs {
@@ -200,8 +270,15 @@ func buildHouseholdGraphTx(
 					visibleSubjects = append(visibleSubjects, subRef.String())
 				}
 			}
+			if policy.HasAllowAssetRefs() && len(visibleSubjects) == 0 {
+				continue
+			}
 			slices.Sort(visibleSubjects)
 
+			nodeID, err := FormatGraphNodeID(GraphNodeEstateInstrument, inst.ID)
+			if err != nil {
+				return HouseholdGraphResult{}, err
+			}
 			var meta map[string]string
 			if len(visibleSubjects) > 0 {
 				meta = map[string]string{
@@ -212,12 +289,14 @@ func buildHouseholdGraphTx(
 				ID:       nodeID,
 				Kind:     GraphNodeEstateInstrument,
 				Subtype:  string(inst.Kind),
-				Label:    formatEstateInstrumentNodeLabel(inst, entities),
+				Label:    formatEstateInstrumentNodeLabel(inst, visibleEntities),
 				Metadata: meta,
 			})
 			visibleInstruments = append(visibleInstruments, inst)
 			if inst.Kind.IsTrust() && len(inst.SubjectRefs) == 1 {
-				trustInstrumentsByEntity[inst.SubjectRefs[0]] = append(trustInstrumentsByEntity[inst.SubjectRefs[0]], nodeID)
+				if _, ok := g.visibleNodeIDs[inst.SubjectRefs[0].String()]; ok {
+					trustInstrumentsByEntity[inst.SubjectRefs[0]] = append(trustInstrumentsByEntity[inst.SubjectRefs[0]], nodeID)
+				}
 			}
 		}
 		for ref := range trustInstrumentsByEntity {
@@ -225,56 +304,61 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 3. Real estate properties (visible across all 6 scopes).
-	activeProperties, err := loadActiveRealEstatePropertiesAsOf(tx, sq, req.AsOf, req.RealEstateMarketValues)
-	if err != nil {
-		return HouseholdGraphResult{}, err
-	}
-	propertyByID := make(map[string]RealEstateProperty, len(activeProperties))
+	// 3. Real estate properties.
+	propertyByID := make(map[string]RealEstateProperty)
 	propertyLinkedLoanIDs := make(map[string]string)
-	for _, prop := range activeProperties {
-		propertyByID[prop.ID] = prop
-		propRef, err := FormatAssetRef(AssetRefProperty, prop.ID)
+	if policy.AllowsGraphNodeKind(GraphNodeProperty) && policy.AllowsDomain("real-estate-property") {
+		activeProperties, err := loadActiveRealEstatePropertiesAsOf(tx, sq, req.AsOf, req.RealEstateMarketValues)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
-		var val Balance
-		if mv, ok := req.RealEstateMarketValues[prop.ID]; ok {
-			val = KnownBalance(mv)
-		} else {
-			g.missingInputs = append(g.missingInputs, propRef.String())
-		}
-		meta := map[string]string{
-			"purchaseDate": prop.PurchaseDate,
-		}
-		if prop.Owner != "" {
-			meta["owner"] = prop.Owner
-		}
-		if ScopeAllowsPropertyCostBasis(scope) {
-			basisCents, err := propertyAdjustedBasisCents(prop)
+		for _, prop := range activeProperties {
+			propRef, err := FormatAssetRef(AssetRefProperty, prop.ID)
 			if err != nil {
 				return HouseholdGraphResult{}, err
 			}
-			meta["purchasePriceUsd"] = prop.PurchasePrice.String()
-			meta["closingCostsUsd"] = prop.ClosingCosts.String()
-			meta["capitalImprovementsUsd"] = prop.CapitalImprovements.String()
-			meta["adjustedBasisUsd"] = USDFromCents(basisCents).String()
-		}
-		g.addNode(GraphNode{
-			ID:        propRef.String(),
-			Kind:      GraphNodeProperty,
-			Subtype:   prop.Kind,
-			Label:     prop.Name,
-			Valuation: &val,
-			Metadata:  meta,
-		})
-		if prop.LenderLoanID != "" {
-			propertyLinkedLoanIDs[prop.LenderLoanID] = prop.ID
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(propRef) {
+				continue
+			}
+			propertyByID[prop.ID] = prop
+			var val Balance
+			if mv, ok := req.RealEstateMarketValues[prop.ID]; ok {
+				val = KnownBalance(mv)
+			} else {
+				g.missingInputs = append(g.missingInputs, propRef.String())
+			}
+			meta := map[string]string{
+				"purchaseDate": prop.PurchaseDate,
+			}
+			if prop.Owner != "" {
+				meta["owner"] = prop.Owner
+			}
+			if policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis) {
+				basisCents, err := propertyAdjustedBasisCents(prop)
+				if err != nil {
+					return HouseholdGraphResult{}, err
+				}
+				meta["purchasePriceUsd"] = prop.PurchasePrice.String()
+				meta["closingCostsUsd"] = prop.ClosingCosts.String()
+				meta["capitalImprovementsUsd"] = prop.CapitalImprovements.String()
+				meta["adjustedBasisUsd"] = USDFromCents(basisCents).String()
+			}
+			g.addNode(GraphNode{
+				ID:        propRef.String(),
+				Kind:      GraphNodeProperty,
+				Subtype:   prop.Kind,
+				Label:     prop.Name,
+				Valuation: &val,
+				Metadata:  meta,
+			})
+			if prop.LenderLoanID != "" {
+				propertyLinkedLoanIDs[prop.LenderLoanID] = prop.ID
+			}
 		}
 	}
 
-	// 4. Investment accounts (omitted under insurance_broker).
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeAccount)) {
+	// 4. Investment accounts.
+	if policy.AllowsGraphNodeKind(GraphNodeAccount) && policy.AllowsDomain("investment-account") {
 		bs, err := householdBalanceSheetAsOfTx(ctx, tx, req.AsOf, req.RealEstateMarketValues)
 		if err != nil {
 			return HouseholdGraphResult{}, err
@@ -290,7 +374,7 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 5. Budget plan for loans and property obligations (omitted under insurance_broker).
+	// 5. Budget plan for loans and property obligations.
 	var (
 		budgetPlan    budget.Plan
 		hasBudgetPlan bool
@@ -298,14 +382,15 @@ func buildHouseholdGraphTx(
 		cardsByID     map[string]budget.SavedCard
 		activeLoans   []budget.LenderLoan
 	)
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan)) ||
-		(ScopeAllowsGraphNodeKind(scope, string(GraphNodeObligation)) && ScopeAllowsPropertyUtilities(scope)) {
+	wantLoans := policy.AllowsGraphNodeKind(GraphNodeLoan) && policy.AllowsDomain("lender-loan")
+	wantObligations := policy.AllowsGraphNodeKind(GraphNodeObligation) && policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	if wantLoans || wantObligations {
 		budgetPlan, err = budget.Records(ctx, tx)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
 		hasBudgetPlan = true
-		if ScopeAllowsPropertyUtilities(scope) {
+		if policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities) {
 			knownAccounts, err = loadKnownPaymentAccounts(ctx, tx, budgetPlan)
 			if err != nil {
 				return HouseholdGraphResult{}, err
@@ -317,19 +402,23 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	if hasBudgetPlan && ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan)) {
+	if hasBudgetPlan && wantLoans {
 		for _, loan := range budgetPlan.LenderLoans {
 			if loan.Archived || loan.Date > req.AsOf {
+				continue
+			}
+			propID := loan.PropertyID
+			if propID == "" {
+				propID = propertyLinkedLoanIDs[loan.ID]
+			}
+			_, propVisible := propertyByID[propID]
+			if policy.HasAllowAssetRefs() && !propVisible {
 				continue
 			}
 			activeLoans = append(activeLoans, loan)
 			loanNodeID, err := FormatGraphNodeID(GraphNodeLoan, loan.ID)
 			if err != nil {
 				return HouseholdGraphResult{}, err
-			}
-			propID := loan.PropertyID
-			if propID == "" {
-				propID = propertyLinkedLoanIDs[loan.ID]
 			}
 			subtype := "lender_loan"
 			if propID != "" {
@@ -338,33 +427,35 @@ func buildHouseholdGraphTx(
 			meta := map[string]string{
 				"date": loan.Date,
 			}
-			if propID != "" {
-				if _, ok := propertyByID[propID]; ok {
-					meta["propertyId"] = propID
-				}
+			if propID != "" && propVisible {
+				meta["propertyId"] = propID
 			}
-			if ScopeAllowsPropertyUtilities(scope) {
+			if policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities) {
 				meta["autopayStatus"] = classifyAutopayAccountStatus(loan.AutopayAccountID, knownAccounts)
-				if loan.AutopayAccountID != "" {
-					meta["autopayAccountId"] = loan.AutopayAccountID
+				if loan.AutopayAccountID != "" &&
+					policy.AllowsGraphNodeKind(GraphNodeAccount) &&
+					policy.AllowsDomain("investment-account") {
+					if acctRef, err := FormatAssetRef(AssetRefAccount, loan.AutopayAccountID); err == nil {
+						if !policy.HasAssetRefFilter() || policy.AllowsAssetRef(acctRef) {
+							meta["autopayAccountId"] = loan.AutopayAccountID
+						}
+					}
 				}
 			}
 			var valPtr *Balance
-			if scope != ViewScopeEstateAttorney {
+			if policy.AllowsFieldGroup(VisibilityFieldLoanFinancials) {
 				rep, err := lenderReport(ctx, budgetPlan, LoanRegisterRequest{LoanID: loan.ID, Date: req.AsOf})
 				if err != nil {
 					return HouseholdGraphResult{}, err
 				}
 				val := KnownBalance(rep.RemainingDebt)
 				valPtr = &val
-				if scope == ViewScopeFull || scope == ViewScopeSpouse || scope == ViewScopeExecutor || scope == ViewScopeCPA {
-					meta["principalUsd"] = USDFromCents(loan.Principal).String()
-					if rep.Escrow != nil {
-						meta["escrowBalanceUsd"] = rep.Escrow.Balance.String()
-					}
-					if loan.MonthlyPI != nil {
-						meta["monthlyPIUsd"] = USDFromCents(*loan.MonthlyPI).String()
-					}
+				meta["principalUsd"] = USDFromCents(loan.Principal).String()
+				if rep.Escrow != nil {
+					meta["escrowBalanceUsd"] = rep.Escrow.Balance.String()
+				}
+				if loan.MonthlyPI != nil {
+					meta["monthlyPIUsd"] = USDFromCents(*loan.MonthlyPI).String()
 				}
 			}
 			g.addNode(GraphNode{
@@ -378,49 +469,53 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 6. Insurance policies (omitted under cpa).
-	var policiesAsOf []InsurancePolicy
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodePolicy)) {
-		policiesAsOf, _, _, err = loadRiskPoliciesAsOfTx(tx, req.AsOf)
+	// 6. Insurance policies.
+	var visiblePoliciesAsOf []InsurancePolicy
+	if policy.AllowsGraphNodeKind(GraphNodePolicy) && policy.AllowsDomain("insurance-policy") {
+		policiesAsOf, _, _, err := loadRiskPoliciesAsOfTx(tx, req.AsOf)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
-		for _, policy := range policiesAsOf {
-			ref, err := policy.Ref()
+		for _, pol := range policiesAsOf {
+			ref, err := pol.Ref()
 			if err != nil {
 				return HouseholdGraphResult{}, err
 			}
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
+			}
 			status := "active"
-			if isInsurancePolicyExpired(policy, req.AsOf) {
+			if isInsurancePolicyExpired(pol, req.AsOf) {
 				status = "expired"
 			}
 			meta := map[string]string{
-				"carrier":           policy.Carrier,
-				"coverageAmountUsd": policy.CoverageAmount.String(),
-				"deductibleUsd":     policy.Deductible.String(),
-				"annualPremiumUsd":  policy.AnnualPremium.String(),
-				"renewalDate":       policy.RenewalDate,
-				"employerSponsored": strconv.FormatBool(policy.EmployerSponsored),
+				"carrier":           pol.Carrier,
+				"coverageAmountUsd": pol.CoverageAmount.String(),
+				"deductibleUsd":     pol.Deductible.String(),
+				"annualPremiumUsd":  pol.AnnualPremium.String(),
+				"renewalDate":       pol.RenewalDate,
+				"employerSponsored": strconv.FormatBool(pol.EmployerSponsored),
 				"status":            status,
 			}
-			if policy.TermEndDate != "" {
-				meta["termEndDate"] = policy.TermEndDate
+			if pol.TermEndDate != "" {
+				meta["termEndDate"] = pol.TermEndDate
 			}
-			if ScopeAllowsInsurancePolicyNumber(scope) && policy.PolicyNumber != "" {
-				meta["policyNumber"] = policy.PolicyNumber
+			if policy.AllowsFieldGroup(VisibilityFieldInsurancePolicyNumber) && pol.PolicyNumber != "" {
+				meta["policyNumber"] = pol.PolicyNumber
 			}
 			g.addNode(GraphNode{
 				ID:       ref.String(),
 				Kind:     GraphNodePolicy,
-				Subtype:  string(policy.Kind),
-				Label:    fmt.Sprintf("%s (%s)", policy.Carrier, policy.Kind),
+				Subtype:  string(pol.Kind),
+				Label:    fmt.Sprintf("%s (%s)", pol.Carrier, pol.Kind),
 				Metadata: meta,
 			})
+			visiblePoliciesAsOf = append(visiblePoliciesAsOf, pol)
 		}
 	}
 
-	// 7. Equity grants (omitted under insurance_broker).
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeGrant)) {
+	// 7. Equity grants.
+	if policy.AllowsGraphNodeKind(GraphNodeGrant) && policy.AllowsDomain("equity-grant") {
 		grants, err := equityGrantsAsOfTx(tx, sq, nil, EquityGrantFilter{IncludeArchived: true})
 		if err != nil {
 			return HouseholdGraphResult{}, err
@@ -434,6 +529,9 @@ func buildHouseholdGraphTx(
 			if err != nil {
 				return HouseholdGraphResult{}, err
 			}
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
+			}
 			meta := map[string]string{
 				"symbol":    grant.Symbol,
 				"owner":     grant.Owner,
@@ -442,7 +540,7 @@ func buildHouseholdGraphTx(
 			if grant.Employer != "" {
 				meta["employer"] = grant.Employer
 			}
-			if scope != ViewScopeEstateAttorney {
+			if policy.AllowsFieldGroup(VisibilityFieldGrantShareDetails) {
 				meta["totalShares"] = grant.TotalShares.String()
 			}
 			g.addNode(GraphNode{
@@ -455,20 +553,23 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 8. Other assets (filtered by scope and kind; preserves known $0.00 vs unknown).
+	// 8. Other assets (filtered by policy domain, kind, and asset-ref rules; preserves known $0.00 vs unknown).
 	var visibleOtherAssets []OtherAsset
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeOtherAsset)) {
+	if policy.AllowsGraphNodeKind(GraphNodeOtherAsset) && policy.AllowsDomain("other-asset") {
 		otherAssets, err := loadOtherAssetsAsOf(ctx, tx, req.AsOf)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
 		for _, asset := range otherAssets {
-			if !ScopeAllowsOtherAsset(scope, asset.Kind) {
+			if !policy.AllowsOtherAsset(asset.Kind) {
 				continue
 			}
 			ref, err := asset.Ref()
 			if err != nil {
 				return HouseholdGraphResult{}, err
+			}
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
 			}
 			var val Balance
 			meta := map[string]string{}
@@ -478,10 +579,10 @@ func buildHouseholdGraphTx(
 			} else {
 				g.missingInputs = append(g.missingInputs, ref.String())
 			}
-			if asset.CostBasisUSD != nil && ScopeAllowsOtherAssetCostBasis(scope) {
+			if asset.CostBasisUSD != nil && policy.AllowsFieldGroup(VisibilityFieldOtherAssetCostBasis) {
 				meta["costBasisUsd"] = asset.CostBasisUSD.String()
 			}
-			if asset.CustodyNote != "" && ScopeAllowsOtherAssetCustodyNote(scope) {
+			if asset.CustodyNote != "" && policy.AllowsFieldGroup(VisibilityFieldOtherAssetCustodyNote) {
 				meta["custodyNote"] = asset.CustodyNote
 			}
 			if len(meta) == 0 {
@@ -499,19 +600,24 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 9. Recurring property/continuity obligations (full, spouse, executor only).
+	// 9. Recurring property/continuity obligations.
 	type resolvedBillLink struct {
 		entry           budget.SavedEntry
 		nodeID          string
 		resolvedAccount *PropertyPaymentAccountRef
 	}
 	var visibleBills []resolvedBillLink
-	if hasBudgetPlan && ScopeAllowsGraphNodeKind(scope, string(GraphNodeObligation)) && ScopeAllowsPropertyUtilities(scope) {
+	if hasBudgetPlan && wantObligations {
 		for _, e := range budgetPlan.Entries {
 			if e.ObligationMeta == nil {
 				continue
 			}
 			if e.Start > req.AsOf || (e.End != "" && e.End < req.AsOf) {
+				continue
+			}
+			om := e.ObligationMeta
+			_, propVisible := propertyByID[om.LinkedPropertyID]
+			if policy.HasAllowAssetRefs() && !propVisible {
 				continue
 			}
 			nodeID, err := FormatGraphNodeID(GraphNodeObligation, e.ID)
@@ -522,7 +628,6 @@ func buildHouseholdGraphTx(
 				"frequency": e.Frequency,
 				"amountUsd": USDFromCents(e.Amount).String(),
 			}
-			om := e.ObligationMeta
 			if om.Provider != "" {
 				meta["provider"] = om.Provider
 			}
@@ -533,17 +638,25 @@ func buildHouseholdGraphTx(
 				meta["autopay"] = strconv.FormatBool(*om.Autopay)
 			}
 			if om.PaymentMethodRef != "" {
-				meta["paymentMethodRef"] = om.PaymentMethodRef
+				if acctID, ok := strings.CutPrefix(om.PaymentMethodRef, "account:"); ok && acctID != "" {
+					if policy.AllowsGraphNodeKind(GraphNodeAccount) && policy.AllowsDomain("investment-account") {
+						if acctRef, err := FormatAssetRef(AssetRefAccount, acctID); err == nil {
+							if !policy.HasAssetRefFilter() || policy.AllowsAssetRef(acctRef) {
+								meta["paymentMethodRef"] = om.PaymentMethodRef
+							}
+						}
+					}
+				} else {
+					meta["paymentMethodRef"] = om.PaymentMethodRef
+				}
 			}
 			if om.PortalURL != "" {
 				meta["portalUrl"] = om.PortalURL
 			}
-			if om.LinkedPropertyID != "" {
-				if _, ok := propertyByID[om.LinkedPropertyID]; ok {
-					meta["linkedPropertyId"] = om.LinkedPropertyID
-				}
+			if om.LinkedPropertyID != "" && propVisible {
+				meta["linkedPropertyId"] = om.LinkedPropertyID
 			}
-			if om.Notes != "" && (scope == ViewScopeFull || scope == ViewScopeSpouse) {
+			if om.Notes != "" && policy.AllowsFieldGroup(VisibilityFieldObligationNotes) {
 				meta["notes"] = om.Notes
 			}
 			subtype := e.Category
@@ -566,14 +679,21 @@ func buildHouseholdGraphTx(
 		}
 
 		// Ensure explicitly referenced mortgage/bill autopay funding accounts
-		// exist as deposit account nodes when permitted (never emitting
-		// unrelated daily bank/card register destinations).
+		// exist as deposit account nodes when permitted by policy (never
+		// emitting unrelated daily bank/card register destinations or hidden
+		// accounts).
 		ensureAutopayAccountNode := func(acctID string) error {
 			if acctID == "" {
 				return nil
 			}
+			if !policy.AllowsGraphNodeKind(GraphNodeAccount) || !policy.AllowsDomain("investment-account") {
+				return nil
+			}
 			acctRef, err := FormatAssetRef(AssetRefAccount, acctID)
 			if err != nil {
+				return nil
+			}
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(acctRef) {
 				return nil
 			}
 			if _, exists := g.visibleNodeIDs[acctRef.String()]; exists {
@@ -601,47 +721,67 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// 10. Documents (via loadEligibleCheckDocuments + RedactDocumentRef).
-	var eligibleDocs []evaluatedCheckDocument
+	// 10. Documents (via loadEligibleCheckDocuments + RedactDocumentRefWithPolicy).
+	var visibleDocs []evaluatedCheckDocument
 	var projectedDocs []ProjectedDocumentRef
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeDocument)) {
-		eligibleDocs, err = loadEligibleCheckDocuments(ctx, tx, req.AsOf, endOfAsOfDay)
+	if policy.AllowsGraphNodeKind(GraphNodeDocument) && policy.AllowsDomain("document-ref") {
+		eligibleDocs, err := loadEligibleCheckDocuments(ctx, tx, req.AsOf, endOfAsOfDay)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
-		// Register all scope-permitted document nodes first so doc->doc links resolve.
-		allowedDocs := make([]evaluatedCheckDocument, 0, len(eligibleDocs))
+		type docCandidate struct {
+			entry evaluatedCheckDocument
+			ref   AssetRef
+		}
+		candidates := make([]docCandidate, 0, len(eligibleDocs))
 		seenDocIDs := make(map[string]struct{}, len(eligibleDocs))
 		for _, entry := range eligibleDocs {
-			if !ScopeAllowsDocumentRef(scope, entry.doc.Kind, entry.doc.POAType) {
-				continue
-			}
 			ref, err := entry.doc.Ref()
 			if err != nil {
 				return HouseholdGraphResult{}, err
+			}
+			if !policyAllowsDocumentCandidate(policy, entry.doc, ref) {
+				continue
 			}
 			if _, dup := seenDocIDs[ref.String()]; dup {
 				continue
 			}
 			seenDocIDs[ref.String()] = struct{}{}
-			g.visibleNodeIDs[ref.String()] = GraphNodeDocument
-			allowedDocs = append(allowedDocs, entry)
+			candidates = append(candidates, docCandidate{entry: entry, ref: ref})
+		}
+
+		surviving := make([]docCandidate, 0, len(candidates))
+		if !policy.HasAllowAssetRefs() {
+			surviving = candidates
+		} else {
+			provisionalVisible := g.visibleAssetRefSet()
+			for _, c := range candidates {
+				if policy.IsAssetRefExplicitlyAllowed(c.ref) {
+					provisionalVisible[c.ref] = struct{}{}
+				}
+			}
+			for _, c := range candidates {
+				if policy.IsAssetRefExplicitlyAllowed(c.ref) ||
+					len(filterVisibleAssetRefsForPolicy(c.entry.doc.LinkedRefs, policy, provisionalVisible)) > 0 {
+					surviving = append(surviving, c)
+				}
+			}
+		}
+
+		for _, c := range surviving {
+			g.visibleNodeIDs[c.ref.String()] = GraphNodeDocument
 		}
 		visibleRefs := g.visibleAssetRefSet()
-		for _, entry := range allowedDocs {
-			ref, err := entry.doc.Ref()
-			if err != nil {
-				return HouseholdGraphResult{}, err
-			}
-			proj, ok := RedactDocumentRef(entry.doc, scope, visibleRefs)
+		for _, c := range surviving {
+			proj, ok := RedactDocumentRefWithPolicy(c.entry.doc, policy, visibleRefs)
 			if !ok {
-				delete(g.visibleNodeIDs, ref.String())
+				delete(g.visibleNodeIDs, c.ref.String())
 				continue
 			}
 			meta := map[string]string{
 				"sha256":        proj.SHA256,
 				"effectiveDate": proj.EffectiveDate,
-				"status":        classifyEvaluatedDocStatus(entry),
+				"status":        classifyEvaluatedDocStatus(c.entry),
 			}
 			if proj.ExpiresOn != "" {
 				meta["expiresOn"] = proj.ExpiresOn
@@ -659,26 +799,27 @@ func buildHouseholdGraphTx(
 				meta["uri"] = proj.URI
 			}
 			g.nodes = append(g.nodes, GraphNode{
-				ID:       ref.String(),
+				ID:       c.ref.String(),
 				Kind:     GraphNodeDocument,
 				Subtype:  string(proj.Kind),
 				Label:    proj.Title,
 				Metadata: meta,
 			})
+			visibleDocs = append(visibleDocs, c.entry)
 			projectedDocs = append(projectedDocs, proj)
 		}
 	}
 
-	// 11. Advisor contacts (via ScanAsOf + RedactAdvisorContact).
+	// 11. Advisor contacts (via ScanAsOf + RedactAdvisorContactWithPolicy).
 	var projectedContacts []ProjectedAdvisorContact
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeContact)) {
+	if policy.AllowsGraphNodeKind(GraphNodeContact) && policy.AllowsDomain("advisor-contact") {
 		contacts, err := loadAdvisorContactsAsOf(ctx, tx, req.AsOf)
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
 		visibleRefs := g.visibleAssetRefSet()
 		for _, contact := range contacts {
-			proj, ok := RedactAdvisorContact(contact, scope, visibleRefs)
+			proj, ok := RedactAdvisorContactWithPolicy(contact, policy, visibleRefs)
 			if !ok {
 				continue
 			}
@@ -713,10 +854,10 @@ func buildHouseholdGraphTx(
 		}
 	}
 
-	// === Edges (referentially intact & scope-gated) ===
+	// === Edges (referentially intact & policy-gated) ===
 
 	// A. Fiduciary appointments (entity -> estate_instrument).
-	if ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeFiduciaryAppointment)) && ScopeAllowsEstateAppointments(scope) {
+	if policy.AllowsGraphEdgeKind(GraphEdgeFiduciaryAppointment) && policy.AllowsFieldGroup(VisibilityFieldEstateAppointments) {
 		for _, inst := range visibleInstruments {
 			instNodeID, err := FormatGraphNodeID(GraphNodeEstateInstrument, inst.ID)
 			if err != nil {
@@ -744,8 +885,10 @@ func buildHouseholdGraphTx(
 	}
 
 	// B. Ownership, trust_funding, and ownership-edge beneficiary edges.
-	// Insurance brokers omit OwnershipEdge entirely per the 6-Scope Policy Matrix.
-	if scope != ViewScopeInsuranceBroker {
+	wantOwnership := policy.AllowsGraphEdgeKind(GraphEdgeOwnership)
+	wantTrustFunding := policy.AllowsDomain("ownership-edge") && policy.AllowsGraphEdgeKind(GraphEdgeTrustFunding)
+	wantOwnershipBeneficiaries := policy.AllowsDomain("ownership-edge") && policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary)
+	if wantOwnership || wantTrustFunding || wantOwnershipBeneficiaries {
 		ownershipEdges, err := loadOwnershipEdgesAsOf(ctx, tx, req.AsOf)
 		if err != nil {
 			return HouseholdGraphResult{}, err
@@ -756,9 +899,10 @@ func buildHouseholdGraphTx(
 				continue
 			}
 
-			// Ownership edges (for CPA: property and trust tax title only).
-			allowOwnership := ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeOwnership))
-			if scope == ViewScopeCPA && assetRef.Kind() != AssetRefProperty && !edge.CurrentTitling.IsTrust() {
+			// Ownership edges (when ownership_non_tax_title is denied, emit property and trust tax title only).
+			allowOwnership := wantOwnership
+			if !policy.AllowsFieldGroup(VisibilityFieldOwnershipNonTaxTitle) &&
+				assetRef.Kind() != AssetRefProperty && !edge.CurrentTitling.IsTrust() {
 				allowOwnership = false
 			}
 			if allowOwnership {
@@ -785,7 +929,7 @@ func buildHouseholdGraphTx(
 			}
 
 			// Trust funding edges (funded or pending).
-			if ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeTrustFunding)) &&
+			if wantTrustFunding &&
 				(edge.FundingStatus == OwnershipFundingFunded || edge.FundingStatus == OwnershipFundingPending) {
 				var trustEntityRef AssetRef
 				if edge.FundingStatus == OwnershipFundingFunded && len(edge.CurrentTitling.HolderRefs) == 1 {
@@ -824,7 +968,7 @@ func buildHouseholdGraphTx(
 			}
 
 			// Ownership-edge beneficiary edges.
-			if ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) &&
+			if wantOwnershipBeneficiaries &&
 				edge.Beneficiaries.EffectiveApplicability() == BeneficiaryApplicabilityDesignated {
 				addBeneficiaryEdges(g, assetNodeID, "primary", edge.Beneficiaries.Primary)
 				addBeneficiaryEdges(g, assetNodeID, "contingent", edge.Beneficiaries.Contingent)
@@ -833,8 +977,8 @@ func buildHouseholdGraphTx(
 	}
 
 	// C. Insurance policy edges (insured_by, insures_asset, beneficiary, document_provenance, payment_autopay).
-	for _, policy := range policiesAsOf {
-		policyRef, err := policy.Ref()
+	for _, pol := range visiblePoliciesAsOf {
+		policyRef, err := pol.Ref()
 		if err != nil {
 			return HouseholdGraphResult{}, err
 		}
@@ -842,27 +986,27 @@ func buildHouseholdGraphTx(
 		if _, ok := g.visibleNodeIDs[policyNodeID]; !ok {
 			continue
 		}
-		if insuredRef, err := FormatAssetRef(AssetRefEntity, policy.InsuredEntityID); err == nil {
+		if insuredRef, err := FormatAssetRef(AssetRefEntity, pol.InsuredEntityID); err == nil {
 			g.addEdge(GraphEdge{
 				Kind:       GraphEdgeInsuredBy,
 				FromNodeID: insuredRef.String(),
 				ToNodeID:   policyNodeID,
 				Label:      "insured",
 				Metadata: map[string]string{
-					"policyKind": string(policy.Kind),
+					"policyKind": string(pol.Kind),
 				},
 			})
 		}
-		if policy.LinkedAssetRef != "" {
+		if pol.LinkedAssetRef != "" {
 			g.addEdge(GraphEdge{
 				Kind:       GraphEdgeInsuresAsset,
 				FromNodeID: policyNodeID,
-				ToNodeID:   policy.LinkedAssetRef,
-				Label:      string(policy.Kind),
+				ToNodeID:   pol.LinkedAssetRef,
+				Label:      string(pol.Kind),
 			})
 		}
-		if policy.Beneficiaries != nil && ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) {
-			for _, share := range policy.Beneficiaries.Primary {
+		if pol.Beneficiaries != nil && policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary) {
+			for _, share := range pol.Beneficiaries.Primary {
 				if benRef, err := FormatAssetRef(AssetRefEntity, share.EntityID); err == nil {
 					bps := share.Bps
 					g.addEdge(GraphEdge{
@@ -878,7 +1022,7 @@ func buildHouseholdGraphTx(
 					})
 				}
 			}
-			for _, share := range policy.Beneficiaries.Contingent {
+			for _, share := range pol.Beneficiaries.Contingent {
 				if benRef, err := FormatAssetRef(AssetRefEntity, share.EntityID); err == nil {
 					bps := share.Bps
 					g.addEdge(GraphEdge{
@@ -895,8 +1039,8 @@ func buildHouseholdGraphTx(
 				}
 			}
 		}
-		if policy.LinkedExpenseID != "" {
-			if obNodeID, err := FormatGraphNodeID(GraphNodeObligation, policy.LinkedExpenseID); err == nil {
+		if pol.LinkedExpenseID != "" {
+			if obNodeID, err := FormatGraphNodeID(GraphNodeObligation, pol.LinkedExpenseID); err == nil {
 				g.addEdge(GraphEdge{
 					Kind:       GraphEdgePaymentAutopay,
 					FromNodeID: obNodeID,
@@ -905,7 +1049,7 @@ func buildHouseholdGraphTx(
 				})
 			}
 		}
-		for _, docID := range policy.DocumentRefIDs {
+		for _, docID := range pol.DocumentRefIDs {
 			if docRef, err := FormatAssetRef(AssetRefDoc, docID); err == nil {
 				g.addEdge(GraphEdge{
 					Kind:       GraphEdgeDocumentProvenance,
@@ -1033,7 +1177,7 @@ func buildHouseholdGraphTx(
 
 	// === Scoped Health Flags (reusing existing engines directly) ===
 	if req.EffectiveIncludeHealthFlags() {
-		if err := collectGraphHealthFlags(ctx, tx, g, req, eligibleDocs, policiesAsOf); err != nil {
+		if err := collectGraphHealthFlags(ctx, tx, g, req, visibleDocs, visiblePoliciesAsOf); err != nil {
 			return HouseholdGraphResult{}, err
 		}
 	}
@@ -1296,6 +1440,9 @@ func addInvestmentAccountNodes(
 		if err != nil {
 			return err
 		}
+		if g.policy.HasAssetRefFilter() && !g.policy.AllowsAssetRef(ref) {
+			return nil
+		}
 		bal := investBalByID[d.Account.ID]
 		if _, known := bal.Value(); !known {
 			g.missingInputs = append(g.missingInputs, ref.String())
@@ -1317,7 +1464,7 @@ func addInvestmentAccountNodes(
 		if d.Account.AsOf != "" {
 			meta["asOf"] = d.Account.AsOf
 		}
-		if g.scope == ViewScopeFull || g.scope == ViewScopeCPA {
+		if g.policy.AllowsFieldGroup(VisibilityFieldAccountTaxBasis) {
 			if d.Account.OpenedOn != "" {
 				meta["openedOn"] = d.Account.OpenedOn
 			}
@@ -1380,11 +1527,11 @@ func collectGraphHealthFlags(
 	tx household.Reader,
 	g *graphBuilder,
 	req HouseholdGraphRequest,
-	eligibleDocs []evaluatedCheckDocument,
-	policiesAsOf []InsurancePolicy,
+	visibleDocs []evaluatedCheckDocument,
+	visiblePoliciesAsOf []InsurancePolicy,
 ) error {
 	// 1. Ownership flags directly from auditHouseholdOwnershipTx.
-	if ScopeAllowsHealthFlagCategory(g.scope, string(GraphFlagCategoryOwnership)) {
+	if g.policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership) && g.policy.AllowsDomain("ownership-edge") {
 		auditRes, err := auditHouseholdOwnershipTx(ctx, tx)
 		if err != nil {
 			return err
@@ -1396,12 +1543,9 @@ func collectGraphHealthFlags(
 		}
 	}
 
-	// 2. Document flags directly from loadEligibleCheckDocuments (strictly scope-filtered).
-	if ScopeAllowsHealthFlagCategory(g.scope, string(GraphFlagCategoryDocuments)) {
-		for _, entry := range eligibleDocs {
-			if !ScopeAllowsDocumentRef(g.scope, entry.doc.Kind, entry.doc.POAType) {
-				continue
-			}
+	// 2. Document flags directly from visible policy-filtered documents.
+	if g.policy.AllowsHealthFlagCategory(GraphFlagCategoryDocuments) && g.policy.AllowsDomain("document-ref") {
+		for _, entry := range visibleDocs {
 			docRef, err := entry.doc.Ref()
 			if err != nil {
 				return err
@@ -1427,7 +1571,9 @@ func collectGraphHealthFlags(
 	}
 
 	// 3. Coverage flags directly from assessHouseholdRiskTx.
-	if ScopeAllowsHealthFlagCategory(g.scope, string(GraphFlagCategoryCoverage)) {
+	if g.policy.AllowsHealthFlagCategory(GraphFlagCategoryCoverage) &&
+		g.policy.AllowsDomain("insurance-policy") &&
+		g.policy.AllowsGraphNodeKind(GraphNodePolicy) {
 		riskRes, err := assessHouseholdRiskTx(ctx, tx, AssessHouseholdRiskRequest{
 			AsOf:                   req.AsOf,
 			RealEstateMarketValues: req.RealEstateMarketValues,
@@ -1435,14 +1581,17 @@ func collectGraphHealthFlags(
 		if err != nil {
 			return err
 		}
-		collectCoverageHealthFlags(g, riskRes, policiesAsOf)
+		collectCoverageHealthFlags(g, riskRes, visiblePoliciesAsOf)
 	}
 
 	// 4. Continuity and missing_property_deed flags directly from propertySummaryTx.
-	needContinuity := ScopeAllowsHealthFlagCategory(g.scope, string(GraphFlagCategoryContinuity))
-	needDeedGaps := ScopeAllowsHealthFlagCategory(g.scope, string(GraphFlagCategoryDocuments)) &&
-		ScopeAllowsDocumentRef(g.scope, DocumentKindDeed, "")
-	if needContinuity || needDeedGaps {
+	needContinuity := g.policy.AllowsHealthFlagCategory(GraphFlagCategoryContinuity)
+	needDeedGaps := g.policy.AllowsHealthFlagCategory(GraphFlagCategoryDocuments) &&
+		g.policy.AllowsDomain("document-ref") &&
+		g.policy.AllowsDocumentRef(DocumentKindDeed, "")
+	if (needContinuity || needDeedGaps) &&
+		g.policy.AllowsGraphNodeKind(GraphNodeProperty) &&
+		g.policy.AllowsDomain("real-estate-property") {
 		propSummary, err := propertySummaryTx(ctx, tx, PropertySummaryRequest{AsOf: req.AsOf}, g.endOfAsOfDay)
 		if err != nil {
 			return err
@@ -1651,9 +1800,26 @@ func collectCoverageHealthFlags(
 		}
 	}
 
-	if hasEmployerLife ||
-		(riskRes.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD.Cents() > 0 &&
-			riskRes.LifeAndExpiry.PortableLifeCoverageUSD.Cents() == 0) {
+	emitEmployerOnlyLife := false
+	if g.policy.HasAssetRefFilter() {
+		var visibleEmployerCents, visiblePortableCents int64
+		for _, pol := range policiesAsOf {
+			if (pol.Kind != InsurancePolicyTermLife && pol.Kind != InsurancePolicyPermLife) || isInsurancePolicyExpired(pol, g.asOf) {
+				continue
+			}
+			if pol.EmployerSponsored {
+				visibleEmployerCents += pol.CoverageAmount.Cents()
+			} else {
+				visiblePortableCents += pol.CoverageAmount.Cents()
+			}
+		}
+		emitEmployerOnlyLife = visibleEmployerCents > 0 && visiblePortableCents == 0
+	} else {
+		emitEmployerOnlyLife = hasEmployerLife ||
+			(riskRes.LifeAndExpiry.EmployerSponsoredLifeCoverageUSD.Cents() > 0 &&
+				riskRes.LifeAndExpiry.PortableLifeCoverageUSD.Cents() == 0)
+	}
+	if emitEmployerOnlyLife {
 		g.addHealthFlag(GraphHealthFlag{
 			Code:     "employer_only_life_coverage",
 			Severity: GraphFlagSeverityWarning,
@@ -1664,7 +1830,7 @@ func collectCoverageHealthFlags(
 
 	if hasUmbrellaGap {
 		msg := "active umbrella liability coverage is below recommended household target"
-		if g.scope != ViewScopeInsuranceBroker {
+		if allowUmbrellaGapAmount(g.policy) {
 			if gap, known := riskRes.Umbrella.RecommendedGapUSD.Value(); known && gap.Cents() > 0 {
 				msg = fmt.Sprintf("active umbrella liability coverage is $%s below recommended household target", gap.String())
 			}
