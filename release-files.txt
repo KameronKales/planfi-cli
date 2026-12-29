@@ -738,6 +738,7 @@ planning/workplace_roth_test.go
 planning/workplace_state.go
 planning/funding.go
 planning/funding_test.go
+planning/fuzz_security_test.go
 planning/fuzz_test.go
 planning/household.go
 planning/household_review.go

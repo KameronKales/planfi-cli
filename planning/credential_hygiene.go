@@ -84,15 +84,27 @@ func ValidateNoCredentialMaterial(field, text string) error {
 }
 
 func containsBearerCredential(text string) bool {
-	matches := credentialBearerSeqRe.FindAllStringSubmatch(text, -1)
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
+	return containsAuthSchemeToken(text, credentialBearerSeqRe, looksLikeBearerToken)
+}
+
+func containsAuthSchemeToken(text string, re *regexp.Regexp, match func(string) bool) bool {
+	for offset := 0; offset < len(text); {
+		idx := re.FindStringSubmatchIndex(text[offset:])
+		if idx == nil || len(idx) < 4 || idx[2] < 0 || idx[3] < 0 {
+			return false
 		}
-		tok := strings.TrimRight(m[1], ".,;:")
-		if looksLikeBearerToken(tok) {
+		tok := strings.TrimRight(text[offset+idx[2]:offset+idx[3]], ".,;:")
+		if match(tok) {
 			return true
 		}
+		// Advance only to the delimiter immediately preceding the captured token
+		// so overlapping sequences like "Bearer Bearer <token>" or
+		// "Basic Basic <base64>" cannot bypass detection.
+		step := idx[2] - 1
+		if step < 1 {
+			step = 1
+		}
+		offset += step
 	}
 	return false
 }
@@ -132,17 +144,7 @@ func looksLikeBearerToken(tok string) bool {
 }
 
 func containsBasicCredential(text string) bool {
-	matches := credentialBasicSeqRe.FindAllStringSubmatch(text, -1)
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
-		tok := strings.TrimRight(m[1], ".,;:")
-		if looksLikeBasicToken(tok) {
-			return true
-		}
-	}
-	return false
+	return containsAuthSchemeToken(text, credentialBasicSeqRe, looksLikeBasicToken)
 }
 
 // looksLikeBasicToken distinguishes HTTP Basic base64 credentials (e.g.
