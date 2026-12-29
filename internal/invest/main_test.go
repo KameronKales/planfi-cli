@@ -205,11 +205,11 @@ func TestGuidedAnnualStockLoss(t *testing.T) {
 }
 
 func TestReadBackupPassphraseNilStdinAndEdgeCases(t *testing.T) {
-	if _, err := readBackupPassphrase(passphraseOptions{useStdin: true}, nil); !errors.Is(err, cli.ErrInput) {
+	if _, err := cli.ReadBackupPassphrase(cli.PassphraseOptions{UseStdin: true}, nil); !errors.Is(err, cli.ErrInput) {
 		t.Fatalf("nil stdin err = %v, want cli.ErrInput", err)
 	}
 	exactMax := strings.Repeat("a", storage.MaxPassphraseBytes)
-	pass, err := readBackupPassphrase(passphraseOptions{useStdin: true}, strings.NewReader(exactMax+"\r\nsecond-line\n"))
+	pass, err := cli.ReadBackupPassphrase(cli.PassphraseOptions{UseStdin: true}, strings.NewReader(exactMax+"\r\nsecond-line\n"))
 	if err != nil {
 		t.Fatalf("exact max passphrase failed: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestReadBackupPassphraseNilStdinAndEdgeCases(t *testing.T) {
 	}
 	clear(pass)
 
-	if _, err := readBackupPassphrase(passphraseOptions{useStdin: true}, strings.NewReader(exactMax+"b\n")); err == nil {
+	if _, err := cli.ReadBackupPassphrase(cli.PassphraseOptions{UseStdin: true}, strings.NewReader(exactMax+"b\n")); err == nil {
 		t.Fatal("accepted 4097-byte passphrase from stdin")
 	}
 }

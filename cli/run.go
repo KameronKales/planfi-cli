@@ -21,6 +21,7 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
+	"github.com/KameronKales/planfi-cli/planning/continuity"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
@@ -156,46 +157,58 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 			response["result"] = strings.TrimSuffix(result.String(), "\n")
 		}
 	} else {
-		code := "command_failed"
-		if (len(args) > 0 && (args[0] == "ops" || args[0] == "packet")) || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
-			switch {
-			case errors.Is(err, planning.ErrRevisionConflict):
-				code = "revision_conflict"
-			case errors.Is(err, planning.ErrScenarioNotFound):
-				code = "not_found"
-			case errors.Is(err, planning.ErrIncompatibleReceipt):
-				code = "incompatible_version"
-			case errors.Is(err, planning.ErrScenarioExists):
-				code = "already_exists"
-			case len(args) > 0 && args[0] == "packet" && errors.Is(err, os.ErrExist):
-				code = "already_exists"
-			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-				code = "canceled"
+		var bundleErr *continuity.Error
+		if errors.As(err, &bundleErr) && bundleErr != nil && bundleErr.Code.IsValid() {
+			msg := bundleErr.Message
+			if msg == "" {
+				msg = bundleErr.Code.String()
 			}
+			response["error"] = map[string]any{
+				"code":    bundleErr.Code.String(),
+				"message": msg,
+			}
+		} else {
+			code := "command_failed"
+			if (len(args) > 0 && (args[0] == "ops" || args[0] == "packet")) || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
+				switch {
+				case errors.Is(err, planning.ErrRevisionConflict):
+					code = "revision_conflict"
+				case errors.Is(err, planning.ErrScenarioNotFound):
+					code = "not_found"
+				case errors.Is(err, planning.ErrIncompatibleReceipt):
+					code = "incompatible_version"
+				case errors.Is(err, planning.ErrScenarioExists):
+					code = "already_exists"
+				case len(args) > 0 && args[0] == "packet" && errors.Is(err, os.ErrExist):
+					code = "already_exists"
+				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+					code = "canceled"
+				}
+			}
+			switch {
+			case errors.Is(err, planning.ErrInvalidInput):
+				code = "invalid_input"
+			case errors.Is(err, cli.ErrInteractive):
+				code = "interactive_required"
+			case errors.Is(err, cli.ErrInput):
+				code = "input_required"
+			}
+			detail := map[string]any{"code": code, "message": err.Error()}
+			var syntax *requestSyntaxError
+			if errors.As(err, &syntax) {
+				detail["source"] = syntax.source
+				detail["line"] = syntax.line
+				detail["column"] = syntax.column
+			}
+			var inputError *validation.Error
+			if errors.As(err, &inputError) && inputError.Path != "" {
+				detail["path"] = inputError.Path
+			}
+			if pointer, ok := planning.InputPointer(err); ok {
+				detail["pointer"] = pointer
+			}
+			response["error"] = detail
 		}
-		switch {
-		case errors.Is(err, planning.ErrInvalidInput):
-			code = "invalid_input"
-		case errors.Is(err, cli.ErrInteractive):
-			code = "interactive_required"
-		case errors.Is(err, cli.ErrInput):
-			code = "input_required"
-		}
-		detail := map[string]any{"code": code, "message": err.Error()}
-		var syntax *requestSyntaxError
-		if errors.As(err, &syntax) {
-			detail["source"] = syntax.source
-			detail["line"] = syntax.line
-			detail["column"] = syntax.column
-		}
-		var inputError *validation.Error
-		if errors.As(err, &inputError) && inputError.Path != "" {
-			detail["path"] = inputError.Path
-		}
-		if pointer, ok := planning.InputPointer(err); ok {
-			detail["pointer"] = pointer
-		}
-		response["error"] = detail
 	}
 	if writeErr := json.NewEncoder(out).Encode(response); writeErr != nil {
 		return writeErr
@@ -263,7 +276,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			ForceJSON:  o.mode == cli.JSON,
 		})
 	case "packet":
-		return runPacket(ctx, o, rest, out)
+		return runPacket(ctx, o, rest, in, out)
 	case "data":
 		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":
@@ -315,6 +328,10 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 	case "packet":
 		if len(args) == 1 {
 			_, err := io.WriteString(out, packetUsage)
+			return err
+		}
+		if len(args) == 2 && args[1] == "verify-bundle" {
+			_, err := io.WriteString(out, packetVerifyBundleUsage)
 			return err
 		}
 	case "welcome", "version":

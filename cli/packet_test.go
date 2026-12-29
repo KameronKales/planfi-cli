@@ -170,10 +170,26 @@ func TestRunPacketHelpAndUsage(t *testing.T) {
 		} else if err != nil {
 			t.Fatalf("args %v err: %v", args, err)
 		}
-		for _, want := range []string{"spouse", "continuity", "ownership", "cpa", "estate", "--format", "--scope", "--out", "--force", "OpenReadOnly"} {
+		for _, want := range []string{
+			"spouse",
+			"continuity",
+			"ownership",
+			"cpa",
+			"estate",
+			"--format",
+			"--scope",
+			"--out",
+			"--force",
+			"OpenReadOnly",
+			"anyone with the bundle and passphrase can recover the entire household",
+			"ViewScope applies only to the rendered packets",
+		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("args %v help output missing %q:\n%s", args, want, out)
 			}
+		}
+		if strings.Contains(out, "always opened read-only (OpenReadOnly) and projected") {
+			t.Fatalf("args %v help output still misstates ViewScope as protecting the full bundle:\n%s", args, out)
 		}
 	}
 

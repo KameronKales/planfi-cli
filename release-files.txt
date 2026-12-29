@@ -172,6 +172,9 @@ cli/packet_cpa_html_test.go
 cli/packet_spouse_html.go
 cli/packet_spouse_html_test.go
 cli/packet.go
+cli/packet_bundle.go
+cli/packet_bundle_test.go
+cli/packet_bundle_unix_test.go
 cli/packet_test.go
 cli/review_assets/digest.html
 cli/review_brief.go
@@ -272,6 +275,7 @@ docs/assets/planfi-demo.gif
 docs/bank-reconciliation.md
 docs/bank-corrections.md
 docs/budget.md
+docs/bundle-receipt-schema.md
 docs/cash-calendar.md
 docs/data-sources.md
 docs/household-currency.md
@@ -495,6 +499,11 @@ internal/budget/store.go
 internal/budget/store_batch_test.go
 internal/budget/transfer.go
 internal/cli/mode.go
+internal/cli/passphrase.go
+internal/cli/passphrase_open_unix.go
+internal/cli/passphrase_open_windows.go
+internal/cli/passphrase_test.go
+internal/cli/passphrase_unix_test.go
 internal/cli/suggest.go
 internal/cli/suggest_test.go
 internal/contractjson/field.go
