@@ -455,7 +455,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			row.roth[i].balance = quotedCents(row.roth[i].balance * growth[i])
 			row.roth[i].converted = 0
 		}
-		if capture := ctx.RothCapture; capture != nil && m == capture.Month {
+		if capture := ctx.RothCapture; capture != nil && capture.SourceID != "" && m == capture.Month {
 			capture.captureConversionWindow(accounts, inputs)
 		}
 		for _, e := range scheduled[m] {
@@ -514,7 +514,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		start := m
 		if annualBasis {
 			start = m - 11
-			if capture := ctx.RothCapture; capture != nil && m == 12 {
+			if capture := ctx.RothCapture; capture != nil && capture.SourceID != "" && m == 12 {
 				capture.captureYearOnePreReconcile(firstYear, taxModel, baseTax, inputs, owners, openingBasis, rows[1:13], benefits, marketplace, medicare)
 			}
 			reconcileIRABasis(rows[start:m+1], inputs, owners, openingBasis)
@@ -559,7 +559,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
 			}
 		}
-		if capture := ctx.RothCapture; capture != nil && m == 12 {
+		if capture := ctx.RothCapture; capture != nil && capture.SourceID != "" && m == 12 {
 			capture.captureYearOnePostReconcile(rows[1:13], benefits)
 		}
 		if marketplace != nil && month == 12 && marketplace.hasCoveredMonthsInYear(year) {

@@ -30,6 +30,7 @@ For the concise, binary-embedded domain ownership and trust-boundary reference, 
 | `ADR-0007` | Standing Authorization Cooperative Write Fence, Autonomous Close Policy, and Immutable Close Restatements | `Proposed` | `governance`, `close`, `storage`, `mcp`, `cli`, `sdk`, `docs` | `None` | [0007-standing-authorization-and-autonomous-close.md](0007-standing-authorization-and-autonomous-close.md) |
 | `ADR-0008` | Composable Household Visibility Policies and Trusted Data Projections | `Proposed` | `packets`, `documents`, `mcp`, `planning (view_scope)` | `None` | [0008-composable-household-visibility-policies.md](0008-composable-household-visibility-policies.md) |
 | `ADR-0009` | Read-Only Generic Effect-Driven Cross-Domain Strategy Composition | `Proposed` | `scenarios`, `goals`, `mandate`, `tax`, `budget`, `brokerage`, `loans`, `forecast` | `None` | [0009-cross-domain-strategy-composition.md](0009-cross-domain-strategy-composition.md) |
+| `ADR-0010` | Versioned U.S. State Income Tax Engine (`internal/statetax`) and Opt-In Roth Conversion Integration | `Accepted` | `forecast`, `planning`, `cli`, `sdk`, `docs` | `None` | [0010-versioned-state-income-tax-engine.md](0010-versioned-state-income-tax-engine.md) |
 
 ## Cross-References
 

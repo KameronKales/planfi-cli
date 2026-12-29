@@ -1,0 +1,460 @@
+{
+  "id": "compare-roth-conversions-state-tax-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7) and 2026 state income tax (us-state-income-2026.1: full-year FL and MA 5% ordinary + 4% surtax above $1,107,750)",
+  "scope": "2026 opt-in full-year FL and MA state income tax in compare-roth-conversions: combined federal+state conversion cost, conversion-month cash funding boundary, MA 4% surtax threshold ($1,107,750) and half-away-from-zero annual rounding for single and MFJ, v1 omission compatibility, and fail-closed unsupported/insufficient_input boundaries.",
+  "authority": [
+    "Massachusetts Department of Revenue, Tax Rates (5% Part B ordinary income), https://www.mass.gov/info-details/tax-rates",
+    "M.G.L. c. 62 §4(d) (4% surtax on taxable income above indexed threshold), https://malegislature.gov/Laws/GeneralLaws/PartI/TitleIX/Chapter62/Section4",
+    "Massachusetts Department of Revenue, 2026 4% Surtax Threshold ($1,107,750), https://www.mass.gov/info-details/massachusetts-4-surtax-on-taxable-income",
+    "Massachusetts Department of Revenue, Tax Treatment of Non-Government Pensions and IRA Conversions, https://www.mass.gov/info-details/tax-treatment-of-non-government-pensions",
+    "Massachusetts Department of Revenue, No Tax Status and Limited Income Credit, https://www.mass.gov/info-details/no-tax-status-and-limited-income-credit",
+    "Florida Department of Revenue FAQ 1466 (No individual personal income tax), https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466"
+  ],
+  "assumptions": "Synthetic 2026 single and MFJ households age 65, zero investment returns, explicit $0.00 nondeductible IRA basis, January conversion paid from cash, gross income basis with $0.00 federal withholding, full-year sole-state residency, separately funded baseline MA state tax, no unrecovered MA IRA basis, and no unused deductions/credits/low-income relief altering modeled liability.",
+  "units": "Nominal USD to cents; exact checked integer-cent big.Int arithmetic rounding each annual state liability T(x) = 5% * x + 4% * max(0, x - $1,107,750) once half-away-from-zero before subtracting T(B) from T(B + C).",
+  "derivation": "Baseline single age-65 plan ($55,000 ordinary income, $24,150 deductions -> $30,850 taxable, $3,454 baseline federal tax, $10,000 opening cash -> $6,546 baseline Dec cash): at MA B=$50,000, T(B)=$2,500.00 (delta $0.00); converting C=$100 adds $12.00 federal tax (12%) and $5.00 MA tax (T($50,100)=$2,505.00), leaving $6,529.00 Dec cash. FL emits $0.00/$0.00 state tax and $6,534.00 Dec cash. At $17.00 opening cash, MA maximum affordable conversion is $100.04 ($12.00 federal + $5.00 state = $17.00); $100.05 raises federal tax to $12.01 ($17.01 total -> cash_limited), and at $16.99 cash even $100.00 is cash_limited. For both single and MFJ at B=H-$100=$1,107,650 (T(B)=$55,382.50): C=$99.99, $100.00, $100.01, $100.25, and $200.00 yield exact state deltas $5.00, $5.00, $5.00, $5.02, and $14.00 (5%*$200 + 4%*$100 = $14.00; T=$55,396.50). At B=H=$1,107,750 and C=$200.00, delta is $18.00 (9%*$200). At B=$50,000.09 and C=$0.01, T($50,000.09)=$2,500.0045->$2,500.00 and T($50,000.10)=$2,500.0050->$2,500.01 (half away from zero), yielding exact $0.01 delta.",
+  "command": [
+    "ops",
+    "compare-roth-conversions"
+  ],
+  "input": {
+    "plan": {
+      "age": 65,
+      "retirementAge": 65,
+      "years": 3,
+      "lifeExpectancy": 90,
+      "desiredAnnualSpend": {
+        "currency": "USD",
+        "amount": "55000.00"
+      },
+      "safeWithdrawalRate": 0.04,
+      "inflationRate": 0,
+      "stocks": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "cash": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "10000.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "householdRmd": {
+        "firstCalendarYear": 2026,
+        "filingStatus": "single",
+        "otherOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "55000.00"
+        },
+        "accounts": [
+          {
+            "id": "traditional",
+            "ownerId": "Juniper",
+            "birthYear": 1961,
+            "annualReturn": 0,
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "openingNondeductibleBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "rothAccounts": [
+          {
+            "id": "roth",
+            "ownerId": "Juniper",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualReturn": 0
+          }
+        ],
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1961-01-02"
+          ]
+        },
+        "incomeTaxFunding": {
+          "incomeBasis": "gross",
+          "annualFederalWithholding": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      }
+    },
+    "sourceId": "traditional",
+    "destinationId": "roth",
+    "month": 1,
+    "amounts": [
+      {
+        "currency": "USD",
+        "amount": "100.00"
+      }
+    ],
+    "stateCode": "MA",
+    "stateTaxElection": "full_year_ma_ordinary_fully_taxable",
+    "stateBaselineTaxableIncome": {
+      "currency": "USD",
+      "amount": "50000.00"
+    },
+    "requiredTaxTreatments": [
+      "state_tax"
+    ]
+  },
+  "cases": [
+    {
+      "id": "ma-50k-baseline-and-100",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/stateCode": "MA",
+        "/stateRulesVersion": "us-state-income-2026.1",
+        "/exclusions": [
+          "preferential_gains",
+          "niit",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/0/amount/amount": "0.00",
+        "/candidates/0/stateIncomeTax/amount": "2500.00",
+        "/candidates/0/deltaStateIncomeTax/amount": "0.00",
+        "/candidates/0/cashAtMonth12/amount": "6546.00",
+        "/candidates/1/amount/amount": "100.00",
+        "/candidates/1/status": "evaluated",
+        "/candidates/1/deltaFederalIncomeTax/amount": "12.00",
+        "/candidates/1/stateIncomeTax/amount": "2505.00",
+        "/candidates/1/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/1/cashAtMonth12/amount": "6529.00",
+        "/candidates/1/cashAtHorizon/amount": "6529.00"
+      }
+    },
+    {
+      "id": "fl-baseline-and-100",
+      "omit": [
+        "/stateBaselineTaxableIncome"
+      ],
+      "changes": {
+        "/stateCode": "FL",
+        "/stateTaxElection": "full_year_fl"
+      },
+      "expected": {
+        "/status": "complete",
+        "/stateCode": "FL",
+        "/stateRulesVersion": "us-state-income-2026.1",
+        "/exclusions": [
+          "preferential_gains",
+          "niit",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/0/stateIncomeTax/amount": "0.00",
+        "/candidates/0/deltaStateIncomeTax/amount": "0.00",
+        "/candidates/1/amount/amount": "100.00",
+        "/candidates/1/stateIncomeTax/amount": "0.00",
+        "/candidates/1/deltaStateIncomeTax/amount": "0.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "12.00",
+        "/candidates/1/cashAtMonth12/amount": "6534.00"
+      }
+    },
+    {
+      "id": "ma-funding-boundary-17-dollars",
+      "changes": {
+        "/plan/cash/initialValue/amount": "17.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.04"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.05"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "cash_limited",
+        "/thresholds/0/maxConversion/amount": "100.04",
+        "/candidates/2/amount/amount": "100.04",
+        "/candidates/2/status": "evaluated",
+        "/candidates/2/deltaFederalIncomeTax/amount": "12.00",
+        "/candidates/2/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/3/amount/amount": "100.05",
+        "/candidates/3/status": "cash_limited"
+      },
+      "absent": [
+        "/candidates/3/federalIncomeTax",
+        "/candidates/3/stateIncomeTax",
+        "/candidates/3/deltaStateIncomeTax",
+        "/candidates/3/cashAtMonth12"
+      ]
+    },
+    {
+      "id": "ma-funding-boundary-16-99-cash-limited",
+      "changes": {
+        "/plan/cash/initialValue/amount": "16.99"
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "cash_limited",
+        "/candidates/2/amount/amount": "100.00",
+        "/candidates/2/status": "cash_limited"
+      },
+      "absent": [
+        "/candidates/2/stateIncomeTax",
+        "/candidates/2/deltaStateIncomeTax",
+        "/candidates/2/cashAtMonth12"
+      ]
+    },
+    {
+      "id": "ma-surtax-single-below-threshold",
+      "changes": {
+        "/plan/cash/initialValue/amount": "50000.00",
+        "/stateBaselineTaxableIncome/amount": "1107650.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "99.99"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.01"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.25"
+          },
+          {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/stateIncomeTax/amount": "55382.50",
+        "/candidates/1/amount/amount": "99.99",
+        "/candidates/1/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/2/amount/amount": "100.00",
+        "/candidates/2/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/3/amount/amount": "100.01",
+        "/candidates/3/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/4/amount/amount": "100.25",
+        "/candidates/4/deltaStateIncomeTax/amount": "5.02",
+        "/candidates/5/amount/amount": "200.00",
+        "/candidates/5/stateIncomeTax/amount": "55396.50",
+        "/candidates/5/deltaStateIncomeTax/amount": "14.00"
+      }
+    },
+    {
+      "id": "ma-surtax-mfj-below-threshold",
+      "changes": {
+        "/plan/cash/initialValue/amount": "50000.00",
+        "/plan/householdRmd/filingStatus": "married_joint",
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+          "1961-01-02",
+          "1961-06-15"
+        ],
+        "/stateBaselineTaxableIncome/amount": "1107650.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "99.99"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.01"
+          },
+          {
+            "currency": "USD",
+            "amount": "100.25"
+          },
+          {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/1/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/2/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/3/deltaStateIncomeTax/amount": "5.00",
+        "/candidates/4/deltaStateIncomeTax/amount": "5.02",
+        "/candidates/5/deltaStateIncomeTax/amount": "14.00"
+      }
+    },
+    {
+      "id": "ma-surtax-at-threshold-200",
+      "changes": {
+        "/plan/cash/initialValue/amount": "50000.00",
+        "/stateBaselineTaxableIncome/amount": "1107750.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/stateIncomeTax/amount": "55387.50",
+        "/candidates/1/amount/amount": "200.00",
+        "/candidates/1/stateIncomeTax/amount": "55405.50",
+        "/candidates/1/deltaStateIncomeTax/amount": "18.00"
+      }
+    },
+    {
+      "id": "ma-half-cent-tie-rounding",
+      "changes": {
+        "/stateBaselineTaxableIncome/amount": "50000.09",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "0.01"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/stateIncomeTax/amount": "2500.00",
+        "/candidates/1/amount/amount": "0.01",
+        "/candidates/1/stateIncomeTax/amount": "2500.01",
+        "/candidates/1/deltaStateIncomeTax/amount": "0.01"
+      }
+    },
+    {
+      "id": "ma-explicit-zero-base",
+      "changes": {
+        "/stateBaselineTaxableIncome/amount": "0.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/stateIncomeTax/amount": "0.00",
+        "/candidates/1/stateIncomeTax/amount": "5.00",
+        "/candidates/1/deltaStateIncomeTax/amount": "5.00"
+      }
+    },
+    {
+      "id": "omitted-state-v1-compat",
+      "omit": [
+        "/stateCode",
+        "/stateTaxElection",
+        "/stateBaselineTaxableIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/exclusions": [
+          "state_tax",
+          "preferential_gains",
+          "niit",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/1/amount/amount": "100.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "12.00",
+        "/candidates/1/cashAtMonth12/amount": "6534.00"
+      },
+      "absent": [
+        "/stateCode",
+        "/stateRulesVersion",
+        "/candidates/1/stateIncomeTax",
+        "/candidates/1/deltaStateIncomeTax"
+      ]
+    },
+    {
+      "id": "unsupported-unmodeled-state-ca",
+      "omit": [
+        "/stateTaxElection",
+        "/stateBaselineTaxableIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/stateCode": "CA"
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "state_tax",
+        "/issues/0/pointer": "/stateCode",
+        "/thresholds": [],
+        "/candidates": []
+      },
+      "absent": [
+        "/stateCode",
+        "/stateRulesVersion"
+      ]
+    },
+    {
+      "id": "unsupported-other-election",
+      "omit": [
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/stateTaxElection": "other"
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "state_tax",
+        "/issues/0/pointer": "/stateTaxElection",
+        "/thresholds": [],
+        "/candidates": []
+      },
+      "absent": [
+        "/stateCode",
+        "/stateRulesVersion"
+      ]
+    },
+    {
+      "id": "insufficient-missing-ma-base",
+      "missing_input": "MA stateBaselineTaxableIncome omitted",
+      "omit": [
+        "/stateBaselineTaxableIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "insufficient_input",
+        "/issues/0/code": "missing_state_taxable_income",
+        "/issues/0/pointer": "/stateBaselineTaxableIncome",
+        "/thresholds": [],
+        "/candidates": []
+      },
+      "absent": [
+        "/stateCode",
+        "/stateRulesVersion"
+      ]
+    }
+  ]
+}

@@ -708,6 +708,107 @@ func runForecastOperationContracts(h *contractHarness) {
 		}
 	}
 
+	// Validate opt-in 2026 FL/MA state-tax request and result schema contracts.
+	var rothMAReq, rothFLReq object
+	if err := json.Unmarshal(h.examples["compare-roth-conversions"].(json.RawMessage), &rothMAReq); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(h.examples["compare-roth-conversions"].(json.RawMessage), &rothFLReq); err != nil {
+		t.Fatal(err)
+	}
+	rothMAReq["stateCode"] = "MA"
+	rothMAReq["stateTaxElection"] = "full_year_ma_ordinary_fully_taxable"
+	rothMAReq["stateBaselineTaxableIncome"] = object{"currency": "USD", "amount": "50000.00"}
+	if err := h.validateRequest("compare-roth-conversions", rothMAReq); err != nil {
+		t.Fatalf("schema rejected valid MA compare-roth-conversions request: %v", err)
+	}
+	rothMARes := h.run("compare-roth-conversions", rothMAReq).(object)
+	if rothMARes["status"] != "complete" || rothMARes["stateCode"] != "MA" || rothMARes["stateRulesVersion"] != "us-state-income-2026.1" {
+		t.Fatalf("unexpected MA compare-roth-conversions result: %+v", rothMARes)
+	}
+	if err := h.validateResult("compare-roth-conversions", rothMARes); err != nil {
+		t.Fatalf("schema rejected valid MA compare-roth-conversions result: %v", err)
+	}
+
+	rothFLReq["stateCode"] = "FL"
+	rothFLReq["stateTaxElection"] = "full_year_fl"
+	if err := h.validateRequest("compare-roth-conversions", rothFLReq); err != nil {
+		t.Fatalf("schema rejected valid FL compare-roth-conversions request: %v", err)
+	}
+	rothFLRes := h.run("compare-roth-conversions", rothFLReq).(object)
+	if rothFLRes["status"] != "complete" || rothFLRes["stateCode"] != "FL" {
+		t.Fatalf("unexpected FL compare-roth-conversions result: %+v", rothFLRes)
+	}
+	if err := h.validateResult("compare-roth-conversions", rothFLRes); err != nil {
+		t.Fatalf("schema rejected valid FL compare-roth-conversions result: %v", err)
+	}
+
+	badStateUnexec := object{
+		"amount":              object{"currency": "USD", "amount": "100.05"},
+		"reasons":             []any{"caller"},
+		"status":              "cash_limited",
+		"deltaStateIncomeTax": object{"currency": "USD", "amount": "5.00"},
+	}
+	if err := h.validateResult("compare-roth-conversions", object{
+		"status":            "complete",
+		"incomeYear":        2026,
+		"months":            12,
+		"rulesVersion":      rothMARes["rulesVersion"],
+		"stateCode":         "MA",
+		"stateRulesVersion": "us-state-income-2026.1",
+		"issues":            []any{},
+		"exclusions":        rothMARes["exclusions"],
+		"thresholds":        rothMARes["thresholds"],
+		"candidates":        []any{badStateUnexec},
+	}); err == nil {
+		t.Fatal("schema accepted cash_limited compare-roth-conversions candidate with deltaStateIncomeTax")
+	}
+	if err := h.validateResult("compare-roth-conversions", object{
+		"status":            "unsupported",
+		"incomeYear":        2026,
+		"months":            12,
+		"rulesVersion":      rothMARes["rulesVersion"],
+		"stateCode":         "CA",
+		"stateRulesVersion": "us-state-income-2026.1",
+		"issues":            []any{object{"code": "state_tax", "pointer": "/stateCode", "message": "unsupported"}},
+		"exclusions":        []any{"state_tax"},
+		"thresholds":        []any{},
+		"candidates":        []any{},
+	}); err == nil {
+		t.Fatal("schema accepted unsupported compare-roth-conversions result with stateCode")
+	}
+
+	for _, badState := range []struct {
+		name   string
+		mutate func(m object)
+	}{
+		{"lowercase stateCode", func(m object) { m["stateCode"] = "ma" }},
+		{"FL with baseline income", func(m object) {
+			m["stateCode"] = "FL"
+			m["stateTaxElection"] = "full_year_fl"
+			m["stateBaselineTaxableIncome"] = object{"currency": "USD", "amount": "0.00"}
+		}},
+		{"stateTaxElection without stateCode", func(m object) {
+			m["stateTaxElection"] = "full_year_fl"
+		}},
+		{"stateBaselineTaxableIncome without stateCode", func(m object) {
+			m["stateBaselineTaxableIncome"] = object{"currency": "USD", "amount": "50000.00"}
+		}},
+		{"mismatched state election", func(m object) {
+			m["stateCode"] = "MA"
+			m["stateTaxElection"] = "full_year_fl"
+		}},
+	} {
+		var bad object
+		if err := json.Unmarshal(h.examples["compare-roth-conversions"].(json.RawMessage), &bad); err != nil {
+			t.Fatal(err)
+		}
+		badState.mutate(bad)
+		if err := h.validateRequest("compare-roth-conversions", bad); err == nil {
+			t.Fatalf("schema accepted invalid state compare-roth-conversions request (%s)", badState.name)
+		}
+	}
+
 	rsComplete := h.run("compare-retirement-strategy", h.examples["compare-retirement-strategy"]).(object)
 	// A horizon starting in the last supported opening year can extend past it.
 	rsLate := h.run("compare-retirement-strategy", object{

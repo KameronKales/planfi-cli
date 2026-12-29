@@ -5,19 +5,24 @@ import (
 	"maps"
 	"math"
 	"slices"
+
+	"github.com/KameronKales/planfi-cli/internal/statetax"
 )
 
 // RothConversionCapture records the exact first-year baseline state during a
 // standard forecast so CompareRothConversions can search gross cent ceilings
 // with the same tax, basis, Marketplace and Medicare rules as householdIRAs.
 type RothConversionCapture struct {
-	SourceID                 string
-	Month                    int
-	CashAnnualReturn         float64
-	HasPreferentialIncome    bool
-	PreferentialIncomeCents  int64
-	HasNetInvestmentIncome   bool
-	NetInvestmentIncomeCents int64
+	SourceID                  string
+	Month                     int
+	CashAnnualReturn          float64
+	HasPreferentialIncome     bool
+	PreferentialIncomeCents   int64
+	HasNetInvestmentIncome    bool
+	NetInvestmentIncomeCents  int64
+	StateSchedule             *statetax.Schedule
+	StateBaselineTaxableCents int64
+	ExtraConversionTaxCents   int64
 
 	firstYear                 int
 	taxModel                  annualOrdinaryTaxModel
@@ -53,6 +58,8 @@ type RothProbe struct {
 	NIITMAGICents             int64
 	NIITTaxCents              int64
 	DeltaNIITTaxCents         int64
+	StateTaxCents             int64
+	DeltaStateTaxCents        int64
 	CashSufficient            bool
 	MarketplaceMAGI           float64
 	IRMAAMAGI                 float64
@@ -324,9 +331,17 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 		}
 	}
 
+	var stateTaxCents, deltaStateTaxCents int64
+	if c.StateSchedule != nil {
+		if annual, delta, err := c.StateSchedule.ConversionTaxCents(c.StateBaselineTaxableCents, cents); err == nil {
+			stateTaxCents = annual
+			deltaStateTaxCents = delta
+		}
+	}
+
 	totalConversionTax := conversionTax
-	if deltaPrefTaxCents != 0 || deltaNiitTaxCents != 0 {
-		totalConversionTax = quotedCents(conversionTax + float64(deltaPrefTaxCents+deltaNiitTaxCents)/100)
+	if deltaPrefTaxCents != 0 || deltaNiitTaxCents != 0 || deltaStateTaxCents != 0 {
+		totalConversionTax = quotedCents(conversionTax + float64(deltaPrefTaxCents+deltaNiitTaxCents+deltaStateTaxCents)/100)
 	}
 	cashGrowth := math.Pow(1+c.CashAnnualReturn, 1.0/12)
 	hasBenefits := len(c.baselineBenefits) > 0
@@ -380,6 +395,8 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 		NIITMAGICents:             niitMagiCents,
 		NIITTaxCents:              niitTaxCents,
 		DeltaNIITTaxCents:         deltaNiitTaxCents,
+		StateTaxCents:             stateTaxCents,
+		DeltaStateTaxCents:        deltaStateTaxCents,
 		CashSufficient:            cashSufficient,
 	}
 	if c.marketplace != nil {

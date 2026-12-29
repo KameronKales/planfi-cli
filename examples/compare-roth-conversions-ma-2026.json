@@ -1,0 +1,101 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "55000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "55000.00"
+      },
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "100000.00"
+          },
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1961-01-02"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      }
+    }
+  },
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1,
+  "amounts": [
+    {
+      "currency": "USD",
+      "amount": "100.00"
+    }
+  ],
+  "stateCode": "MA",
+  "stateTaxElection": "full_year_ma_ordinary_fully_taxable",
+  "stateBaselineTaxableIncome": {
+    "currency": "USD",
+    "amount": "50000.00"
+  },
+  "requiredTaxTreatments": [
+    "state_tax"
+  ]
+}
