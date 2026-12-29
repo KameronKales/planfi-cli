@@ -224,14 +224,6 @@ func DataWithExchangeRates(ctx context.Context, args []string, in io.Reader, out
 	}
 }
 
-type passphraseOptions struct {
-	hasFile  bool
-	file     string
-	hasEnv   bool
-	env      string
-	useStdin bool
-}
-
 func runDataBackup(ctx context.Context, dbPath string, args []string, in io.Reader, out io.Writer, mode cli.Mode) error {
 	const backupUsage = "usage: planfi data [-db SOURCE] backup [-encrypt [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin]] NEW_FILE"
 	f := flag.NewFlagSet("backup", flag.ContinueOnError)
@@ -267,12 +259,12 @@ func runDataBackup(ctx context.Context, dbPath string, args []string, in io.Read
 	if !*encrypt {
 		report, err = storage.Backup(ctx, dbPath, f.Arg(0))
 	} else {
-		pass, perr := readBackupPassphrase(passphraseOptions{
-			hasFile:  hasFile,
-			file:     *passFile,
-			hasEnv:   hasEnv,
-			env:      *passEnv,
-			useStdin: *passStdin,
+		pass, perr := cli.ReadBackupPassphrase(cli.PassphraseOptions{
+			HasFile:  hasFile,
+			File:     *passFile,
+			HasEnv:   hasEnv,
+			Env:      *passEnv,
+			UseStdin: *passStdin,
 		}, in)
 		if perr != nil {
 			return perr
@@ -313,12 +305,12 @@ func runDataRestore(ctx context.Context, args []string, in io.Reader, out io.Wri
 	if f.NArg() != 2 || f.Arg(0) == "" || f.Arg(1) == "" {
 		return errors.New(restoreUsage)
 	}
-	pass, err := readBackupPassphrase(passphraseOptions{
-		hasFile:  hasFile,
-		file:     *passFile,
-		hasEnv:   hasEnv,
-		env:      *passEnv,
-		useStdin: *passStdin,
+	pass, err := cli.ReadBackupPassphrase(cli.PassphraseOptions{
+		HasFile:  hasFile,
+		File:     *passFile,
+		HasEnv:   hasEnv,
+		Env:      *passEnv,
+		UseStdin: *passStdin,
 	}, in)
 	if err != nil {
 		return err
@@ -332,116 +324,6 @@ func runDataRestore(ctx context.Context, args []string, in io.Reader, out io.Wri
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(report)
-}
-
-func readBackupPassphrase(opts passphraseOptions, in io.Reader) ([]byte, error) {
-	sources := 0
-	if opts.hasFile {
-		sources++
-	}
-	if opts.hasEnv {
-		sources++
-	}
-	if opts.useStdin {
-		sources++
-	}
-	if sources > 1 {
-		return nil, errors.New("supply at most one of -passphrase-file, -passphrase-env, or -passphrase-stdin")
-	}
-
-	const maxRead = storage.MaxPassphraseBytes + 3
-
-	var pass []byte
-	switch {
-	case opts.hasFile:
-		if strings.TrimSpace(opts.file) == "" {
-			return nil, errors.New("-passphrase-file requires a file path")
-		}
-		f, err := os.Open(opts.file)
-		if err != nil {
-			return nil, fmt.Errorf("read passphrase file: %w", err)
-		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			return nil, fmt.Errorf("read passphrase file: %w", err)
-		}
-		if !info.Mode().IsRegular() {
-			return nil, errors.New("passphrase file must be a regular file")
-		}
-		raw, err := io.ReadAll(io.LimitReader(f, maxRead))
-		if err != nil {
-			clear(raw)
-			return nil, fmt.Errorf("read passphrase file: %w", err)
-		}
-		pass = stripSingleTrailingNewline(raw)
-	case opts.hasEnv:
-		if opts.env == "" {
-			return nil, errors.New("-passphrase-env requires an environment variable name")
-		}
-		val, ok := os.LookupEnv(opts.env)
-		if !ok || val == "" {
-			return nil, fmt.Errorf("passphrase environment variable %s is unset or empty", opts.env)
-		}
-		pass = []byte(val)
-	case opts.useStdin:
-		if in == nil {
-			return nil, cli.ErrInput
-		}
-		raw, err := readSingleLine(in, maxRead)
-		if err != nil {
-			clear(raw)
-			return nil, fmt.Errorf("read passphrase from stdin: %w", err)
-		}
-		pass = stripSingleTrailingNewline(raw)
-	default:
-		val := os.Getenv("PLANFI_BACKUP_PASSPHRASE")
-		if val == "" {
-			return nil, errors.New("backup passphrase required: provide -passphrase-stdin, -passphrase-file, -passphrase-env, or set PLANFI_BACKUP_PASSPHRASE")
-		}
-		pass = []byte(val)
-	}
-
-	if len(pass) == 0 {
-		clear(pass)
-		return nil, errors.New("backup passphrase must not be empty")
-	}
-	if len(pass) > storage.MaxPassphraseBytes {
-		clear(pass)
-		return nil, fmt.Errorf("backup passphrase exceeds maximum length of %d bytes", storage.MaxPassphraseBytes)
-	}
-	return pass, nil
-}
-
-func stripSingleTrailingNewline(raw []byte) []byte {
-	if bytes.HasSuffix(raw, []byte("\r\n")) {
-		return raw[:len(raw)-2]
-	}
-	if bytes.HasSuffix(raw, []byte("\n")) {
-		return raw[:len(raw)-1]
-	}
-	return raw
-}
-
-func readSingleLine(r io.Reader, limit int) ([]byte, error) {
-	var out []byte
-	var b [1]byte
-	for len(out) < limit {
-		n, err := r.Read(b[:])
-		if n > 0 {
-			out = append(out, b[0])
-			if b[0] == '\n' {
-				return out, nil
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return out, nil
-			}
-			return out, err
-		}
-	}
-	return out, nil
 }
 
 type importFile struct {

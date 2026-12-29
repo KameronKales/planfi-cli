@@ -23,8 +23,11 @@ import (
 var packetNow = time.Now
 
 const packetUsage = `Usage: planfi [--db TARGET] [--json] packet <spouse|continuity|ownership|cpa|estate> [OPTIONS]
+       planfi --db SOURCE [--json] packet continuity --bundle NEWFILE [BUNDLE OPTIONS]
+       planfi [--json] packet verify-bundle [PASSPHRASE OPTIONS] [--extract NEWDIR] FILE
 
-Export a self-contained, read-only household or advisor packet in HTML, JSON, or SVG format.
+Export a self-contained, read-only household or advisor packet in HTML, JSON, or SVG format,
+or export/verify an encrypted FamilyContinuityBundle/v1 offline recovery archive.
 The household store is always opened read-only (OpenReadOnly) and projected under the
 effective least-privilege ViewScope (redaction only; not authentication or write authorization).
 
@@ -45,6 +48,15 @@ Options:
   --force                Allow --out FILE to atomically overwrite an existing file.
   --scenario ID          Active Invest scenario ID (spouse packet only).
   --from-date YYYY-MM-DD Net worth bridge start date (spouse packet only).
+
+Continuity bundle options (packet continuity --bundle and packet verify-bundle):
+  --bundle NEWFILE          Export encrypted FamilyContinuityBundle/v1 to NEWFILE (fails if it exists).
+  --embed-document ID       Embed local PDF DocumentRef ID (repeatable; requires --document-root).
+  --document-root DIR       Trusted local directory root for --embed-document PDFs.
+  --extract NEWDIR          Extract verified bundle into NEWDIR (verify-bundle only; fails if it exists).
+  --passphrase-file FILE    Read bundle passphrase from a regular file (1..4096 bytes).
+  --passphrase-env VAR      Read bundle passphrase from environment variable VAR.
+  --passphrase-stdin        Read bundle passphrase from one line on stdin.
 `
 
 // RenderExportPacketHTML renders the embedded CSP-hardened offline HTML
@@ -104,12 +116,22 @@ type parsedPacketCLI struct {
 	req     planning.ExportPacketRequest
 }
 
-func runPacket(ctx context.Context, o options, args []string, out io.Writer) error {
+func runPacket(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		if _, err := io.WriteString(out, packetUsage); err != nil {
+		usageText := packetUsage
+		if len(args) >= 2 && args[1] == "verify-bundle" {
+			usageText = packetVerifyBundleUsage
+		}
+		if _, err := io.WriteString(out, usageText); err != nil {
 			return err
 		}
 		return flag.ErrHelp
+	}
+	switch detectPacketBundleMode(args) {
+	case packetBundleModeExport:
+		return runPacketContinuityBundle(ctx, o, args, in, out)
+	case packetBundleModeVerify:
+		return runPacketVerifyBundle(ctx, o, args, in, out)
 	}
 	parsed, helpRequested, err := parsePacketCLIArgs(o, args)
 	if helpRequested {
