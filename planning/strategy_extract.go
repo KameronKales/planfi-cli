@@ -462,18 +462,28 @@ func mapOpportunityItemToAction(
 		expectedNW = item.Metric.Value
 		if req.MortgageRefinance != nil {
 			horizon.HorizonMonths = clampInt(req.MortgageRefinance.HorizonMonths, StrategyMinHorizonMonths, StrategyMaxHorizonMonths)
-			if req.MortgageRefinance.LoanID != "" && ValidateStrategyID(req.MortgageRefinance.LoanID) == nil {
-				affectedAccounts = append(affectedAccounts, req.MortgageRefinance.LoanID)
-			}
-			if req.MortgageRefinance.ClosingCostMode == "paid_in_cash" || req.MortgageRefinance.ClosingCostMode == "cash" {
-				cashCents := req.MortgageRefinance.ClosingCosts.Cents()
-				if req.MortgageRefinance.DiscountPoints != nil && req.MortgageRefinance.DiscountPoints.Cents() > 0 {
-					cashCents += req.MortgageRefinance.DiscountPoints.Cents()
+			loanID := req.MortgageRefinance.LoanID
+			if loanID == "" {
+				if idPart, ok := strings.CutPrefix(item.ID, "mortgage_refinance:"); ok && idPart != "" && idPart != "inline" {
+					loanID = idPart
 				}
-				if cashCents > 0 {
+			}
+			if loanID != "" && ValidateStrategyID(loanID) == nil {
+				affectedAccounts = append(affectedAccounts, loanID)
+			}
+			if req.MortgageRefinance.ClosingCostMode == MortgageClosingCostModeUpfrontCash {
+				upfrontCash := req.MortgageRefinance.ClosingCosts
+				if req.MortgageRefinance.DiscountPoints != nil && req.MortgageRefinance.DiscountPoints.Cents() > 0 {
+					var addErr error
+					upfrontCash, addErr = addMoney(upfrontCash, *req.MortgageRefinance.DiscountPoints)
+					if addErr != nil {
+						return CandidateFinancialAction{}, addErr
+					}
+				}
+				if upfrontCash.Cents() > 0 {
 					resourceEffects = append(resourceEffects, ActionResourceEffect{
 						ResourceRef:   StrategyResourceHouseholdCash,
-						Amount:        USDFromCents(cashCents),
+						Amount:        upfrontCash,
 						Timing:        StrategyTimingUpfront,
 						Direction:     StrategyDirectionDebit,
 						EffectiveDate: req.AsOf,

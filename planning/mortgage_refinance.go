@@ -18,6 +18,12 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
+// Canonical closingCostMode values for MortgageRefinanceRequest.
+const (
+	MortgageClosingCostModeUpfrontCash = "upfront_cash"
+	MortgageClosingCostModeRolledIn    = "rolled_in"
+)
+
 // MortgagePMIQuote describes an explicit monthly mortgage insurance quote for
 // either zero dollars for zero months, or a positive monthly USD premium for 1
 // through the loan's contractual term. When pmiDropRule is "hpa_78_scheduled",
@@ -389,7 +395,7 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 	if q.NewTermMonths < 1 || q.NewTermMonths > 600 {
 		return v, contractjson.At("newTermMonths", errors.New("newTermMonths must be an integer from 1 to 600"))
 	}
-	if q.ClosingCostMode != "upfront_cash" && q.ClosingCostMode != "rolled_in" {
+	if q.ClosingCostMode != MortgageClosingCostModeUpfrontCash && q.ClosingCostMode != MortgageClosingCostModeRolledIn {
 		return v, contractjson.At("closingCostMode", errors.New("closingCostMode must be upfront_cash or rolled_in"))
 	}
 	if q.ClosingCosts.Cents() < 0 {
@@ -712,7 +718,7 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		return MortgageRefinanceResult{}, err
 	}
 	refiUpfront := v.feeTotal
-	if q.ClosingCostMode == "rolled_in" {
+	if q.ClosingCostMode == MortgageClosingCostModeRolledIn {
 		refiPrincipal, err = addMoney(refiPrincipal, v.feeTotal)
 		if err != nil {
 			return MortgageRefinanceResult{}, err

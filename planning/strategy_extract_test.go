@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -229,7 +230,7 @@ func TestExtractCandidateActions(t *testing.T) {
 			AsOf:                    "2026-06-15",
 			CashHorizonThroughMonth: "2026-06",
 			DebtPayoff: &DebtPayoffBriefInput{
-				ExtraMonthlyPayment: USDFromCents(50_000),
+				ExtraMonthlyPayment: USDFromCents(54_321),
 				SavedLoans: []SavedDebtPayoffSelection{
 					{LoanID: "loan-card-1"},
 					{LoanID: "loan-auto-1"},
@@ -312,8 +313,12 @@ func TestExtractCandidateActions(t *testing.T) {
 				}
 			case act.SourceOp == "compare-debt-payoff" && act.Kind == "debt_extra_payment":
 				foundDebt = true
-				if len(act.ResourceEffects) != 1 || act.ResourceEffects[0].ResourceRef != StrategyResourceMonthlySavingsCapacity || act.ResourceEffects[0].Amount.Cents() != 50_000 {
-					t.Fatalf("expected $500.00 monthly-savings-capacity debit on debt action, got %+v", act.ResourceEffects)
+				if len(act.ResourceEffects) != 1 ||
+					act.ResourceEffects[0].ResourceRef != StrategyResourceMonthlySavingsCapacity ||
+					act.ResourceEffects[0].Timing != StrategyTimingMonthly ||
+					act.ResourceEffects[0].Direction != StrategyDirectionDebit ||
+					act.ResourceEffects[0].Amount.Cents() != 54_321 {
+					t.Fatalf("expected $543.21 monthly-savings-capacity debit on debt action, got %+v", act.ResourceEffects)
 				}
 				if nw, ok := act.ExpectedNetWorthDelta.Value(); !ok || nw.Cents() <= 0 {
 					t.Fatalf("expected positive interest savings in ExpectedNetWorthDelta, got %+v", act.ExpectedNetWorthDelta)
@@ -336,6 +341,191 @@ func TestExtractCandidateActions(t *testing.T) {
 		if !foundReserve || !foundDebt || !foundGoal || !foundTLH {
 			t.Fatalf("expected multi-domain actions (reserve=%v debt=%v goal=%v tlh=%v); got %d actions: %+v",
 				foundReserve, foundDebt, foundGoal, foundTLH, len(res1.Actions), res1.Actions)
+		}
+	})
+
+	t.Run("mortgage_refinance_upfront_cash_and_rolled_in_regression", func(t *testing.T) {
+		spy := &strategyWriteSpyStore{inner: memory.New()}
+		h, err := WithStore(spy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		ctx := t.Context()
+		apr := 0.0725
+		origTerm := 360
+		if _, err := h.SaveLenderLoan(ctx, LenderLoan{
+			ID:                 "home-mtg",
+			Date:               "2024-06-01",
+			Principal:          USDFromCents(35_000_000),
+			DefaultAPR:         &apr,
+			OriginalTermMonths: &origTerm,
+			PMI:                &MortgagePMIQuote{Monthly: USDFromCents(0), Months: 0},
+		}); err != nil {
+			t.Fatalf("SaveLenderLoan(home-mtg): %v", err)
+		}
+
+		closingCosts := USDFromCents(432_187)   // $4,321.87
+		discountPoints := USDFromCents(123_456) // $1,234.56
+		wantUpfrontCents := int64(555_643)      // $5,556.43
+		zeroPMI := &MortgagePMIQuote{Monthly: USDFromCents(0), Months: 0}
+
+		writesBefore := spy.updateCalls.Load()
+
+		findRefiAction := func(t *testing.T, res ExtractCandidateActionsResult) CandidateFinancialAction {
+			t.Helper()
+			for _, act := range res.Actions {
+				if act.SourceOp == "compare-mortgage-refinance" && act.Kind == "mortgage_refinance" {
+					return act
+				}
+			}
+			t.Fatalf("expected mortgage_refinance action in %+v (sections=%+v)", res.Actions, res.SourceSections)
+			return CandidateFinancialAction{}
+		}
+
+		// 1. Canonical upfront_cash mode with explicit loanId: closing costs + discount points
+		//    must emit an exact upfront household-cash debit and include household-cash in affectedAccounts.
+		upfrontBrief := &MortgageRefinanceBriefInput{
+			LoanID:          "home-mtg",
+			NewAnnualRate:   0.055,
+			NewTermMonths:   360,
+			ClosingCostMode: MortgageClosingCostModeUpfrontCash,
+			ClosingCosts:    closingCosts,
+			DiscountPoints:  &discountPoints,
+			NewPMI:          zeroPMI,
+			HorizonMonths:   60,
+		}
+		resUpfront, err := h.ExtractCandidateActions(ctx, ExtractCandidateActionsRequest{
+			AsOf:              "2026-06-15",
+			MortgageRefinance: upfrontBrief,
+		})
+		if err != nil {
+			t.Fatalf("ExtractCandidateActions(upfront_cash): %v", err)
+		}
+		directUpfront, err := h.CompareMortgageRefinance(ctx, MortgageRefinanceRequest{
+			AsOf:            "2026-06-15",
+			LoanID:          "home-mtg",
+			NewAnnualRate:   0.055,
+			NewTermMonths:   360,
+			ClosingCostMode: MortgageClosingCostModeUpfrontCash,
+			ClosingCosts:    closingCosts,
+			DiscountPoints:  &discountPoints,
+			NewPMI:          zeroPMI,
+			HorizonMonths:   60,
+		})
+		if err != nil {
+			t.Fatalf("CompareMortgageRefinance(upfront_cash): %v", err)
+		}
+		if directUpfront.Status != "complete" || directUpfront.Refinance == nil || directUpfront.Refinance.UpfrontCashCost.Cents() != wantUpfrontCents {
+			t.Fatalf("direct upfront_cash refinance = %+v, want complete with upfrontCashCost=%d", directUpfront, wantUpfrontCents)
+		}
+
+		actUpfront := findRefiAction(t, resUpfront)
+		if err := actUpfront.Validate(); err != nil {
+			t.Fatalf("upfront_cash action Validate: %v", err)
+		}
+		if len(actUpfront.ResourceEffects) != 1 {
+			t.Fatalf("upfront_cash resourceEffects len = %d, want 1: %+v", len(actUpfront.ResourceEffects), actUpfront.ResourceEffects)
+		}
+		eff := actUpfront.ResourceEffects[0]
+		if eff.ResourceRef != StrategyResourceHouseholdCash ||
+			eff.Amount.Cents() != wantUpfrontCents ||
+			eff.Timing != StrategyTimingUpfront ||
+			eff.Direction != StrategyDirectionDebit ||
+			eff.EffectiveDate != "2026-06-15" {
+			t.Fatalf("upfront_cash resourceEffect = %+v, want household-cash upfront debit of %d cents on 2026-06-15", eff, wantUpfrontCents)
+		}
+		wantUpfrontAccounts := []string{"home-mtg", StrategyResourceHouseholdCash}
+		slices.Sort(wantUpfrontAccounts)
+		if !slices.Equal(actUpfront.AffectedAccounts, wantUpfrontAccounts) {
+			t.Fatalf("upfront_cash affectedAccounts = %v, want %v", actUpfront.AffectedAccounts, wantUpfrontAccounts)
+		}
+		if nw, ok := actUpfront.ExpectedNetWorthDelta.Value(); !ok || nw != directUpfront.AtHorizon.NetWorthSavings {
+			t.Fatalf("upfront_cash expectedNetWorthDelta = %+v, want %s", actUpfront.ExpectedNetWorthDelta, directUpfront.AtHorizon.NetWorthSavings)
+		}
+		if actUpfront.Horizon.HorizonMonths != 60 {
+			t.Fatalf("upfront_cash horizonMonths = %d, want 60", actUpfront.Horizon.HorizonMonths)
+		}
+
+		// 2. Auto-resolved sole saved mortgage (omitting loanId) under upfront_cash also captures
+		//    both the resolved loan ID and household-cash with the exact upfront cash debit.
+		resAuto, err := h.ExtractCandidateActions(ctx, ExtractCandidateActionsRequest{
+			AsOf: "2026-06-15",
+			MortgageRefinance: &MortgageRefinanceBriefInput{
+				NewAnnualRate:   0.055,
+				NewTermMonths:   360,
+				ClosingCostMode: MortgageClosingCostModeUpfrontCash,
+				ClosingCosts:    closingCosts,
+				DiscountPoints:  &discountPoints,
+				NewPMI:          zeroPMI,
+				HorizonMonths:   60,
+			},
+		})
+		if err != nil {
+			t.Fatalf("ExtractCandidateActions(upfront_cash auto-loan): %v", err)
+		}
+		actAuto := findRefiAction(t, resAuto)
+		if len(actAuto.ResourceEffects) != 1 || actAuto.ResourceEffects[0].Amount.Cents() != wantUpfrontCents {
+			t.Fatalf("auto-loan upfront_cash resourceEffects = %+v, want 1 effect of %d cents", actAuto.ResourceEffects, wantUpfrontCents)
+		}
+		if !slices.Equal(actAuto.AffectedAccounts, wantUpfrontAccounts) {
+			t.Fatalf("auto-loan upfront_cash affectedAccounts = %v, want %v", actAuto.AffectedAccounts, wantUpfrontAccounts)
+		}
+
+		// 3. Negative control: rolled_in mode with the exact same closing costs and discount points
+		//    must NOT emit any household-cash resourceEffect and must NOT include household-cash in affectedAccounts.
+		resRolled, err := h.ExtractCandidateActions(ctx, ExtractCandidateActionsRequest{
+			AsOf: "2026-06-15",
+			MortgageRefinance: &MortgageRefinanceBriefInput{
+				LoanID:          "home-mtg",
+				NewAnnualRate:   0.055,
+				NewTermMonths:   360,
+				ClosingCostMode: MortgageClosingCostModeRolledIn,
+				ClosingCosts:    closingCosts,
+				DiscountPoints:  &discountPoints,
+				NewPMI:          zeroPMI,
+				HorizonMonths:   60,
+			},
+		})
+		if err != nil {
+			t.Fatalf("ExtractCandidateActions(rolled_in): %v", err)
+		}
+		directRolled, err := h.CompareMortgageRefinance(ctx, MortgageRefinanceRequest{
+			AsOf:            "2026-06-15",
+			LoanID:          "home-mtg",
+			NewAnnualRate:   0.055,
+			NewTermMonths:   360,
+			ClosingCostMode: MortgageClosingCostModeRolledIn,
+			ClosingCosts:    closingCosts,
+			DiscountPoints:  &discountPoints,
+			NewPMI:          zeroPMI,
+			HorizonMonths:   60,
+		})
+		if err != nil {
+			t.Fatalf("CompareMortgageRefinance(rolled_in): %v", err)
+		}
+		if directRolled.Status != "complete" || directRolled.Refinance == nil || directRolled.Refinance.UpfrontCashCost.Cents() != 0 {
+			t.Fatalf("direct rolled_in refinance = %+v, want complete with upfrontCashCost=0", directRolled)
+		}
+
+		actRolled := findRefiAction(t, resRolled)
+		if err := actRolled.Validate(); err != nil {
+			t.Fatalf("rolled_in action Validate: %v", err)
+		}
+		if len(actRolled.ResourceEffects) != 0 {
+			t.Fatalf("rolled_in resourceEffects = %+v, want empty (no upfront cash effect)", actRolled.ResourceEffects)
+		}
+		if !slices.Equal(actRolled.AffectedAccounts, []string{"home-mtg"}) {
+			t.Fatalf("rolled_in affectedAccounts = %v, want [home-mtg] (without household-cash)", actRolled.AffectedAccounts)
+		}
+		if nw, ok := actRolled.ExpectedNetWorthDelta.Value(); !ok || nw != directRolled.AtHorizon.NetWorthSavings {
+			t.Fatalf("rolled_in expectedNetWorthDelta = %+v, want %s", actRolled.ExpectedNetWorthDelta, directRolled.AtHorizon.NetWorthSavings)
+		}
+
+		// Zero storage writes across all refinance extraction calls.
+		if got := spy.updateCalls.Load() - writesBefore; got != 0 {
+			t.Fatalf("refinance ExtractCandidateActions invoked store.Update %d times, want 0", got)
 		}
 	})
 
