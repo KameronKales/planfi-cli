@@ -1522,6 +1522,7 @@ planning/view_scope_export_test.go
 planning/view_scope_policy_test.go
 planning/view_scope_test.go
 planning/audit_log_view_scope_test.go
+planning/audit_log_visibility_policy_test.go
 planning/household_graph_types.go
 planning/household_graph.go
 planning/household_graph_test.go

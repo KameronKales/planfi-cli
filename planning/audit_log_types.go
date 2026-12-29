@@ -173,32 +173,34 @@ func CompareAuditLogEntry(a, b AuditLogEntry) int {
 }
 
 // AuditLogRequest queries immutable C0 revision envelopes across covered
-// household domains using conjunctive filters, optional ViewScope redaction,
-// and cursor pagination. When ViewScope is omitted it defaults to ViewScopeFull
-// for backward compatibility.
+// household domains using conjunctive filters, optional ViewScope or
+// composable VisibilityPolicy redaction (mutually exclusive; defaulting to
+// ViewScopeFull when both are omitted), and cursor pagination.
 type AuditLogRequest struct {
-	TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
-	ActorEntityID string             `json:"actorEntityId,omitempty"`
-	SourceDocID   string             `json:"sourceDocId,omitempty"`
-	ProposalID    string             `json:"proposalId,omitempty"`
-	RecordedFrom  string             `json:"recordedFrom,omitempty"`
-	RecordedUntil string             `json:"recordedUntil,omitempty"`
-	Limit         int                `json:"limit,omitempty"`
-	After         string             `json:"after,omitempty"`
-	ViewScope     ViewScope          `json:"viewScope,omitempty"`
+	TargetRef        *AuditLogTargetRef `json:"targetRef,omitempty"`
+	ActorEntityID    string             `json:"actorEntityId,omitempty"`
+	SourceDocID      string             `json:"sourceDocId,omitempty"`
+	ProposalID       string             `json:"proposalId,omitempty"`
+	RecordedFrom     string             `json:"recordedFrom,omitempty"`
+	RecordedUntil    string             `json:"recordedUntil,omitempty"`
+	Limit            int                `json:"limit,omitempty"`
+	After            string             `json:"after,omitempty"`
+	ViewScope        ViewScope          `json:"viewScope,omitempty"`
+	VisibilityPolicy *VisibilityPolicy  `json:"visibilityPolicy,omitempty"`
 }
 
 func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		TargetRef     *AuditLogTargetRef `json:"targetRef,omitempty"`
-		ActorEntityID *string            `json:"actorEntityId,omitempty"`
-		SourceDocID   *string            `json:"sourceDocId,omitempty"`
-		ProposalID    *string            `json:"proposalId,omitempty"`
-		RecordedFrom  *string            `json:"recordedFrom,omitempty"`
-		RecordedUntil *string            `json:"recordedUntil,omitempty"`
-		Limit         *int               `json:"limit,omitempty"`
-		After         *string            `json:"after,omitempty"`
-		ViewScope     *ViewScope         `json:"viewScope,omitempty"`
+		TargetRef        *AuditLogTargetRef `json:"targetRef,omitempty"`
+		ActorEntityID    *string            `json:"actorEntityId,omitempty"`
+		SourceDocID      *string            `json:"sourceDocId,omitempty"`
+		ProposalID       *string            `json:"proposalId,omitempty"`
+		RecordedFrom     *string            `json:"recordedFrom,omitempty"`
+		RecordedUntil    *string            `json:"recordedUntil,omitempty"`
+		Limit            *int               `json:"limit,omitempty"`
+		After            *string            `json:"after,omitempty"`
+		ViewScope        *ViewScope         `json:"viewScope,omitempty"`
+		VisibilityPolicy *VisibilityPolicy  `json:"visibilityPolicy,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -238,16 +240,20 @@ func (r *AuditLogRequest) UnmarshalJSON(raw []byte) error {
 	if wire.ViewScope != nil {
 		viewScope = *wire.ViewScope
 	}
+	if _, err := ResolveRequestVisibilityPolicy(viewScope, wire.VisibilityPolicy, ViewScopeFull); err != nil {
+		return err
+	}
 	*r = AuditLogRequest{
-		TargetRef:     wire.TargetRef,
-		ActorEntityID: actorID,
-		SourceDocID:   sourceDocID,
-		ProposalID:    proposalID,
-		RecordedFrom:  recordedFrom,
-		RecordedUntil: recordedUntil,
-		Limit:         limit,
-		After:         after,
-		ViewScope:     viewScope,
+		TargetRef:        wire.TargetRef,
+		ActorEntityID:    actorID,
+		SourceDocID:      sourceDocID,
+		ProposalID:       proposalID,
+		RecordedFrom:     recordedFrom,
+		RecordedUntil:    recordedUntil,
+		Limit:            limit,
+		After:            after,
+		ViewScope:        viewScope,
+		VisibilityPolicy: wire.VisibilityPolicy,
 	}
 	return nil
 }
@@ -313,26 +319,29 @@ func (r AuditLogRequest) Validate() error {
 	if err := validateDocumentText("after", r.After, false, MaxDocumentURIBytes, false); err != nil {
 		return err
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return err
-		}
+	if _, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeFull); err != nil {
+		return err
 	}
 	return nil
 }
 
 // AuditLogResult is the deterministic paginated output of AuditLog.
+// ScopeMeta is omitted for pure 6-preset requests to preserve bit-for-bit C8
+// preset output parity and populated with ViewScopeCustom and the canonical
+// 64-hex PolicyDigest for custom VisibilityPolicy/v1 projections.
 type AuditLogResult struct {
-	Entries        []AuditLogEntry `json:"entries"`
-	CoveredDomains []string        `json:"coveredDomains"`
-	NextCursor     string          `json:"nextCursor,omitempty"`
+	Entries        []AuditLogEntry      `json:"entries"`
+	CoveredDomains []string             `json:"coveredDomains"`
+	NextCursor     string               `json:"nextCursor,omitempty"`
+	ScopeMeta      *ScopeProjectionMeta `json:"scopeMeta,omitempty"`
 }
 
 func (res *AuditLogResult) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Entries        []AuditLogEntry `json:"entries"`
-		CoveredDomains []string        `json:"coveredDomains"`
-		NextCursor     *string         `json:"nextCursor,omitempty"`
+		Entries        []AuditLogEntry      `json:"entries"`
+		CoveredDomains []string             `json:"coveredDomains"`
+		NextCursor     *string              `json:"nextCursor,omitempty"`
+		ScopeMeta      *ScopeProjectionMeta `json:"scopeMeta,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -345,6 +354,7 @@ func (res *AuditLogResult) UnmarshalJSON(raw []byte) error {
 		Entries:        wire.Entries,
 		CoveredDomains: wire.CoveredDomains,
 		NextCursor:     nextCursor,
+		ScopeMeta:      wire.ScopeMeta,
 	}
 	return nil
 }
@@ -362,6 +372,11 @@ func (res AuditLogResult) Validate() error {
 	}
 	if err := validateDocumentText("nextCursor", res.NextCursor, false, MaxDocumentURIBytes, false); err != nil {
 		return err
+	}
+	if res.ScopeMeta != nil {
+		if err := res.ScopeMeta.Validate(); err != nil {
+			return contractjson.At("scopeMeta", err)
+		}
 	}
 	return nil
 }

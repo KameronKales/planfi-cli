@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -441,5 +443,131 @@ func TestDocumentsOperationsSDKCodegen(t *testing.T) {
 		if !strings.Contains(pyCode, want) {
 			t.Errorf("Python documents domain bundle missing %q", want)
 		}
+	}
+}
+
+func TestDocumentsOpsAuditLogVisibilityPolicy(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+	db := filepath.Join(t.TempDir(), "documents-audit-vis-policy.sqlite")
+	cfg := cli.Config{}
+	validSHA := strings.Repeat("a", 64)
+
+	// Seed synthetic records via CLI ops: two properties, a deed linked to home,
+	// a 2026 tax position, and an evidence-ref targeting property:home.
+	mustCommand(t, cfg, db, `{
+		"property":{
+			"id":"home",
+			"name":"Elm Street Home",
+			"kind":"primary_residence",
+			"owner":"Alex & Ren",
+			"purchaseDate":"2020-05-01",
+			"purchasePrice":{"currency":"USD","amount":"550000.00"},
+			"primaryResidenceStartDate":"2020-05-01",
+			"primaryResidenceEndDate":"2026-06-01"
+		}
+	}`, "ops", "save-real-estate-property")
+	mustCommand(t, cfg, db, `{
+		"property":{
+			"id":"cabin",
+			"name":"Lake Cabin",
+			"kind":"rental",
+			"owner":"Alex & Ren",
+			"purchaseDate":"2022-05-01",
+			"purchasePrice":{"currency":"USD","amount":"275000.00"},
+			"inServiceDate":"2022-05-01"
+		}
+	}`, "ops", "save-real-estate-property")
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"home-deed",
+			"kind":"deed",
+			"title":"Home Deed",
+			"uri":"file:///demo/home-deed.pdf",
+			"sha256":"`+validSHA+`",
+			"effectiveDate":"2026-06-01",
+			"linkedRefs":["property:home"]
+		}
+	}`, "ops", "save-document-ref")
+	mustCommand(t, cfg, db, `{
+		"effectiveAt":"2026-06-01",
+		"payload":{
+			"id":"ev-home-price",
+			"targetRef":"property:home",
+			"fieldPath":"/purchasePrice",
+			"value":{"kind":"usd","usd":{"currency":"USD","amount":"550000.00"}},
+			"documentRefId":"home-deed",
+			"locator":{"pageStart":1,"section":"Settlement"},
+			"effectiveDate":"2026-06-01",
+			"observedAt":"2026-06-01T10:00:00Z",
+			"extractionMethod":"structured_parser",
+			"qualityState":"unverified_extraction",
+			"verificationStatus":"unverified"
+		}
+	}`, "ops", "save-evidence-ref")
+
+	// Custom policy allowing evidence-ref opt-in scoped to property:home.
+	goReq := planning.AuditLogRequest{
+		Limit: 2,
+		VisibilityPolicy: &planning.VisibilityPolicy{
+			SchemaVersion:  planning.VisibilityPolicySchemaVersion,
+			BaseScope:      planning.ViewScopeCPA,
+			AllowDomains:   []string{"evidence-ref"},
+			AllowAssetRefs: []planning.AssetRef{"property:home"},
+		},
+	}
+	hRO, err := planning.OpenReadOnly(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hRO.Close() }()
+	goRes, err := hRO.AuditLog(ctx, goReq)
+	if err != nil {
+		t.Fatalf("Go AuditLog(visibilityPolicy): %v", err)
+	}
+	reqBytes, err := json.Marshal(goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRaw := mustCommand(t, cfg, db, string(reqBytes), "ops", "audit-log")
+	var cliRes planning.AuditLogResult
+	if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+		t.Fatalf("unmarshal CLI audit-log: %v", err)
+	}
+	if !reflect.DeepEqual(goRes, cliRes) {
+		t.Fatalf("Go vs CLI audit-log visibilityPolicy mismatch:\ngo:  %+v\ncli: %+v", goRes, cliRes)
+	}
+	if cliRes.ScopeMeta == nil || cliRes.ScopeMeta.ViewScope != planning.ViewScopeCustom || len(cliRes.ScopeMeta.PolicyDigest) != 64 {
+		t.Fatalf("unexpected CLI scopeMeta: %+v", cliRes.ScopeMeta)
+	}
+	if err := cliRes.Validate(); err != nil {
+		t.Fatalf("cliRes.Validate(): %v", err)
+	}
+	if len(cliRes.Entries) != 2 || cliRes.NextCursor == "" {
+		t.Fatalf("expected 2 entries and nextCursor, got len=%d nextCursor=%q", len(cliRes.Entries), cliRes.NextCursor)
+	}
+	if strings.Contains(string(cliRaw), "cabin") || strings.Contains(string(cliRaw), "file:///demo/home-deed.pdf") {
+		t.Fatalf("CLI audit-log leaked excluded property or URI: %s", cliRaw)
+	}
+
+	// Replaying the custom-policy cursor under a different policy fails closed at /after.
+	replayBody := `{
+		"after":"` + cliRes.NextCursor + `",
+		"visibilityPolicy":{
+			"schemaVersion":1,
+			"baseScope":"cpa",
+			"allowAssetRefs":["property:home"]
+		}
+	}`
+	rep, err := command(t, cfg, db, replayBody, "ops", "audit-log")
+	if err == nil || rep.Error == nil || rep.Error.Code != "invalid_input" || rep.Error.Pointer != "/after" {
+		t.Fatalf("expected invalid_input at /after on cross-policy cursor replay, got rep=%+v err=%v", rep, err)
+	}
+
+	// Simultaneous viewScope + visibilityPolicy fails closed at /visibilityPolicy.
+	rep, err = command(t, cfg, db, `{"viewScope":"cpa","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa"}}`, "ops", "audit-log")
+	if err == nil || rep.Error == nil || rep.Error.Code != "invalid_input" || rep.Error.Pointer != "/visibilityPolicy" {
+		t.Fatalf("expected invalid_input at /visibilityPolicy, got rep=%+v err=%v", rep, err)
 	}
 }

@@ -255,7 +255,7 @@ type preparedAuditLogQuery struct {
 	hasUntil   bool
 	untilTime  time.Time
 	limit      int
-	viewScope  ViewScope
+	policy     *CompiledVisibilityPolicy
 	filterHash string
 	hasAfter   bool
 	afterEntry AuditLogEntry
@@ -266,12 +266,15 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 		return preparedAuditLogQuery{}, err
 	}
 
-	viewScope := req.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(req.ViewScope, req.VisibilityPolicy, ViewScopeFull)
+	if err != nil {
+		return preparedAuditLogQuery{}, err
+	}
 	sources := auditLogSources
-	if viewScope != ViewScopeFull {
+	if !policy.IsFull() {
 		sources = make([]auditLogSource, 0, len(auditLogSources))
 		for _, src := range auditLogSources {
-			if ScopeAllowsAuditDomain(viewScope, src.domain) {
+			if policy.AllowsAuditDomain(src.domain) {
 				sources = append(sources, src)
 			}
 		}
@@ -283,7 +286,7 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 		sourceDoc:  req.SourceDocID,
 		proposalID: req.ProposalID,
 		limit:      req.EffectiveLimit(),
-		viewScope:  viewScope,
+		policy:     policy,
 	}
 
 	if req.TargetRef != nil {
@@ -310,7 +313,7 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 			KeyParts: slices.Clone(req.TargetRef.KeyParts),
 		}
 		q.targetRef = &targetCopy
-		if ScopeAllowsAuditDomain(viewScope, src.domain) {
+		if policy.AllowsAuditDomain(src.domain) {
 			q.sources = []auditLogSource{src}
 		} else {
 			q.sources = nil
@@ -337,7 +340,7 @@ func prepareAuditLogQuery(req AuditLogRequest) (preparedAuditLogQuery, error) {
 	q.filterHash = computeAuditLogFilterHash(q)
 
 	if req.After != "" {
-		afterEntry, err := decodeAuditLogCursor(req.After, q.filterHash, q.targetRef, q.viewScope)
+		afterEntry, err := decodeAuditLogCursor(req.After, q.filterHash, q.targetRef, q.policy)
 		if err != nil {
 			return preparedAuditLogQuery{}, err
 		}
@@ -369,8 +372,13 @@ func computeAuditLogFilterHash(q preparedAuditLogQuery) string {
 	if q.proposalID != "" {
 		writePart("proposal", q.proposalID)
 	}
-	if q.viewScope != ViewScopeFull {
-		writePart("viewScope", string(q.viewScope))
+	if preset, isPreset := q.policy.PresetScope(); isPreset {
+		if preset != ViewScopeFull {
+			writePart("viewScope", string(preset))
+		}
+	} else {
+		writePart("viewScope", string(ViewScopeCustom))
+		writePart("policyDigest", q.policy.Digest())
 	}
 	if q.hasFrom {
 		writePart("from", q.fromTime.UTC().Format(time.RFC3339Nano))
@@ -421,7 +429,7 @@ func encodeAuditLogCursor(entry AuditLogEntry, filterHash string) (string, error
 	return encoded, nil
 }
 
-func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditLogTargetRef, scope ViewScope) (AuditLogEntry, error) {
+func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditLogTargetRef, policy *CompiledVisibilityPolicy) (AuditLogEntry, error) {
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	if err != nil {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor"))
@@ -464,7 +472,7 @@ func decodeAuditLogCursor(token, expectedFilterHash string, targetFilter *AuditL
 	if !ok || len(ref.KeyParts) != len(src.keyPartNames) {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("malformed audit log cursor target"))
 	}
-	if !ScopeAllowsAuditDomain(scope, ref.Domain) {
+	if !policy.AllowsAuditDomain(ref.Domain) {
 		return AuditLogEntry{}, contractjson.At("after", errors.New("audit log cursor does not match query filters"))
 	}
 	if *wire.FilterHash != expectedFilterHash {
@@ -588,29 +596,122 @@ func decodeAuditLogRow(src auditLogSource, row household.Record) (AuditLogEntry,
 	return entry, recordedUTC, env.Payload, nil
 }
 
-// auditLogScopeAllowsRowPayload evaluates mixed-sensitivity domains
-// (document-ref, estate-instrument, advisor-contact, decision-record,
-// other-asset) under a restricted ViewScope by inspecting only the canonical
-// discriminator field(s) inside the read snapshot.
-func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status EnvelopeStatus, payload json.RawMessage) (bool, error) {
-	if scope == ViewScopeFull {
+type auditLogPolicyCaches struct {
+	docAllowed        map[string]bool
+	otherAssetAllowed map[string]bool
+	instrumentAllowed map[string]bool
+}
+
+func newAuditLogPolicyCaches() auditLogPolicyCaches {
+	return auditLogPolicyCaches{
+		docAllowed:        make(map[string]bool),
+		otherAssetAllowed: make(map[string]bool),
+		instrumentAllowed: make(map[string]bool),
+	}
+}
+
+func policyAllowsAllOtherAssetKinds(p *CompiledVisibilityPolicy) bool {
+	return p != nil && len(p.otherAssetKinds) == len(allOtherAssetKinds)
+}
+
+func policyAllowsAllEstateInstrumentKinds(p *CompiledVisibilityPolicy) bool {
+	return p != nil && len(p.estateInstrumentKinds) == len(allEstateInstrKinds)
+}
+
+func parseCivilDateYear(date string) (int, bool) {
+	if err := storage.ValidateEffectiveAt(date); err != nil {
+		return 0, false
+	}
+	year, err := strconv.Atoi(date[:4])
+	if err != nil {
+		return 0, false
+	}
+	return year, true
+}
+
+func auditLogAssetRefAllowed(policy *CompiledVisibilityPolicy, kind AssetRefKind, keyParts []string) bool {
+	if !policy.HasAssetRefFilter() {
+		return true
+	}
+	if len(keyParts) != 1 {
+		return false
+	}
+	ref, err := FormatAssetRef(kind, keyParts[0])
+	if err != nil {
+		return false
+	}
+	return policy.AllowsAssetRef(ref)
+}
+
+// auditLogPolicyAllowsRow evaluates mixed-sensitivity domains, tax-scoped
+// records, asset-mapped domains, and explicit evidence-ref opt-in under policy
+// by inspecting only canonical discriminator/reference fields inside the read
+// snapshot.
+func auditLogPolicyAllowsRow(
+	ctx context.Context,
+	tx household.Reader,
+	policy *CompiledVisibilityPolicy,
+	domain string,
+	entry AuditLogEntry,
+	payload json.RawMessage,
+	caches *auditLogPolicyCaches,
+) (bool, error) {
+	if policy.IsFull() {
 		return true, nil
 	}
+	if !policy.AllowsAuditDomain(domain) {
+		return false, nil
+	}
 	trimmed := bytes.TrimSpace(payload)
-	emptyTombstone := status == EnvelopeStatusTombstoned && (len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")))
+	emptyTombstone := entry.Status == EnvelopeStatusTombstoned && (len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")))
 	switch domain {
 	case "document-ref":
 		if emptyTombstone {
 			return false, nil
 		}
 		var p struct {
-			Kind    DocumentKind `json:"kind"`
-			POAType POAType      `json:"poaType,omitempty"`
+			Kind       DocumentKind `json:"kind"`
+			POAType    POAType      `json:"poaType,omitempty"`
+			TaxYear    int          `json:"taxYear,omitempty"`
+			LinkedRefs []string     `json:"linkedRefs,omitempty"`
 		}
 		if err := json.Unmarshal(trimmed, &p); err != nil {
 			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
 		}
-		return ScopeAllowsDocumentRef(scope, p.Kind, p.POAType), nil
+		if !policy.AllowsDocumentRef(p.Kind, p.POAType) {
+			return false, nil
+		}
+		if policy.HasTaxYearFilter() {
+			if isTaxSpecificDocumentKind(p.Kind) {
+				if p.TaxYear <= 0 || !policy.AllowsTaxYear(p.TaxYear) {
+					return false, nil
+				}
+			} else if p.TaxYear > 0 && !policy.AllowsTaxYear(p.TaxYear) {
+				return false, nil
+			}
+		}
+		if policy.HasAssetRefFilter() {
+			if len(entry.TargetRef.KeyParts) != 1 {
+				return false, nil
+			}
+			docRef, refErr := FormatAssetRef(AssetRefDoc, entry.TargetRef.KeyParts[0])
+			if refErr != nil || policy.IsDocumentRefExplicitlyDenied(docRef) {
+				return false, nil
+			}
+			if policy.HasAllowAssetRefs() && !policy.IsAssetRefExplicitlyAllowed(docRef) {
+				linkedMatch := false
+				for _, rawRef := range p.LinkedRefs {
+					if lr, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(lr) {
+						linkedMatch = true
+						break
+					}
+				}
+				if !linkedMatch {
+					return false, nil
+				}
+			}
+		}
+		return true, nil
 	case "estate-instrument":
 		if emptyTombstone {
 			return false, nil
@@ -621,7 +722,7 @@ func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status Envelo
 		if err := json.Unmarshal(trimmed, &p); err != nil {
 			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
 		}
-		return ScopeAllowsEstateInstrument(scope, p.Kind), nil
+		return policy.AllowsEstateInstrument(p.Kind), nil
 	case "advisor-contact":
 		if emptyTombstone {
 			return false, nil
@@ -632,7 +733,7 @@ func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status Envelo
 		if err := json.Unmarshal(trimmed, &p); err != nil {
 			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
 		}
-		return ScopeAllowsAdvisorContact(scope, p.Role), nil
+		return policy.AllowsAdvisorContact(p.Role), nil
 	case "decision-record":
 		if emptyTombstone {
 			return false, nil
@@ -643,7 +744,7 @@ func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status Envelo
 		if err := json.Unmarshal(trimmed, &p); err != nil {
 			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
 		}
-		return ScopeAllowsDecisionRecord(scope, p.Category), nil
+		return policy.AllowsDecisionRecord(p.Category), nil
 	case "other-asset":
 		if emptyTombstone {
 			return false, nil
@@ -654,35 +755,265 @@ func auditLogScopeAllowsRowPayload(scope ViewScope, domain string, status Envelo
 		if err := json.Unmarshal(trimmed, &p); err != nil {
 			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
 		}
-		return ScopeAllowsOtherAsset(scope, p.Kind), nil
+		if !policy.AllowsOtherAsset(p.Kind) {
+			return false, nil
+		}
+		return auditLogAssetRefAllowed(policy, AssetRefOther, entry.TargetRef.KeyParts), nil
+	case "household-entity":
+		return auditLogAssetRefAllowed(policy, AssetRefEntity, entry.TargetRef.KeyParts), nil
+	case "real-estate-property":
+		return auditLogAssetRefAllowed(policy, AssetRefProperty, entry.TargetRef.KeyParts), nil
+	case "insurance-policy":
+		return auditLogAssetRefAllowed(policy, AssetRefPolicy, entry.TargetRef.KeyParts), nil
+	case "equity-grant":
+		return auditLogAssetRefAllowed(policy, AssetRefGrant, entry.TargetRef.KeyParts), nil
+	case "ownership-edge":
+		if !policy.HasAssetRefFilter() {
+			return true, nil
+		}
+		if len(entry.TargetRef.KeyParts) != 1 {
+			return false, nil
+		}
+		ref, err := ParseAssetRef(entry.TargetRef.KeyParts[0])
+		if err != nil {
+			return false, nil
+		}
+		return policy.AllowsAssetRef(ref), nil
+	case "tax-year-position":
+		if !policy.HasTaxYearFilter() {
+			return true, nil
+		}
+		var year int
+		if !emptyTombstone {
+			var p struct {
+				TaxYear int `json:"taxYear"`
+			}
+			if err := json.Unmarshal(trimmed, &p); err != nil {
+				return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+			}
+			year = p.TaxYear
+		}
+		if year == 0 && len(entry.TargetRef.KeyParts) == 1 {
+			parsed, err := strconv.Atoi(entry.TargetRef.KeyParts[0])
+			if err == nil {
+				year = parsed
+			}
+		}
+		return policy.AllowsTaxYear(year), nil
+	case "private-business-k1":
+		if !policy.HasTaxYearFilter() {
+			return true, nil
+		}
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			TaxYear int `json:"taxYear"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return p.TaxYear > 0 && policy.AllowsTaxYear(p.TaxYear), nil
+	case "hsa-receipt":
+		if !policy.HasTaxYearFilter() {
+			return true, nil
+		}
+		var serviceDate string
+		if !emptyTombstone {
+			var p struct {
+				ServiceDate string `json:"serviceDate,omitempty"`
+			}
+			if err := json.Unmarshal(trimmed, &p); err != nil {
+				return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+			}
+			serviceDate = p.ServiceDate
+		}
+		if serviceDate == "" {
+			serviceDate = entry.EffectiveAt
+		}
+		year, ok := parseCivilDateYear(serviceDate)
+		return ok && policy.AllowsTaxYear(year), nil
+	case "evidence-ref":
+		if emptyTombstone {
+			return false, nil
+		}
+		var p struct {
+			TargetRef string `json:"targetRef"`
+		}
+		if err := json.Unmarshal(trimmed, &p); err != nil {
+			return false, fmt.Errorf("audit log %s payload decode: %w", domain, err)
+		}
+		return isAuditEvidenceTargetAllowed(ctx, tx, policy, p.TargetRef, caches)
 	default:
-		return ScopeAllowsAuditDomain(scope, domain), nil
+		return true, nil
 	}
 }
 
-func isAuditSourceDocAllowed(
+func isAuditEvidenceTargetAllowed(
 	ctx context.Context,
 	tx household.Reader,
-	scope ViewScope,
-	docID string,
-	cache map[string]bool,
+	policy *CompiledVisibilityPolicy,
+	rawTarget string,
+	caches *auditLogPolicyCaches,
 ) (bool, error) {
-	if docID == "" || scope == ViewScopeFull {
-		return true, nil
+	canonRef, kind, id, err := parseEvidenceTargetRefParts(rawTarget)
+	if err != nil {
+		return false, nil
 	}
-	if allowed, ok := cache[docID]; ok {
+	switch kind {
+	case EvidenceTargetBank, EvidenceTargetCard:
+		if !policy.AllowsFieldGroup(VisibilityFieldBankRegister) || policy.HasAllowAssetRefs() {
+			return false, nil
+		}
+		return true, nil
+	case EvidenceTargetAccount:
+		if !policy.AllowsDomain("investment-account") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetLoan:
+		if !policy.AllowsDomain("lender-loan") || policy.HasAllowAssetRefs() {
+			return false, nil
+		}
+		return true, nil
+	case EvidenceTargetProperty:
+		if !policy.AllowsAuditDomain("real-estate-property") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetOther:
+		if !policy.AllowsAuditDomain("other-asset") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		if policyAllowsAllOtherAssetKinds(policy) {
+			return true, nil
+		}
+		return isAuditOtherAssetAllowed(ctx, tx, policy, id, caches)
+	case EvidenceTargetGrant:
+		if !policy.AllowsAuditDomain("equity-grant") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetEntity:
+		if !policy.AllowsAuditDomain("household-entity") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetPolicy:
+		if !policy.AllowsAuditDomain("insurance-policy") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, ok := canonRef.AssetRef()
+			if !ok || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetInstrument:
+		if !policy.AllowsAuditDomain("estate-instrument") {
+			return false, nil
+		}
+		if policyAllowsAllEstateInstrumentKinds(policy) && !policy.HasAllowAssetRefs() {
+			return true, nil
+		}
+		return isAuditEstateInstrumentAllowed(ctx, tx, policy, id, caches)
+	case EvidenceTargetOwnership:
+		if !policy.AllowsAuditDomain("ownership-edge") {
+			return false, nil
+		}
+		if policy.HasAssetRefFilter() {
+			assetRef, err := ParseAssetRef(id)
+			if err != nil || !policy.AllowsAssetRef(assetRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetMandate:
+		if !policy.AllowsAuditDomain("household-mandate") || policy.HasAllowAssetRefs() {
+			return false, nil
+		}
+		return true, nil
+	case EvidenceTargetDoc:
+		return isAuditSourceDocAllowed(ctx, tx, policy, id, caches)
+	case EvidenceTargetTax:
+		if !policy.AllowsAuditDomain("tax-year-position") {
+			return false, nil
+		}
+		year, entityID, err := ParseTaxEvidenceTargetID(id)
+		if err != nil {
+			return false, nil
+		}
+		if policy.HasTaxYearFilter() && !policy.AllowsTaxYear(year) {
+			return false, nil
+		}
+		if entityID != "" && policy.HasAssetRefFilter() {
+			entityRef, err := FormatAssetRef(AssetRefEntity, entityID)
+			if err != nil || !policy.AllowsAssetRef(entityRef) {
+				return false, nil
+			}
+		}
+		return true, nil
+	case EvidenceTargetScenario:
+		if !policy.AllowsAuditDomain("scenario") || policy.HasAllowAssetRefs() {
+			return false, nil
+		}
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+func isAuditOtherAssetAllowed(
+	ctx context.Context,
+	tx household.Reader,
+	policy *CompiledVisibilityPolicy,
+	assetID string,
+	caches *auditLogPolicyCaches,
+) (bool, error) {
+	if allowed, ok := caches.otherAssetAllowed[assetID]; ok {
 		return allowed, nil
 	}
-	docSrc := auditLogSourceByDomain["document-ref"]
+	src := auditLogSourceByDomain["other-asset"]
 	found := false
 	allowed := true
-	err := walkAuditRevisionCollection(ctx, tx, docSrc.revisionCollection, []string{docID}, func(row household.Record) error {
-		entry, _, payload, err := decodeAuditLogRow(docSrc, row)
+	err := walkAuditRevisionCollection(ctx, tx, src.revisionCollection, []string{assetID}, func(row household.Record) error {
+		entry, _, payload, err := decodeAuditLogRow(src, row)
 		if err != nil {
 			return err
 		}
 		found = true
-		ok, err := auditLogScopeAllowsRowPayload(scope, docSrc.domain, entry.Status, payload)
+		ok, err := auditLogPolicyAllowsRow(ctx, tx, policy, src.domain, entry, payload, caches)
 		if err != nil {
 			return err
 		}
@@ -695,12 +1026,120 @@ func isAuditSourceDocAllowed(
 		return false, err
 	}
 	if !found {
-		// Fail closed for scopes that restrict DocumentKind (cpa, estate_attorney,
-		// insurance_broker); scopes permitting all 10 DocumentKinds retain
-		// unlinked sourceDocId provenance strings.
-		allowed = scopeAllowsAllDocumentKinds(scope)
+		allowed = false
 	}
-	cache[docID] = allowed
+	caches.otherAssetAllowed[assetID] = allowed
+	return allowed, nil
+}
+
+func isAuditEstateInstrumentAllowed(
+	ctx context.Context,
+	tx household.Reader,
+	policy *CompiledVisibilityPolicy,
+	instID string,
+	caches *auditLogPolicyCaches,
+) (bool, error) {
+	if allowed, ok := caches.instrumentAllowed[instID]; ok {
+		return allowed, nil
+	}
+	src := auditLogSourceByDomain["estate-instrument"]
+	found := false
+	allowed := true
+	err := walkAuditRevisionCollection(ctx, tx, src.revisionCollection, []string{instID}, func(row household.Record) error {
+		entry, _, payload, err := decodeAuditLogRow(src, row)
+		if err != nil {
+			return err
+		}
+		found = true
+		ok, err := auditLogPolicyAllowsRow(ctx, tx, policy, src.domain, entry, payload, caches)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			allowed = false
+			return nil
+		}
+		if policy.HasAllowAssetRefs() {
+			var p struct {
+				SubjectRefs []string `json:"subjectRefs,omitempty"`
+			}
+			trimmed := bytes.TrimSpace(payload)
+			if err := json.Unmarshal(trimmed, &p); err != nil {
+				return fmt.Errorf("audit log %s payload decode: %w", src.domain, err)
+			}
+			subjectMatch := false
+			for _, rawRef := range p.SubjectRefs {
+				if sr, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(sr) {
+					subjectMatch = true
+					break
+				}
+			}
+			if !subjectMatch {
+				allowed = false
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		allowed = false
+	}
+	caches.instrumentAllowed[instID] = allowed
+	return allowed, nil
+}
+
+func isAuditSourceDocAllowed(
+	ctx context.Context,
+	tx household.Reader,
+	policy *CompiledVisibilityPolicy,
+	docID string,
+	caches *auditLogPolicyCaches,
+) (bool, error) {
+	if docID == "" || policy.IsFull() {
+		return true, nil
+	}
+	if allowed, ok := caches.docAllowed[docID]; ok {
+		return allowed, nil
+	}
+	if !policy.AllowsAuditDomain("document-ref") {
+		caches.docAllowed[docID] = false
+		return false, nil
+	}
+	if docRef, err := FormatAssetRef(AssetRefDoc, docID); err == nil && policy.IsDocumentRefExplicitlyDenied(docRef) {
+		caches.docAllowed[docID] = false
+		return false, nil
+	}
+	docSrc := auditLogSourceByDomain["document-ref"]
+	found := false
+	allowed := true
+	err := walkAuditRevisionCollection(ctx, tx, docSrc.revisionCollection, []string{docID}, func(row household.Record) error {
+		entry, _, payload, err := decodeAuditLogRow(docSrc, row)
+		if err != nil {
+			return err
+		}
+		found = true
+		ok, err := auditLogPolicyAllowsRow(ctx, tx, policy, docSrc.domain, entry, payload, caches)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			allowed = false
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		// Fail closed for policies that restrict DocumentKind, taxYears, or
+		// allowAssetRefs; policies permitting all DocumentKinds without
+		// tax-year or asset-ref allowlist restrictions retain unlinked
+		// sourceDocId provenance strings (preserving spouse/executor parity).
+		allowed = policy.AllowsAllDocumentKinds() && !policy.HasTaxYearFilter() && !policy.HasAllowAssetRefs()
+	}
+	caches.docAllowed[docID] = allowed
 	return allowed, nil
 }
 
@@ -725,6 +1164,9 @@ func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Tim
 	if q.hasUntil && !recordedUTC.Before(q.untilTime) {
 		return false
 	}
+	if q.policy.HasEffectiveRange() && !q.policy.AllowsTimestamp(recordedUTC) {
+		return false
+	}
 	if q.hasAfter && CompareAuditLogEntry(entry, q.afterEntry) <= 0 {
 		return false
 	}
@@ -737,14 +1179,16 @@ func (q preparedAuditLogQuery) matches(entry AuditLogEntry, recordedUTC time.Tim
 //
 // Results apply all supplied filters conjunctively (verbatim targetRef,
 // actorEntityId, sourceDocId, proposalId, and half-open recordedAt in
-// [recordedFrom, recordedUntil)), include active, superseded, and tombstoned
-// revisions with absent provenance omitted cleanly, sort ascending by
-// (recordedAt, domain, keyParts byte order, numeric revision), emit strictly
-// metadata-only entries (zero payload PII, local URIs, or contact details),
-// paginate losslessly via an opaque filter-bound exclusive cursor (default
-// limit 50, range 1..200), always populate deterministic coveredDomains even
-// on zero matches, and fail closed without returning partial results on any
-// corrupt or unsupported schema-version envelope in the queried history.
+// [recordedFrom, recordedUntil) narrowed by any active VisibilityPolicy
+// effectiveRange), include active, superseded, and tombstoned revisions with
+// absent provenance omitted cleanly, sort ascending by (recordedAt, domain,
+// keyParts byte order, numeric revision), emit strictly metadata-only entries
+// (zero payload PII, local URIs, or contact details), paginate losslessly via
+// an opaque filter- and PolicyDigest-bound exclusive cursor (default limit 50,
+// range 1..200), always populate deterministic coveredDomains matching exact
+// policy-allowed domains even on zero matches, and fail closed without
+// returning partial results on any corrupt or unsupported schema-version
+// envelope in the queried history.
 func (h *Household) AuditLog(ctx context.Context, req AuditLogRequest) (AuditLogResult, error) {
 	query, err := prepareAuditLogQuery(req)
 	if err != nil {
@@ -754,7 +1198,7 @@ func (h *Household) AuditLog(ctx context.Context, req AuditLogRequest) (AuditLog
 		return auditLogTx(ctx, tx, query)
 	})
 	if err != nil {
-		return AuditLogResult{}, SanitizeErrorForScope(query.viewScope, err)
+		return AuditLogResult{}, SanitizeErrorForPolicy(query.policy, err)
 	}
 	return res, nil
 }
@@ -765,9 +1209,9 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 	if query.targetRef != nil {
 		prefix = query.targetRef.KeyParts
 	}
-	var docAllowedCache map[string]bool
-	if query.viewScope != ViewScopeFull {
-		docAllowedCache = make(map[string]bool)
+	var caches auditLogPolicyCaches
+	if !query.policy.IsFull() {
+		caches = newAuditLogPolicyCaches()
 	}
 
 	for _, src := range query.sources {
@@ -776,8 +1220,8 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 			if err != nil {
 				return err
 			}
-			if query.viewScope != ViewScopeFull {
-				allowed, err := auditLogScopeAllowsRowPayload(query.viewScope, src.domain, entry.Status, payload)
+			if !query.policy.IsFull() {
+				allowed, err := auditLogPolicyAllowsRow(ctx, tx, query.policy, src.domain, entry, payload, &caches)
 				if err != nil {
 					return err
 				}
@@ -786,11 +1230,11 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 				}
 				// Scrub disallowed provenance BEFORE filter matching to prevent
 				// existence oracles via sourceDocId or proposalId filter probes.
-				if !ScopeAllowsAuditProposalID(query.viewScope) {
+				if !query.policy.AllowsFieldGroup(VisibilityFieldAuditProposalID) {
 					entry.ProposalID = ""
 				}
 				if entry.SourceDocID != "" {
-					docOK, err := isAuditSourceDocAllowed(ctx, tx, query.viewScope, entry.SourceDocID, docAllowedCache)
+					docOK, err := isAuditSourceDocAllowed(ctx, tx, query.policy, entry.SourceDocID, &caches)
 					if err != nil {
 						return err
 					}
@@ -822,14 +1266,21 @@ func auditLogTx(ctx context.Context, tx household.Reader, query preparedAuditLog
 		nextCursor = cursor
 	}
 
-	coveredDomains := AuditLogCoveredDomains()
-	if query.viewScope != ViewScopeFull {
-		coveredDomains = AuditLogCoveredDomainsForScope(query.viewScope)
+	coveredDomains := query.policy.AuditLogCoveredDomains()
+
+	var scopeMeta *ScopeProjectionMeta
+	if _, isPreset := query.policy.PresetScope(); !isPreset {
+		meta, err := NewScopeProjectionMetaForPolicy(query.policy)
+		if err != nil {
+			return AuditLogResult{}, err
+		}
+		scopeMeta = &meta
 	}
 
 	return AuditLogResult{
 		Entries:        matches,
 		CoveredDomains: coveredDomains,
 		NextCursor:     nextCursor,
+		ScopeMeta:      scopeMeta,
 	}, nil
 }
