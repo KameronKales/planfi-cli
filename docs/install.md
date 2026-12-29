@@ -2,6 +2,8 @@
 
 Download the release ZIP for your platform, install via Homebrew, or build directly with Go. The ZIP contains the executable, examples and guides—installing from a ZIP requires no Go, Homebrew or GitHub CLI.
 
+> **Pre-v1 / private checkout?** See [Getting Started (Pre-v1 Preview vs. v1)](early-access.md) to build the latest `main` commit and wire up TypeScript, Go, or AI agent onboarding.
+
 ## Download the right ZIP
 
 Open [PlanFi Releases](https://github.com/KameronKales/planfi-cli/releases), expand **Assets**, and select the ZIP whose name ends with the suffix below.

@@ -23,7 +23,7 @@ func roundToCents(v float64) int64 {
 
 func runInvestBacktest(t *testing.T, marketJSON []byte, input any) engine.BacktestResult {
 	t.Helper()
-	args := []string{"backtest"}
+	args := []string{"-db", filepath.Join(t.TempDir(), "planfi.sqlite"), "backtest"}
 	if marketJSON != nil {
 		path := filepath.Join(t.TempDir(), "market.json")
 		if err := os.WriteFile(path, marketJSON, 0o600); err != nil {
