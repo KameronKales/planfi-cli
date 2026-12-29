@@ -291,6 +291,59 @@ func runBrokerageOperationContracts(h *contractHarness) {
 			t.Fatalf("screen-tax-loss-harvesting schema accepted malformed request %+v", bad)
 		}
 	}
+	tackedLotReq := object{
+		"account": object{
+			"id": "tacked-broker", "name": "Tacked Broker", "kind": "brokerage",
+			"owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-12-01",
+			"balance": object{"status": "known", "value": object{"currency": "USD", "amount": "950.00"}},
+			"holdings": []object{
+				{"name": "Cash", "assetClass": "cash", "value": object{"currency": "USD", "amount": "100.00"}},
+				{
+					"name": "DEMO", "symbol": "DEMO", "assetClass": "us_equity",
+					"value":     object{"currency": "USD", "amount": "850.00"},
+					"costBasis": object{"currency": "USD", "amount": "1000.00"},
+					"lot": object{
+						"id":                      "repl-1",
+						"acquired":                "2026-11-15",
+						"holdingPeriodStart":      "2025-06-01",
+						"washSaleBasisAdjustment": object{"currency": "USD", "amount": "200.00"},
+						"shares":                  10,
+					},
+				},
+			},
+		},
+	}
+	h.run("save-investment-account", tackedLotReq)
+	h.run("post-brokerage-trade", object{
+		"account": "tacked-broker", "revision": "1",
+		"trade": object{
+			"id": "sell-repl", "date": "2026-12-01", "side": "sell", "symbol": "DEMO",
+			"lotId": "repl-1", "shares": 10, "price": object{"currency": "USD", "amount": "85.00"},
+			"commission": object{"currency": "USD", "amount": "0.00"},
+		},
+	})
+	badAdj := object{
+		"account": object{
+			"id": "bad-adj", "name": "Bad Adj", "kind": "brokerage",
+			"owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-12-01",
+			"balance": object{"status": "known", "value": object{"currency": "USD", "amount": "850.00"}},
+			"holdings": []object{{
+				"name": "DEMO", "symbol": "DEMO", "assetClass": "us_equity",
+				"value":     object{"currency": "USD", "amount": "850.00"},
+				"costBasis": object{"currency": "USD", "amount": "1000.00"},
+				"lot": object{
+					"id":                      "repl-bad",
+					"acquired":                "2026-11-15",
+					"holdingPeriodStart":      "2025-06-01",
+					"washSaleBasisAdjustment": object{"currency": "USD", "amount": "-1.00"},
+					"shares":                  10,
+				},
+			}},
+		},
+	}
+	if err := h.validateRequest("save-investment-account", badAdj); err == nil {
+		t.Fatal("schema accepted negative washSaleBasisAdjustment")
+	}
 	h.run("evaluate-tax-loss-harvesting", h.examples["evaluate-tax-loss-harvesting"])
 	h.run("evaluate-tax-loss-harvesting", object{
 		"taxYear":                 2026,

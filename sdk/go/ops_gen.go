@@ -1076,13 +1076,14 @@ type BrokerageDividendReceipt struct {
 }
 
 type BrokerageExecution struct {
-	Trade           BrokerageTrade           `json:"trade"`
-	CashChange      USD                      `json:"cashChange"`
-	AllocatedBasis  USD                      `json:"allocatedBasis"`
-	RealizedGain    USD                      `json:"realizedGain"`
-	Acquired        string                   `json:"acquired,omitempty"`
-	Term            string                   `json:"term,omitempty"`
-	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	Trade              BrokerageTrade           `json:"trade"`
+	CashChange         USD                      `json:"cashChange"`
+	AllocatedBasis     USD                      `json:"allocatedBasis"`
+	RealizedGain       USD                      `json:"realizedGain"`
+	Acquired           string                   `json:"acquired,omitempty"`
+	HoldingPeriodStart string                   `json:"holdingPeriodStart,omitempty"`
+	Term               string                   `json:"term,omitempty"`
+	AcquisitionType    BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
 }
 
 type BrokerageInterest struct {
@@ -1097,20 +1098,23 @@ type BrokerageInterestReceipt struct {
 }
 
 type BrokerageLot struct {
-	ID              string                   `json:"id"`
-	Acquired        string                   `json:"acquired"`
-	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
-	Shares          ShareQuantity            `json:"shares"`
+	ID                      string                   `json:"id"`
+	Acquired                string                   `json:"acquired"`
+	HoldingPeriodStart      string                   `json:"holdingPeriodStart,omitempty"`
+	AcquisitionType         BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	WashSaleBasisAdjustment *USD                     `json:"washSaleBasisAdjustment,omitempty"`
+	Shares                  ShareQuantity            `json:"shares"`
 }
 
 type BrokerageLotMovement struct {
-	Transfer         BrokerageLotTransferRequest `json:"transfer"`
-	DestinationLotID string                      `json:"destinationLotId"`
-	Symbol           string                      `json:"symbol"`
-	Acquired         string                      `json:"acquired"`
-	AcquisitionType  BrokerageAcquisitionType    `json:"acquisitionType,omitempty"`
-	TransferValue    USD                         `json:"transferValue"`
-	AllocatedBasis   USD                         `json:"allocatedBasis"`
+	Transfer           BrokerageLotTransferRequest `json:"transfer"`
+	DestinationLotID   string                      `json:"destinationLotId"`
+	Symbol             string                      `json:"symbol"`
+	Acquired           string                      `json:"acquired"`
+	HoldingPeriodStart string                      `json:"holdingPeriodStart,omitempty"`
+	AcquisitionType    BrokerageAcquisitionType    `json:"acquisitionType,omitempty"`
+	TransferValue      USD                         `json:"transferValue"`
+	AllocatedBasis     USD                         `json:"allocatedBasis"`
 }
 
 type BrokerageLotRelief struct {

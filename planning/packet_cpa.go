@@ -786,6 +786,8 @@ func assembleCPAPacketTx(
 						switch {
 						case d.Execution.AcquisitionType == BrokerageInherited:
 							term = "long"
+						case d.Execution.HoldingPeriodStart != "":
+							term = specialist.HoldingTerm(d.Execution.HoldingPeriodStart, tr.Date)
 						case d.Execution.Acquired != "":
 							term = specialist.HoldingTerm(d.Execution.Acquired, tr.Date)
 						default:

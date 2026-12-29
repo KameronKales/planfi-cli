@@ -313,7 +313,9 @@ func projectTaxYearBrokerageTx(
 				if d.Execution.AcquisitionType == BrokerageInherited {
 					term = "long"
 				} else if term == "" {
-					if d.Execution.Acquired != "" {
+					if d.Execution.HoldingPeriodStart != "" {
+						term = specialist.HoldingTerm(d.Execution.HoldingPeriodStart, tr.Date)
+					} else if d.Execution.Acquired != "" {
 						term = specialist.HoldingTerm(d.Execution.Acquired, tr.Date)
 					} else {
 						term = "unknown"

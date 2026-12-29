@@ -25,12 +25,19 @@ const (
 )
 
 // BrokerageLot identifies a dated specific lot with caller-supplied basis.
+// HoldingPeriodStart records an optional IRC section 1223(3) tacked start date
+// (YYYY-MM-DD, on or before Acquired) for wash-sale replacement shares.
+// WashSaleBasisAdjustment records the optional nonnegative IRC section 1091(d)
+// disallowed wash-sale loss basis adjustment (which may exceed current
+// CostBasis after subsequent basis reductions such as nondividend distributions).
 type BrokerageLot struct {
-	ID              string                   `json:"id"`
-	Acquired        string                   `json:"acquired"`
-	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
-	Shares          int64                    `json:"shares"` // Whole-share component; Quantity includes fractions.
-	shareMicros     int32
+	ID                      string                   `json:"id"`
+	Acquired                string                   `json:"acquired"`
+	HoldingPeriodStart      string                   `json:"holdingPeriodStart,omitempty"`
+	AcquisitionType         BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	WashSaleBasisAdjustment *USD                     `json:"washSaleBasisAdjustment,omitempty"`
+	Shares                  int64                    `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros             int32
 }
 
 // BrokerageTrade describes a settled USD US-equity fill. Dates are trade dates;
@@ -61,11 +68,12 @@ type BrokerageExecution struct {
 	CashChange     USD            `json:"cashChange"`
 	AllocatedBasis USD            `json:"allocatedBasis"`
 	RealizedGain   USD            `json:"realizedGain"`
-	// Acquired, Term and any declared acquisition type describe a newly recorded specific-lot sale.
-	// Purchases and historical receipts predating these fields omit both.
-	Acquired        string                   `json:"acquired,omitempty"`
-	Term            string                   `json:"term,omitempty"`
-	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	// Acquired, HoldingPeriodStart, Term and any declared acquisition type describe a newly recorded specific-lot sale.
+	// Purchases and historical receipts predating these fields omit them.
+	Acquired           string                   `json:"acquired,omitempty"`
+	HoldingPeriodStart string                   `json:"holdingPeriodStart,omitempty"`
+	Term               string                   `json:"term,omitempty"`
+	AcquisitionType    BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
 }
 
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
@@ -84,7 +92,58 @@ func (l BrokerageLot) holdingTerm(date string) string {
 	if l.AcquisitionType == BrokerageInherited {
 		return "long"
 	}
-	return specialist.HoldingTerm(l.Acquired, date)
+	start := l.Acquired
+	if l.HoldingPeriodStart != "" {
+		start = l.HoldingPeriodStart
+	}
+	return specialist.HoldingTerm(start, date)
+}
+
+func sameOptionalUSD(a, b *USD) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func cloneUSD(u *USD) *USD {
+	if u == nil {
+		return nil
+	}
+	c := *u
+	return &c
+}
+
+func (l BrokerageLot) equal(other BrokerageLot) bool {
+	return l.ID == other.ID &&
+		l.Acquired == other.Acquired &&
+		l.HoldingPeriodStart == other.HoldingPeriodStart &&
+		l.AcquisitionType == other.AcquisitionType &&
+		l.Quantity() == other.Quantity() &&
+		sameOptionalUSD(l.WashSaleBasisAdjustment, other.WashSaleBasisAdjustment)
+}
+
+// reconcilesWithPrior reports whether l matches an earlier executed lot while
+// allowing a later statement to supply previously absent wash-sale metadata
+// (HoldingPeriodStart and WashSaleBasisAdjustment). Once established in prior,
+// those fields cannot be changed or dropped.
+func (l BrokerageLot) reconcilesWithPrior(prior BrokerageLot) bool {
+	if l.ID != prior.ID ||
+		l.Acquired != prior.Acquired ||
+		l.AcquisitionType != prior.AcquisitionType ||
+		l.Quantity() != prior.Quantity() {
+		return false
+	}
+	if prior.HoldingPeriodStart != "" && l.HoldingPeriodStart != prior.HoldingPeriodStart {
+		return false
+	}
+	if prior.WashSaleBasisAdjustment != nil && !sameOptionalUSD(l.WashSaleBasisAdjustment, prior.WashSaleBasisAdjustment) {
+		return false
+	}
+	return true
 }
 
 func (l BrokerageLot) normalizedPurchase() BrokerageLot {
@@ -112,6 +171,19 @@ func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	if _, err := performanceDate(h.Lot.Acquired); err != nil || h.Lot.Acquired > a.AsOf {
 		return errors.New("supply a lot acquisition date on or before the snapshot date")
 	}
+	if h.Lot.HoldingPeriodStart != "" {
+		if _, err := parseStrictISODate(h.Lot.HoldingPeriodStart); err != nil {
+			return contractjson.At("lot", contractjson.At("holdingPeriodStart", err))
+		}
+		if h.Lot.HoldingPeriodStart > h.Lot.Acquired {
+			return contractjson.At("lot", contractjson.At("holdingPeriodStart", errors.New("holding period start must be on or before the lot acquisition date")))
+		}
+	}
+	if h.Lot.WashSaleBasisAdjustment != nil {
+		if h.Lot.WashSaleBasisAdjustment.cents < 0 {
+			return contractjson.At("lot", contractjson.At("washSaleBasisAdjustment", errors.New("supply a nonnegative wash-sale basis adjustment")))
+		}
+	}
 	return nil
 }
 
@@ -122,6 +194,65 @@ func lastBrokerageActivity(history []InvestmentAccountDetail) *InvestmentAccount
 		}
 	}
 	return nil
+}
+
+// brokeragePositionBaseline returns the latest brokerage activity snapshot
+// enriched with any wash-sale lot metadata (HoldingPeriodStart and
+// WashSaleBasisAdjustment) established by subsequent reconciling statements in
+// history. When stopBeforeRevision is non-empty, snapshots at or after that
+// revision are excluded so the current snapshot being validated is compared
+// against all prior snapshots since the last brokerage activity.
+func brokeragePositionBaseline(history []InvestmentAccountDetail, stopBeforeRevision Revision) *InvestmentAccountDetail {
+	lastIdx := -1
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].isBrokerageActivity() {
+			lastIdx = i
+			break
+		}
+	}
+	if lastIdx < 0 {
+		return nil
+	}
+	stopRev := int64(0)
+	if stopBeforeRevision != "" {
+		stopRev = parseCanonicalCounterRevision(stopBeforeRevision)
+	}
+	baseline := cloneInvestmentAccountDetail(history[lastIdx])
+	baselineLots := map[string]int{}
+	for i, h := range baseline.Account.Holdings {
+		if h.Lot != nil {
+			baselineLots[h.Lot.ID] = i
+		}
+	}
+	for i := lastIdx + 1; i < len(history); i++ {
+		snap := history[i]
+		if stopRev > 0 && parseCanonicalCounterRevision(snap.Revision) >= stopRev {
+			break
+		}
+		if snap.Account.AsOf < baseline.Account.AsOf {
+			continue
+		}
+		if err := matchTradePositions(snap.Account, baseline, false); err != nil {
+			continue
+		}
+		for _, h := range snap.Account.Holdings {
+			if h.Lot == nil {
+				continue
+			}
+			idx, ok := baselineLots[h.Lot.ID]
+			if !ok {
+				continue
+			}
+			baseLot := baseline.Account.Holdings[idx].Lot
+			if baseLot.HoldingPeriodStart == "" && h.Lot.HoldingPeriodStart != "" {
+				baseLot.HoldingPeriodStart = h.Lot.HoldingPeriodStart
+			}
+			if baseLot.WashSaleBasisAdjustment == nil && h.Lot.WashSaleBasisAdjustment != nil {
+				baseLot.WashSaleBasisAdjustment = cloneUSD(h.Lot.WashSaleBasisAdjustment)
+			}
+		}
+	}
+	return &baseline
 }
 
 // Keep an explicitly reported par basis on domestic cash at par through later
@@ -201,8 +332,8 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 			return fmt.Errorf("statement lot %q has no matching execution", id)
 		}
 		x, y := current.Holdings[i], prior.Account.Holdings[j]
-		if x.Lot.normalizedPurchase() != y.Lot.normalizedPurchase() || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
-			return fmt.Errorf("statement shares, security, acquisition date or basis differ for lot %q", id)
+		if !x.Lot.normalizedPurchase().reconcilesWithPrior(y.Lot.normalizedPurchase()) || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
+			return fmt.Errorf("statement shares, security, acquisition date, holding period or basis differ for lot %q", id)
 		}
 	}
 	return nil
@@ -279,6 +410,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 			return current, errors.New("commission exceeds gross sale proceeds")
 		}
 		e.Acquired = h.Lot.Acquired
+		e.HoldingPeriodStart = h.Lot.HoldingPeriodStart
 		e.Term = h.Lot.holdingTerm(t.Date)
 		e.AcquisitionType = h.Lot.AcquisitionType
 		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Quantity(), h.Lot.Quantity())
@@ -286,6 +418,11 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 		h.CostBasis = &USD{h.CostBasis.cents - e.AllocatedBasis.cents}
 		remaining := h.Lot.Quantity().remaining(t.Quantity())
 		lot := *h.Lot
+		if h.Lot.WashSaleBasisAdjustment != nil {
+			soldAdj := soldBasis(*h.Lot.WashSaleBasisAdjustment, t.Quantity(), h.Lot.Quantity())
+			remAdj := USDFromCents(h.Lot.WashSaleBasisAdjustment.cents - soldAdj.cents)
+			lot.WashSaleBasisAdjustment = &remAdj
+		}
 		lot.SetQuantity(remaining)
 		h.Lot = &lot
 	}
@@ -399,7 +536,7 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 		if current.Account.Archived {
 			return current, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot accept brokerage activity", account))
 		}
-		if prior := lastBrokerageActivity(history); prior != nil {
+		if prior := brokeragePositionBaseline(history, current.Revision); prior != nil {
 			if date < prior.Account.AsOf {
 				return current, contractjson.At(field, errors.New("activity date precedes latest execution"))
 			}

@@ -43,6 +43,7 @@ func cloneInvestmentHoldings(in []InvestmentHolding) []InvestmentHolding {
 		}
 		if h.Lot != nil {
 			l := *h.Lot
+			l.WashSaleBasisAdjustment = cloneUSD(h.Lot.WashSaleBasisAdjustment)
 			c.Lot = &l
 		}
 		if len(h.RecentPurchaseDates) > 0 {

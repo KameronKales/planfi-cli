@@ -84,16 +84,13 @@ func compareCharitableGivingWithTx(
 		return empty, contractjson.At("years", fmt.Errorf("years must be between %d and %d", charitableMinYears, charitableMaxYears))
 	}
 
-	var asOfDate time.Time
 	if wantsBrokerageLots {
 		if req.AsOf == "" {
 			return empty, contractjson.At("asOf", errors.New("asOf (YYYY-MM-DD) is required for household brokerage lot hydration"))
 		}
-		d, valid := parseGregorianDate(req.AsOf)
-		if !valid {
+		if _, valid := parseGregorianDate(req.AsOf); !valid {
 			return empty, contractjson.At("asOf", errors.New("asOf must be a valid YYYY-MM-DD date"))
 		}
-		asOfDate = d
 	} else if req.AsOf != "" {
 		if _, valid := parseGregorianDate(req.AsOf); !valid {
 			return empty, contractjson.At("asOf", errors.New("asOf must be a valid YYYY-MM-DD date"))
@@ -145,7 +142,7 @@ func compareCharitableGivingWithTx(
 			valuationIncomplete bool
 			totalEligibleFMV    int64
 		)
-		lots, totalEligibleFMV, valuationIncomplete, brokerageDiags, err = hydrateCharitableBrokerageLots(ctx, tx, req.AsOf, asOfDate, req.BrokerageAccountIDs)
+		lots, totalEligibleFMV, valuationIncomplete, brokerageDiags, err = hydrateCharitableBrokerageLots(ctx, tx, req.AsOf, req.BrokerageAccountIDs)
 		if err != nil {
 			return empty, err
 		}
@@ -183,7 +180,6 @@ func hydrateCharitableBrokerageLots(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	asOfDate time.Time,
 	brokerageAccountIDs []string,
 ) (lots []charitableLotCandidate, totalEligibleFMVCents int64, valuationIncomplete bool, diags []CharitableHouseholdDiagnostic, err error) {
 	quotesBySymbol, err := readDatedQuotes(ctx, tx)
@@ -304,26 +300,28 @@ func hydrateCharitableBrokerageLots(
 				continue
 			}
 
-			// IRC §1222(3): holding period must be strictly > 1 year (except IRC §1223(9) inherited lots).
-			var (
-				acquiredDate time.Time
-				hasAcquired  bool
-			)
+			// IRC §1222(3) / §1223(3) / §1223(9): holding period must be strictly > 1 year (except inherited lots).
 			if holding.Lot.AcquisitionType != BrokerageInherited {
-				d, ok := parseGregorianDate(holding.Lot.Acquired)
-				if !ok || !d.AddDate(1, 0, 0).Before(asOfDate) {
+				effectiveStart := holding.Lot.Acquired
+				if holding.Lot.HoldingPeriodStart != "" {
+					effectiveStart = holding.Lot.HoldingPeriodStart
+				}
+				_, validStart := parseGregorianDate(effectiveStart)
+				if !validStart || holding.Lot.holdingTerm(asOf) != "long" {
+					msg := fmt.Sprintf("lot %q (%s) acquired %s is not held strictly more than 1 year on %s", holding.Lot.ID, sym, holding.Lot.Acquired, asOf)
+					if holding.Lot.HoldingPeriodStart != "" {
+						msg = fmt.Sprintf("lot %q (%s) acquired %s (holding period start %s) is not held strictly more than 1 year on %s", holding.Lot.ID, sym, holding.Lot.Acquired, holding.Lot.HoldingPeriodStart, asOf)
+					}
 					diags = append(diags, CharitableHouseholdDiagnostic{
 						Scope:     CharitableDiagnosticScopeLot,
 						Code:      CharitableDiagnosticShortTermExcluded,
 						AccountID: acctID,
 						LotID:     holding.Lot.ID,
 						Symbol:    sym,
-						Message:   fmt.Sprintf("lot %q (%s) acquired %s is not held strictly more than 1 year on %s", holding.Lot.ID, sym, holding.Lot.Acquired, asOf),
+						Message:   msg,
 					})
 					continue
 				}
-				acquiredDate = d
-				hasAcquired = true
 			}
 
 			if holding.CostBasis == nil {
@@ -402,15 +400,15 @@ func hydrateCharitableBrokerageLots(
 			}
 			sharesCopy := qty
 			lots = append(lots, charitableLotCandidate{
-				accountID:    acctID,
-				id:           holding.Lot.ID,
-				symbol:       sym,
-				acquired:     holding.Lot.Acquired,
-				acquiredDate: acquiredDate,
-				hasAcquired:  hasAcquired,
-				shares:       &sharesCopy,
-				basisCents:   basis.Cents(),
-				fmvCents:     marketValue.Cents(),
+				accountID:          acctID,
+				id:                 holding.Lot.ID,
+				symbol:             sym,
+				acquired:           holding.Lot.Acquired,
+				holdingPeriodStart: holding.Lot.HoldingPeriodStart,
+				acquisitionType:    holding.Lot.AcquisitionType,
+				shares:             &sharesCopy,
+				basisCents:         basis.Cents(),
+				fmvCents:           marketValue.Cents(),
 			})
 		}
 	}

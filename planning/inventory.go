@@ -24,7 +24,7 @@ type InvestmentHolding struct {
 	Value               USD                               `json:"value"`
 	AssetClass          RebalancingHoldingsAssetClassKind `json:"assetClass,omitempty"`
 	CostBasis           *USD                              `json:"costBasis,omitempty"`
-	Term                string                            `json:"term,omitempty"` // Derived for ordinary tracked purchase lots; supplied for statement-only securities.
+	Term                string                            `json:"term,omitempty"` // Derived for tracked brokerage lots (using holdingPeriodStart when set); supplied for statement-only securities.
 	RecentPurchaseDates []string                          `json:"recentPurchaseDates,omitempty"`
 }
 
@@ -323,7 +323,7 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 			if err != nil {
 				return detail, err
 			}
-			last := lastBrokerageActivity(history)
+			last := brokeragePositionBaseline(history, "")
 			if last == nil {
 				return detail, errors.New("this account has no posted brokerage activity to reconcile")
 			}

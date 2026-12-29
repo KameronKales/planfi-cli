@@ -450,6 +450,140 @@ func TestHouseholdCompareCharitableGiving_CaseF3_ExactOneYearLotBoundary(t *test
 	}
 }
 
+// Regression for PR #606 review 2 finding 3: an appreciated wash-sale
+// replacement lot with IRC §1223(3) tacked holdingPeriodStart strictly > 1 year
+// before asOf qualifies for charitable giving in both household valuation and
+// gift lot selection, while keeping its actual purchase date for reporting and
+// tie-breaking.
+func TestHouseholdCompareCharitableGiving_TackedWashSaleReplacementLotEligibility(t *testing.T) {
+	ctx := t.Context()
+	h := openCharitableTestHousehold(t, "memory")
+
+	// asOf = 2026-06-15, VTI @ $200.00:
+	// - lot-short-boundary:        acquired 2025-06-15 (exact 1 yr) -> short_term_lot_excluded
+	// - lot-tacked-short-boundary: acquired 2026-06-01, holdingPeriodStart 2025-06-15 (exact 1 yr tacked) -> short_term_lot_excluded
+	// - lot-tacked-long:           acquired 2026-06-01, holdingPeriodStart 2025-06-14 (1 yr + 1 day tacked) -> eligible LTCG ($20,000)
+	// - lot-inherited:             acquired 2026-01-10, inherited (IRC §1223(9)) -> eligible LTCG ($20,000)
+	basis := planning.USDFromCents(10000_00)
+	washAdj := planning.USDFromCents(2000_00)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "brok-tacked",
+			Name:        "Tacked Boundary Brokerage",
+			Owners:      []string{"Alex"},
+			Institution: "Example Brokerage",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(80000_00)),
+			Holdings: []planning.InvestmentHolding{
+				{
+					Name:       "VTI Short Boundary",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(20000_00),
+					CostBasis:  &basis,
+					Lot:        &planning.BrokerageLot{ID: "lot-short-boundary", Acquired: "2025-06-15", Shares: 100},
+				},
+				{
+					Name:       "VTI Tacked Short Boundary",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(20000_00),
+					CostBasis:  &basis,
+					Lot:        &planning.BrokerageLot{ID: "lot-tacked-short-boundary", Acquired: "2026-06-01", HoldingPeriodStart: "2025-06-15", Shares: 100},
+				},
+				{
+					Name:       "VTI Tacked Long",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(20000_00),
+					CostBasis:  &basis,
+					Lot:        &planning.BrokerageLot{ID: "lot-tacked-long", Acquired: "2026-06-01", HoldingPeriodStart: "2025-06-14", WashSaleBasisAdjustment: &washAdj, Shares: 100},
+				},
+				{
+					Name:       "VTI Inherited",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      planning.USDFromCents(20000_00),
+					CostBasis:  &basis,
+					Lot:        &planning.BrokerageLot{ID: "lot-inherited", Acquired: "2026-01-10", AcquisitionType: planning.BrokerageInherited, Shares: 100},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: charitableMustParsePrice(t, "200.00"), AsOf: charitableMustParseQuoteTime(t, "2026-06-15"), Source: "test"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	includeLots := true
+	zero := 0
+	// 1. With $40,000 target, both lot-inherited and lot-tacked-long are eligible and selected,
+	// ordered by actual purchase date (2026-01-10 before 2026-06-01) when gain ratios tie, and
+	// lot-tacked-long reports its actual purchase date (2026-06-01).
+	resBoth, err := h.CompareCharitableGiving(ctx, planning.CharitableGivingComparisonRequest{
+		FirstCalendarYear:             2026,
+		Years:                         1,
+		FilingStatus:                  "single",
+		TaxpayerBirthDates:            []string{"1980-01-01"},
+		AnnualGiving:                  planning.USDFromCents(40000_00),
+		OrdinaryIncome:                planning.USDFromCents(200000_00),
+		MedicareEnrollees:             &zero,
+		AsOf:                          "2026-06-15",
+		IncludeHouseholdBrokerageLots: &includeLots,
+	})
+	if err != nil {
+		t.Fatalf("CompareCharitableGiving(tacked both): %v", err)
+	}
+	assertHouseholdCharitableIdentities(t, resBoth)
+	if resBoth.HouseholdValuation.ValuationStatus != "complete" {
+		t.Fatalf("ValuationStatus = %q, want complete", resBoth.HouseholdValuation.ValuationStatus)
+	}
+	fmv, known := resBoth.HouseholdValuation.EligibleAppreciatedFMV.Value()
+	if !known || fmv != planning.USDFromCents(40000_00) {
+		t.Fatalf("EligibleAppreciatedFMV = (%s, known=%v), want (40000.00, true)", fmv, known)
+	}
+	if _, ok := findCharitableDiagnostic(resBoth.HouseholdValuation.Diagnostics, "lot", "short_term_lot_excluded", "brok-tacked", "lot-short-boundary"); !ok {
+		t.Fatalf("expected short_term_lot_excluded for lot-short-boundary; got %+v", resBoth.HouseholdValuation.Diagnostics)
+	}
+	if _, ok := findCharitableDiagnostic(resBoth.HouseholdValuation.Diagnostics, "lot", "short_term_lot_excluded", "brok-tacked", "lot-tacked-short-boundary"); !ok {
+		t.Fatalf("expected short_term_lot_excluded for lot-tacked-short-boundary; got %+v", resBoth.HouseholdValuation.Diagnostics)
+	}
+	lotsStrat := findCharitableStrategyResult(t, resBoth, planning.CharitableStrategyAppreciatedLots)
+	if !lotsStrat.Eligible || len(lotsStrat.Years[0].SelectedLots) != 2 {
+		t.Fatalf("appreciated_lots = %+v, want 2 selected lots", lotsStrat)
+	}
+	if lotsStrat.Years[0].SelectedLots[0].LotID != "lot-inherited" || lotsStrat.Years[0].SelectedLots[0].Acquired != "2026-01-10" {
+		t.Fatalf("first selected lot = %+v, want lot-inherited acquired 2026-01-10 (actual purchase date tie-breaker)", lotsStrat.Years[0].SelectedLots[0])
+	}
+	if lotsStrat.Years[0].SelectedLots[1].LotID != "lot-tacked-long" || lotsStrat.Years[0].SelectedLots[1].Acquired != "2026-06-01" {
+		t.Fatalf("second selected lot = %+v, want lot-tacked-long acquired 2026-06-01", lotsStrat.Years[0].SelectedLots[1])
+	}
+
+	// 2. With $20,000 target and tied gain ratio, actual purchase date tie-breaking picks lot-inherited first.
+	resTied, err := h.CompareCharitableGiving(ctx, planning.CharitableGivingComparisonRequest{
+		FirstCalendarYear:             2026,
+		Years:                         1,
+		FilingStatus:                  "single",
+		TaxpayerBirthDates:            []string{"1980-01-01"},
+		AnnualGiving:                  planning.USDFromCents(20000_00),
+		OrdinaryIncome:                planning.USDFromCents(200000_00),
+		MedicareEnrollees:             &zero,
+		AsOf:                          "2026-06-15",
+		IncludeHouseholdBrokerageLots: &includeLots,
+	})
+	if err != nil {
+		t.Fatalf("CompareCharitableGiving(tacked tied): %v", err)
+	}
+	tiedStrat := findCharitableStrategyResult(t, resTied, planning.CharitableStrategyAppreciatedLots)
+	if !tiedStrat.Eligible || len(tiedStrat.Years[0].SelectedLots) != 1 || tiedStrat.Years[0].SelectedLots[0].LotID != "lot-inherited" {
+		t.Fatalf("tied selection = %+v, want lot-inherited first by actual purchase date", tiedStrat.Years[0].SelectedLots)
+	}
+}
+
 func TestHouseholdCompareCharitableGiving_IncompleteQuoteAndBasisDiagnostics(t *testing.T) {
 	cases := []struct {
 		name      string

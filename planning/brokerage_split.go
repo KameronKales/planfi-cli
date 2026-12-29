@@ -123,6 +123,7 @@ func applyBrokerageSplit(current InvestmentAccountDetail, s BrokerageSplit) (Inv
 			return current, contractjson.At("newShares", fmt.Errorf("lot %q: %w", h.Lot.ID, err))
 		}
 		lot := *h.Lot
+		lot.WashSaleBasisAdjustment = cloneUSD(h.Lot.WashSaleBasisAdjustment)
 		lot.SetQuantity(after)
 		h.Lot = &lot
 		receipt.Lots = append(receipt.Lots, BrokerageSplitLot{LotID: lot.ID, Before: before, After: after})

@@ -465,12 +465,26 @@ type charitableLotCandidate struct {
 	id                   string
 	symbol               string
 	acquired             string
-	acquiredDate         time.Time
-	hasAcquired          bool
+	holdingPeriodStart   string
+	acquisitionType      BrokerageAcquisitionType
 	shares               *ShareQuantity
 	basisCents           int64
 	fmvCents             int64
 	alreadyPartiallyUsed bool
+}
+
+func (c charitableLotCandidate) isLongTermOn(date string) bool {
+	if c.acquisitionType == BrokerageInherited {
+		return true
+	}
+	if c.acquired == "" && c.holdingPeriodStart == "" {
+		return true
+	}
+	return BrokerageLot{
+		Acquired:           c.acquired,
+		HoldingPeriodStart: c.holdingPeriodStart,
+		AcquisitionType:    c.acquisitionType,
+	}.holdingTerm(date) == "long"
 }
 
 type charitableCarryforwardVintage struct {
@@ -550,15 +564,10 @@ func buildInlineCharitableLots(inline []CharitableAppreciatedLot) ([]charitableL
 			return nil, contractjson.At("appreciatedLots", contractjson.At(strconv.Itoa(i), contractjson.At("id", fmt.Errorf("duplicate lot id %q", id))))
 		}
 		seen[id] = struct{}{}
-		var acquiredDate time.Time
-		hasAcquired := false
 		if lot.Acquired != "" {
-			d, ok := parseGregorianDate(lot.Acquired)
-			if !ok {
+			if _, ok := parseGregorianDate(lot.Acquired); !ok {
 				return nil, contractjson.At("appreciatedLots", contractjson.At(strconv.Itoa(i), contractjson.At("acquired", errors.New("acquired must be a valid YYYY-MM-DD date"))))
 			}
-			acquiredDate = d
-			hasAcquired = true
 		}
 		var sharesCopy *ShareQuantity
 		if lot.Shares != nil {
@@ -575,14 +584,12 @@ func buildInlineCharitableLots(inline []CharitableAppreciatedLot) ([]charitableL
 			return nil, contractjson.At("appreciatedLots", contractjson.At(strconv.Itoa(i), contractjson.At("marketValue", errors.New("marketValue must exceed costBasis (positive unrealized gain required)"))))
 		}
 		out = append(out, charitableLotCandidate{
-			id:           id,
-			symbol:       strings.TrimSpace(lot.Symbol),
-			acquired:     lot.Acquired,
-			acquiredDate: acquiredDate,
-			hasAcquired:  hasAcquired,
-			shares:       sharesCopy,
-			basisCents:   lot.CostBasis.Cents(),
-			fmvCents:     lot.MarketValue.Cents(),
+			id:         id,
+			symbol:     strings.TrimSpace(lot.Symbol),
+			acquired:   lot.Acquired,
+			shares:     sharesCopy,
+			basisCents: lot.CostBasis.Cents(),
+			fmvCents:   lot.MarketValue.Cents(),
 		})
 	}
 	return out, nil
@@ -1398,14 +1405,15 @@ func selectAppreciatedLots(
 	if targetCents <= 0 || len(pool) == 0 {
 		return nil, 0, 0, 0, nil
 	}
+	giftDateStr := giftDate.UTC().Format(time.DateOnly)
 	eligibleIndices := make([]int, 0, len(pool))
 	for idx := range pool {
 		lot := &pool[idx]
 		if lot.fmvCents <= 0 || lot.fmvCents <= lot.basisCents {
 			continue
 		}
-		// IRC §1222(3): holding period must be strictly > 1 year.
-		if lot.hasAcquired && !lot.acquiredDate.AddDate(1, 0, 0).Before(giftDate) {
+		// IRC §1222(3) / §1223(3) / §1223(9): holding period must be strictly > 1 year.
+		if !lot.isLongTermOn(giftDateStr) {
 			continue
 		}
 		eligibleIndices = append(eligibleIndices, idx)
