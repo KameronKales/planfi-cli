@@ -83,7 +83,15 @@ func verifyOrExtract(ctx context.Context, file, newDir string, extract bool, pas
 		}
 	}
 
-	bundleFile, err := os.Open(fileAbs)
+	preInfo, err := os.Stat(fileAbs)
+	if err != nil {
+		return Receipt{}, classifyError(err, "failed to inspect continuity bundle file")
+	}
+	if !preInfo.Mode().IsRegular() {
+		return Receipt{}, newError(ErrorCodeInvalidInput, "bundle path must be a regular file")
+	}
+
+	bundleFile, err := openBundleFileNonBlocking(fileAbs)
 	if err != nil {
 		return Receipt{}, classifyError(err, "failed to open continuity bundle file")
 	}
@@ -93,7 +101,7 @@ func verifyOrExtract(ctx context.Context, file, newDir string, extract bool, pas
 	if err != nil {
 		return Receipt{}, classifyError(err, "failed to inspect continuity bundle file")
 	}
-	if fileInfo.IsDir() {
+	if !fileInfo.Mode().IsRegular() {
 		return Receipt{}, newError(ErrorCodeInvalidInput, "bundle path must be a regular file")
 	}
 	if extract && fileInfo.Size() > 0 {

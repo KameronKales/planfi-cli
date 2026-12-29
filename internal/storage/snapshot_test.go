@@ -4050,4 +4050,75 @@ func TestImportSnapshotLegacyBackfillsAndMissingStartParity(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("non-canonical history and start keys rejected before import and verify", func(t *testing.T) {
+		collidingHistorySnap := Snapshot{
+			Format:        SnapshotFormat,
+			SchemaVersion: Version,
+			ExportedAt:    "2026-06-15T00:00:00Z",
+			Collections: []SnapshotCollection{
+				{
+					Name: "history",
+					Records: []SnapshotRecord{
+						{
+							Parts: []string{"1"},
+							Value: json.RawMessage(`{"actor":"local","at_ms":1000,"id":"@cash","new_payload":"{\"cash_cents\":100,\"as_of\":\"2026-05-01\"}","old_payload":null}`),
+						},
+						{
+							Parts: []string{"00000000000000000001"},
+							Value: json.RawMessage(`{"actor":"local","at_ms":2000,"id":"@cash","new_payload":"{\"cash_cents\":200,\"as_of\":\"2026-05-01\"}","old_payload":null}`),
+						},
+					},
+				},
+			},
+		}
+		rawHist := resignSnapshot(t, collidingHistorySnap)
+
+		memDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, memDst, bytes.NewReader(rawHist)); err == nil {
+			t.Fatal("ImportSnapshot(memory) accepted non-canonical colliding history keys, want error")
+		}
+		if sqliteEnabled {
+			sqlDst := filepath.Join(t.TempDir(), "colliding-history.sqlite")
+			if _, err := ImportSnapshot(ctx, sqlDst, bytes.NewReader(rawHist)); err == nil {
+				t.Fatal("ImportSnapshot(sqlite) accepted non-canonical colliding history keys, want error")
+			}
+		}
+
+		// VerifyStore must also flag non-canonical history and start keys directly in a store.
+		badMemTarget, badMem := registerMemoryStore(t)
+		if err := badMem.Update(ctx, func(w household.Writer) error {
+			if err := w.Put(K("history", "1"), []byte(`{"actor":"local","at_ms":1000,"id":"@cash","new_payload":"{\"cash_cents\":100}","old_payload":null}`)); err != nil {
+				return err
+			}
+			return w.Put(K("history", "00000000000000000001"), []byte(`{"actor":"local","at_ms":2000,"id":"@cash","new_payload":"{\"cash_cents\":200}","old_payload":null}`))
+		}); err != nil {
+			t.Fatalf("seed bad memory history: %v", err)
+		}
+		if _, err := VerifyStore(ctx, badMemTarget); err == nil {
+			t.Fatal("VerifyStore accepted non-canonical history key \"1\", want error")
+		}
+
+		badStartSnap := Snapshot{
+			Format:        SnapshotFormat,
+			SchemaVersion: Version,
+			ExportedAt:    "2026-06-15T00:00:00Z",
+			Collections: []SnapshotCollection{
+				{
+					Name: "start",
+					Records: []SnapshotRecord{
+						{
+							Parts: []string{"01"},
+							Value: json.RawMessage(`{"since_ms":1700000000000}`),
+						},
+					},
+				},
+			},
+		}
+		rawStart := resignSnapshot(t, badStartSnap)
+		memStartDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, memStartDst, bytes.NewReader(rawStart)); err == nil {
+			t.Fatal("ImportSnapshot accepted non-canonical start key \"01\", want error")
+		}
+	})
 }

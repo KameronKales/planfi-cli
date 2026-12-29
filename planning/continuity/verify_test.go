@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/packethtml"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -1278,6 +1280,321 @@ func TestContinuityBundleMatrix(t *testing.T) {
 		_, err = Verify(ctx, mismatchedRevPath, pass)
 		if CodeOf(err) != ErrorCodeInvalidBundle {
 			t.Fatalf("Verify(mismatched revision/history) error = %v (code=%q), want %q", err, CodeOf(err), ErrorCodeInvalidBundle)
+		}
+	})
+
+	t.Run("CollidingHistoryKeys_RejectedWithoutPublishing", func(t *testing.T) {
+		dir := t.TempDir()
+
+		// 1. Seed a memory store containing colliding v1/history keys ("1" and
+		// "00000000000000000001") that would map to the same SQLite integer seq=1.
+		// Export must refuse to certify a lossy SQLite restore.
+		badMemTarget, badMem := registerTestMemoryStore(t)
+		seedContinuitySource(t, badMemTarget, 1_250_000, false)
+		if err := badMem.Update(ctx, func(w household.Writer) error {
+			if err := w.Put(storage.K("history", "1"), []byte(`{"actor":"local","at_ms":1700000000001,"id":"@cash","new_payload":"{\"cash_cents\":1250000,\"as_of\":\"2026-05-01\"}","old_payload":null}`)); err != nil {
+				return err
+			}
+			return w.Put(storage.K("history", "00000000000000000001"), []byte(`{"actor":"local","at_ms":1700000000999,"id":"@cash","new_payload":"{\"cash_cents\":1250000,\"as_of\":\"2026-05-01\"}","old_payload":null}`))
+		}); err != nil {
+			t.Fatalf("seed colliding history keys: %v", err)
+		}
+		if _, err := Export(ctx, ExportRequest{
+			Source:      badMemTarget,
+			Destination: filepath.Join(dir, "colliding-export.bundle"),
+			AsOf:        "2026-06-15",
+		}, pass); err == nil {
+			t.Fatal("Export accepted colliding non-canonical v1/history keys, want error")
+		}
+
+		// 2. Construct an authenticated bundle whose checksummed household-snapshot.json
+		// carries both "1" and "00000000000000000001" history rows while household.sqlite
+		// (when SQLite is enabled) holds only the collapsed 1-row plan_history table.
+		// Both Verify and Extract must fail closed with invalid_bundle and leave dest absent.
+		goodMemTarget, _ := registerTestMemoryStore(t)
+		seedContinuitySource(t, goodMemTarget, 1_250_000, false)
+		goodBundle := filepath.Join(dir, "good-base.bundle")
+		if _, err := Export(ctx, ExportRequest{
+			Source:      goodMemTarget,
+			Destination: goodBundle,
+			AsOf:        "2026-06-15",
+		}, pass); err != nil {
+			t.Fatalf("Export(good base): %v", err)
+		}
+		uGood := unpackBundleForTest(t, goodBundle, pass)
+
+		var badSnapBuf bytes.Buffer
+		if _, err := storage.ExportSnapshot(ctx, badMemTarget, &badSnapBuf); err != nil {
+			t.Fatalf("ExportSnapshot(badMem): %v", err)
+		}
+
+		collidingBundle := filepath.Join(dir, "colliding-history.bundle")
+		buildCustomBundleFile(
+			t,
+			collidingBundle,
+			pass,
+			"2026-06-15",
+			uGood.manifest.SQLiteIncluded,
+			uGood.members[storage.BundleSQLitePath],
+			badSnapBuf.Bytes(),
+			uGood.members[storage.BundleContinuityPacketPath],
+			uGood.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+
+		if _, err := Verify(ctx, collidingBundle, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Verify(colliding history keys) error = %v (code=%q), want %q", err, CodeOf(err), ErrorCodeInvalidBundle)
+		}
+		destDir := filepath.Join(dir, "colliding-out")
+		if _, err := Extract(ctx, collidingBundle, destDir, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Extract(colliding history keys) error = %v (code=%q), want %q", err, CodeOf(err), ErrorCodeInvalidBundle)
+		}
+		if _, statErr := os.Lstat(destDir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("Extract published destination on colliding history keys: statErr=%v", statErr)
+		}
+		assertNoScratchEntries(t, dir)
+	})
+
+	t.Run("LegacySQLiteV7_SubcentQuote_And_AdjacentPriceDisagreement", func(t *testing.T) {
+		if !sqliteEnabled {
+			t.Skip("legacy SQLite v7 subcent quote test requires SQLite build")
+		}
+		dir := t.TempDir()
+
+		// 1. Subcent quotes where SQLite 013.sql formats scientific notation ("1.0e-05",
+		// "1.0e-07") while portable Go backfill formats decimal/short notation ("0.00001",
+		// "1e-7") must verify and extract cleanly with both checks verified.
+		for _, tc := range []struct {
+			name             string
+			price            float64
+			wantSQLiteToken  string
+			wantBackfillText string
+		}{
+			{
+				name:             "one_hundred_thousandth",
+				price:            0.00001,
+				wantSQLiteToken:  `"price_usd":1.0e-05`,
+				wantBackfillText: `"price_usd":0.00001`,
+			},
+			{
+				name:             "ten_millionth",
+				price:            0.0000001,
+				wantSQLiteToken:  `"price_usd":1.0e-07`,
+				wantBackfillText: `"price_usd":1e-7`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				subDir := t.TempDir()
+				v7DB := createLegacySQLiteV7WithQuotePrice(t, 1_250_000, 10_000_000, tc.price)
+				bundlePath := filepath.Join(subDir, "legacy-v7-subcent.bundle")
+				if _, err := Export(ctx, ExportRequest{
+					Source:      v7DB,
+					Destination: bundlePath,
+					AsOf:        "2026-06-15",
+				}, pass); err != nil {
+					t.Fatalf("Export(v7 subcent %.8f): %v", tc.price, err)
+				}
+
+				verReceipt, err := Verify(ctx, bundlePath, pass)
+				if err != nil {
+					t.Fatalf("Verify(v7 subcent %.8f): %v", tc.price, err)
+				}
+				if verReceipt.SQLiteCheck != SQLiteCheckVerified || verReceipt.PortableRestore != PortableRestoreVerified {
+					t.Fatalf("Verify(v7 subcent) receipt = %+v", verReceipt)
+				}
+
+				outDir := filepath.Join(subDir, "extracted")
+				extReceipt, err := Extract(ctx, bundlePath, outDir, pass)
+				if err != nil {
+					t.Fatalf("Extract(v7 subcent %.8f): %v", tc.price, err)
+				}
+				if extReceipt.SQLiteCheck != SQLiteCheckVerified || extReceipt.PortableRestore != PortableRestoreVerified {
+					t.Fatalf("Extract(v7 subcent) receipt = %+v", extReceipt)
+				}
+
+				// Confirm both actual recovery paths produce the distinct raw 013.sql vs Go
+				// JSON spellings and still pass exact canonical parity.
+				recoveredSQLite := filepath.Join(subDir, "recovered-sqlite.sqlite")
+				rawSQL, err := os.ReadFile(filepath.Join(outDir, storage.BundleSQLitePath))
+				if err != nil {
+					t.Fatalf("read extracted sqlite: %v", err)
+				}
+				if err := os.WriteFile(recoveredSQLite, rawSQL, 0o600); err != nil {
+					t.Fatalf("write recovered sqlite: %v", err)
+				}
+				db, err := storage.Open(ctx, recoveredSQLite)
+				if err != nil {
+					t.Fatalf("storage.Open(recovered v7): %v", err)
+				}
+				var sqlEnv string
+				if err := db.QueryRow("SELECT envelope_json FROM quote_observation WHERE symbol='VTI' AND revision=1").Scan(&sqlEnv); err != nil {
+					_ = db.Close()
+					t.Fatalf("query migrated quote_observation: %v", err)
+				}
+				_ = db.Close()
+				if !strings.Contains(sqlEnv, tc.wantSQLiteToken) {
+					t.Fatalf("migrated 013.sql quote_observation envelope = %s, expected %s", sqlEnv, tc.wantSQLiteToken)
+				}
+
+				recoveredPortable := filepath.Join(subDir, "recovered-portable.sqlite")
+				if _, err := storage.ImportSnapshotFile(ctx, recoveredPortable, filepath.Join(outDir, storage.BundleSnapshotPath)); err != nil {
+					t.Fatalf("ImportSnapshotFile(v7 subcent): %v", err)
+				}
+				pDB, err := storage.Open(ctx, recoveredPortable)
+				if err != nil {
+					t.Fatalf("storage.Open(portable): %v", err)
+				}
+				var portEnv string
+				if err := pDB.QueryRow("SELECT envelope_json FROM quote_observation WHERE symbol='VTI' AND revision=1").Scan(&portEnv); err != nil {
+					_ = pDB.Close()
+					t.Fatalf("query portable quote_observation: %v", err)
+				}
+				_ = pDB.Close()
+				if !strings.Contains(portEnv, tc.wantBackfillText) {
+					t.Fatalf("portable backfill quote_observation envelope = %s, expected %s", portEnv, tc.wantBackfillText)
+				}
+				assertNoScratchEntries(t, subDir)
+			})
+		}
+
+		// 2. Negative control: adjacent genuinely different subcent prices (0.00001 vs
+		// 0.000011 and 0.0000101) must still fail closed with invalid_bundle and publish
+		// nothing, both when comparing v7-vs-v7 and when comparing a v7 SQLite member
+		// against a current-schema snapshot with a modified quote_obs envelope.
+		v7Base := createLegacySQLiteV7WithQuotePrice(t, 1_250_000, 10_000_000, 0.00001)
+		baseBundle := filepath.Join(dir, "v7-00001.bundle")
+		if _, err := Export(ctx, ExportRequest{Source: v7Base, Destination: baseBundle, AsOf: "2026-06-15"}, pass); err != nil {
+			t.Fatalf("Export(v7 0.00001): %v", err)
+		}
+		uBase := unpackBundleForTest(t, baseBundle, pass)
+
+		for _, adjPrice := range []float64{0.000011, 0.0000101} {
+			v7Adj := createLegacySQLiteV7WithQuotePrice(t, 1_250_000, 10_000_000, adjPrice)
+			adjBundle := filepath.Join(dir, fmt.Sprintf("v7-%.7f.bundle", adjPrice))
+			if _, err := Export(ctx, ExportRequest{Source: v7Adj, Destination: adjBundle, AsOf: "2026-06-15"}, pass); err != nil {
+				t.Fatalf("Export(v7 %.7f): %v", adjPrice, err)
+			}
+			uAdj := unpackBundleForTest(t, adjBundle, pass)
+
+			mismatchPath := filepath.Join(dir, fmt.Sprintf("v7-mismatch-%.7f.bundle", adjPrice))
+			buildCustomBundleFile(
+				t,
+				mismatchPath,
+				pass,
+				"2026-06-15",
+				true,
+				uBase.members[storage.BundleSQLitePath],
+				uAdj.members[storage.BundleSnapshotPath],
+				uBase.members[storage.BundleContinuityPacketPath],
+				uBase.members[storage.BundleSpousePacketPath],
+				nil,
+			)
+			if _, err := Verify(ctx, mismatchPath, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+				t.Fatalf("Verify(v7 0.00001 vs %.7f) = %v, want invalid_bundle", adjPrice, err)
+			}
+			badOut := filepath.Join(dir, fmt.Sprintf("v7-mismatch-out-%.7f", adjPrice))
+			if _, err := Extract(ctx, mismatchPath, badOut, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+				t.Fatalf("Extract(v7 0.00001 vs %.7f) = %v, want invalid_bundle", adjPrice, err)
+			}
+			if _, statErr := os.Lstat(badOut); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("Extract published destination on adjacent price mismatch %.7f: %v", adjPrice, statErr)
+			}
+		}
+
+		// Also verify a v7 SQLite member (0.00001) paired with a current-schema snapshot
+		// whose quote row matches 0.00001 but whose quote_obs envelope has 0.000011 fails.
+		importedBaseSQL := filepath.Join(dir, "imported-base.sqlite")
+		if _, err := storage.ImportSnapshot(ctx, importedBaseSQL, bytes.NewReader(uBase.members[storage.BundleSnapshotPath])); err != nil {
+			t.Fatalf("ImportSnapshot(base): %v", err)
+		}
+		tamperedDB := openRawSQLiteForTest(t, importedBaseSQL)
+		var origEnv string
+		if err := tamperedDB.QueryRow("SELECT envelope_json FROM quote_observation WHERE symbol='VTI' AND revision=1").Scan(&origEnv); err != nil {
+			t.Fatalf("read quote_observation: %v", err)
+		}
+		tamperedEnv := strings.Replace(origEnv, `"price_usd":0.00001`, `"price_usd":0.000011`, 1)
+		if tamperedEnv == origEnv {
+			t.Fatalf("expected quote_observation envelope %s to contain 0.00001", origEnv)
+		}
+		if _, err := tamperedDB.Exec("UPDATE quote_observation SET envelope_json = ? WHERE symbol='VTI' AND revision=1", tamperedEnv); err != nil {
+			t.Fatalf("update quote_observation: %v", err)
+		}
+		var tamperedSnapBuf bytes.Buffer
+		if _, err := storage.ExportSnapshot(ctx, importedBaseSQL, &tamperedSnapBuf); err != nil {
+			t.Fatalf("ExportSnapshot(tampered quote_obs): %v", err)
+		}
+		tamperedObsBundle := filepath.Join(dir, "v7-tampered-quote-obs.bundle")
+		buildCustomBundleFile(
+			t,
+			tamperedObsBundle,
+			pass,
+			"2026-06-15",
+			true,
+			uBase.members[storage.BundleSQLitePath],
+			tamperedSnapBuf.Bytes(),
+			uBase.members[storage.BundleContinuityPacketPath],
+			uBase.members[storage.BundleSpousePacketPath],
+			nil,
+		)
+		if _, err := Verify(ctx, tamperedObsBundle, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Verify(tampered quote_obs 0.000011) = %v, want invalid_bundle", err)
+		}
+		tamperedOut := filepath.Join(dir, "v7-tampered-quote-obs-out")
+		if _, err := Extract(ctx, tamperedObsBundle, tamperedOut, pass); CodeOf(err) != ErrorCodeInvalidBundle {
+			t.Fatalf("Extract(tampered quote_obs 0.000011) = %v, want invalid_bundle", err)
+		}
+		if _, statErr := os.Lstat(tamperedOut); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("Extract published destination on tampered quote_obs: %v", statErr)
+		}
+		assertNoScratchEntries(t, dir)
+	})
+
+	t.Run("CanonicalDecimalNumber_ExactEquivalenceAndDistinctness", func(t *testing.T) {
+		samePairs := [][2]string{
+			{"0.00001", "1.0e-05"},
+			{"0.00001", "1e-5"},
+			{"0.00001000", "1.000e-05"},
+			{"0.0000001", "1.0e-07"},
+			{"80", "80.0"},
+			{"80", "8e+01"},
+			{"0", "-0.0"},
+			{"0.000", "0e-9"},
+			{"285.5", "285.500"},
+		}
+		for _, pair := range samePairs {
+			a, err := canonicalizeDecimalNumber(json.Number(pair[0]))
+			if err != nil {
+				t.Fatalf("canonicalizeDecimalNumber(%q): %v", pair[0], err)
+			}
+			b, err := canonicalizeDecimalNumber(json.Number(pair[1]))
+			if err != nil {
+				t.Fatalf("canonicalizeDecimalNumber(%q): %v", pair[1], err)
+			}
+			if a != b {
+				t.Fatalf("canonicalizeDecimalNumber(%q)=%q != canonicalizeDecimalNumber(%q)=%q", pair[0], a, pair[1], b)
+			}
+		}
+
+		diffPairs := [][2]string{
+			{"0.00001", "0.000011"},
+			{"0.00001", "0.0000101"},
+			{"0.00001", "0.00001000000000000001"},
+			{"0.00001", "-0.00001"},
+			{"1.0e-05", "1.1e-05"},
+			{"100000000000000000001", "100000000000000000002"},
+		}
+		for _, pair := range diffPairs {
+			a, err := canonicalizeDecimalNumber(json.Number(pair[0]))
+			if err != nil {
+				t.Fatalf("canonicalizeDecimalNumber(%q): %v", pair[0], err)
+			}
+			b, err := canonicalizeDecimalNumber(json.Number(pair[1]))
+			if err != nil {
+				t.Fatalf("canonicalizeDecimalNumber(%q): %v", pair[1], err)
+			}
+			if a == b {
+				t.Fatalf("canonicalizeDecimalNumber(%q) and (%q) unexpectedly collapsed to %q", pair[0], pair[1], a)
+			}
 		}
 	})
 

@@ -31,6 +31,12 @@ func createLegacySQLiteV7(t *testing.T, _ int64, _ int64) string {
 	return ""
 }
 
+func createLegacySQLiteV7WithQuotePrice(t *testing.T, _ int64, _ int64, _ float64) string {
+	t.Helper()
+	t.Skip("requires SQLite build")
+	return ""
+}
+
 func createCleanWALSQLite(t *testing.T, _ string) []byte {
 	t.Helper()
 	t.Skip("requires SQLite build")

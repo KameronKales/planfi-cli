@@ -282,6 +282,22 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 					Key:        parts,
 					Message:    fmt.Sprintf("%s %s has %d key parts, want %d", receipt, formatRecordKey(parts), len(parts), expectedParts),
 				})
+			} else if name == "history" && len(parts) == 1 {
+				if _, err := ParseRevisionKey(parts[0]); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_key",
+						Collection: receipt,
+						Key:        parts,
+						Message:    fmt.Sprintf("%s %s must be a 20-digit zero-padded positive sequence key", receipt, formatRecordKey(parts)),
+					})
+				}
+			} else if name == "start" && len(parts) == 1 && parts[0] != "1" {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_key",
+					Collection: receipt,
+					Key:        parts,
+					Message:    fmt.Sprintf("%s %s must use canonical singleton key \"1\"", receipt, formatRecordKey(parts)),
+				})
 			}
 
 			switch name {

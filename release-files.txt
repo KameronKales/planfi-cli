@@ -1587,11 +1587,14 @@ planning/continuity/types.go
 planning/continuity/errors.go
 planning/continuity/export.go
 planning/continuity/verify.go
+planning/continuity/open_unix.go
+planning/continuity/open_windows.go
 planning/continuity/parity.go
 planning/continuity/documents.go
 planning/continuity/sqlite_enabled.go
 planning/continuity/sqlite_disabled.go
 planning/continuity/export_test.go
 planning/continuity/verify_test.go
+planning/continuity/verify_unix_test.go
 planning/continuity/sqlite_enabled_test.go
 planning/continuity/sqlite_disabled_test.go

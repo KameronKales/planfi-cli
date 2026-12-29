@@ -135,6 +135,20 @@ func verifySQLiteSnapshotParity(
 		return err
 	}
 
+	// Verify the actual non-SQLite (memory) portable recovery path as well so any
+	// key-collapsing or representation loss between portable JSON and SQLite is
+	// caught before issuing a verified receipt.
+	portableMemSnap, err := verifyAndExportPortableSnapshotInMemory(ctx, origSnapBytes)
+	if err != nil {
+		return err
+	}
+
+	legacyBackfillParity := sqliteSchemaVersion < 13 || origSnap.SchemaVersion < 13
+	migratedMode := snapshotParityMode{
+		canonicalizeValues:                  true,
+		canonicalizeLegacyBackfillEnvelopes: legacyBackfillParity,
+	}
+
 	if sqliteSchemaVersion < storage.Version {
 		if sqliteSchemaVersion == origSnap.SchemaVersion {
 			var nativeBuf bytes.Buffer
@@ -152,8 +166,9 @@ func verifySQLiteSnapshotParity(
 		}
 
 		// Upgrade a separate private disposable copy to storage.Version and compare
-		// both actual recovery paths (upgraded SQLite vs imported portable snapshot)
-		// at the same schema version without modifying any extracted artifact.
+		// all actual recovery paths (upgraded SQLite, SQLite-imported snapshot, and
+		// memory-imported snapshot) at the same schema version without modifying any
+		// extracted artifact.
 		upgradedPath, err := copySQLiteToPrivateWorkFile(ctx, workDir, sqliteWorkPath, "sqlite-upgraded.sqlite")
 		if err != nil {
 			return err
@@ -177,7 +192,10 @@ func verifySQLiteSnapshotParity(
 		if err != nil {
 			return err
 		}
-		return compareCanonicalSnapshots(portableSnap, upgradedSnap, false)
+		if err := compareCanonicalSnapshotsWithMode(portableSnap, upgradedSnap, migratedMode); err != nil {
+			return err
+		}
+		return compareCanonicalSnapshotsWithMode(portableMemSnap, upgradedSnap, migratedMode)
 	}
 
 	portableSnap, err := exportCanonicalSQLiteSnapshot(ctx, portableSQLitePath)
@@ -188,7 +206,18 @@ func verifySQLiteSnapshotParity(
 	if err != nil {
 		return err
 	}
-	return compareCanonicalSnapshots(portableSnap, sqliteSnap, false)
+	if origSnap.SchemaVersion == storage.Version {
+		if err := compareCanonicalSnapshots(origSnap, sqliteSnap, true); err != nil {
+			return err
+		}
+	}
+	if err := compareCanonicalSnapshotsWithMode(portableSnap, sqliteSnap, snapshotParityMode{
+		canonicalizeValues:                  legacyBackfillParity,
+		canonicalizeLegacyBackfillEnvelopes: legacyBackfillParity,
+	}); err != nil {
+		return err
+	}
+	return compareCanonicalSnapshotsWithMode(portableMemSnap, sqliteSnap, migratedMode)
 }
 
 func exportCanonicalSQLiteSnapshot(ctx context.Context, sqlitePath string) (storage.Snapshot, error) {

@@ -636,6 +636,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 			if c.name == "scenario" && rec.Parts[0] == "" {
 				return nil, fmt.Errorf("malformed scenario record %d: empty scenario id", idx)
 			}
+			if c.name == "history" {
+				if _, err := ParseRevisionKey(rec.Parts[0]); err != nil {
+					return nil, fmt.Errorf("malformed history record %d: non-canonical sequence key %q", idx, rec.Parts[0])
+				}
+			}
+			if c.name == "start" && rec.Parts[0] != "1" {
+				return nil, fmt.Errorf("malformed start record %d: non-canonical singleton key %q", idx, rec.Parts[0])
+			}
 			keyID := strings.Join(rec.Parts, "\x00")
 			if _, dup := seenKeys[keyID]; dup {
 				return nil, fmt.Errorf("malformed %s record %d: duplicate key %v", c.name, idx, rec.Parts)

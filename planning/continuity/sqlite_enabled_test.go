@@ -69,6 +69,11 @@ func readSQLiteUserVersion(t *testing.T, path string) int {
 
 func createLegacySQLiteV7(t *testing.T, cashCents int64, invCents int64) string {
 	t.Helper()
+	return createLegacySQLiteV7WithQuotePrice(t, cashCents, invCents, 285.5)
+}
+
+func createLegacySQLiteV7WithQuotePrice(t *testing.T, cashCents int64, invCents int64, quotePrice float64) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "legacy-v7.sqlite")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -112,7 +117,7 @@ func createLegacySQLiteV7(t *testing.T, cashCents int64, invCents int64) string 
 		{"UPDATE history_start SET since_ms = ? WHERE singleton = 1", []any{int64(1700000000000)}},
 		{"INSERT INTO plan(id, revision, payload) VALUES('@cash', 'rev-v7-1', ?)", []any{cashPayload}},
 		{"INSERT INTO investment_account(id, revision, account_json) VALUES('acct-v7', 2, ?)", []any{invJSON}},
-		{"INSERT INTO quote(symbol, price_usd, as_of, source) VALUES('VTI', 285.5, '2026-06-15T16:00:00Z', 'test')", nil},
+		{"INSERT INTO quote(symbol, price_usd, as_of, source) VALUES('VTI', ?, '2026-06-15T16:00:00Z', 'test')", []any{quotePrice}},
 	}
 	for _, stmt := range seedStmts {
 		if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
