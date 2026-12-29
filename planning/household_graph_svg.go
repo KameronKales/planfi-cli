@@ -86,8 +86,17 @@ func RenderHouseholdGraphSVG(graph HouseholdGraphResult) (string, error) {
 	if graph.SchemaVersion != 0 && graph.SchemaVersion != HouseholdGraphSchemaVersion {
 		return "", contractjson.At("schemaVersion", fmt.Errorf("schemaVersion must be %d", HouseholdGraphSchemaVersion))
 	}
-	if graph.ScopeMeta.ViewScope != "" && !graph.ScopeMeta.ViewScope.IsValid() {
-		return "", contractjson.At("scopeMeta", contractjson.At("viewScope", fmt.Errorf("unknown view scope %q", graph.ScopeMeta.ViewScope)))
+	if graph.ScopeMeta.ViewScope == ViewScopeCustom {
+		if !isLowerHexSHA256(graph.ScopeMeta.PolicyDigest) {
+			return "", contractjson.At("scopeMeta", contractjson.At("policyDigest", fmt.Errorf("policyDigest must be a 64-character lowercase hex SHA-256 digest when viewScope is custom")))
+		}
+	} else if graph.ScopeMeta.ViewScope != "" {
+		if !graph.ScopeMeta.ViewScope.IsValid() {
+			return "", contractjson.At("scopeMeta", contractjson.At("viewScope", fmt.Errorf("unknown view scope %q", graph.ScopeMeta.ViewScope)))
+		}
+		if graph.ScopeMeta.PolicyDigest != "" {
+			return "", contractjson.At("scopeMeta", contractjson.At("policyDigest", fmt.Errorf("policyDigest must be omitted for preset viewScope")))
+		}
 	}
 
 	nodeIDs := make(map[string]struct{}, len(graph.Nodes))
@@ -285,10 +294,7 @@ func RenderHouseholdGraphSVG(graph HouseholdGraphResult) (string, error) {
 		})
 	}
 
-	scopeDisplay := string(graph.ScopeMeta.ViewScope)
-	if scopeDisplay == "" {
-		scopeDisplay = string(ViewScopeFull)
-	}
+	scopeDisplay := formatSVGScopeDisplay(graph.ScopeMeta)
 	asOfDisplay := graph.AsOf
 	ariaLabel := buildSVGAriaLabel(asOfDisplay, scopeDisplay, len(nodes), len(edges), len(flags))
 
@@ -313,6 +319,9 @@ func RenderHouseholdGraphSVG(graph HouseholdGraphResult) (string, error) {
 	subtitle := buildSVGHeaderSubtitle(asOfDisplay, scopeDisplay, len(nodes), len(edges), len(flags), actionTotal, warningTotal, infoTotal)
 	fmt.Fprintf(&b, `<text x="%d" y="%d" font-family="%s" font-size="12" fill="#465e60">%s</text>`+"\n",
 		svgPaddingX, svgPaddingTop+40, svgFontFamily, escapeSVGText(subtitle))
+	if graph.ScopeMeta.ViewScope == ViewScopeCustom {
+		writeSVGCustomScopeBadge(&b, graph.ScopeMeta.PolicyDigest, svgTotalWidth-svgPaddingX, svgPaddingTop+6)
+	}
 	fmt.Fprintf(&b, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#c3ceca" stroke-width="1"/>`+"\n",
 		svgPaddingX, svgPaddingTop+svgHeaderHeight-6, svgTotalWidth-svgPaddingX, svgPaddingTop+svgHeaderHeight-6)
 	b.WriteString(`</g>` + "\n")
@@ -401,19 +410,55 @@ func RenderHouseholdGraphSVG(graph HouseholdGraphResult) (string, error) {
 	return b.String(), nil
 }
 
-func renderEmptyHouseholdGraphSVG(graph HouseholdGraphResult, flagCount int) string {
-	scopeDisplay := string(graph.ScopeMeta.ViewScope)
-	if scopeDisplay == "" {
-		scopeDisplay = string(ViewScopeFull)
+func truncateSVGPolicyDigest(digest string) string {
+	if len(digest) > 12 {
+		return digest[:12]
 	}
+	return digest
+}
+
+func formatSVGScopeDisplay(meta ScopeProjectionMeta) string {
+	if meta.ViewScope == ViewScopeCustom {
+		shortDigest := truncateSVGPolicyDigest(meta.PolicyDigest)
+		if shortDigest != "" {
+			return "custom (" + shortDigest + ")"
+		}
+		return string(ViewScopeCustom)
+	}
+	if meta.ViewScope == "" {
+		return string(ViewScopeFull)
+	}
+	return string(meta.ViewScope)
+}
+
+func writeSVGCustomScopeBadge(b *strings.Builder, policyDigest string, rightX, topY int) {
+	shortDigest := truncateSVGPolicyDigest(policyDigest)
+	badgeText := "CUSTOM · " + shortDigest
+	bw := max(140, utf8.RuneCountInString(badgeText)*6+16)
+	bx := rightX - bw
+	bh := 22
+	fmt.Fprintf(b, `<g class="svg-scope-badge" data-view-scope="custom" data-policy-digest="%s">`+"\n", escapeSVGText(shortDigest))
+	fmt.Fprintf(b, `<rect x="%d" y="%d" width="%d" height="%d" rx="4" fill="#f2ecfb" stroke="#5b3d8a" stroke-width="1"/>`+"\n",
+		bx, topY, bw, bh)
+	fmt.Fprintf(b, `<text x="%d" y="%d" text-anchor="middle" font-family="%s" font-size="10" font-weight="700" fill="#5b3d8a">%s</text>`+"\n",
+		bx+bw/2, topY+15, svgFontFamily, escapeSVGText(badgeText))
+	b.WriteString(`</g>` + "\n")
+}
+
+func renderEmptyHouseholdGraphSVG(graph HouseholdGraphResult, flagCount int) string {
+	scopeDisplay := formatSVGScopeDisplay(graph.ScopeMeta)
 	ariaLabel := fmt.Sprintf("Household relationship graph (empty) under scope %s", scopeDisplay)
 	if graph.AsOf != "" {
 		ariaLabel = fmt.Sprintf("Household relationship graph as of %s (empty) under scope %s", graph.AsOf, scopeDisplay)
 	}
 
-	eyebrow := fmt.Sprintf("HOUSEHOLD GRAPH · SCOPE: %s", strings.ToUpper(scopeDisplay))
+	scopeEyebrow := strings.ToUpper(scopeDisplay)
+	if graph.ScopeMeta.ViewScope == ViewScopeCustom {
+		scopeEyebrow = "CUSTOM (" + truncateSVGPolicyDigest(graph.ScopeMeta.PolicyDigest) + ")"
+	}
+	eyebrow := fmt.Sprintf("HOUSEHOLD GRAPH · SCOPE: %s", scopeEyebrow)
 	if graph.AsOf != "" {
-		eyebrow = fmt.Sprintf("HOUSEHOLD GRAPH · AS OF %s · SCOPE: %s", graph.AsOf, strings.ToUpper(scopeDisplay))
+		eyebrow = fmt.Sprintf("HOUSEHOLD GRAPH · AS OF %s · SCOPE: %s", graph.AsOf, scopeEyebrow)
 	}
 
 	var b strings.Builder
@@ -428,6 +473,9 @@ func renderEmptyHouseholdGraphSVG(graph HouseholdGraphResult, flagCount int) str
 		svgEmptyWidth-40, svgEmptyHeight-40)
 	fmt.Fprintf(&b, `<text x="44" y="58" font-family="%s" font-size="11" font-weight="700" fill="#135f56">%s</text>`+"\n",
 		svgFontFamily, escapeSVGText(eyebrow))
+	if graph.ScopeMeta.ViewScope == ViewScopeCustom {
+		writeSVGCustomScopeBadge(&b, graph.ScopeMeta.PolicyDigest, svgEmptyWidth-44, 42)
+	}
 	fmt.Fprintf(&b, `<text x="44" y="96" font-family="%s" font-size="18" font-weight="700" fill="#192f32">No visible household records in this view</text>`+"\n",
 		svgFontFamily)
 	fmt.Fprintf(&b, `<text x="44" y="126" font-family="%s" font-size="13" fill="#465e60">No entities, estate instruments, assets, documents, or contacts match the selected scope.</text>`+"\n",

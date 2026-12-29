@@ -1527,6 +1527,7 @@ planning/household_graph.go
 planning/household_graph_test.go
 planning/household_graph_svg.go
 planning/household_graph_svg_test.go
+planning/household_graph_visibility_policy_test.go
 planning/packet_ownership_estate.go
 planning/packet_ownership_estate_test.go
 planning/packet_continuity.go

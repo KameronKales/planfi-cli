@@ -323,25 +323,28 @@ func (c *GraphHealthFlagCategory) UnmarshalJSON(data []byte) error {
 }
 
 // HouseholdGraphRequest configures a read-only single-snapshot HouseholdGraph/v1
-// projection as of civil date AsOf under an optional ViewScope (defaulting to
-// ViewScopeFull when omitted).
+// projection as of civil date AsOf under an optional ViewScope or composable
+// VisibilityPolicy (mutually exclusive; defaulting to ViewScopeFull when both
+// are omitted).
 type HouseholdGraphRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
-	IncludeHealthFlags     *bool          `json:"includeHealthFlags,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
+	IncludeHealthFlags     *bool             `json:"includeHealthFlags,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a HouseholdGraphRequest JSON object, rejecting
 // unknown fields, duplicate keys (including inside realEstateMarketValues),
-// missing required asOf, explicit null values, and blank/invalid viewScope
-// values with RFC 6901 JSON Pointer errors.
+// missing required asOf, explicit null values, blank/invalid viewScope values,
+// and simultaneous viewScope + visibilityPolicy with RFC 6901 JSON Pointer errors.
 func (r *HouseholdGraphRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                   string          `json:"asOf"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
-		IncludeHealthFlags     *bool           `json:"includeHealthFlags,omitempty"`
+		AsOf                   string            `json:"asOf"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
+		IncludeHealthFlags     *bool             `json:"includeHealthFlags,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -357,6 +360,7 @@ func (r *HouseholdGraphRequest) UnmarshalJSON(raw []byte) error {
 	decoded := HouseholdGraphRequest{
 		AsOf:                   wire.AsOf,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		RealEstateMarketValues: marketValues,
 		IncludeHealthFlags:     wire.IncludeHealthFlags,
 	}
@@ -398,10 +402,12 @@ func (r HouseholdGraphRequest) Canonical() (HouseholdGraphRequest, error) {
 	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
 		return HouseholdGraphRequest{}, contractjson.At("asOf", err)
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return HouseholdGraphRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeFull)
+	if err != nil {
+		return HouseholdGraphRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return HouseholdGraphRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	marketValues, err := validateRiskSlugUSDMap("realEstateMarketValues", r.RealEstateMarketValues)
 	if err != nil {
@@ -410,9 +416,48 @@ func (r HouseholdGraphRequest) Canonical() (HouseholdGraphRequest, error) {
 	return HouseholdGraphRequest{
 		AsOf:                   r.AsOf,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		RealEstateMarketValues: marketValues,
 		IncludeHealthFlags:     cloneBoolPtr(r.IncludeHealthFlags),
 	}, nil
+}
+
+func cloneVisibilityPolicyPtr(p *VisibilityPolicy) *VisibilityPolicy {
+	if p == nil {
+		return nil
+	}
+	cp := VisibilityPolicy{
+		SchemaVersion:              p.SchemaVersion,
+		BaseScope:                  p.BaseScope,
+		AllowDomains:               slices.Clone(p.AllowDomains),
+		DenyDomains:                slices.Clone(p.DenyDomains),
+		AllowFieldGroups:           slices.Clone(p.AllowFieldGroups),
+		DenyFieldGroups:            slices.Clone(p.DenyFieldGroups),
+		AllowGraphNodeKinds:        slices.Clone(p.AllowGraphNodeKinds),
+		DenyGraphNodeKinds:         slices.Clone(p.DenyGraphNodeKinds),
+		AllowGraphEdgeKinds:        slices.Clone(p.AllowGraphEdgeKinds),
+		DenyGraphEdgeKinds:         slices.Clone(p.DenyGraphEdgeKinds),
+		AllowHealthFlagCategories:  slices.Clone(p.AllowHealthFlagCategories),
+		DenyHealthFlagCategories:   slices.Clone(p.DenyHealthFlagCategories),
+		AllowDocumentKinds:         slices.Clone(p.AllowDocumentKinds),
+		DenyDocumentKinds:          slices.Clone(p.DenyDocumentKinds),
+		AllowEstateInstrumentKinds: slices.Clone(p.AllowEstateInstrumentKinds),
+		DenyEstateInstrumentKinds:  slices.Clone(p.DenyEstateInstrumentKinds),
+		AllowAdvisorRoles:          slices.Clone(p.AllowAdvisorRoles),
+		DenyAdvisorRoles:           slices.Clone(p.DenyAdvisorRoles),
+		AllowDecisionCategories:    slices.Clone(p.AllowDecisionCategories),
+		DenyDecisionCategories:     slices.Clone(p.DenyDecisionCategories),
+		AllowOtherAssetKinds:       slices.Clone(p.AllowOtherAssetKinds),
+		DenyOtherAssetKinds:        slices.Clone(p.DenyOtherAssetKinds),
+		AllowAssetRefs:             slices.Clone(p.AllowAssetRefs),
+		DenyAssetRefs:              slices.Clone(p.DenyAssetRefs),
+		TaxYears:                   slices.Clone(p.TaxYears),
+	}
+	if p.EffectiveRange != nil {
+		rng := *p.EffectiveRange
+		cp.EffectiveRange = &rng
+	}
+	return &cp
 }
 
 // GraphNode represents one canonically addressed, scope-filtered household node
@@ -685,12 +730,13 @@ func (r HouseholdGraphResult) Validate() error {
 		return contractjson.At("healthFlags", errors.New("healthFlags must be a non-nil array"))
 	}
 	nodeIDs := make(map[string]struct{}, len(r.Nodes))
+	isPresetScope := r.ScopeMeta.ViewScope != ViewScopeCustom
 	for i, node := range r.Nodes {
 		idx := strconv.Itoa(i)
 		if !node.Kind.IsValid() {
 			return contractjson.At("nodes", contractjson.At(idx, contractjson.At("kind", fmt.Errorf("unknown graph node kind %q", node.Kind))))
 		}
-		if !ScopeAllowsGraphNodeKind(r.ScopeMeta.ViewScope, string(node.Kind)) {
+		if isPresetScope && !ScopeAllowsGraphNodeKind(r.ScopeMeta.ViewScope, string(node.Kind)) {
 			return contractjson.At("nodes", contractjson.At(idx, contractjson.At("kind", fmt.Errorf("node kind %q is not permitted under scope %q", node.Kind, r.ScopeMeta.ViewScope))))
 		}
 		if node.ID == "" {
@@ -706,7 +752,7 @@ func (r HouseholdGraphResult) Validate() error {
 		if !edge.Kind.IsValid() {
 			return contractjson.At("edges", contractjson.At(idx, contractjson.At("kind", fmt.Errorf("unknown graph edge kind %q", edge.Kind))))
 		}
-		if !ScopeAllowsGraphEdgeKind(r.ScopeMeta.ViewScope, string(edge.Kind)) {
+		if isPresetScope && !ScopeAllowsGraphEdgeKind(r.ScopeMeta.ViewScope, string(edge.Kind)) {
 			return contractjson.At("edges", contractjson.At(idx, contractjson.At("kind", fmt.Errorf("edge kind %q is not permitted under scope %q", edge.Kind, r.ScopeMeta.ViewScope))))
 		}
 		if _, ok := nodeIDs[edge.FromNodeID]; !ok {
@@ -724,7 +770,7 @@ func (r HouseholdGraphResult) Validate() error {
 		if !flag.Category.IsValid() {
 			return contractjson.At("healthFlags", contractjson.At(idx, contractjson.At("category", fmt.Errorf("unknown category %q", flag.Category))))
 		}
-		if !ScopeAllowsHealthFlagCategory(r.ScopeMeta.ViewScope, string(flag.Category)) {
+		if isPresetScope && !ScopeAllowsHealthFlagCategory(r.ScopeMeta.ViewScope, string(flag.Category)) {
 			return contractjson.At("healthFlags", contractjson.At(idx, contractjson.At("category", fmt.Errorf("category %q is not permitted under scope %q", flag.Category, r.ScopeMeta.ViewScope))))
 		}
 		if flag.NodeID != "" {
