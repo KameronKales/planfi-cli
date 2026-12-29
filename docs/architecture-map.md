@@ -17,7 +17,7 @@ Public Engine Facade
         ▼
 Internal Domain Engines
   root (planfi-cli forecast engine) · internal/budget · internal/invest
-  internal/retirement · internal/specialist · internal/rental
+  internal/retirement · internal/specialist · internal/statetax · internal/rental
   internal/projection · internal/marketdata · internal/planwire
   internal/validation · internal/contractjson · internal/jsmath
         │
@@ -51,7 +51,7 @@ Every registered `ops` domain (16 domains, 205 typed operations) and core non-`o
 | `currency` | `planning/`, `internal/budget/` | `cli/ops_currency.go` | Reporting currency, dated FX rates, native-currency budget records, and multi-currency completeness (`CurrencyValue`) |
 | `documents` | `planning/` | `cli/ops_documents.go` | Document references, advisor contacts, provenance checks, and scoped household audit log (metadata only, never binary blobs) |
 | `envelopes` | `planning/`, `internal/budget/` | `cli/ops_envelopes.go`, `cli/ops_envelope_funding.go` | Category spending plans, dated envelope targets, funding previews/applications, and category fund moves |
-| `forecast` | root (`planfi-cli`), `planning/`, `internal/projection/`, `internal/retirement/`, `internal/specialist/`, `internal/rental/`, `internal/planwire/` | `cli/ops_forecast.go`, `cli/ops_charitable.go`, `cli/ops_paycheck_pace.go`, `cli/ops_pension.go` | Stateless and receipt-replayable forecasts, historical backtests, seeded spending paths, and tax/retirement/529/HSA/SS/pension comparisons |
+| `forecast` | root (`planfi-cli`), `planning/`, `internal/projection/`, `internal/retirement/`, `internal/specialist/`, `internal/statetax/`, `internal/rental/`, `internal/planwire/` | `cli/ops_forecast.go`, `cli/ops_charitable.go`, `cli/ops_paycheck_pace.go`, `cli/ops_pension.go` | Stateless and receipt-replayable forecasts, historical backtests, seeded spending paths, and tax/retirement/529/HSA/SS/pension comparisons |
 | `governance` | `planning/`, `internal/storage/` | `cli/ops_governance.go` | Staged change proposals (staging-only collections), diff previews, commits/rejections, decision records, exception states, and execution checks |
 | `loans` | `planning/`, `internal/budget/`, `internal/specialist/` | `cli/ops_loans.go`, `cli/ops_property_summary.go` | Lender loans, escrow disbursements, debt payoff/vs-invest/refinance comparisons, real estate properties, property summaries, and reimbursements |
 | `mandate` | `planning/` | `cli/ops_mandate.go` | Versioned household investment/liquidity mandates and deterministic mandate evaluation |

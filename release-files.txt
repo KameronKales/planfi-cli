@@ -1615,3 +1615,10 @@ planning/continuity/verify_test.go
 planning/continuity/verify_unix_test.go
 planning/continuity/sqlite_enabled_test.go
 planning/continuity/sqlite_disabled_test.go
+internal/statetax/statetax.go
+internal/statetax/statetax_test.go
+planning/roth_conversion_state_test.go
+cmd/planfi/roth_conversion_state_test.go
+examples/compare-roth-conversions-ma-2026.json
+examples/financial-cases/groups/compare-roth-conversions-state-tax-2026.json
+docs/adr/0010-versioned-state-income-tax-engine.md

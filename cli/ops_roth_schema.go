@@ -33,6 +33,9 @@ func rothConversionContractSchema(root schema, request bool) {
 		fields["amounts"] = schema{"type": "array", "maxItems": 16, "items": nonnegativeUSD}
 		fields["preferentialIncome"] = nonnegativeUSD
 		fields["netInvestmentIncome"] = nonnegativeUSD
+		fields["stateCode"] = schema{"type": "string", "pattern": `^[A-Z]{2}$`}
+		fields["stateTaxElection"] = schema{"type": "string", "enum": []string{"full_year_ma_ordinary_fully_taxable", "full_year_fl", "other"}}
+		fields["stateBaselineTaxableIncome"] = nonnegativeUSD
 		fields["requiredTaxTreatments"] = schema{"type": "array", "items": schema{"type": "string", "enum": exclusions}}
 		root["oneOf"] = []schema{
 			{
@@ -49,8 +52,24 @@ func rothConversionContractSchema(root schema, request bool) {
 			},
 		}
 		root["dependentRequired"] = schema{
-			"accountIds":        []string{"scenario"},
-			"expectedRevisions": []string{"scenario", "accountIds"},
+			"accountIds":                 []string{"scenario"},
+			"expectedRevisions":          []string{"scenario", "accountIds"},
+			"stateTaxElection":           []string{"stateCode"},
+			"stateBaselineTaxableIncome": []string{"stateCode"},
+		}
+		root["allOf"] = []schema{
+			{
+				"if":   schema{"properties": schema{"stateCode": schema{"const": "FL"}}, "required": []string{"stateCode"}},
+				"then": schema{"properties": schema{"stateBaselineTaxableIncome": false}},
+			},
+			{
+				"if":   schema{"properties": schema{"stateTaxElection": schema{"const": "full_year_ma_ordinary_fully_taxable"}}, "required": []string{"stateTaxElection"}},
+				"then": schema{"properties": schema{"stateCode": schema{"const": "MA"}}},
+			},
+			{
+				"if":   schema{"properties": schema{"stateTaxElection": schema{"const": "full_year_fl"}}, "required": []string{"stateTaxElection"}},
+				"then": schema{"properties": schema{"stateCode": schema{"const": "FL"}}},
+			},
 		}
 		return
 	}
@@ -58,7 +77,13 @@ func rothConversionContractSchema(root schema, request bool) {
 	fields["status"] = schema{"type": "string", "enum": []string{"complete", "insufficient_input", "unsupported"}}
 	fields["months"] = schema{"type": "integer", "enum": []int{12, 36}}
 	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
+	fields["stateCode"] = schema{"type": "string", "pattern": `^[A-Z]{2}$`}
+	fields["stateRulesVersion"] = schema{"type": "string", "minLength": 1}
 	fields["exclusions"] = schema{"type": "array", "minItems": 1, "items": schema{"type": "string", "enum": exclusions}}
+	root["dependentRequired"] = schema{
+		"stateCode":         []string{"stateRulesVersion"},
+		"stateRulesVersion": []string{"stateCode"},
+	}
 
 	threshold := fields["thresholds"].(schema)["items"].(schema)
 	thFields := threshold["properties"].(schema)
@@ -113,6 +138,8 @@ func rothConversionContractSchema(root schema, request bool) {
 	candFields["niitMagi"] = nonnegativeUSD
 	candFields["niitTax"] = nonnegativeUSD
 	candFields["deltaNiitTax"] = nonnegativeUSD
+	candFields["stateIncomeTax"] = nonnegativeUSD
+	candFields["deltaStateIncomeTax"] = nonnegativeUSD
 	candidate["oneOf"] = []schema{
 		{
 			"properties": schema{"status": schema{"const": "evaluated"}},
@@ -129,6 +156,8 @@ func rothConversionContractSchema(root schema, request bool) {
 				"niitMagi":              false,
 				"niitTax":               false,
 				"deltaNiitTax":          false,
+				"stateIncomeTax":        false,
+				"deltaStateIncomeTax":   false,
 				"cashAtMonth12":         false,
 				"cashAtHorizon":         false,
 				"marketplaceMagi":       false,
@@ -153,10 +182,12 @@ func rothConversionContractSchema(root schema, request bool) {
 		},
 		{
 			"properties": schema{
-				"status":     schema{"enum": []string{"insufficient_input", "unsupported"}},
-				"issues":     schema{"type": "array", "minItems": 1},
-				"thresholds": schema{"type": "array", "maxItems": 0},
-				"candidates": schema{"type": "array", "maxItems": 0},
+				"status":            schema{"enum": []string{"insufficient_input", "unsupported"}},
+				"stateCode":         false,
+				"stateRulesVersion": false,
+				"issues":            schema{"type": "array", "minItems": 1},
+				"thresholds":        schema{"type": "array", "maxItems": 0},
+				"candidates":        schema{"type": "array", "maxItems": 0},
 			},
 			"required": []string{"status", "issues", "thresholds", "candidates"},
 		},

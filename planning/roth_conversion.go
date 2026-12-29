@@ -20,24 +20,28 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/statetax"
 )
 
 // RothConversionComparisonRequest evaluates same-owner traditional IRA to Roth
 // IRA conversion candidates for the decision tax year without mutating stored
 // household state.
 type RothConversionComparisonRequest struct {
-	Scenario              string              `json:"scenario,omitempty"`
-	AccountIDs            []string            `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]Revision `json:"expectedRevisions,omitempty"`
-	Plan                  Plan                `json:"plan,omitzero"`
-	SourceID              string              `json:"sourceId"`
-	DestinationID         string              `json:"destinationId"`
-	Month                 int                 `json:"month"`
-	Amounts               []USD               `json:"amounts,omitempty"`
-	PreferentialIncome    *USD                `json:"preferentialIncome,omitempty"`
-	NetInvestmentIncome   *USD                `json:"netInvestmentIncome,omitempty"`
-	RequiredTaxTreatments []string            `json:"requiredTaxTreatments,omitempty"`
-	hasPlan               bool
+	Scenario                   string              `json:"scenario,omitempty"`
+	AccountIDs                 []string            `json:"accountIds,omitempty"`
+	ExpectedRevisions          map[string]Revision `json:"expectedRevisions,omitempty"`
+	Plan                       Plan                `json:"plan,omitzero"`
+	SourceID                   string              `json:"sourceId"`
+	DestinationID              string              `json:"destinationId"`
+	Month                      int                 `json:"month"`
+	Amounts                    []USD               `json:"amounts,omitempty"`
+	PreferentialIncome         *USD                `json:"preferentialIncome,omitempty"`
+	NetInvestmentIncome        *USD                `json:"netInvestmentIncome,omitempty"`
+	StateCode                  *string             `json:"stateCode,omitempty"`
+	StateTaxElection           *string             `json:"stateTaxElection,omitempty"`
+	StateBaselineTaxableIncome *USD                `json:"stateBaselineTaxableIncome,omitempty"`
+	RequiredTaxTreatments      []string            `json:"requiredTaxTreatments,omitempty"`
+	hasPlan                    bool
 }
 
 // UnmarshalJSON validates the request envelope and plan structure while
@@ -45,17 +49,20 @@ type RothConversionComparisonRequest struct {
 // insufficient_input by CompareRothConversions.
 func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Scenario              *string             `json:"scenario,omitempty"`
-		AccountIDs            []string            `json:"accountIds,omitempty"`
-		ExpectedRevisions     map[string]Revision `json:"expectedRevisions,omitempty"`
-		Plan                  *json.RawMessage    `json:"plan,omitempty"`
-		SourceID              string              `json:"sourceId"`
-		DestinationID         string              `json:"destinationId"`
-		Month                 int                 `json:"month"`
-		Amounts               []USD               `json:"amounts,omitempty"`
-		PreferentialIncome    *USD                `json:"preferentialIncome,omitempty"`
-		NetInvestmentIncome   *USD                `json:"netInvestmentIncome,omitempty"`
-		RequiredTaxTreatments []string            `json:"requiredTaxTreatments,omitempty"`
+		Scenario                   *string             `json:"scenario,omitempty"`
+		AccountIDs                 []string            `json:"accountIds,omitempty"`
+		ExpectedRevisions          map[string]Revision `json:"expectedRevisions,omitempty"`
+		Plan                       *json.RawMessage    `json:"plan,omitempty"`
+		SourceID                   string              `json:"sourceId"`
+		DestinationID              string              `json:"destinationId"`
+		Month                      int                 `json:"month"`
+		Amounts                    []USD               `json:"amounts,omitempty"`
+		PreferentialIncome         *USD                `json:"preferentialIncome,omitempty"`
+		NetInvestmentIncome        *USD                `json:"netInvestmentIncome,omitempty"`
+		StateCode                  *string             `json:"stateCode,omitempty"`
+		StateTaxElection           *string             `json:"stateTaxElection,omitempty"`
+		StateBaselineTaxableIncome *USD                `json:"stateBaselineTaxableIncome,omitempty"`
+		RequiredTaxTreatments      []string            `json:"requiredTaxTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -97,18 +104,55 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 		scenario = *wire.Scenario
 	}
 	*r = RothConversionComparisonRequest{
-		Scenario:              scenario,
-		AccountIDs:            wire.AccountIDs,
-		ExpectedRevisions:     wire.ExpectedRevisions,
-		Plan:                  decoded,
-		SourceID:              wire.SourceID,
-		DestinationID:         wire.DestinationID,
-		Month:                 wire.Month,
-		Amounts:               wire.Amounts,
-		PreferentialIncome:    wire.PreferentialIncome,
-		NetInvestmentIncome:   wire.NetInvestmentIncome,
-		RequiredTaxTreatments: wire.RequiredTaxTreatments,
-		hasPlan:               hasPlan,
+		Scenario:                   scenario,
+		AccountIDs:                 wire.AccountIDs,
+		ExpectedRevisions:          wire.ExpectedRevisions,
+		Plan:                       decoded,
+		SourceID:                   wire.SourceID,
+		DestinationID:              wire.DestinationID,
+		Month:                      wire.Month,
+		Amounts:                    wire.Amounts,
+		PreferentialIncome:         wire.PreferentialIncome,
+		NetInvestmentIncome:        wire.NetInvestmentIncome,
+		StateCode:                  wire.StateCode,
+		StateTaxElection:           wire.StateTaxElection,
+		StateBaselineTaxableIncome: wire.StateBaselineTaxableIncome,
+		RequiredTaxTreatments:      wire.RequiredTaxTreatments,
+		hasPlan:                    hasPlan,
+	}
+	return nil
+}
+
+func validateRothStateInputs(req RothConversionComparisonRequest) error {
+	if req.StateCode == nil {
+		if req.StateTaxElection != nil {
+			return contractjson.At("stateTaxElection", errors.New("stateTaxElection requires stateCode"))
+		}
+		if req.StateBaselineTaxableIncome != nil {
+			return contractjson.At("stateBaselineTaxableIncome", errors.New("stateBaselineTaxableIncome requires stateCode"))
+		}
+		return nil
+	}
+	code := *req.StateCode
+	if !statetax.ValidStateCodeFormat(code) {
+		return contractjson.At("stateCode", statetax.ErrMalformedStateCode)
+	}
+	if req.StateTaxElection != nil {
+		election := *req.StateTaxElection
+		if !statetax.IsKnownElection(election) {
+			return contractjson.At("stateTaxElection", fmt.Errorf("unknown stateTaxElection %q", election))
+		}
+		if !statetax.ElectionMatchesState(code, election) {
+			return contractjson.At("stateTaxElection", fmt.Errorf("stateTaxElection %q does not match stateCode %q", election, code))
+		}
+	}
+	if req.StateBaselineTaxableIncome != nil {
+		if req.StateBaselineTaxableIncome.Cents() < 0 {
+			return contractjson.At("stateBaselineTaxableIncome", errors.New("stateBaselineTaxableIncome must be nonnegative"))
+		}
+		if code == "FL" {
+			return contractjson.At("stateBaselineTaxableIncome", errors.New("stateBaselineTaxableIncome is not accepted for FL"))
+		}
 	}
 	return nil
 }
@@ -133,14 +177,16 @@ func validateRothInventorySelection(accountIDs []string, expectedRevisions map[s
 // RothConversionComparisonResult reports exact threshold ceilings and
 // forecast-replayed conversion candidates for a single tax year.
 type RothConversionComparisonResult struct {
-	Status       string                    `json:"status"`
-	IncomeYear   int                       `json:"incomeYear"`
-	Months       int                       `json:"months"`
-	RulesVersion string                    `json:"rulesVersion"`
-	Issues       []RothConversionIssue     `json:"issues"`
-	Exclusions   []string                  `json:"exclusions"`
-	Thresholds   []RothConversionThreshold `json:"thresholds"`
-	Candidates   []RothConversionCandidate `json:"candidates"`
+	Status            string                    `json:"status"`
+	IncomeYear        int                       `json:"incomeYear"`
+	Months            int                       `json:"months"`
+	RulesVersion      string                    `json:"rulesVersion"`
+	StateCode         string                    `json:"stateCode,omitempty"`
+	StateRulesVersion string                    `json:"stateRulesVersion,omitempty"`
+	Issues            []RothConversionIssue     `json:"issues"`
+	Exclusions        []string                  `json:"exclusions"`
+	Thresholds        []RothConversionThreshold `json:"thresholds"`
+	Candidates        []RothConversionCandidate `json:"candidates"`
 }
 
 // RothConversionIssue identifies a missing financial election or unsupported
@@ -177,6 +223,8 @@ type RothConversionCandidate struct {
 	NIITMAGI              *USD     `json:"niitMagi,omitempty"`
 	NIITTax               *USD     `json:"niitTax,omitempty"`
 	DeltaNIITTax          *USD     `json:"deltaNiitTax,omitempty"`
+	StateIncomeTax        *USD     `json:"stateIncomeTax,omitempty"`
+	DeltaStateIncomeTax   *USD     `json:"deltaStateIncomeTax,omitempty"`
 	CashAtMonth12         *USD     `json:"cashAtMonth12,omitempty"`
 	CashAtHorizon         *USD     `json:"cashAtHorizon,omitempty"`
 	MarketplaceMAGI       *USD     `json:"marketplaceMagi,omitempty"`
@@ -264,6 +312,9 @@ func (h *Household) CompareRothConversions(ctx context.Context, req RothConversi
 	if err := validateRothInventorySelection(req.AccountIDs, req.ExpectedRevisions); err != nil {
 		return empty, err
 	}
+	if err := validateRothStateInputs(req); err != nil {
+		return empty, err
+	}
 	plan, err := transaction(ctx, h.db.View, func(tx household.Reader) (Plan, error) {
 		s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
 		if err != nil {
@@ -335,6 +386,9 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 	if req.NetInvestmentIncome != nil && req.NetInvestmentIncome.Cents() < 0 {
 		return empty, contractjson.At("netInvestmentIncome", errors.New("netInvestmentIncome must be nonnegative"))
 	}
+	if err := validateRothStateInputs(req); err != nil {
+		return empty, err
+	}
 	for i, treatment := range req.RequiredTaxTreatments {
 		if _, ok := rothExclusionMessages[treatment]; !ok {
 			return empty, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("unknown required tax treatment %q", treatment)))
@@ -391,32 +445,14 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 	if rmd.MedicareSurcharges != nil {
 		months = 36
 	}
-	exclusions := make([]string, 0, len(rothExclusions))
-	for _, ex := range rothExclusions {
-		if ex == "preferential_gains" && req.PreferentialIncome != nil {
-			continue
-		}
-		if ex == "niit" && req.NetInvestmentIncome != nil {
-			continue
-		}
-		exclusions = append(exclusions, ex)
-	}
 	rulesVersion := specialist.TaxRulesInfo().RulesVersion
-	baseResult := RothConversionComparisonResult{
-		IncomeYear:   incomeYear,
-		Months:       months,
-		RulesVersion: rulesVersion,
-		Issues:       []RothConversionIssue{},
-		Exclusions:   exclusions,
-		Thresholds:   []RothConversionThreshold{},
-		Candidates:   []RothConversionCandidate{},
-	}
 
 	var unsupportedIssues []RothConversionIssue
 	var insufficientIssues []RothConversionIssue
 
 	// Decision year and filing status scope.
-	if incomeYear != 2026 {
+	incomeYearSupported := incomeYear == 2026
+	if !incomeYearSupported {
 		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
 			Code:    "unsupported_tax_year",
 			Pointer: "/plan/householdRmd/firstCalendarYear",
@@ -447,12 +483,73 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			effectiveSenior = row.SeniorDeductions
 		}
 	}
-	if effectiveStatus != FilingStatusSingle && effectiveStatus != FilingStatusMarriedJoint {
+	filingStatusSupported := effectiveStatus == FilingStatusSingle || effectiveStatus == FilingStatusMarriedJoint
+	if !filingStatusSupported {
 		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
 			Code:    "unsupported_filing_status",
 			Pointer: statusPointer,
 			Message: "compare-roth-conversions currently supports single and married_joint filing statuses only.",
 		})
+	}
+
+	// Modeled plan elections requiring excluded tax treatments (checked before
+	// state opt-in resolution so legacy plan-level state conflicts fail closed).
+	planUnsupported := checkUnsupportedRothElections(req.Plan, incomeYear)
+	hasPlanStateConflict := false
+	for _, iss := range planUnsupported {
+		if iss.Code == "state_tax" {
+			hasPlanStateConflict = true
+			break
+		}
+	}
+
+	// Resolve opt-in state income tax schedule and completeness.
+	var (
+		stateSchedule      *statetax.Schedule
+		stateBaselineCents int64
+		stateTaxActive     bool
+	)
+	if req.StateCode != nil {
+		code := *req.StateCode
+		if !statetax.SupportedState(code) {
+			unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/stateCode",
+				Message: fmt.Sprintf("State income tax is not supported for %s in compare-roth-conversions.", code),
+			})
+		} else if req.StateTaxElection != nil && *req.StateTaxElection == statetax.ElectionOther {
+			unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/stateTaxElection",
+				Message: "State tax election \"other\" is outside supported full-year state tax scope.",
+			})
+		} else {
+			if req.StateTaxElection == nil {
+				insufficientIssues = append(insufficientIssues, RothConversionIssue{
+					Code:    "missing_state_tax_election",
+					Pointer: "/stateTaxElection",
+					Message: fmt.Sprintf("Supply stateTaxElection to model %s state income tax.", code),
+				})
+			}
+			if code == "MA" && req.StateBaselineTaxableIncome == nil {
+				insufficientIssues = append(insufficientIssues, RothConversionIssue{
+					Code:    "missing_state_taxable_income",
+					Pointer: "/stateBaselineTaxableIncome",
+					Message: "Supply explicit stateBaselineTaxableIncome (including 0.00) to model MA state income tax.",
+				})
+			}
+			if incomeYearSupported && filingStatusSupported && !hasPlanStateConflict &&
+				req.StateTaxElection != nil && (code != "MA" || req.StateBaselineTaxableIncome != nil) {
+				sched, err := statetax.Lookup(incomeYear, code, string(effectiveStatus))
+				if err == nil {
+					stateSchedule = &sched
+					if req.StateBaselineTaxableIncome != nil {
+						stateBaselineCents = req.StateBaselineTaxableIncome.Cents()
+					}
+					stateTaxActive = true
+				}
+			}
+		}
 	}
 
 	// Caller-flagged required tax treatments.
@@ -463,6 +560,9 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		if treatment == "niit" && req.NetInvestmentIncome != nil {
 			continue
 		}
+		if treatment == "state_tax" && stateTaxActive {
+			continue
+		}
 		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
 			Code:    treatment,
 			Pointer: fmt.Sprintf("/requiredTaxTreatments/%d", i),
@@ -470,8 +570,30 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		})
 	}
 
-	// Modeled plan elections requiring excluded tax treatments.
-	unsupportedIssues = append(unsupportedIssues, checkUnsupportedRothElections(req.Plan, incomeYear)...)
+	unsupportedIssues = append(unsupportedIssues, planUnsupported...)
+
+	exclusions := make([]string, 0, len(rothExclusions))
+	for _, ex := range rothExclusions {
+		if ex == "state_tax" && stateTaxActive {
+			continue
+		}
+		if ex == "preferential_gains" && req.PreferentialIncome != nil {
+			continue
+		}
+		if ex == "niit" && req.NetInvestmentIncome != nil {
+			continue
+		}
+		exclusions = append(exclusions, ex)
+	}
+	baseResult := RothConversionComparisonResult{
+		IncomeYear:   incomeYear,
+		Months:       months,
+		RulesVersion: rulesVersion,
+		Issues:       []RothConversionIssue{},
+		Exclusions:   exclusions,
+		Thresholds:   []RothConversionThreshold{},
+		Candidates:   []RothConversionCandidate{},
+	}
 
 	// Required financial elections (checked before full forecast validation).
 	ownerOrder := make([]string, 0, len(rmd.Accounts))
@@ -652,6 +774,10 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		capture.HasNetInvestmentIncome = true
 		capture.NetInvestmentIncomeCents = req.NetInvestmentIncome.Cents()
 	}
+	if stateTaxActive {
+		capture.StateSchedule = stateSchedule
+		capture.StateBaselineTaxableCents = stateBaselineCents
+	}
 	report, err := engine.ProjectContextWithRothCapture(ctx, planwire.Projection{Numeric: rawBaseline, Reported: rawBaseline}, months, history, capture)
 	if err != nil {
 		return empty, err
@@ -667,6 +793,16 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 
 	rmdBlocked := eval.RMDBlocked()
 	maxSourceCents := eval.MaxSourceCents()
+	if stateTaxActive {
+		if _, err := statetax.CheckedAddCents(stateBaselineCents, maxSourceCents); err != nil {
+			return empty, contractjson.At("stateBaselineTaxableIncome", err)
+		}
+		for _, amt := range req.Amounts {
+			if _, err := statetax.CheckedAddCents(stateBaselineCents, amt.Cents()); err != nil {
+				return empty, contractjson.At("stateBaselineTaxableIncome", err)
+			}
+		}
+	}
 
 	replayCandidate := func(cents int64) ([]MonthBalance, bool, error) {
 		if cents == 0 {
@@ -687,7 +823,24 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		if err != nil {
 			return nil, false, err
 		}
-		rows, err := project(ctx, rawCopy, months, history)
+		var rows []MonthBalance
+		if stateTaxActive {
+			if deltaState := eval.Probe(cents).DeltaStateTaxCents; deltaState > 0 {
+				rep, repErr := engine.ProjectContextWithRothCapture(ctx, planwire.Projection{Numeric: rawCopy, Reported: rawCopy}, months, history, &specialist.RothConversionCapture{
+					Month:                   req.Month,
+					ExtraConversionTaxCents: deltaState,
+				})
+				if repErr != nil {
+					err = repErr
+				} else {
+					rows, err = decodeMonthlyReport(ctx, rep, months, nil)
+				}
+			} else {
+				rows, err = project(ctx, rawCopy, months, history)
+			}
+		} else {
+			rows, err = project(ctx, rawCopy, months, history)
+		}
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, false, err
@@ -1073,6 +1226,12 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			cand.NIITTax = &niitTaxUSD
 			cand.DeltaNIITTax = &deltaNiitTaxUSD
 		}
+		if stateTaxActive {
+			stateTaxUSD := USDFromCents(probe.StateTaxCents)
+			deltaStateTaxUSD := USDFromCents(probe.DeltaStateTaxCents)
+			cand.StateIncomeTax = &stateTaxUSD
+			cand.DeltaStateIncomeTax = &deltaStateTaxUSD
+		}
 		if acaApplicable && rows[12].MarketplacePremiums != nil && rows[12].MarketplacePremiums.Annual != nil {
 			ann := rows[12].MarketplacePremiums.Annual
 			magi := ann.MAGI
@@ -1114,6 +1273,10 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		return empty, err
 	}
 	baseResult.Status = "complete"
+	if stateTaxActive {
+		baseResult.StateCode = stateSchedule.StateCode
+		baseResult.StateRulesVersion = stateSchedule.RulesVersion
+	}
 	baseResult.Thresholds = thresholds
 	baseResult.Candidates = candidates
 	return baseResult, nil

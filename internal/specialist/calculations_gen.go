@@ -12658,13 +12658,23 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						accumulatedBenefitCash += benefit.cashChange
 						v_baseCashValue = add(v_baseCashValue, benefit.cashChange)
 					}
-					if !sizing && ctx.RothCapture != nil {
+					if !sizing && ctx.RothCapture != nil && ctx.RothCapture.SourceID != "" {
 						ctx.RothCapture.captureAvailableCash(int(number(v_i)), v_availableCash)
 					}
-					if ira.conversionTax > 0 {
+					extraConversionTax := 0.0
+					if !sizing && ctx.RothCapture != nil && ctx.RothCapture.ExtraConversionTaxCents > 0 && int(number(v_i)) == ctx.RothCapture.Month {
+						extraConversionTax = float64(ctx.RothCapture.ExtraConversionTaxCents) / 100
+					}
+					if ira.conversionTax > 0 || extraConversionTax > 0 {
 						payment := ira.conversionTax
+						if extraConversionTax > 0 {
+							payment = quotedCents(payment + extraConversionTax)
+						}
 						if v_availableCash+1e-8 < payment {
 							if !sizing {
+								if extraConversionTax > 0 {
+									panic(failure{text(concat("householdRmd.conversions: insufficient cash for conversion tax in projection month ", v_i))})
+								}
 								panic(failure{text(concat("householdRmd.conversions: insufficient cash for federal conversion tax in projection month ", v_i))})
 							}
 							// Provisional withdrawal needs can overstate later conversion
