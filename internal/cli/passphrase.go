@@ -88,7 +88,21 @@ func ReadBackupPassphrase(opts PassphraseOptions, in io.Reader) ([]byte, error) 
 				msg:      "-passphrase-file requires a file path",
 			}
 		}
-		f, err := os.Open(opts.File)
+		preInfo, err := os.Stat(opts.File)
+		if err != nil {
+			return nil, &passphraseError{
+				sentinel: ErrPassphraseChannel,
+				msg:      fmt.Sprintf("read passphrase file: %v", err),
+				cause:    err,
+			}
+		}
+		if !preInfo.Mode().IsRegular() {
+			return nil, &passphraseError{
+				sentinel: ErrPassphraseChannel,
+				msg:      "passphrase file must be a regular file",
+			}
+		}
+		f, err := openPassphraseFileNonBlocking(opts.File)
 		if err != nil {
 			return nil, &passphraseError{
 				sentinel: ErrPassphraseChannel,

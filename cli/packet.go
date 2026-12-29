@@ -28,8 +28,12 @@ const packetUsage = `Usage: planfi [--db TARGET] [--json] packet <spouse|continu
 
 Export a self-contained, read-only household or advisor packet in HTML, JSON, or SVG format,
 or export/verify an encrypted FamilyContinuityBundle/v1 offline recovery archive.
-The household store is always opened read-only (OpenReadOnly) and projected under the
-effective least-privilege ViewScope (redaction only; not authentication or write authorization).
+Household reads use read-only access (OpenReadOnly). ViewScope projection applies only to
+rendered packets (redaction only; not authentication or write authorization).
+A continuity bundle (--bundle) contains the full household snapshot and history (plus SQLite
+when enabled): anyone with the bundle and passphrase can recover the entire household, while
+ViewScope applies only to the rendered packets inside the bundle. For scoped advisor sharing,
+export a standalone packet instead.
 
 Packet kinds and default scopes:
   spouse      1-page executive briefing (default scope: spouse; formats: html, json)

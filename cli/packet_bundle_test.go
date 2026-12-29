@@ -444,11 +444,24 @@ func TestContinuityBundleReceiptSchema(t *testing.T) {
 	}
 	t.Setenv("PLANFI_BACKUP_PASSPHRASE", "")
 
-	// Help commands succeed cleanly with flag.ErrHelp.
-	if out, err := runCLIWithContext(ctx, "", "packet", "verify-bundle", "--help"); !errors.Is(err, flag.ErrHelp) || !strings.Contains(out, "verify-bundle") {
+	// Help commands succeed cleanly with flag.ErrHelp and clearly state the ADR-0006
+	// custody boundary (full-household recovery vs ViewScope on rendered packets).
+	if out, err := runCLIWithContext(ctx, "", "help", "packet"); err != nil {
+		t.Fatalf("help packet: err=%v out=%q", err, out)
+	} else {
+		for _, want := range []string{
+			"anyone with the bundle and passphrase can recover the entire household",
+			"ViewScope applies only to the rendered packets",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("help packet missing custody distinction %q:\n%s", want, out)
+			}
+		}
+	}
+	if out, err := runCLIWithContext(ctx, "", "packet", "verify-bundle", "--help"); !errors.Is(err, flag.ErrHelp) || !strings.Contains(out, "verify-bundle") || !strings.Contains(out, "full household snapshot") {
 		t.Fatalf("packet verify-bundle --help: err=%v out=%q", err, out)
 	}
-	if out, err := runCLIWithContext(ctx, "", "help", "packet", "verify-bundle"); err != nil || !strings.Contains(out, "verify-bundle") {
+	if out, err := runCLIWithContext(ctx, "", "help", "packet", "verify-bundle"); err != nil || !strings.Contains(out, "verify-bundle") || !strings.Contains(out, "full household snapshot") {
 		t.Fatalf("help packet verify-bundle: err=%v out=%q", err, out)
 	}
 
@@ -515,9 +528,10 @@ func TestContinuityBundleReceiptSchema(t *testing.T) {
 		validateJSONAgainstSchema(t, "Go Receipt sqliteCheck="+string(sqliteStatus), rootSchema, rawEnv)
 	}
 
-	// 4. Exhaustive failure cases covering ALL 9 error codes, conflicting flags/channels,
-	//    passphrase 0/4097 bounds, and zero sentinel leakage.
-	validatedCodes := map[continuity.ErrorCode]bool{}
+	// 4. Exhaustive failure cases covering ALL 9 error codes through live CLI
+	//    responses, conflicting flags/channels, passphrase 0/4097 bounds, and
+	//    zero sentinel leakage. Track CLI coverage independently from Go examples.
+	observedCLICodes := map[continuity.ErrorCode]bool{}
 
 	assertCLIError := func(t *testing.T, name string, runCtx context.Context, stdin string, wantCode continuity.ErrorCode, args ...string) {
 		t.Helper()
@@ -534,7 +548,7 @@ func TestContinuityBundleReceiptSchema(t *testing.T) {
 		if gotCode := errObj["code"].(string); gotCode != string(wantCode) {
 			t.Fatalf("%s: error.code = %q, want %q (out=%s)", name, gotCode, wantCode, out)
 		}
-		validatedCodes[wantCode] = true
+		observedCLICodes[wantCode] = true
 	}
 
 	// 4a. invalid_input: conflicting flags, passphrase 0/4097, conflicting channels,
@@ -624,8 +638,73 @@ func TestContinuityBundleReceiptSchema(t *testing.T) {
 		"--db", "postgres://user:"+dsnSentinel+"@127.0.0.1:1/db", "--json",
 		"packet", "continuity", "--as-of", "2026-06-15", "--passphrase-stdin", "--bundle", filepath.Join(workRoot, "dsn.bundle"))
 
-	// 4i. Validate all 9 Go continuity.Error codes (including private_publish_unavailable)
-	//     both directly against #/$defs/BundleError and as apiVersion: 1 envelopes.
+	// 4i. private_publish_unavailable: drive deterministic unsupported-publication
+	//     failures through both export and extract CLI response paths (JSON + human)
+	//     and verify unsanitized fallback errors strip all sentinels.
+	t.Run("private_publish_unavailable_cli", func(t *testing.T) {
+		origExport := continuityExportFn
+		origExtract := continuityExtractFn
+		defer func() {
+			continuityExportFn = origExport
+			continuityExtractFn = origExtract
+		}()
+
+		continuityExportFn = func(ctx context.Context, req continuity.ExportRequest, passphrase []byte) (continuity.Receipt, error) {
+			return continuity.Receipt{}, &continuity.Error{
+				Code:    continuity.ErrorCodePrivatePublishUnavailable,
+				Message: "target filesystem does not support private atomic no-replace publication",
+			}
+		}
+		continuityExtractFn = func(ctx context.Context, file, newDir string, passphrase []byte) (continuity.Receipt, error) {
+			return continuity.Receipt{}, &continuity.Error{
+				Code:    continuity.ErrorCodePrivatePublishUnavailable,
+				Message: "target filesystem does not support private atomic no-replace publication",
+			}
+		}
+
+		assertCLIError(t, "private_publish_unavailable_export", ctx, secretSentinel+"\n", continuity.ErrorCodePrivatePublishUnavailable,
+			"--db", memTarget, "--json",
+			"packet", "continuity", "--as-of", "2026-06-15", "--passphrase-stdin",
+			"--bundle", filepath.Join(workRoot, "unsup-export-"+pathSentinel+".bundle"))
+
+		assertCLIError(t, "private_publish_unavailable_extract", ctx, secretSentinel+"\n", continuity.ErrorCodePrivatePublishUnavailable,
+			"--json", "packet", "verify-bundle", "--passphrase-stdin",
+			"--extract", filepath.Join(workRoot, "unsup-extract-"+pathSentinel), bundlePath)
+
+		humanOut, humanErr := runCLIWithContext(ctx, secretSentinel+"\n",
+			"packet", "verify-bundle", "--passphrase-stdin",
+			"--extract", filepath.Join(workRoot, "unsup-extract-human-"+pathSentinel), bundlePath)
+		if humanErr == nil {
+			t.Fatalf("human private_publish_unavailable_extract unexpectedly succeeded: %s", humanOut)
+		}
+		if continuity.CodeOf(humanErr) != continuity.ErrorCodePrivatePublishUnavailable {
+			t.Fatalf("human private_publish_unavailable_extract code = %q, want %q", continuity.CodeOf(humanErr), continuity.ErrorCodePrivatePublishUnavailable)
+		}
+		assertNoSentinels(t, "human private_publish_unavailable_extract", allSentinels, humanOut, humanErr)
+
+		// Unsanitized non-continuity errors returned from the seam must be sanitized
+		// to command_failed without leaking any sentinels.
+		continuityExportFn = func(ctx context.Context, req continuity.ExportRequest, passphrase []byte) (continuity.Receipt, error) {
+			return continuity.Receipt{}, errors.New("raw error: " + secretSentinel + " " + pathSentinel + " " + dsnSentinel)
+		}
+		assertCLIError(t, "unsanitized_error_fallback", ctx, secretSentinel+"\n", continuity.ErrorCodeCommandFailed,
+			"--db", memTarget, "--json",
+			"packet", "continuity", "--as-of", "2026-06-15", "--passphrase-stdin",
+			"--bundle", filepath.Join(workRoot, "unsanitized-"+pathSentinel+".bundle"))
+	})
+
+	for _, code := range continuity.AllErrorCodes() {
+		if !observedCLICodes[code] {
+			t.Fatalf("CLI error envelope coverage missing canonical error code %q (observed=%v)", code, observedCLICodes)
+		}
+	}
+	if len(observedCLICodes) != len(continuity.AllErrorCodes()) {
+		t.Fatalf("observed %d distinct CLI error codes, want %d", len(observedCLICodes), len(continuity.AllErrorCodes()))
+	}
+
+	// 4j. Independently validate all 9 Go continuity.Error codes directly against
+	//     #/$defs/BundleError and as apiVersion: 1 envelopes.
+	validatedGoCodes := map[continuity.ErrorCode]bool{}
 	for _, code := range continuity.AllErrorCodes() {
 		goErr := &continuity.Error{
 			Code:    code,
@@ -646,10 +725,10 @@ func TestContinuityBundleReceiptSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		validateJSONAgainstSchema(t, "Envelope Error "+string(code), rootSchema, rawEnv)
-		validatedCodes[code] = true
+		validatedGoCodes[code] = true
 	}
-	if len(validatedCodes) != 9 {
-		t.Fatalf("validated %d error codes, want 9", len(validatedCodes))
+	if len(validatedGoCodes) != len(continuity.AllErrorCodes()) {
+		t.Fatalf("validated %d Go error codes, want %d", len(validatedGoCodes), len(continuity.AllErrorCodes()))
 	}
 
 	// 5. Negative schema validation checks (malformed envelopes must be rejected).

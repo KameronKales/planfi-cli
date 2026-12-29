@@ -19,6 +19,8 @@ const packetVerifyBundleUsage = `Usage: planfi [--json] packet verify-bundle [OP
 
 Authenticate and verify an encrypted FamilyContinuityBundle/v1 offline without
 opening PLANFI_DB or any default household database.
+Anyone with the bundle and passphrase can recover the full household snapshot and
+history (plus SQLite copy when included); ViewScope applies only to rendered packets.
 
 Options:
   --extract NEWDIR          Extract verified bundle members privately into NEWDIR (fails if it exists).
@@ -29,6 +31,12 @@ Options:
 If no passphrase flag is provided, PLANFI_BACKUP_PASSPHRASE is used.
 A literal --passphrase flag is intentionally not supported.
 `
+
+var (
+	continuityExportFn  = continuity.Export
+	continuityVerifyFn  = continuity.Verify
+	continuityExtractFn = continuity.Extract
+)
 
 type packetBundleMode int
 
@@ -264,7 +272,7 @@ func runPacketContinuityBundle(ctx context.Context, o options, args []string, in
 	}
 	defer clear(pass)
 
-	receipt, err := continuity.Export(ctx, continuity.ExportRequest{
+	receipt, err := continuityExportFn(ctx, continuity.ExportRequest{
 		Source:           dbPath,
 		Destination:      *bundlePath,
 		AsOf:             asOfVal,
@@ -381,9 +389,9 @@ func runPacketVerifyBundle(ctx context.Context, o options, args []string, in io.
 	verb := "Verified"
 	if seen["extract"] {
 		verb = "Extracted"
-		receipt, err = continuity.Extract(ctx, bundleFile, *extractDir, pass)
+		receipt, err = continuityExtractFn(ctx, bundleFile, *extractDir, pass)
 	} else {
-		receipt, err = continuity.Verify(ctx, bundleFile, pass)
+		receipt, err = continuityVerifyFn(ctx, bundleFile, pass)
 	}
 	if err != nil {
 		return ensureSanitizedBundleError(err)
