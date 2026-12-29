@@ -55,7 +55,9 @@ func assertDarwinNoACLIndependent(t *testing.T, path string) {
 func assertDarwinHasACLIndependent(t *testing.T, path string) {
 	t.Helper()
 	modeField, aclLines := darwinLSExtended(t, path)
-	if !strings.Contains(modeField, "+") || len(aclLines) == 0 {
+	// macOS ls -lde displays '@' instead of '+' when both extended attributes
+	// (such as com.apple.provenance) and an ACL are present on the path.
+	if (!strings.Contains(modeField, "+") && !strings.Contains(modeField, "@")) || len(aclLines) == 0 {
 		t.Fatalf("expected ACL on %s, got mode=%q acl=%q", path, modeField, aclLines)
 	}
 }
