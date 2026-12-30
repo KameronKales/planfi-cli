@@ -52,27 +52,30 @@ const (
 )
 
 // SpousePacketRequest configures a read-only single-snapshot SpousePacket
-// executive briefing as of civil date AsOf under an optional ViewScope
-// (defaulting to ViewScopeSpouse when omitted).
+// executive briefing as of civil date AsOf under an optional ViewScope or
+// composable VisibilityPolicy (mutually exclusive; defaulting to
+// ViewScopeSpouse when both are omitted).
 type SpousePacketRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	Scenario               string         `json:"scenario,omitempty"`
-	FromDate               string         `json:"fromDate,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	Scenario               string            `json:"scenario,omitempty"`
+	FromDate               string            `json:"fromDate,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a SpousePacketRequest JSON object, rejecting
 // unknown fields, duplicate keys, missing required asOf, explicit null values,
-// blank optional strings, invalid dates/ranges, and invalid viewScope values
-// with RFC 6901 JSON Pointer errors.
+// blank optional strings, invalid dates/ranges, invalid viewScope values, and
+// simultaneous viewScope + visibilityPolicy with RFC 6901 JSON Pointer errors.
 func (r *SpousePacketRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                   string          `json:"asOf"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		Scenario               *string         `json:"scenario,omitempty"`
-		FromDate               *string         `json:"fromDate,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		AsOf                   string            `json:"asOf"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		Scenario               *string           `json:"scenario,omitempty"`
+		FromDate               *string           `json:"fromDate,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -96,6 +99,7 @@ func (r *SpousePacketRequest) UnmarshalJSON(raw []byte) error {
 	decoded := SpousePacketRequest{
 		AsOf:                   wire.AsOf,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		Scenario:               scenario,
 		FromDate:               fromDate,
 		RealEstateMarketValues: marketValues,
@@ -123,15 +127,18 @@ func (r SpousePacketRequest) Validate() error {
 	return err
 }
 
-// Canonical validates r and returns a defensive copy with cloned maps.
+// Canonical validates r and returns a defensive copy with cloned maps and
+// pointers.
 func (r SpousePacketRequest) Canonical() (SpousePacketRequest, error) {
 	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
 		return SpousePacketRequest{}, contractjson.At("asOf", err)
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return SpousePacketRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeSpouse)
+	if err != nil {
+		return SpousePacketRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return SpousePacketRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	if r.Scenario != "" {
 		if err := validScenarioID(r.Scenario); err != nil {
@@ -153,6 +160,7 @@ func (r SpousePacketRequest) Canonical() (SpousePacketRequest, error) {
 	return SpousePacketRequest{
 		AsOf:                   r.AsOf,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		Scenario:               r.Scenario,
 		FromDate:               r.FromDate,
 		RealEstateMarketValues: marketValues,
@@ -198,11 +206,11 @@ func (s SpouseBalanceSheetSleeve) Validate() error {
 		if s.Complete {
 			return contractjson.At("complete", errors.New("policy-omitted sleeve must have complete=false"))
 		}
-		if hasKnown {
-			return contractjson.At("knownTotal", errors.New("policy-omitted sleeve must carry unknown knownTotal"))
-		}
 		if hasTot {
 			return contractjson.At("total", errors.New("policy-omitted sleeve must carry unknown total"))
+		}
+		if hasKnown && s.AccountCount == s.MissingCount {
+			return contractjson.At("knownTotal", errors.New("policy-omitted sleeve with no visible valued items must carry unknown knownTotal"))
 		}
 		return nil
 	}
@@ -810,9 +818,9 @@ func (p *SpousePacket) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// BuildSpousePacket constructs a deterministic, scope-enforced SpousePacket
-// inside one read-only h.db.View snapshot, defaulting ViewScope to
-// ViewScopeSpouse when omitted.
+// BuildSpousePacket constructs a deterministic, visibility-policy-enforced
+// SpousePacket inside one read-only h.db.View snapshot, defaulting to
+// ViewScopeSpouse when both ViewScope and VisibilityPolicy are omitted.
 func (h *Household) BuildSpousePacket(
 	ctx context.Context,
 	req SpousePacketRequest,
@@ -821,12 +829,15 @@ func (h *Household) BuildSpousePacket(
 	if err != nil {
 		return SpousePacket{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeSpouse)
+	if err != nil {
+		return SpousePacket{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (SpousePacket, error) {
-		return buildSpousePacketTx(ctx, tx, canon)
+		return buildSpousePacketTxWithPolicy(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return SpousePacket{}, SanitizeErrorForScope(scope, err)
+		return SpousePacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -849,37 +860,72 @@ func buildSpousePacketTx(
 	if err != nil {
 		return SpousePacket{}, err
 	}
-	scope, err := ResolveViewScope(canon.ViewScope, ViewScopeSpouse)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeSpouse)
 	if err != nil {
 		return SpousePacket{}, err
 	}
-	res, err := assembleSpousePacketTx(ctx, tx, canon, scope)
+	return buildSpousePacketTxWithPolicy(ctx, tx, canon, policy)
+}
+
+func buildSpousePacketTxWithPolicy(
+	ctx context.Context,
+	tx household.Reader,
+	req SpousePacketRequest,
+	policy *CompiledVisibilityPolicy,
+) (SpousePacket, error) {
+	if err := ctx.Err(); err != nil {
+		return SpousePacket{}, err
+	}
+	if tx == nil {
+		return SpousePacket{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return SpousePacket{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	res, err := assembleSpousePacketTx(ctx, tx, req, policy)
 	if err != nil {
-		return SpousePacket{}, SanitizeErrorForScope(scope, err)
+		return SpousePacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
 
-func scopeAllowsSpouseNetWorthBridge(scope ViewScope) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor, ViewScopeCPA:
-		return true
-	default:
-		// estate_attorney omits checking registers and loan balances;
-		// insurance_broker omits cash, investment accounts, and loans.
+func policyAllowsSpouseCash(policy *CompiledVisibilityPolicy) bool {
+	if policy == nil {
 		return false
 	}
+	return policy.AllowsFieldGroup(VisibilityFieldBankRegister) ||
+		(policy.AllowsDomain("lender-loan") && policy.AllowsFieldGroup(VisibilityFieldLoanFinancials))
+}
+
+func policyAllowsSpouseNetWorthBridge(policy *CompiledVisibilityPolicy) bool {
+	if policy == nil || policy.HasAssetRefFilter() {
+		return false
+	}
+	return policyAllowsSpouseCash(policy) &&
+		policy.AllowsDomain("investment-account") &&
+		policy.AllowsGraphNodeKind(GraphNodeAccount) &&
+		policy.AllowsDomain("lender-loan") &&
+		policy.AllowsGraphNodeKind(GraphNodeLoan) &&
+		policy.AllowsFieldGroup(VisibilityFieldLoanFinancials) &&
+		policy.AllowsDomain("real-estate-property") &&
+		policy.AllowsGraphNodeKind(GraphNodeProperty) &&
+		policy.AllowsDomain("other-asset") &&
+		policy.AllowsGraphNodeKind(GraphNodeOtherAsset) &&
+		policyAllowsAllOtherAssetKinds(policy)
 }
 
 func assembleSpousePacketTx(
 	ctx context.Context,
 	tx household.Reader,
 	req SpousePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (SpousePacket, error) {
-	scopeMeta, err := NewScopeProjectionMeta(scope)
+	scopeMeta, err := NewScopeProjectionMetaForPolicy(policy)
 	if err != nil {
 		return SpousePacket{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(req.AsOf) {
+		return SpousePacket{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", req.AsOf))
 	}
 
 	// (a) Household Balance Sheet as of AsOf (never substituting purchase price).
@@ -891,10 +937,10 @@ func assembleSpousePacketTx(
 	if err != nil {
 		return SpousePacket{}, err
 	}
-	balanceSheet := projectSpouseBalanceSheet(rawBS, labels, scope)
+	balanceSheet := projectSpouseBalanceSheet(rawBS, labels, policy)
 
 	// Derive completeness strictly from visible sleeve/item evidence so
-	// restricted scopes never leak the existence of excluded accounts.
+	// restricted policies never leak the existence of excluded accounts.
 	visibleCount := balanceSheet.Cash.AccountCount +
 		balanceSheet.Investments.AccountCount +
 		balanceSheet.Debt.AccountCount +
@@ -913,17 +959,40 @@ func assembleSpousePacketTx(
 	}
 
 	// (b) NetWorthBridge 7-term waterfall (or explicit policy-unavailable
-	// envelope when the active scope omits financial sleeves).
-	bridgeReq, err := resolveSpouseBridgeRequestTx(tx, req, scope)
+	// envelope when the active policy omits financial sleeves, subsets asset
+	// refs, or excludes bridge dates via effectiveRange).
+	bridgeReq, err := resolveSpouseBridgeRequestTx(tx, req, policy)
 	if err != nil {
 		return SpousePacket{}, err
 	}
+	bridgeAllowed := policyAllowsSpouseNetWorthBridge(policy)
+	if bridgeAllowed && policy.HasEffectiveRange() {
+		fromDate := bridgeReq.FromDate
+		toDate := bridgeReq.ToDate
+		if bridgeReq.FromCloseMonth != "" {
+			if _, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.FromCloseMonth); mErr == nil {
+				fromDate = monthEnd
+			}
+		}
+		if bridgeReq.ToCloseMonth != "" {
+			if _, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.ToCloseMonth); mErr == nil {
+				toDate = monthEnd
+			}
+		}
+		if !policy.AllowsCivilDate(fromDate) || !policy.AllowsCivilDate(toDate) {
+			bridgeAllowed = false
+		}
+	}
 	var bridge SpouseNetWorthBridge
-	if !scopeAllowsSpouseNetWorthBridge(scope) {
+	if !bridgeAllowed {
+		reason := "net worth bridge is omitted under custom visibility policy"
+		if preset, ok := policy.PresetScope(); ok {
+			reason = fmt.Sprintf("net worth bridge is omitted under %s scope policy", preset)
+		}
 		bridge = SpouseNetWorthBridge{
 			Available:         false,
 			PolicyOmitted:     true,
-			UnavailableReason: fmt.Sprintf("net worth bridge is omitted under %s scope policy", scope),
+			UnavailableReason: reason,
 			FromDate:          bridgeReq.FromDate,
 			ToDate:            bridgeReq.ToDate,
 			Currency:          "USD",
@@ -933,7 +1002,7 @@ func assembleSpousePacketTx(
 		if err != nil {
 			return SpousePacket{}, err
 		}
-		sanitized := sanitizeBridgeForScope(rawBridge, scope)
+		sanitized := sanitizeBridgeForPolicy(rawBridge, policy)
 		bridge = SpouseNetWorthBridge{
 			Available: true,
 			FromDate:  sanitized.FromDate,
@@ -945,20 +1014,20 @@ func assembleSpousePacketTx(
 
 	// (c) EvaluateMandate 5-rule compliance status (or explicit not_configured
 	// / policy_omitted state).
-	mandate, err := buildSpouseMandateSectionTx(ctx, tx, req, scope)
+	mandate, err := buildSpouseMandateSectionTx(ctx, tx, req, policy)
 	if err != nil {
 		return SpousePacket{}, err
 	}
 
 	// (d) Top 2-3 Priority Decisions (open proposed/approved DecisionRecords
 	// supplemented up to 3 items by top OpportunityBrief recommendations).
-	decisions, err := buildSpousePriorityDecisionsTx(ctx, tx, req, scope)
+	decisions, err := buildSpousePriorityDecisionsTx(ctx, tx, req, policy)
 	if err != nil {
 		return SpousePacket{}, err
 	}
 
 	// (e) 30-day HouseholdDeadlines count and highlights.
-	deadlines, err := buildSpouseDeadlinesSectionTx(ctx, tx, req, scope)
+	deadlines, err := buildSpouseDeadlinesSectionTx(ctx, tx, req, policy)
 	if err != nil {
 		return SpousePacket{}, err
 	}
@@ -1071,82 +1140,150 @@ func loadSpouseBalanceSheetLabelsTx(
 	return out, nil
 }
 
+func buildSpouseSleeve(allowed, subsetted bool, knownCents int64, count, missing int) SpouseBalanceSheetSleeve {
+	if !allowed {
+		return policyOmittedSpouseSleeve(count)
+	}
+	if subsetted {
+		s := SpouseBalanceSheetSleeve{
+			PolicyOmitted: true,
+			AccountCount:  count,
+			MissingCount:  missing,
+			Complete:      false,
+		}
+		if count > missing {
+			s.KnownTotal = KnownBalance(USDFromCents(knownCents))
+		}
+		return s
+	}
+	knownUSD := USDFromCents(knownCents)
+	s := SpouseBalanceSheetSleeve{
+		KnownTotal:   KnownBalance(knownUSD),
+		AccountCount: count,
+		MissingCount: missing,
+		Complete:     missing == 0,
+	}
+	if s.Complete {
+		s.Total = KnownBalance(knownUSD)
+	}
+	return s
+}
+
+func cloneBalanceSheetItem(acct MonthlyCloseBalanceSheetAccount, labels spouseBalanceSheetLabels) SpouseBalanceSheetItem {
+	var nativeCopy *CurrencyAmount
+	if acct.Native != nil {
+		cp := *acct.Native
+		nativeCopy = &cp
+	}
+	item := SpouseBalanceSheetItem{
+		Sleeve:        acct.Sleeve,
+		Source:        acct.Source,
+		ID:            acct.ID,
+		Label:         spouseBalanceSheetItemLabel(acct, labels),
+		Date:          acct.Date,
+		Native:        nativeCopy,
+		Value:         acct.Value,
+		MissingReason: acct.MissingReason,
+	}
+	if acct.Source == "lender-loan" {
+		item.SecuredPropertyID = labels.loanPropertyIDs[acct.ID]
+	}
+	return item
+}
+
 func projectSpouseBalanceSheet(
 	bs MonthlyCloseBalanceSheet,
 	labels spouseBalanceSheetLabels,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) SpouseBalanceSheet {
-	switch scope {
-	case ViewScopeInsuranceBroker:
-		return projectInsuranceBrokerBalanceSheet(bs, labels)
-	case ViewScopeEstateAttorney:
-		return projectEstateAttorneyBalanceSheet(bs, labels)
+	allowCash := policyAllowsSpouseCash(policy)
+	allowBankRegister := policy.AllowsFieldGroup(VisibilityFieldBankRegister)
+	allowInvestments := policy.AllowsDomain("investment-account") && policy.AllowsGraphNodeKind(GraphNodeAccount)
+	allowLoanNode := policy.AllowsDomain("lender-loan") && policy.AllowsGraphNodeKind(GraphNodeLoan)
+	allowLoanFinancials := allowLoanNode && policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+	allowRealEstate := policy.AllowsDomain("real-estate-property") && policy.AllowsGraphNodeKind(GraphNodeProperty)
+	allowOtherAssets := policy.AllowsDomain("other-asset") && policy.AllowsGraphNodeKind(GraphNodeOtherAsset)
+	allOtherKinds := policyAllowsAllOtherAssetKinds(policy)
+	hasAssetFilter := policy.HasAssetRefFilter()
+	hasAllowRefs := policy.HasAllowAssetRefs()
+	preset, isPreset := policy.PresetScope()
+
+	// Fast path when all 5 sleeves are fully permitted without asset-ref or
+	// other-asset kind subsetting (preserves bit-for-bit parity for full,
+	// spouse, executor, and cpa presets).
+	if allowCash && allowInvestments && allowLoanFinancials && allowRealEstate && allowOtherAssets && allOtherKinds && !hasAssetFilter {
+		items := make([]SpouseBalanceSheetItem, 0, len(bs.Accounts))
+		for _, acct := range bs.Accounts {
+			if acct.Source == "bank-register" && !allowBankRegister {
+				continue
+			}
+			items = append(items, cloneBalanceSheetItem(acct, labels))
+		}
+		missingRefs := sanitizeMissingRefsForPolicy(bs.MissingValuationRefs, policy)
+		return SpouseBalanceSheet{
+			AsOf:                 bs.AsOf,
+			Currency:             bs.Currency,
+			Complete:             bs.Complete,
+			KnownAssets:          KnownBalance(bs.KnownAssets),
+			KnownLiabilities:     KnownBalance(bs.KnownLiabilities),
+			KnownNetWorth:        KnownBalance(bs.KnownNetWorth),
+			NetWorth:             bs.NetWorth,
+			Cash:                 spouseSleeveFromCanonical(bs.Cash),
+			Investments:          spouseSleeveFromCanonical(bs.Investments),
+			Debt:                 spouseSleeveFromCanonical(bs.Debt),
+			RealEstate:           spouseSleeveFromCanonical(bs.RealEstate),
+			OtherAssets:          spouseSleeveFromCanonical(bs.OtherAssets),
+			Items:                items,
+			MissingValuationRefs: missingRefs,
+		}
 	}
 
-	allowBankRegister := ScopeAllowsBankRegister(scope)
+	// Restricted or subsetted projection (Case F-1 anti-inference):
+	// Any domain omission or asset-ref subsetting keeps top-level aggregates
+	// (KnownAssets, KnownLiabilities, KnownNetWorth, NetWorth) Unknown and
+	// Complete=false so hidden balances can never be recovered by subtraction
+	// or fabricated as $0.00.
+	loanVisible := func(loanID string) bool {
+		if !allowLoanNode {
+			return false
+		}
+		if !hasAssetFilter {
+			return true
+		}
+		propID := labels.loanPropertyIDs[loanID]
+		if propID == "" {
+			return !hasAllowRefs
+		}
+		if !allowRealEstate {
+			return false
+		}
+		propRef, err := FormatAssetRef(AssetRefProperty, propID)
+		if err != nil {
+			return false
+		}
+		return policy.AllowsAssetRef(propRef)
+	}
+
+	cashAllowed := allowCash && !hasAllowRefs
+	cashCanonical := cashAllowed && !hasAssetFilter && allowLoanFinancials
+
 	items := make([]SpouseBalanceSheetItem, 0, len(bs.Accounts))
-	for _, acct := range bs.Accounts {
-		if acct.Source == "bank-register" && !allowBankRegister {
-			continue
-		}
-		var nativeCopy *CurrencyAmount
-		if acct.Native != nil {
-			cp := *acct.Native
-			nativeCopy = &cp
-		}
-		item := SpouseBalanceSheetItem{
-			Sleeve:        acct.Sleeve,
-			Source:        acct.Source,
-			ID:            acct.ID,
-			Label:         spouseBalanceSheetItemLabel(acct, labels),
-			Date:          acct.Date,
-			Native:        nativeCopy,
-			Value:         acct.Value,
-			MissingReason: acct.MissingReason,
-		}
-		if acct.Source == "lender-loan" {
-			item.SecuredPropertyID = labels.loanPropertyIDs[acct.ID]
-		}
-		items = append(items, item)
-	}
+	visibleInvestIDs := make(map[string]bool)
+	visibleLoanIDs := make(map[string]bool)
+	visibleEscrowIDs := make(map[string]bool)
+	visiblePropIDs := make(map[string]bool)
+	visibleOtherIDs := make(map[string]bool)
 
-	missingRefs := sanitizeMissingRefsForScope(bs.MissingValuationRefs, scope)
-
-	return SpouseBalanceSheet{
-		AsOf:                 bs.AsOf,
-		Currency:             bs.Currency,
-		Complete:             bs.Complete,
-		KnownAssets:          KnownBalance(bs.KnownAssets),
-		KnownLiabilities:     KnownBalance(bs.KnownLiabilities),
-		KnownNetWorth:        KnownBalance(bs.KnownNetWorth),
-		NetWorth:             bs.NetWorth,
-		Cash:                 spouseSleeveFromCanonical(bs.Cash),
-		Investments:          spouseSleeveFromCanonical(bs.Investments),
-		Debt:                 spouseSleeveFromCanonical(bs.Debt),
-		RealEstate:           spouseSleeveFromCanonical(bs.RealEstate),
-		OtherAssets:          spouseSleeveFromCanonical(bs.OtherAssets),
-		Items:                items,
-		MissingValuationRefs: missingRefs,
-	}
-}
-
-func projectEstateAttorneyBalanceSheet(
-	bs MonthlyCloseBalanceSheet,
-	labels spouseBalanceSheetLabels,
-) SpouseBalanceSheet {
-	// Under estate_attorney:
-	// - Checking/bank registers and loan escrow balances are omitted (Cash sleeve policy-omitted).
-	// - LenderLoan rows expose identity and secured property ONLY (no principal,
-	//   remaining debt, or native amount; Debt sleeve policy-omitted).
-	// - InvestmentAccount summaries, RealEstateProperty, and OtherAsset valuations remain visible.
-	// - Aggregate totals remain Unknown (Unavailable) so restricted loan principals
-	//   or checking balances can never be recovered from any total.
-	items := make([]SpouseBalanceSheetItem, 0, len(bs.Accounts))
 	var (
+		cashKnownCents  int64
+		cashCount       int
+		cashMissing     int
 		invKnownCents   int64
 		invCount        int
 		invMissing      int
+		loanKnownCents  int64
 		loanCount       int
+		loanMissing     int
 		reKnownCents    int64
 		reCount         int
 		reMissing       int
@@ -1154,162 +1291,88 @@ func projectEstateAttorneyBalanceSheet(
 		otherCount      int
 		otherMissing    int
 	)
+
 	for _, acct := range bs.Accounts {
 		switch acct.Source {
 		case "invest":
+			if !allowInvestments {
+				continue
+			}
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefAccount, acct.ID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+			visibleInvestIDs[acct.ID] = true
 			invCount++
 			if v, ok := acct.Value.Value(); ok {
 				invKnownCents += v.Cents()
 			} else {
 				invMissing++
 			}
-			var nativeCopy *CurrencyAmount
-			if acct.Native != nil {
-				cp := *acct.Native
-				nativeCopy = &cp
-			}
-			items = append(items, SpouseBalanceSheetItem{
-				Sleeve:        acct.Sleeve,
-				Source:        acct.Source,
-				ID:            acct.ID,
-				Label:         spouseBalanceSheetItemLabel(acct, labels),
-				Date:          acct.Date,
-				Native:        nativeCopy,
-				Value:         acct.Value,
-				MissingReason: acct.MissingReason,
-			})
+			items = append(items, cloneBalanceSheetItem(acct, labels))
+
 		case "lender-loan":
-			loanCount++
-			items = append(items, SpouseBalanceSheetItem{
-				Sleeve:            acct.Sleeve,
-				Source:            acct.Source,
-				ID:                acct.ID,
-				Label:             spouseBalanceSheetItemLabel(acct, labels),
-				Date:              acct.Date,
-				SecuredPropertyID: labels.loanPropertyIDs[acct.ID],
-				Native:            nil,
-				Value:             Balance{},
-				MissingReason:     spousePolicyOmittedReason,
-			})
-		case "real-estate":
-			reCount++
-			if v, ok := acct.Value.Value(); ok {
-				reKnownCents += v.Cents()
-			} else {
-				reMissing++
-			}
-			var nativeCopy *CurrencyAmount
-			if acct.Native != nil {
-				cp := *acct.Native
-				nativeCopy = &cp
-			}
-			items = append(items, SpouseBalanceSheetItem{
-				Sleeve:        acct.Sleeve,
-				Source:        acct.Source,
-				ID:            acct.ID,
-				Label:         spouseBalanceSheetItemLabel(acct, labels),
-				Date:          acct.Date,
-				Native:        nativeCopy,
-				Value:         acct.Value,
-				MissingReason: acct.MissingReason,
-			})
-		case "other-asset":
-			otherCount++
-			if v, ok := acct.Value.Value(); ok {
-				otherKnownCents += v.Cents()
-			} else {
-				otherMissing++
-			}
-			var nativeCopy *CurrencyAmount
-			if acct.Native != nil {
-				cp := *acct.Native
-				nativeCopy = &cp
-			}
-			items = append(items, SpouseBalanceSheetItem{
-				Sleeve:        acct.Sleeve,
-				Source:        acct.Source,
-				ID:            acct.ID,
-				Label:         spouseBalanceSheetItemLabel(acct, labels),
-				Date:          acct.Date,
-				Native:        nativeCopy,
-				Value:         acct.Value,
-				MissingReason: acct.MissingReason,
-			})
-		default:
-			// Omit budget-opening, bank-register, native-budget, transfer-in-transit, lender-escrow.
-			continue
-		}
-	}
-
-	buildVisibleSleeve := func(knownCents int64, count, missing int) SpouseBalanceSheetSleeve {
-		knownUSD := USDFromCents(knownCents)
-		s := SpouseBalanceSheetSleeve{
-			KnownTotal:   KnownBalance(knownUSD),
-			AccountCount: count,
-			MissingCount: missing,
-			Complete:     missing == 0,
-		}
-		if s.Complete {
-			s.Total = KnownBalance(knownUSD)
-		}
-		return s
-	}
-
-	missingRefs := make([]string, 0)
-	for _, ref := range bs.MissingValuationRefs {
-		if strings.HasPrefix(ref, "property:") ||
-			strings.HasPrefix(ref, "invest:") ||
-			strings.HasPrefix(ref, "other:") ||
-			strings.HasPrefix(ref, "other-asset:") {
-			missingRefs = append(missingRefs, ref)
-		}
-	}
-
-	return SpouseBalanceSheet{
-		AsOf:                 bs.AsOf,
-		Currency:             bs.Currency,
-		Complete:             false,
-		KnownAssets:          Balance{},
-		KnownLiabilities:     Balance{},
-		KnownNetWorth:        Balance{},
-		NetWorth:             Balance{},
-		Cash:                 policyOmittedSpouseSleeve(0),
-		Investments:          buildVisibleSleeve(invKnownCents, invCount, invMissing),
-		Debt:                 policyOmittedSpouseSleeve(loanCount),
-		RealEstate:           buildVisibleSleeve(reKnownCents, reCount, reMissing),
-		OtherAssets:          buildVisibleSleeve(otherKnownCents, otherCount, otherMissing),
-		Items:                items,
-		MissingValuationRefs: missingRefs,
-	}
-}
-
-func projectInsuranceBrokerBalanceSheet(
-	bs MonthlyCloseBalanceSheet,
-	labels spouseBalanceSheetLabels,
-) SpouseBalanceSheet {
-	items := make([]SpouseBalanceSheetItem, 0)
-	visibleOtherIDs := make(map[string]bool)
-	var (
-		reKnownCents    int64
-		reCount         int
-		reMissing       int
-		otherKnownCents int64
-		otherCount      int
-		otherMissing    int
-	)
-	for _, acct := range bs.Accounts {
-		switch acct.Source {
-		case "real-estate":
-			reCount++
-			if v, ok := acct.Value.Value(); ok {
-				reKnownCents += v.Cents()
-			} else {
-				reMissing++
-			}
-		case "other-asset":
-			kind, hasKind := labels.otherKinds[acct.ID]
-			if !hasKind || !ScopeAllowsOtherAsset(ViewScopeInsuranceBroker, kind) {
+			if !loanVisible(acct.ID) {
 				continue
+			}
+			visibleLoanIDs[acct.ID] = true
+			loanCount++
+			if !allowLoanFinancials {
+				// Identity and secured property ONLY (e.g. estate_attorney).
+				items = append(items, SpouseBalanceSheetItem{
+					Sleeve:            acct.Sleeve,
+					Source:            acct.Source,
+					ID:                acct.ID,
+					Label:             spouseBalanceSheetItemLabel(acct, labels),
+					Date:              acct.Date,
+					SecuredPropertyID: labels.loanPropertyIDs[acct.ID],
+					Native:            nil,
+					Value:             Balance{},
+					MissingReason:     spousePolicyOmittedReason,
+				})
+				continue
+			}
+			if v, ok := acct.Value.Value(); ok {
+				loanKnownCents += v.Cents()
+			} else {
+				loanMissing++
+			}
+			items = append(items, cloneBalanceSheetItem(acct, labels))
+
+		case "real-estate":
+			if !allowRealEstate {
+				continue
+			}
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefProperty, acct.ID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+			visiblePropIDs[acct.ID] = true
+			reCount++
+			if v, ok := acct.Value.Value(); ok {
+				reKnownCents += v.Cents()
+			} else {
+				reMissing++
+			}
+			items = append(items, cloneBalanceSheetItem(acct, labels))
+
+		case "other-asset":
+			if !allowOtherAssets {
+				continue
+			}
+			kind, hasKind := labels.otherKinds[acct.ID]
+			if !hasKind || !policy.AllowsOtherAsset(kind) {
+				continue
+			}
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefOther, acct.ID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
 			}
 			visibleOtherIDs[acct.ID] = true
 			otherCount++
@@ -1318,63 +1381,91 @@ func projectInsuranceBrokerBalanceSheet(
 			} else {
 				otherMissing++
 			}
+			items = append(items, cloneBalanceSheetItem(acct, labels))
+
 		default:
-			continue
+			// Cash sleeve items: budget-opening, bank-register, native-budget,
+			// transfer-in-transit, lender-escrow.
+			if !cashAllowed {
+				continue
+			}
+			if acct.Source == "bank-register" && !allowBankRegister {
+				continue
+			}
+			if acct.Source == "lender-escrow" {
+				if !allowLoanFinancials || !loanVisible(acct.ID) {
+					continue
+				}
+				visibleEscrowIDs[acct.ID] = true
+			}
+			cashCount++
+			if v, ok := acct.Value.Value(); ok {
+				cashKnownCents += v.Cents()
+			} else {
+				cashMissing++
+			}
+			items = append(items, cloneBalanceSheetItem(acct, labels))
 		}
-		var nativeCopy *CurrencyAmount
-		if acct.Native != nil {
-			cp := *acct.Native
-			nativeCopy = &cp
-		}
-		items = append(items, SpouseBalanceSheetItem{
-			Sleeve:        acct.Sleeve,
-			Source:        acct.Source,
-			ID:            acct.ID,
-			Label:         spouseBalanceSheetItemLabel(acct, labels),
-			Date:          acct.Date,
-			Native:        nativeCopy,
-			Value:         acct.Value,
-			MissingReason: acct.MissingReason,
-		})
 	}
 
-	reKnownUSD := USDFromCents(reKnownCents)
-	reSleeve := SpouseBalanceSheetSleeve{
-		KnownTotal:   KnownBalance(reKnownUSD),
-		AccountCount: reCount,
-		MissingCount: reMissing,
-		Complete:     reMissing == 0,
+	var cashSleeve SpouseBalanceSheetSleeve
+	if cashCanonical {
+		cashSleeve = spouseSleeveFromCanonical(bs.Cash)
+	} else {
+		cashSleeve = buildSpouseSleeve(cashAllowed, hasAssetFilter || !allowLoanFinancials, cashKnownCents, cashCount, cashMissing)
 	}
-	if reSleeve.Complete {
-		reSleeve.Total = KnownBalance(reKnownUSD)
-	}
-
-	otherKnownUSD := USDFromCents(otherKnownCents)
-	otherSleeve := SpouseBalanceSheetSleeve{
-		KnownTotal:   KnownBalance(otherKnownUSD),
-		AccountCount: otherCount,
-		MissingCount: otherMissing,
-		Complete:     otherMissing == 0,
-	}
-	if otherSleeve.Complete {
-		otherSleeve.Total = KnownBalance(otherKnownUSD)
-	}
+	invSleeve := buildSpouseSleeve(allowInvestments, hasAssetFilter, invKnownCents, invCount, invMissing)
+	debtSleeve := buildSpouseSleeve(allowLoanFinancials, hasAssetFilter, loanKnownCents, loanCount, loanMissing)
+	reSleeve := buildSpouseSleeve(allowRealEstate, hasAssetFilter, reKnownCents, reCount, reMissing)
+	otherSubsetted := hasAssetFilter || (!allOtherKinds && !(isPreset && preset == ViewScopeInsuranceBroker))
+	otherSleeve := buildSpouseSleeve(allowOtherAssets, otherSubsetted, otherKnownCents, otherCount, otherMissing)
 
 	missingRefs := make([]string, 0)
 	for _, ref := range bs.MissingValuationRefs {
-		if strings.HasPrefix(ref, "property:") {
-			missingRefs = append(missingRefs, ref)
-		} else if id, ok := strings.CutPrefix(ref, "other:"); ok && visibleOtherIDs[id] {
-			missingRefs = append(missingRefs, ref)
-		} else if id, ok := strings.CutPrefix(ref, "other-asset:"); ok && visibleOtherIDs[id] {
-			missingRefs = append(missingRefs, ref)
+		switch {
+		case strings.HasPrefix(ref, "property:"):
+			if id, ok := strings.CutPrefix(ref, "property:"); ok && visiblePropIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "invest:"):
+			if id, ok := strings.CutPrefix(ref, "invest:"); ok && visibleInvestIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "other:"):
+			if id, ok := strings.CutPrefix(ref, "other:"); ok && visibleOtherIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "other-asset:"):
+			if id, ok := strings.CutPrefix(ref, "other-asset:"); ok && visibleOtherIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "lender-loan:"):
+			if id, ok := strings.CutPrefix(ref, "lender-loan:"); ok && allowLoanFinancials && visibleLoanIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "lender-escrow:"):
+			if id, ok := strings.CutPrefix(ref, "lender-escrow:"); ok && cashAllowed && visibleEscrowIDs[id] {
+				missingRefs = append(missingRefs, ref)
+			}
+		case strings.HasPrefix(ref, "bank-register:"):
+			if cashAllowed {
+				if allowBankRegister {
+					missingRefs = append(missingRefs, ref)
+				} else {
+					missingRefs = append(missingRefs, sanitizeBankRegisterToken(ref))
+				}
+			}
+		default:
+			if cashAllowed {
+				missingRefs = append(missingRefs, ref)
+			}
 		}
 	}
+	if len(missingRefs) > 1 {
+		slices.Sort(missingRefs)
+		missingRefs = slices.Compact(missingRefs)
+	}
 
-	// Omitted financial domains (cash, investments, debt) and aggregate totals
-	// remain explicitly PolicyOmitted / Unknown (Unavailable) under
-	// insurance_broker scope—never $0.00 or complete=true.
-	omitted := policyOmittedSpouseSleeve(0)
 	return SpouseBalanceSheet{
 		AsOf:                 bs.AsOf,
 		Currency:             bs.Currency,
@@ -1383,9 +1474,9 @@ func projectInsuranceBrokerBalanceSheet(
 		KnownLiabilities:     Balance{},
 		KnownNetWorth:        Balance{},
 		NetWorth:             Balance{},
-		Cash:                 omitted,
-		Investments:          omitted,
-		Debt:                 omitted,
+		Cash:                 cashSleeve,
+		Investments:          invSleeve,
+		Debt:                 debtSleeve,
 		RealEstate:           reSleeve,
 		OtherAssets:          otherSleeve,
 		Items:                items,
@@ -1419,11 +1510,11 @@ func spouseBalanceSheetItemLabel(acct MonthlyCloseBalanceSheetAccount, labels sp
 	return acct.ID
 }
 
-func sanitizeMissingRefsForScope(refs []string, scope ViewScope) []string {
+func sanitizeMissingRefsForPolicy(refs []string, policy *CompiledVisibilityPolicy) []string {
 	if len(refs) == 0 {
 		return []string{}
 	}
-	if ScopeAllowsBankRegister(scope) {
+	if policy != nil && policy.AllowsFieldGroup(VisibilityFieldBankRegister) {
 		return slices.Clone(refs)
 	}
 	out := make([]string, 0, len(refs))
@@ -1446,18 +1537,18 @@ func sanitizeBankRegisterToken(token string) string {
 	return token
 }
 
-func sanitizeBridgeForScope(bridge NetWorthBridgeResult, scope ViewScope) NetWorthBridgeResult {
-	if ScopeAllowsBankRegister(scope) {
+func sanitizeBridgeForPolicy(bridge NetWorthBridgeResult, policy *CompiledVisibilityPolicy) NetWorthBridgeResult {
+	if policy != nil && policy.AllowsFieldGroup(VisibilityFieldBankRegister) {
 		return bridge
 	}
-	bridge.MissingInputs = sanitizeMissingRefsForScope(bridge.MissingInputs, scope)
+	bridge.MissingInputs = sanitizeMissingRefsForPolicy(bridge.MissingInputs, policy)
 	return bridge
 }
 
 func resolveSpouseBridgeRequestTx(
 	tx household.Reader,
 	req SpousePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (NetWorthBridgeRequest, error) {
 	if req.FromDate != "" {
 		// Never backdate as-of RealEstateMarketValues onto the opening endpoint:
@@ -1471,8 +1562,8 @@ func resolveSpouseBridgeRequestTx(
 	}
 
 	// Prefer the latest two active MonthlyClose records whose monthEnd <= AsOf
-	// when monthly-close records are permitted under scope.
-	if ScopeAllowsAuditDomain(scope, "monthly-close") {
+	// when monthly-close records are permitted under policy.
+	if policy.AllowsAuditDomain("monthly-close") {
 		closedMonths, err := listRecentClosedMonthsTx(tx)
 		if err != nil {
 			return NetWorthBridgeRequest{}, err
@@ -1530,9 +1621,9 @@ func buildSpouseMandateSectionTx(
 	ctx context.Context,
 	tx household.Reader,
 	req SpousePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (SpouseMandateSection, error) {
-	if !ScopeAllowsAuditDomain(scope, "household-mandate") {
+	if !policy.AllowsAuditDomain("household-mandate") || policy.HasAssetRefFilter() || !policyAllowsSpouseNetWorthBridge(policy) {
 		return SpouseMandateSection{
 			Configured:       false,
 			PolicyOmitted:    true,
@@ -1575,7 +1666,7 @@ func buildSpouseMandateSectionTx(
 	}
 	rules := make([]SpouseMandateRule, 0, len(evalRes.Rules))
 	for _, r := range evalRes.Rules {
-		rules = append(rules, projectSpouseMandateRule(r, evalRes.AsOf, scope))
+		rules = append(rules, projectSpouseMandateRule(r, evalRes.AsOf, policy))
 	}
 	return SpouseMandateSection{
 		Configured:          true,
@@ -1595,8 +1686,8 @@ func buildSpouseMandateSectionTx(
 
 // projectSpouseMandateRule builds a fresh allowlisted SpouseMandateRule from a
 // canonical MandateRuleEvaluation, preventing raw bank-register destination IDs
-// from leaking into messages or diagnostics under restricted scopes.
-func projectSpouseMandateRule(r MandateRuleEvaluation, asOf string, scope ViewScope) SpouseMandateRule {
+// from leaking into messages or diagnostics under restricted policies.
+func projectSpouseMandateRule(r MandateRuleEvaluation, asOf string, policy *CompiledVisibilityPolicy) SpouseMandateRule {
 	var secVar *Balance
 	if r.SecondaryVarianceUSD != nil {
 		cp := *r.SecondaryVarianceUSD
@@ -1618,14 +1709,14 @@ func projectSpouseMandateRule(r MandateRuleEvaluation, asOf string, scope ViewSc
 		AllocationDetails:    slices.Clone(r.AllocationDetails),
 		Diagnostics:          make([]MandateRuleDiagnostic, 0, len(r.Diagnostics)),
 	}
-	if ScopeAllowsBankRegister(scope) {
+	if policy != nil && policy.AllowsFieldGroup(VisibilityFieldBankRegister) {
 		out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
 		return out
 	}
 
 	out.SubjectRef = sanitizeBankRegisterToken(out.SubjectRef)
 
-	// Scope-safe missing-cash summary: never disclose raw bank destination IDs.
+	// Policy-safe missing-cash summary: never disclose raw bank destination IDs.
 	safeMissingCashMsg := fmt.Sprintf("liquid deposit cash is unavailable as of %s (deposit cash valuation unavailable)", asOf)
 	if r.RuleID == MandateRuleCashReserve && r.Status == MandateStatusIncomplete {
 		out.Message = safeMissingCashMsg
@@ -1670,16 +1761,62 @@ func spouseDecisionStatusRank(status DecisionStatus) int {
 	}
 }
 
+func decisionRecordAllowedByAssetRefs(env VersionedEnvelope[DecisionRecord], policy *CompiledVisibilityPolicy) bool {
+	if policy == nil || !policy.HasAssetRefFilter() {
+		return true
+	}
+	rec := env.Payload
+	if env.SourceDocID != "" {
+		if docRef, err := FormatAssetRef(AssetRefDoc, env.SourceDocID); err == nil {
+			if policy.IsDocumentRefExplicitlyDenied(docRef) {
+				return false
+			}
+			if policy.HasAllowAssetRefs() && policy.IsAssetRefExplicitlyAllowed(docRef) {
+				return true
+			}
+		}
+	}
+	if policy.HasAllowAssetRefs() {
+		if env.ActorEntityID != "" {
+			if entRef, err := FormatAssetRef(AssetRefEntity, env.ActorEntityID); err == nil && policy.AllowsAssetRef(entRef) {
+				return true
+			}
+		}
+		for _, approver := range rec.ApprovedBy {
+			if entRef, err := FormatAssetRef(AssetRefEntity, approver); err == nil && policy.AllowsAssetRef(entRef) {
+				return true
+			}
+		}
+		if rec.VerificationRule != nil && rec.VerificationRule.EarnerID != "" {
+			if entRef, err := FormatAssetRef(AssetRefEntity, rec.VerificationRule.EarnerID); err == nil && policy.AllowsAssetRef(entRef) {
+				return true
+			}
+		}
+		return false
+	}
+	if env.ActorEntityID != "" {
+		if entRef, err := FormatAssetRef(AssetRefEntity, env.ActorEntityID); err == nil && !policy.AllowsAssetRef(entRef) {
+			return false
+		}
+	}
+	if rec.VerificationRule != nil && rec.VerificationRule.EarnerID != "" {
+		if entRef, err := FormatAssetRef(AssetRefEntity, rec.VerificationRule.EarnerID); err == nil && !policy.AllowsAssetRef(entRef) {
+			return false
+		}
+	}
+	return true
+}
+
 func buildSpousePriorityDecisionsTx(
 	ctx context.Context,
 	tx household.Reader,
 	req SpousePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) ([]SpousePriorityDecision, error) {
 	out := make([]SpousePriorityDecision, 0, SpousePacketMaxPriorityDecisions)
 	seenIDs := make(map[string]struct{}, SpousePacketMaxPriorityDecisions)
 
-	if ScopeAllowsAuditDomain(scope, "decision-record") {
+	if policy.AllowsAuditDomain("decision-record") {
 		records, err := listDecisionRecordsAsOfTx(tx, req.AsOf)
 		if err != nil {
 			return nil, err
@@ -1693,7 +1830,13 @@ func buildSpousePriorityDecisionsTx(
 			if rec.Status != DecisionStatusProposed && rec.Status != DecisionStatusApproved {
 				continue
 			}
-			if !ScopeAllowsDecisionRecord(scope, rec.Category) {
+			if !policy.AllowsDecisionRecord(rec.Category) {
+				continue
+			}
+			if policy.HasEffectiveRange() && !policy.AllowsCivilDate(env.EffectiveAt) {
+				continue
+			}
+			if !decisionRecordAllowedByAssetRefs(env, policy) {
 				continue
 			}
 			open = append(open, env)
@@ -1708,7 +1851,7 @@ func buildSpousePriorityDecisionsTx(
 			}
 			return strings.Compare(a.Payload.ID, b.Payload.ID)
 		})
-		allowRationale := ScopeAllowsDecisionRationale(scope)
+		allowRationale := policy.AllowsFieldGroup(VisibilityFieldDecisionRationale)
 		for _, env := range open {
 			if len(out) >= SpousePacketMaxPriorityDecisions {
 				break
@@ -1731,7 +1874,13 @@ func buildSpousePriorityDecisionsTx(
 		}
 	}
 
-	if len(out) < SpousePacketMaxPriorityDecisions && (scope == ViewScopeFull || scope == ViewScopeSpouse) {
+	if len(out) < SpousePacketMaxPriorityDecisions &&
+		!policy.HasAssetRefFilter() &&
+		!policy.HasEffectiveRange() &&
+		!policy.HasTaxYearFilter() &&
+		policy.AllowsAuditDomain("scenario") &&
+		policy.AllowsAuditDomain("household-mandate") &&
+		policyAllowsSpouseNetWorthBridge(policy) {
 		brief, err := opportunityBriefTx(ctx, tx, OpportunityBriefRequest{
 			AsOf:     req.AsOf,
 			Scenario: req.Scenario,
@@ -1778,33 +1927,32 @@ func spouseDeadlineThroughDate(asOf string) (string, error) {
 	return through.Format(time.DateOnly), nil
 }
 
-func scopeAllowsSpouseDeadlineCategory(scope ViewScope, category string) bool {
-	switch scope {
-	case ViewScopeFull, ViewScopeSpouse, ViewScopeExecutor:
-		return true
-	case ViewScopeCPA:
-		switch category {
-		case DeadlineCategoryEstimatedTax,
-			DeadlineCategoryRMD,
-			DeadlineCategoryEquityVesting,
-			DeadlineCategoryPropertyTax,
-			DeadlineCategoryLLCFiling:
-			return true
-		default:
-			return false
-		}
-	case ViewScopeEstateAttorney:
-		switch category {
-		case DeadlineCategoryDocumentExpiration,
-			DeadlineCategoryEstateReview,
-			DeadlineCategoryInsuranceRenewal,
-			DeadlineCategoryLLCFiling:
-			return true
-		default:
-			return false
-		}
-	case ViewScopeInsuranceBroker:
-		return category == DeadlineCategoryInsuranceRenewal || category == DeadlineCategoryOpenEnrollment
+func policyAllowsSpouseDeadlineCategory(policy *CompiledVisibilityPolicy, category string) bool {
+	if policy == nil {
+		return false
+	}
+	switch category {
+	case DeadlineCategoryBudgetBill:
+		return policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	case DeadlineCategoryEstimatedTax:
+		return policy.AllowsAuditDomain("tax-year-position") || policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	case DeadlineCategoryRMD:
+		return policy.AllowsDomain("investment-account") &&
+			(policy.AllowsDecisionRecord(DecisionCategoryRetirement) || policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities))
+	case DeadlineCategoryEquityVesting:
+		return policy.AllowsAuditDomain("equity-grant") && policy.AllowsFieldGroup(VisibilityFieldGrantShareDetails)
+	case DeadlineCategoryOpenEnrollment:
+		return policy.AllowsAuditDomain("insurance-policy") && policy.AllowsHealthFlagCategory(GraphFlagCategoryCoverage)
+	case DeadlineCategoryInsuranceRenewal:
+		return policy.AllowsAuditDomain("insurance-policy")
+	case DeadlineCategoryPropertyTax:
+		return policy.AllowsAuditDomain("real-estate-property") && policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
+	case DeadlineCategoryLLCFiling:
+		return policy.AllowsAuditDomain("other-asset") && policy.AllowsOtherAsset(OtherAssetPrivateBusiness)
+	case DeadlineCategoryDocumentExpiration:
+		return policy.AllowsAuditDomain("document-ref") && policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership)
+	case DeadlineCategoryEstateReview:
+		return policy.AllowsAuditDomain("estate-instrument") && policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership)
 	default:
 		return false
 	}
@@ -1814,7 +1962,7 @@ func buildSpouseDeadlinesSectionTx(
 	ctx context.Context,
 	tx household.Reader,
 	req SpousePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (SpouseDeadlinesSection, error) {
 	through, err := spouseDeadlineThroughDate(req.AsOf)
 	if err != nil {
@@ -1823,13 +1971,24 @@ func buildSpouseDeadlinesSectionTx(
 
 	allowedCats := make([]string, 0, len(CanonicalDeadlineCategories()))
 	for _, cat := range CanonicalDeadlineCategories() {
-		if scopeAllowsSpouseDeadlineCategory(scope, cat) {
+		if policyAllowsSpouseDeadlineCategory(policy, cat) {
 			allowedCats = append(allowedCats, cat)
 		}
 	}
+	if len(allowedCats) == 0 {
+		return SpouseDeadlinesSection{
+			From:             req.AsOf,
+			Through:          through,
+			AsOf:             req.AsOf,
+			Complete:         true,
+			CountsByCategory: []DeadlineCategoryCount{},
+			Highlights:       []HouseholdDeadlineItem{},
+			MissingInputs:    []string{},
+		}, nil
+	}
 
 	deadlineScenario := ""
-	if ScopeAllowsAuditDomain(scope, "scenario") {
+	if policy.AllowsAuditDomain("scenario") && !policy.HasAssetRefFilter() {
 		deadlineScenario = req.Scenario
 	}
 	dlRes, err := householdDeadlinesTx(ctx, tx, HouseholdDeadlinesRequest{
@@ -1844,8 +2003,8 @@ func buildSpouseDeadlinesSectionTx(
 	}
 
 	filtered := dlRes.Deadlines
-	if scope.IsRestricted() && len(filtered) > 0 {
-		filtered, err = filterDeadlinesForScopeTx(ctx, tx, req.AsOf, scope, filtered)
+	if policy.IsRestricted() && len(filtered) > 0 {
+		filtered, err = filterDeadlinesForPolicyTx(ctx, tx, req.AsOf, policy, filtered)
 		if err != nil {
 			return SpouseDeadlinesSection{}, err
 		}
@@ -1877,16 +2036,23 @@ func buildSpouseDeadlinesSectionTx(
 	highlightsCopy := make([]HouseholdDeadlineItem, len(highlights))
 	copy(highlightsCopy, highlights)
 
-	missingCopy := slices.Clone(dlRes.MissingInputs)
-	if missingCopy == nil {
+	var missingCopy []string
+	dlComplete := dlRes.Complete
+	if policy.HasAssetRefFilter() {
 		missingCopy = []string{}
+		dlComplete = true
+	} else {
+		missingCopy = slices.Clone(dlRes.MissingInputs)
+		if missingCopy == nil {
+			missingCopy = []string{}
+		}
 	}
 
 	return SpouseDeadlinesSection{
 		From:             dlRes.From,
 		Through:          dlRes.Through,
 		AsOf:             dlRes.AsOf,
-		Complete:         dlRes.Complete,
+		Complete:         dlComplete && len(missingCopy) == 0,
 		Count:            len(filtered),
 		OverdueCount:     overdueCount,
 		CriticalCount:    criticalCount,
@@ -1896,18 +2062,21 @@ func buildSpouseDeadlinesSectionTx(
 	}, nil
 }
 
-func filterDeadlinesForScopeTx(
+func filterDeadlinesForPolicyTx(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	items []HouseholdDeadlineItem,
 ) ([]HouseholdDeadlineItem, error) {
 	needDocs := false
+	needInstruments := false
 	for _, item := range items {
 		if item.Source == "document_ref" {
 			needDocs = true
-			break
+		}
+		if item.Source == "estate_instrument" && policy.HasAllowAssetRefs() {
+			needInstruments = true
 		}
 	}
 	var allowedDocs map[string]bool
@@ -1918,20 +2087,104 @@ func filterDeadlinesForScopeTx(
 		}
 		allowedDocs = make(map[string]bool, len(docs))
 		for _, doc := range docs {
-			if ScopeAllowsDocumentRef(scope, doc.Kind, doc.POAType) {
-				allowedDocs[doc.ID] = true
+			docRef, refErr := FormatAssetRef(AssetRefDoc, doc.ID)
+			if refErr != nil {
+				continue
+			}
+			if !policyAllowsDocumentCandidate(policy, doc, docRef) {
+				continue
+			}
+			if policy.HasAllowAssetRefs() && !policy.IsAssetRefExplicitlyAllowed(docRef) {
+				hasAllowedLink := false
+				for _, lref := range doc.LinkedRefs {
+					if policy.AllowsAssetRef(lref) {
+						hasAllowedLink = true
+						break
+					}
+				}
+				if !hasAllowedLink {
+					continue
+				}
+			}
+			allowedDocs[doc.ID] = true
+		}
+	}
+	var allowedInstruments map[string]bool
+	if needInstruments {
+		insts, err := loadEstateInstrumentsAsOf(ctx, tx, asOf)
+		if err != nil {
+			return nil, err
+		}
+		allowedInstruments = make(map[string]bool, len(insts))
+		for _, inst := range insts {
+			for _, subRef := range inst.SubjectRefs {
+				if policy.AllowsAssetRef(subRef) {
+					allowedInstruments[inst.ID] = true
+					break
+				}
 			}
 		}
 	}
+
+	hasAssetFilter := policy.HasAssetRefFilter()
+	hasAllowRefs := policy.HasAllowAssetRefs()
 	out := make([]HouseholdDeadlineItem, 0, len(items))
 	for _, item := range items {
+		if policy.HasTaxYearFilter() && item.TaxYear > 0 && !policy.AllowsTaxYear(item.TaxYear) {
+			continue
+		}
+		if policy.HasEffectiveRange() && !policy.AllowsCivilDate(item.DueDate) {
+			continue
+		}
 		switch item.Source {
 		case "document_ref":
 			if !allowedDocs[item.SourceID] {
 				continue
 			}
 		case "estate_instrument":
-			if !ScopeAllowsEstateInstrument(scope, EstateInstrumentKind(item.Subtype)) {
+			if !policy.AllowsEstateInstrument(EstateInstrumentKind(item.Subtype)) {
+				continue
+			}
+			if hasAllowRefs && !allowedInstruments[item.SourceID] {
+				continue
+			}
+		case "investment_account", "rmd":
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefAccount, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "real_estate_property":
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefProperty, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "insurance_policy":
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefPolicy, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "equity_grant":
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefGrant, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "other_asset":
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefOther, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		default:
+			if hasAllowRefs {
 				continue
 			}
 		}
