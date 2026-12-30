@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,84 @@ func TestMCPVisibilityCeilingHooksMaxViewScopeAndConfigValidation(t *testing.T) 
 	badCfg.PolicyFilePath = filepath.Join(t.TempDir(), "unused.json")
 	if _, err := RunMCPVisibilityCeilingProbes(ctx, badCfg); err == nil {
 		t.Fatal("expected error when both PolicyFilePath and MaxViewScope are set")
+	}
+}
+
+func TestMCPVisibilityCeilingHooksRejectsMissingProbeGroups(t *testing.T) {
+	ctx := context.Background()
+	missingDB := filepath.Join(t.TempDir(), "must-not-open-partial.sqlite")
+	canonical := DefaultMCPMaxScopeProbeConfig(missingDB, planning.ViewScopeCPA)
+
+	cases := []struct {
+		name string
+		cfg  MCPVisibilityCeilingProbeConfig
+	}{
+		{
+			name: "bare_config_without_any_probes",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:       missingDB,
+				MaxViewScope: planning.ViewScopeCPA,
+			},
+		},
+		{
+			name: "missing_widening_probes",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:             missingDB,
+				MaxViewScope:       planning.ViewScopeCPA,
+				UnscopedReadProbes: canonical.UnscopedReadProbes,
+				WriteProbes:        canonical.WriteProbes,
+			},
+		},
+		{
+			name: "missing_unscoped_read_probes",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:         missingDB,
+				MaxViewScope:   planning.ViewScopeCPA,
+				WideningProbes: canonical.WideningProbes,
+				WriteProbes:    canonical.WriteProbes,
+			},
+		},
+		{
+			name: "missing_write_probes",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:             missingDB,
+				MaxViewScope:       planning.ViewScopeCPA,
+				WideningProbes:     canonical.WideningProbes,
+				UnscopedReadProbes: canonical.UnscopedReadProbes,
+			},
+		},
+		{
+			name: "probe_missing_tool_name",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:             missingDB,
+				MaxViewScope:       planning.ViewScopeCPA,
+				WideningProbes:     []MCPVisibilityProbeCall{{Name: "empty_tool", ExpectedErrorCode: "scope_widening_denied"}},
+				UnscopedReadProbes: canonical.UnscopedReadProbes,
+				WriteProbes:        canonical.WriteProbes,
+			},
+		},
+		{
+			name: "probe_missing_expected_error_code",
+			cfg: MCPVisibilityCeilingProbeConfig{
+				DBPath:             missingDB,
+				MaxViewScope:       planning.ViewScopeCPA,
+				WideningProbes:     canonical.WideningProbes,
+				UnscopedReadProbes: canonical.UnscopedReadProbes,
+				WriteProbes:        []MCPVisibilityProbeCall{{Name: "empty_code", ToolName: "planfi_run_op"}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := RunMCPVisibilityCeilingProbes(ctx, tc.cfg)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("RunMCPVisibilityCeilingProbes(%s): got err=%v, report=%+v; want ErrInvalidInput", tc.name, err, report)
+			}
+			if report.Passed {
+				t.Fatalf("RunMCPVisibilityCeilingProbes(%s): unexpectedly reported Passed=true", tc.name)
+			}
+		})
 	}
 }
 

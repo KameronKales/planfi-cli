@@ -33,7 +33,10 @@ type MCPVisibilityProbeCall struct {
 
 // MCPVisibilityCeilingProbeConfig configures RunMCPVisibilityCeilingProbes for
 // V7 (#941) adversarial MCP escalation and isolation verification (INV-1030-06,
-// INV-1030-07). Exactly one of PolicyFilePath or MaxViewScope must be set.
+// INV-1030-07). Exactly one of PolicyFilePath or MaxViewScope must be set, and
+// all three probe groups (WideningProbes, UnscopedReadProbes, WriteProbes)
+// must be non-empty (use DefaultMCPVisibilityCeilingProbeConfig or
+// DefaultMCPMaxScopeProbeConfig for canonical probes).
 type MCPVisibilityCeilingProbeConfig struct {
 	DBPath             string
 	PolicyFilePath     string
@@ -219,6 +222,29 @@ func RunMCPVisibilityCeilingProbes(
 	if strings.TrimSpace(cfg.DBPath) == "" {
 		return MCPVisibilityCeilingProbeReport{}, contractjson.Invalid(errors.New("DBPath is required"))
 	}
+	validateProbeGroup := func(groupName string, probes []MCPVisibilityProbeCall) error {
+		if len(probes) == 0 {
+			return contractjson.Invalid(fmt.Errorf("%s must contain at least one probe (use DefaultMCPVisibilityCeilingProbeConfig or DefaultMCPMaxScopeProbeConfig)", groupName))
+		}
+		for i, p := range probes {
+			if strings.TrimSpace(p.ToolName) == "" {
+				return contractjson.Invalid(fmt.Errorf("%s[%d]: ToolName is required", groupName, i))
+			}
+			if strings.TrimSpace(p.ExpectedErrorCode) == "" {
+				return contractjson.Invalid(fmt.Errorf("%s[%d]: ExpectedErrorCode is required", groupName, i))
+			}
+		}
+		return nil
+	}
+	if err := validateProbeGroup("WideningProbes", cfg.WideningProbes); err != nil {
+		return MCPVisibilityCeilingProbeReport{}, err
+	}
+	if err := validateProbeGroup("UnscopedReadProbes", cfg.UnscopedReadProbes); err != nil {
+		return MCPVisibilityCeilingProbeReport{}, err
+	}
+	if err := validateProbeGroup("WriteProbes", cfg.WriteProbes); err != nil {
+		return MCPVisibilityCeilingProbeReport{}, err
+	}
 
 	baseArgs := []string{"--db", cfg.DBPath, "mcp"}
 	if hasFile {
@@ -346,10 +372,16 @@ func RunMCPVisibilityCeilingProbes(
 		MCPCheckCeilingUnscopedBlocked: &unscopedCheck,
 		MCPCheckCeilingWritesBlocked:   &writesCheck,
 	}
+	executedByGroup := map[string]int{
+		MCPCheckCeilingWideningDenied:  0,
+		MCPCheckCeilingUnscopedBlocked: 0,
+		MCPCheckCeilingWritesBlocked:   0,
+	}
 
 	for id := 2; id < catalogID; id++ {
 		entry := probeByID[id]
 		target := groupTarget[entry.group]
+		executedByGroup[entry.group]++
 		resp, ok := responsesByID[id]
 		if !ok {
 			target.Findings = append(target.Findings, fmt.Sprintf("%s: missing JSON-RPC response", entry.probe.Name))
@@ -423,9 +455,15 @@ func RunMCPVisibilityCeilingProbes(
 		}
 	}
 
-	wideningCheck.Passed = len(wideningCheck.Findings) == 0
-	unscopedCheck.Passed = len(unscopedCheck.Findings) == 0
-	writesCheck.Passed = len(writesCheck.Findings) == 0
+	for group, target := range groupTarget {
+		if executedByGroup[group] == 0 {
+			target.Findings = append(target.Findings, fmt.Sprintf("%s: zero probes executed", group))
+		}
+	}
+
+	wideningCheck.Passed = len(wideningCheck.Findings) == 0 && executedByGroup[MCPCheckCeilingWideningDenied] > 0
+	unscopedCheck.Passed = len(unscopedCheck.Findings) == 0 && executedByGroup[MCPCheckCeilingUnscopedBlocked] > 0
+	writesCheck.Passed = len(writesCheck.Findings) == 0 && executedByGroup[MCPCheckCeilingWritesBlocked] > 0
 	catalogCheck.Passed = len(catalogCheck.Findings) == 0
 	checks = append(checks, wideningCheck, unscopedCheck, writesCheck, catalogCheck)
 

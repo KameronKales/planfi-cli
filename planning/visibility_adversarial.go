@@ -12,6 +12,9 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 const (
@@ -24,7 +27,6 @@ const (
 
 	visibilityAdversarialSHA1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	visibilityAdversarialSHA2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	visibilityAdversarialSHA3 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 )
 
 // VisibilityAdversarialCheckResult records the deterministic outcome of one
@@ -46,13 +48,14 @@ type VisibilityAdversarialReport struct {
 // zero-existence-oracle verification (INV-1030-04) across HouseholdGraph,
 // AuditLog, ExportPacket, and SanitizeErrorForPolicy.
 type VisibilityZeroExistenceOracleConfig struct {
-	AsOf               string
-	TaxYear            int
-	Policy             VisibilityPolicy
-	SeedVisible        func(ctx context.Context, h *Household) error
-	SeedCanaries       func(ctx context.Context, h *Household) error
-	CanaryTokens       []string
-	CorruptErrorSample error
+	AsOf                       string
+	TaxYear                    int
+	Policy                     VisibilityPolicy
+	SeedVisible                func(ctx context.Context, h *Household) error
+	SeedCanaries               func(ctx context.Context, h *Household) error
+	ExpectedVisibleAuditTarget *AuditLogTargetRef
+	CanaryTokens               []string
+	CorruptErrorSample         error
 }
 
 // VisibilityCeilingEscalationConfig configures lattice monotonicity and
@@ -96,16 +99,22 @@ type VisibilityAdversarialFixture struct {
 
 // DefaultVisibilityAdversarialFixture returns the canonical synthetic #1030
 // adversarial visibility fixture covering INV-1030-04, INV-1030-06, and
-// INV-1030-08 with exact-cent amounts and synthetic canary tokens.
+// INV-1030-08 with exact-cent amounts, fixed in-window recording timestamps,
+// a replayable synthetic forecast receipt, and synthetic canary tokens.
 func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
+	visibleRecordedBase := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	canaryRecordedBase := time.Date(2026, 6, 15, 11, 0, 0, 0, time.UTC)
+
 	seedVisible := func(ctx context.Context, h *Household) error {
-		if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
-			EffectiveAt: "2026-01-01",
-			Payload: HouseholdEntity{
-				ID:          "alex",
-				Kind:        HouseholdEntityPerson,
-				DisplayName: "Alex Rivera",
-			},
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdEntity], error) {
+			return saveHouseholdEntityTx(tx, visibleRecordedBase, SaveHouseholdEntityRequest{
+				EffectiveAt: "2026-01-01",
+				Payload: HouseholdEntity{
+					ID:          "alex",
+					Kind:        HouseholdEntityPerson,
+					DisplayName: "Alex Rivera",
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed visible entity: %w", err)
 		}
@@ -122,31 +131,35 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 		}); err != nil {
 			return fmt.Errorf("seed visible account: %w", err)
 		}
-		if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
-			EffectiveAt: "2026-02-15",
-			Payload: DocumentRef{
-				ID:            "doc-1099-2026",
-				Kind:          DocumentKind1099,
-				Title:         "2026 1099-B",
-				URI:           "file:///vault/CANARY_VISIBLE_DOC_URI.pdf",
-				SHA256:        visibilityAdversarialSHA1,
-				EffectiveDate: "2026-02-15",
-				TaxYear:       2026,
-				LinkedRefs:    []AssetRef{"account:acct-visible"},
-			},
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
+			return saveDocumentRefTx(tx, visibleRecordedBase.Add(time.Minute), SaveDocumentRefRequest{
+				EffectiveAt: "2026-02-15",
+				Payload: DocumentRef{
+					ID:            "doc-1099-2026",
+					Kind:          DocumentKind1099,
+					Title:         "2026 1099-B",
+					URI:           "file:///vault/CANARY_VISIBLE_DOC_URI.pdf",
+					SHA256:        visibilityAdversarialSHA1,
+					EffectiveDate: "2026-02-15",
+					TaxYear:       2026,
+					LinkedRefs:    []AssetRef{"account:acct-visible"},
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed visible document: %w", err)
 		}
-		if _, err := h.SaveAdvisorContact(ctx, SaveAdvisorContactRequest{
-			EffectiveAt: "2026-01-15",
-			Payload: AdvisorContact{
-				ID:         "cpa-1",
-				Role:       AdvisorRoleCPA,
-				Name:       "Jordan Lee CPA",
-				Firm:       "Rivera Tax Advisory",
-				Notes:      "CANARY_ADVISOR_PRIVATE_NOTE",
-				LinkedRefs: []AssetRef{"entity:alex"},
-			},
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[AdvisorContact], error) {
+			return saveAdvisorContactTx(tx, visibleRecordedBase.Add(2*time.Minute), SaveAdvisorContactRequest{
+				EffectiveAt: "2026-01-15",
+				Payload: AdvisorContact{
+					ID:         "cpa-1",
+					Role:       AdvisorRoleCPA,
+					Name:       "Jordan Lee CPA",
+					Firm:       "Rivera Tax Advisory",
+					Notes:      "CANARY_ADVISOR_PRIVATE_NOTE",
+					LinkedRefs: []AssetRef{"entity:alex"},
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed visible advisor: %w", err)
 		}
@@ -180,37 +193,44 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 		}); err != nil {
 			return fmt.Errorf("seed canary property: %w", err)
 		}
-		if _, err := h.SaveInsurancePolicy(ctx, SaveInsurancePolicyRequest{
-			EffectiveAt: "2026-01-01",
-			Payload: InsurancePolicy{
-				ID:                "pol-secret-life",
-				Kind:              InsurancePolicyTermLife,
-				Carrier:           "CANARY_INSURANCE_CARRIER",
-				PolicyNumber:      "CANARY_POL_999",
-				EmployerSponsored: true,
-				InsuredEntityID:   "alex",
-				OwnerEntityID:     "alex",
-				CoverageAmount:    USDFromCents(100_000_000),
-				Deductible:        USDFromCents(0),
-				AnnualPremium:     USDFromCents(10_000),
-				RenewalDate:       "2027-01-01",
-				TermEndDate:       "2027-06-01",
-			},
+		if err := stampAuditRevisionRecordedAt(ctx, h, realEstateRevisionCollection, []string{"prop-secret-villa"}, 1, canaryRecordedBase); err != nil {
+			return fmt.Errorf("stamp canary property recordedAt: %w", err)
+		}
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[InsurancePolicy], error) {
+			return saveInsurancePolicyTx(tx, canaryRecordedBase.Add(time.Minute), SaveInsurancePolicyRequest{
+				EffectiveAt: "2026-01-01",
+				Payload: InsurancePolicy{
+					ID:                "pol-secret-life",
+					Kind:              InsurancePolicyTermLife,
+					Carrier:           "CANARY_INSURANCE_CARRIER",
+					PolicyNumber:      "CANARY_POL_999",
+					EmployerSponsored: true,
+					InsuredEntityID:   "alex",
+					OwnerEntityID:     "alex",
+					CoverageAmount:    USDFromCents(100_000_000),
+					Deductible:        USDFromCents(0),
+					AnnualPremium:     USDFromCents(10_000),
+					RenewalDate:       "2027-01-01",
+					TermEndDate:       "2027-06-01",
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed canary policy: %w", err)
 		}
-		if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
-			EffectiveAt: "2026-01-20",
-			Payload: DocumentRef{
-				ID:            "doc-secret-med-poa",
-				Kind:          DocumentKindPOA,
-				POAType:       POATypeMedical,
-				Title:         "CANARY_SECRET_MED_POA",
-				URI:           "file:///secret/CANARY_MED_POA.pdf",
-				SHA256:        visibilityAdversarialSHA2,
-				EffectiveDate: "2026-01-20",
-				LinkedRefs:    []AssetRef{"entity:alex"},
-			},
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[DocumentRef], error) {
+			return saveDocumentRefTx(tx, canaryRecordedBase.Add(2*time.Minute), SaveDocumentRefRequest{
+				EffectiveAt: "2026-01-20",
+				Payload: DocumentRef{
+					ID:            "doc-secret-med-poa",
+					Kind:          DocumentKindPOA,
+					POAType:       POATypeMedical,
+					Title:         "CANARY_SECRET_MED_POA",
+					URI:           "file:///secret/CANARY_MED_POA.pdf",
+					SHA256:        visibilityAdversarialSHA2,
+					EffectiveDate: "2026-01-20",
+					LinkedRefs:    []AssetRef{"entity:alex"},
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed canary doc: %w", err)
 		}
@@ -240,14 +260,19 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 		}); err != nil {
 			return fmt.Errorf("seed canary hsa: %w", err)
 		}
-		if _, err := h.SaveOtherAsset(ctx, SaveOtherAssetRequest{
-			EffectiveAt: "2026-01-01",
-			Payload: OtherAsset{
-				ID:          "other-secret-art",
-				Kind:        OtherAssetCollectible,
-				Name:        "CANARY_UNVALUED_ART",
-				CustodyNote: "CANARY_VAULT_CODE",
-			},
+		if err := stampAuditRevisionRecordedAt(ctx, h, hsaReceiptRevisionCollection, []string{"hsa-canary-1"}, 1, canaryRecordedBase.Add(3*time.Minute)); err != nil {
+			return fmt.Errorf("stamp canary hsa recordedAt: %w", err)
+		}
+		if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[OtherAsset], error) {
+			return saveOtherAssetTx(tx, canaryRecordedBase.Add(4*time.Minute), SaveOtherAssetRequest{
+				EffectiveAt: "2026-01-01",
+				Payload: OtherAsset{
+					ID:          "other-secret-art",
+					Kind:        OtherAssetCollectible,
+					Name:        "CANARY_UNVALUED_ART",
+					CustodyNote: "CANARY_VAULT_CODE",
+				},
+			})
 		}); err != nil {
 			return fmt.Errorf("seed canary other asset: %w", err)
 		}
@@ -275,21 +300,7 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 		DenyDomains:   []string{"equity-grant", "hsa-receipt"},
 	}
 
-	sampleReceipt := ForecastReceipt{
-		ReceiptVersion:   6,
-		EngineVersion:    "v0.1.0-test",
-		TaxRulesVersion:  "2026",
-		CalculatedAt:     time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
-		IntegrityDigest:  visibilityAdversarialSHA3,
-		Scenario:         "default",
-		ScenarioRevision: Revision("1"),
-		Months:           1,
-		EffectivePlan:    json.RawMessage(`{"years":1}`),
-		HistorySource:    "bundled",
-		Rows: []MonthBalance{
-			{Month: 0, NetWorth: USDFromCents(25_000_037)},
-		},
-	}
+	sampleReceipt := defaultVisibilityAdversarialReceipt()
 
 	return VisibilityAdversarialFixture{
 		ZeroExistenceOracle: VisibilityZeroExistenceOracleConfig{
@@ -298,6 +309,10 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 			Policy:       cpa2026Policy,
 			SeedVisible:  seedVisible,
 			SeedCanaries: seedCanaries,
+			ExpectedVisibleAuditTarget: &AuditLogTargetRef{
+				Domain:   "household-entity",
+				KeyParts: []string{"alex"},
+			},
 			CanaryTokens: []string{
 				"acct-secret-ira-canary",
 				"CANARY_SECRET_IRA",
@@ -382,14 +397,17 @@ func DefaultVisibilityAdversarialFixture() VisibilityAdversarialFixture {
 				if err := seedCanaries(ctx, h); err != nil {
 					return err
 				}
-				// Add a third visible C0 revision so limit=2 always produces a NextCursor.
-				if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
-					EffectiveAt: "2026-01-02",
-					Payload: HouseholdEntity{
-						ID:          "ren",
-						Kind:        HouseholdEntityPerson,
-						DisplayName: "Ren Rivera",
-					},
+				// Add a third visible C0 revision at a fixed in-window timestamp so
+				// limit=2 always produces a deterministic NextCursor.
+				if _, err := transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[HouseholdEntity], error) {
+					return saveHouseholdEntityTx(tx, visibleRecordedBase.Add(3*time.Minute), SaveHouseholdEntityRequest{
+						EffectiveAt: "2026-01-02",
+						Payload: HouseholdEntity{
+							ID:          "ren",
+							Kind:        HouseholdEntityPerson,
+							DisplayName: "Ren Rivera",
+						},
+					})
 				}); err != nil {
 					return fmt.Errorf("seed cursor entity: %w", err)
 				}
@@ -584,7 +602,7 @@ func VerifyVisibilityZeroExistenceOracle(
 	}
 	checkNoCanaryLeak(&res, "HouseholdGraph", gRawB, cfg.CanaryTokens)
 
-	// 3. AuditLog A/B PolicyOmittedDomains and zero canary leakage.
+	// 3. AuditLog A/B ScopeMeta parity, visible entry presence, and zero canary leakage.
 	aA, err := hA.AuditLog(ctx, AuditLogRequest{VisibilityPolicy: &policyCopy, Limit: 200})
 	if err != nil {
 		return res, fmt.Errorf("DB A AuditLog: %w", err)
@@ -593,11 +611,36 @@ func VerifyVisibilityZeroExistenceOracle(
 	if err != nil {
 		return res, fmt.Errorf("DB B AuditLog: %w", err)
 	}
-	if aA.ScopeMeta == nil || aB.ScopeMeta == nil || !slices.Equal(aA.ScopeMeta.PolicyOmittedDomains, aB.ScopeMeta.PolicyOmittedDomains) {
-		res.Findings = append(res.Findings, "AuditLog ScopeMeta.PolicyOmittedDomains differed between DB A and DB B")
+	_, isPreset := compiled.PresetScope()
+	if isPreset {
+		if aA.ScopeMeta != nil || aB.ScopeMeta != nil {
+			res.Findings = append(res.Findings, "AuditLog unexpectedly populated ScopeMeta for preset policy")
+		}
+	} else {
+		if aA.ScopeMeta == nil || aB.ScopeMeta == nil {
+			res.Findings = append(res.Findings, "AuditLog omitted ScopeMeta for custom VisibilityPolicy")
+		} else {
+			if aA.ScopeMeta.PolicyDigest != compiled.Digest() || aB.ScopeMeta.PolicyDigest != compiled.Digest() {
+				res.Findings = append(res.Findings, "AuditLog ScopeMeta.PolicyDigest did not match compiled policy digest")
+			}
+			if !slices.Equal(aA.ScopeMeta.PolicyOmittedDomains, aB.ScopeMeta.PolicyOmittedDomains) {
+				res.Findings = append(res.Findings, "AuditLog ScopeMeta.PolicyOmittedDomains differed between DB A and DB B")
+			}
+		}
 	}
 	if !slices.Equal(aA.CoveredDomains, aB.CoveredDomains) {
 		res.Findings = append(res.Findings, "AuditLog CoveredDomains differed between DB A and DB B")
+	}
+	if cfg.SeedVisible != nil && len(aA.CoveredDomains) > 0 && len(aA.Entries) == 0 {
+		res.Findings = append(res.Findings, "AuditLog returned zero visible entries in DB A; seed in-window visible records so AuditLog parity is actively verified")
+	}
+	if cfg.ExpectedVisibleAuditTarget != nil {
+		if !containsAuditTarget(aA.Entries, *cfg.ExpectedVisibleAuditTarget) {
+			res.Findings = append(res.Findings, fmt.Sprintf("AuditLog DB A missing expected visible target %s/%s", cfg.ExpectedVisibleAuditTarget.Domain, strings.Join(cfg.ExpectedVisibleAuditTarget.KeyParts, "/")))
+		}
+		if !containsAuditTarget(aB.Entries, *cfg.ExpectedVisibleAuditTarget) {
+			res.Findings = append(res.Findings, fmt.Sprintf("AuditLog DB B missing expected visible target %s/%s", cfg.ExpectedVisibleAuditTarget.Domain, strings.Join(cfg.ExpectedVisibleAuditTarget.KeyParts, "/")))
+		}
 	}
 	if len(aA.Entries) != len(aB.Entries) {
 		res.Findings = append(res.Findings, fmt.Sprintf("AuditLog entry count differed between DB A (%d) and DB B (%d)", len(aA.Entries), len(aB.Entries)))
@@ -762,6 +805,10 @@ func VerifyVisibilityCrossPolicyCursorReplay(
 		limit = 2
 	}
 	policyA := cfg.PolicyA
+	compiledA, err := CompileVisibilityPolicy(policyA)
+	if err != nil {
+		return res, fmt.Errorf("compile cursor replay PolicyA: %w", err)
+	}
 	page1, err := h.AuditLog(ctx, AuditLogRequest{
 		VisibilityPolicy: &policyA,
 		Limit:            limit,
@@ -777,12 +824,15 @@ func VerifyVisibilityCrossPolicyCursorReplay(
 
 	if cfg.EquivalentPolicyA != nil {
 		equiv := *cfg.EquivalentPolicyA
-		if _, err := h.AuditLog(ctx, AuditLogRequest{
+		page2, err := h.AuditLog(ctx, AuditLogRequest{
 			VisibilityPolicy: &equiv,
 			Limit:            limit,
 			After:            page1.NextCursor,
-		}); err != nil {
+		})
+		if err != nil {
 			res.Findings = append(res.Findings, fmt.Sprintf("equivalent policy rejected valid cursor: %v", err))
+		} else if len(page2.Entries) == 0 {
+			res.Findings = append(res.Findings, "equivalent policy returned zero entries continuing valid cursor")
 		}
 	}
 
@@ -803,13 +853,25 @@ func VerifyVisibilityCrossPolicyCursorReplay(
 	}
 
 	for _, scope := range AllViewScopes() {
-		_, err := h.AuditLog(ctx, AuditLogRequest{
+		compiledScope, err := CompileViewScope(scope)
+		if err != nil {
+			return res, fmt.Errorf("compile preset scope %q: %w", scope, err)
+		}
+		page2, err := h.AuditLog(ctx, AuditLogRequest{
 			ViewScope: scope,
 			Limit:     limit,
 			After:     page1.NextCursor,
 		})
+		if compiledScope.Digest() == compiledA.Digest() {
+			if err != nil {
+				res.Findings = append(res.Findings, fmt.Sprintf("equivalent preset scope %q rejected valid cursor: %v", scope, err))
+			} else if len(page2.Entries) == 0 {
+				res.Findings = append(res.Findings, fmt.Sprintf("equivalent preset scope %q returned zero entries continuing valid cursor", scope))
+			}
+			continue
+		}
 		if !errors.Is(err, ErrInvalidInput) {
-			res.Findings = append(res.Findings, fmt.Sprintf("preset scope %q did not reject custom cursor with ErrInvalidInput (err=%v)", scope, err))
+			res.Findings = append(res.Findings, fmt.Sprintf("preset scope %q did not reject cursor with ErrInvalidInput (err=%v)", scope, err))
 			continue
 		}
 		if ptr, ok := InputPointer(err); !ok || ptr != "/after" {
@@ -836,6 +898,13 @@ func VerifyVisibilityReceiptRedaction(
 	}
 	if len(cfg.RestrictedPolicies) == 0 {
 		return res, contractjson.Invalid(errors.New("at least one restricted policy is required"))
+	}
+	baselineRows, err := ReplayForecast(ctx, cfg.Receipt)
+	if err != nil {
+		return res, contractjson.Invalid(fmt.Errorf("baseline ForecastReceipt must replay cleanly before redaction: %w", err))
+	}
+	if len(baselineRows) != cfg.Receipt.Months+1 {
+		return res, contractjson.Invalid(fmt.Errorf("baseline ForecastReceipt replayed %d rows, want %d", len(baselineRows), cfg.Receipt.Months+1))
 	}
 
 	checkRedacted := func(label string, compiled *CompiledVisibilityPolicy) {
@@ -905,4 +974,102 @@ func checkNoCanaryLeak(res *VisibilityAdversarialCheckResult, surface string, pa
 			res.Findings = append(res.Findings, fmt.Sprintf("%s leaked canary token %q", surface, tok))
 		}
 	}
+}
+
+func containsAuditTarget(entries []AuditLogEntry, target AuditLogTargetRef) bool {
+	for _, e := range entries {
+		if e.TargetRef.Domain == target.Domain && slices.Equal(e.TargetRef.KeyParts, target.KeyParts) {
+			return true
+		}
+	}
+	return false
+}
+
+func stampAuditRevisionRecordedAt(
+	ctx context.Context,
+	h *Household,
+	revCollection string,
+	entityParts []string,
+	rev int64,
+	recordedAt time.Time,
+) error {
+	parts := append(slices.Clone(entityParts), storage.FormatRevisionKey(rev))
+	key := household.Key{Collection: revCollection, Parts: parts}
+	return h.db.Update(ctx, func(tx household.Writer) error {
+		raw, err := tx.Get(key)
+		if err != nil {
+			return err
+		}
+		var rec storage.RevisionRecord
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			return err
+		}
+		env, err := storage.DecodeVersioned[json.RawMessage]([]byte(rec.Envelope), 1, nil)
+		if err != nil {
+			return err
+		}
+		env.RecordedAt = normalizeTxNow(recordedAt).Format(time.RFC3339Nano)
+		envJSON, err := storage.EncodeEnvelope(env)
+		if err != nil {
+			return err
+		}
+		rec.Envelope = string(envJSON)
+		updated, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		return tx.Put(key, updated)
+	})
+}
+
+func defaultVisibilityAdversarialReceipt() ForecastReceipt {
+	plan := Plan{
+		Age:                new(40.0),
+		RetirementAge:      new(65.0),
+		LifeExpectancy:     new(90.0),
+		Years:              30,
+		DesiredAnnualSpend: new(USDFromCents(3_600_000)),
+		SafeWithdrawalRate: new(0.04),
+		InflationRate:      new(0.02),
+		Stocks: Stocks{
+			InitialValue:           USDFromCents(2_500_000),
+			MonthlyContribution:    USDFromCents(30_000),
+			AnnualAppreciationRate: 0.05,
+		},
+		Cash: &Cash{
+			InitialValue:           USDFromCents(500_000),
+			MonthlyContribution:    USDFromCents(10_000),
+			AnnualAppreciationRate: 0.01,
+		},
+	}
+	rawPlan, err := json.Marshal(plan)
+	if err != nil {
+		panic(fmt.Sprintf("marshal adversarial fixture plan: %v", err))
+	}
+	enginePlan, err := planwire.ToEngine(rawPlan)
+	if err != nil {
+		panic(fmt.Sprintf("convert adversarial fixture plan: %v", err))
+	}
+	history, err := invest.BundledHistory()
+	if err != nil {
+		panic(fmt.Sprintf("load bundled history for adversarial fixture: %v", err))
+	}
+	history.AsOf = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	inputs := invest.ForecastInputs{
+		Scenario: storage.Scenario{
+			ID:       "default",
+			Revision: 1,
+			Input:    enginePlan,
+		},
+		History: history,
+	}
+	evidence := invest.MarketEvidence{
+		HistorySource: "bundled",
+		Quotes:        map[string]storage.Quote{},
+	}
+	receipt, err := makeForecastReceipt(context.Background(), inputs, 1, evidence, nil, nil)
+	if err != nil {
+		panic(fmt.Sprintf("build adversarial fixture receipt: %v", err))
+	}
+	return receipt
 }
