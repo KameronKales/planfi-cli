@@ -426,6 +426,16 @@ func TestValidateStandingAuthUsagePayloadValidAndNegativeCases(t *testing.T) {
 			},
 		},
 		{
+			name: "period_key_mismatch_recorded_as_of",
+			mutate: func(m map[string]any) []byte {
+				m["recordedAsOf"] = "2026-03-15"
+				m["periodKey"] = "2026-Q4"
+				m["operationClass"] = "monthly_close"
+				m["absImpact"] = map[string]any{"currency": "USD", "amount": "0.00"}
+				return mustMarshalStandingAuth(t, m)
+			},
+		},
+		{
 			name: "unknown_operation_class",
 			mutate: func(m map[string]any) []byte {
 				m["operationClass"] = "sync_coverage"
@@ -733,6 +743,7 @@ func TestStandingAuthDiagnosticsRedactInput(t *testing.T) {
 	for _, tc := range []struct{ name, collection, old, replacement, want string }{
 		{"class_value", "standingauthusage", `"operationClass":"statement_ingestion"`, `"operationClass":"` + canary + `"`, "unknown operationClass"},
 		{"limit_key", "standingauthorization", `"statement_ingestion":`, `"` + canary + `":`, "unknown operation class"},
+		{"limit_entry_unknown_key", "standingauthorization", `"single":{`, `"` + canary + `":1,"single":{`, "unknown field"},
 		{"unknown_key", "standingauthusage", `"recordedAsOf":`, `"` + canary + `":`, "unknown field"},
 		{"nested_unknown_key", "standingauthorization", `"minAuthorityRank":`, `"` + canary + `":`, "unknown field"},
 		{"duplicate_key", "standingauthusage", `"recordedAsOf":`, `"` + canary + `":1,"` + canary + `":2,"recordedAsOf":`, "unique keys"},
@@ -763,4 +774,15 @@ func TestStandingAuthDiagnosticsRedactInput(t *testing.T) {
 			checkStandingAuthTransfers(t, src, tc.want, canary)
 		})
 	}
+	t.Run("invalid_record_key", func(t *testing.T) {
+		src, mem := registerMemoryStore(t)
+		badKey := "bad " + canary
+		if err := mem.Update(t.Context(), func(w household.Writer) error {
+			row := stagingEnvelopeRow(t, 1, json.RawMessage(mustMarshalStandingAuth(t, testValidStandingAuthUsageMap("record"))))
+			return w.Put(K("standingauthusage", badKey), row)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		checkStandingAuthTransfers(t, src, "invalid standing authorization record key", canary)
+	})
 }

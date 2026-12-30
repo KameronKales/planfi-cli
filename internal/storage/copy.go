@@ -1379,6 +1379,15 @@ func validateC1CurrentRow(
 			Message:    fmt.Sprintf("%s %s envelope revision %d does not match revision column %d", receipt, formatRecordKey(parts), envRev, revCol),
 		})
 	}
+	if name == "standingauthusage" && envRev != 1 {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    "usage receipt must be an active revision 1",
+		})
+	}
 
 	if digest, ok := canonicalEnvelopeDigest(rawEnv); ok {
 		state.envDigest = digest

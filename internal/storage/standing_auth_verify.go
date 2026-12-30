@@ -243,7 +243,9 @@ func (periods standingAuthGrantPeriods) validateRevision(name, receipt string, p
 		if issues := validateStandingAuthorizationPayload(receipt, parts, rev.rawPayload); len(issues) > 0 {
 			return issues
 		}
-		var grant struct{ CumulativePeriod string }
+		var grant struct {
+			CumulativePeriod string `json:"cumulativePeriod"`
+		}
 		if err := json.Unmarshal(rev.rawPayload, &grant); err != nil {
 			return issue("invalid_json", "cumulativePeriod", "invalid grant cumulative period")
 		}
@@ -256,7 +258,12 @@ func (periods standingAuthGrantPeriods) validateRevision(name, receipt string, p
 	if issues := validateStandingAuthUsagePayload(receipt, parts, rev.rawPayload); len(issues) > 0 {
 		return issues
 	}
-	var usage struct{ GrantID, GrantRevision, RecordedAsOf, PeriodKey string }
+	var usage struct {
+		GrantID       string `json:"grantId"`
+		GrantRevision string `json:"grantRevision"`
+		RecordedAsOf  string `json:"recordedAsOf"`
+		PeriodKey     string `json:"periodKey"`
+	}
 	if err := json.Unmarshal(rev.rawPayload, &usage); err != nil {
 		return issue("invalid_json", "envelope_json", "invalid usage receipt")
 	}
@@ -1077,6 +1084,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 	}
 
 	// periodKey (required: YYYY-MM | YYYY-Q[1-4] | YYYY)
+	var validPeriodKey string
 	if rawPK, ok := fields["periodKey"]; !ok {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
@@ -1095,6 +1103,8 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 				Field:      "periodKey",
 				Message:    fmt.Sprintf("%s %s periodKey must be YYYY-MM, YYYY-Q[1-4], or YYYY", receipt, formatRecordKey(parts)),
 			})
+		} else {
+			validPeriodKey = pk
 		}
 	}
 
@@ -1312,6 +1322,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 	}
 
 	// recordedAsOf (required YYYY-MM-DD)
+	var validRecordedAsOf string
 	if rawAsOf, ok := fields["recordedAsOf"]; !ok {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
@@ -1321,9 +1332,34 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 			Message:    fmt.Sprintf("%s %s missing required field recordedAsOf", receipt, formatRecordKey(parts)),
 		})
 	} else if !nullFields["recordedAsOf"] {
-		if _, iss := validateC6CivilDate(receipt, parts, "recordedAsOf", rawAsOf); iss != nil {
+		if d, iss := validateC6CivilDate(receipt, parts, "recordedAsOf", rawAsOf); iss != nil {
 			iss.Message = "invalid recordedAsOf"
 			issues = append(issues, *iss)
+		} else {
+			validRecordedAsOf = d
+		}
+	}
+
+	if validPeriodKey != "" && validRecordedAsOf != "" {
+		if date, err := time.Parse(time.DateOnly, validRecordedAsOf); err == nil {
+			var expected string
+			switch {
+			case len(validPeriodKey) == 4:
+				expected = date.Format("2006")
+			case len(validPeriodKey) == 7 && validPeriodKey[5] == 'Q':
+				expected = fmt.Sprintf("%04d-Q%d", date.Year(), (date.Month()-1)/3+1)
+			default:
+				expected = date.Format("2006-01")
+			}
+			if validPeriodKey != expected {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "periodKey",
+					Message:    "periodKey must match recordedAsOf",
+				})
+			}
 		}
 	}
 
