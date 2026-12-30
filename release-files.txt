@@ -48,6 +48,8 @@ cli/inventory.go
 cli/inventory_test.go
 cli/mcp.go
 cli/mcp_test.go
+cli/mcp_visibility_hooks.go
+cli/mcp_visibility_hooks_test.go
 cli/operation_examples.json
 cli/ops.go
 cli/ops_bank.go
@@ -1495,6 +1497,8 @@ planning/view_scope_redact.go
 planning/view_scope_export_test.go
 planning/view_scope_policy_test.go
 planning/view_scope_test.go
+planning/visibility_adversarial.go
+planning/visibility_adversarial_test.go
 planning/audit_log_view_scope_test.go
 planning/audit_log_visibility_policy_test.go
 planning/household_graph_types.go
