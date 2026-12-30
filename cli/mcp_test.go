@@ -1596,7 +1596,7 @@ func TestMCPOpsSampleHappyPathsAndCatalogParity(t *testing.T) {
 			if obj["name"] != op.Name || obj["domain"] != op.Domain || obj["householdAccess"] != op.HouseholdAccess {
 				t.Fatalf("planfi_ops_sample(%q) metadata mismatch: %+v", op.Name, obj)
 			}
-			wantPermitted := mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, allowWrites)
+			wantPermitted := mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, allowWrites, false)
 			if obj["permitted"] != wantPermitted {
 				t.Fatalf("allowWrites=%v planfi_ops_sample(%q) permitted=%v, want %v", allowWrites, op.Name, obj["permitted"], wantPermitted)
 			}
@@ -3949,38 +3949,81 @@ func TestEvaluateMCPAccessPolicy(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false); got != tc.wantRO {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false) = %v, want %v", tc.op, tc.req, got, tc.wantRO)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, false); got != tc.wantRO {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, false) = %v, want %v", tc.op, tc.req, got, tc.wantRO)
 			}
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true); got != tc.wantRW {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true) = %v, want %v", tc.op, tc.req, got, tc.wantRW)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, false); got != tc.wantRW {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, false) = %v, want %v", tc.op, tc.req, got, tc.wantRW)
+			}
+		})
+	}
+
+	// Verify evaluateMCPAccessPolicy under an active non-full visibility ceiling
+	// (even if allowWrites=true were ever passed defensively, ceiling fails closed).
+	ceilingCases := []struct {
+		name string
+		op   operationDefinition
+		req  string
+		want mcpAccessMode
+	}{
+		{"stateless_none_allowed", mkOp("forecast", "none"), `{}`, mcpAccessAllowReadOnly},
+		{"policy_enforced_household_graph_allowed", mkOp("household-graph", "read"), `{}`, mcpAccessAllowReadOnly},
+		{"policy_enforced_audit_log_allowed", mkOp("audit-log", "read"), `{}`, mcpAccessAllowReadOnly},
+		{"policy_enforced_export_packet_allowed", mkOp("export-packet", "read"), `{}`, mcpAccessAllowReadOnly},
+		{"unscoped_read_denied", mkOp("household-state", "read"), `{}`, mcpAccessDenyUnscopedRead},
+		{"unscoped_list_denied", mkOp("list-investment-accounts", "read"), `{}`, mcpAccessDenyUnscopedRead},
+		{"write_stage_change_proposal_denied", mkOp("stage-change-proposal", "write"), `{}`, mcpAccessDenyWrite},
+		{"write_canonical_denied", mkOp("save-entry", "write"), `{}`, mcpAccessDenyWrite},
+		{"action_dep_use_budget_cash_status_denied_unscoped", mkOp("use-budget-cash", "action-dependent"), `{"scenario":"default","action":"status"}`, mcpAccessDenyUnscopedRead},
+		{"action_dep_use_budget_cash_link_denied_write", mkOp("use-budget-cash", "action-dependent"), `{"scenario":"default","action":"link"}`, mcpAccessDenyWrite},
+		{"action_dep_ingest_dry_run_true_denied_unscoped", mkOp("ingest-normalized-batch", "action-dependent"), `{"sourceId":"s1","dryRun":true}`, mcpAccessDenyUnscopedRead},
+		{"action_dep_ingest_dry_run_false_denied_write", mkOp("ingest-normalized-batch", "action-dependent"), `{"sourceId":"s1","dryRun":false}`, mcpAccessDenyWrite},
+		{"unrecognized_access_denied_write", mkOp("household-graph", "bogus"), `{}`, mcpAccessDenyWrite},
+	}
+	for _, tc := range ceilingCases {
+		t.Run("ceiling_"+tc.name, func(t *testing.T) {
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, true); got != tc.want {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, true) = %v, want %v", tc.op, tc.req, got, tc.want)
+			}
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, true); got != tc.want {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, true) = %v, want %v", tc.op, tc.req, got, tc.want)
 			}
 		})
 	}
 
 	// Verify catalog permission helper aligns with fail-closed policy semantics.
 	catalogCases := []struct {
-		opName string
-		access string
-		wantRO bool
-		wantRW bool
+		opName      string
+		access      string
+		wantRO      bool
+		wantRW      bool
+		wantCeiling bool
 	}{
-		{"forecast", "none", true, true},
-		{"household-state", "read", true, true},
-		{"stage-change-proposal", "write", true, true},
-		{"save-data-source", "write", false, true},
-		{"use-budget-cash", "action-dependent", true, true},
-		{"ingest-normalized-batch", "action-dependent", true, true},
-		{"unregistered-action-op", "action-dependent", false, true},
-		{"household-state", "unknown", false, false},
-		{"household-state", "", false, false},
+		{"forecast", "none", true, true, true},
+		{"household-graph", "read", true, true, true},
+		{"audit-log", "read", true, true, true},
+		{"export-packet", "read", true, true, true},
+		{"household-state", "read", true, true, false},
+		{"stage-change-proposal", "write", true, true, false},
+		{"save-data-source", "write", false, true, false},
+		{"use-budget-cash", "action-dependent", true, true, false},
+		{"ingest-normalized-batch", "action-dependent", true, true, false},
+		{"unregistered-action-op", "action-dependent", false, true, false},
+		{"household-state", "unknown", false, false, false},
+		{"household-state", "", false, false, false},
 	}
 	for _, tc := range catalogCases {
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false); got != tc.wantRO {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRO)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, false); got != tc.wantRO {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRO)
 		}
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true); got != tc.wantRW {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true) = %v, want %v", tc.opName, tc.access, got, tc.wantRW)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, false); got != tc.wantRW {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRW)
+		}
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, true); got != tc.wantCeiling {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
+		}
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, true); got != tc.wantCeiling {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
 		}
 	}
 }
@@ -5138,5 +5181,982 @@ func TestMCPEvidenceReadOnlyAndWriteControls(t *testing.T) {
 		if callRes.IsError || envObj["operation"] != tc.op {
 			t.Fatalf("allow-writes %s failed: isError=%v %+v", tc.op, callRes.IsError, envObj)
 		}
+	}
+}
+
+func seedMCPVisibilityCeilingHousehold(t *testing.T) (string, []byte) {
+	t.Helper()
+	requireSQLite(t)
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "mcp-vis-ceiling.sqlite")
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	planDoc, err := exampleRequest("forecast")
+	if err != nil {
+		t.Fatalf("forecast example: %v", err)
+	}
+	if _, err := h.CreateScenarioDocument(ctx, "default", planDoc); err != nil {
+		t.Fatalf("create scenario: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(125000_00), ""); err != nil {
+		t.Fatalf("set opening cash: %v", err)
+	}
+	for _, ent := range []planning.HouseholdEntity{
+		{ID: "alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+		{ID: "rivera-trust", Kind: planning.HouseholdEntityTrust, DisplayName: "Rivera Family Trust"},
+	} {
+		if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-06-01",
+			Payload:     ent,
+		}); err != nil {
+			t.Fatalf("save entity %s: %v", ent.ID, err)
+		}
+	}
+	for _, acct := range []planning.InvestmentAccount{
+		{
+			ID:          "acct-trust-1",
+			Name:        "Trust Brokerage",
+			Owners:      []string{"Rivera Family Trust"},
+			Institution: "Synthetic Custodian",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(250000_37)),
+		},
+		{
+			ID:          "acct-ira-alex",
+			Name:        "Alex Traditional IRA",
+			Owners:      []string{"Alex Rivera"},
+			Institution: "Synthetic Custodian",
+			Kind:        "traditional-ira",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(planning.USDFromCents(412500_63)),
+		},
+	} {
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: acct,
+		}); err != nil {
+			t.Fatalf("save investment account %s: %v", acct.ID, err)
+		}
+	}
+	for _, doc := range []planning.DocumentRef{
+		{
+			ID:            "doc-1099-2026",
+			Kind:          planning.DocumentKind1099,
+			Title:         "2026 Consolidated 1099",
+			URI:           "file:///demo/1099-2026.pdf",
+			SHA256:        strings.Repeat("a", 64),
+			EffectiveDate: "2026-03-01",
+			TaxYear:       2026,
+			LinkedRefs:    []planning.AssetRef{"account:acct-trust-1"},
+		},
+		{
+			ID:            "doc-1099-2025",
+			Kind:          planning.DocumentKind1099,
+			Title:         "2025 Consolidated 1099",
+			URI:           "file:///demo/1099-2025.pdf",
+			SHA256:        strings.Repeat("b", 64),
+			EffectiveDate: "2025-03-01",
+			TaxYear:       2025,
+			LinkedRefs:    []planning.AssetRef{"account:acct-trust-1"},
+		},
+		{
+			ID:            "doc-policy-dec-2026",
+			Kind:          planning.DocumentKindPolicyDec,
+			Title:         "2026 Homeowners Policy Dec",
+			URI:           "file:///demo/policy-dec-2026.pdf",
+			SHA256:        strings.Repeat("c", 64),
+			EffectiveDate: "2026-04-01",
+			LinkedRefs:    []planning.AssetRef{"entity:alex"},
+		},
+	} {
+		if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+			EffectiveAt: doc.EffectiveDate,
+			Payload:     doc,
+		}); err != nil {
+			t.Fatalf("save document %s: %v", doc.ID, err)
+		}
+	}
+	if _, err := h.SaveInsurancePolicy(ctx, planning.SaveInsurancePolicyRequest{
+		EffectiveAt: "2026-06-01",
+		Payload: planning.InsurancePolicy{
+			ID:                "homeowners-1",
+			Kind:              planning.InsurancePolicyHome,
+			Carrier:           "Synthetic Mutual",
+			PolicyNumber:      "HO-998877",
+			EmployerSponsored: false,
+			InsuredEntityID:   "alex",
+			OwnerEntityID:     "alex",
+			CoverageAmount:    planning.USDFromCents(750000_00),
+			Deductible:        planning.USDFromCents(2500_00),
+			AnnualPremium:     planning.USDFromCents(2400_00),
+			RenewalDate:       "2027-01-01",
+		},
+	}); err != nil {
+		t.Fatalf("save insurance policy: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	rawBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes: %v", err)
+	}
+	return dbPath, rawBytes
+}
+
+func TestMCPVisibilityCeilingStartupFailClosed(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	writeFile := func(name string, data []byte) string {
+		p := filepath.Join(tmpDir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+
+	cpaPolicyFile := writeFile("cpa.json", []byte(`{"schemaVersion":1,"baseScope":"cpa","taxYears":[2026]}`))
+	denyAllFile := writeFile("deny-all.json", []byte(`{"schemaVersion":1}`))
+	fullPolicyFile := writeFile("full.json", []byte(`{"schemaVersion":1,"baseScope":"full"}`))
+	emptyFile := writeFile("empty.json", nil)
+	malformedFile := writeFile("malformed.json", []byte(`{"schemaVersion":1`))
+	unknownFieldFile := writeFile("unknown-field.json", []byte(`{"schemaVersion":1,"baseScope":"cpa","bogusField":true}`))
+	wrongVersionFile := writeFile("wrong-version.json", []byte(`{"schemaVersion":2,"baseScope":"cpa"}`))
+	oversizedPayload := make([]byte, planning.MaxVisibilityPolicyFileBytes+1)
+	for i := range oversizedPayload {
+		oversizedPayload[i] = ' '
+	}
+	copy(oversizedPayload, `{"schemaVersion":1,"baseScope":"cpa"}`)
+	oversizedFile := writeFile("oversized.json", oversizedPayload)
+	dirPath := filepath.Join(tmpDir, "policy-dir")
+	if err := os.Mkdir(dirPath, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	missingFile := filepath.Join(tmpDir, "does-not-exist.json")
+
+	// Help output mentions the new host-pinned ceiling flags.
+	for _, args := range [][]string{{"help", "mcp"}, {"mcp", "--help"}} {
+		var out bytes.Buffer
+		err := Run(context.Background(), args, strings.NewReader(""), &out)
+		if args[0] == "help" && err != nil {
+			t.Fatalf("Run(%v) error: %v", args, err)
+		}
+		if !strings.Contains(out.String(), "--visibility-policy") || !strings.Contains(out.String(), "--max-view-scope") {
+			t.Fatalf("help output for %v missing visibility ceiling flags:\n%s", args, out.String())
+		}
+	}
+
+	// Startup fail-closed cases: must fail with ErrInvalidInput BEFORE reading/serving any RPC frame
+	// and write zero bytes to stdout (never falling back to ViewScopeFull).
+	initFrame := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}` + "\n"
+	failCases := []struct {
+		name        string
+		args        []string
+		wantPointer string
+	}{
+		{"mutually_exclusive_flags", []string{"mcp", "--visibility-policy", cpaPolicyFile, "--max-view-scope", "cpa"}, "/visibilityPolicy"},
+		{"non_full_max_scope_with_allow_writes", []string{"mcp", "--max-view-scope", "cpa", "--allow-writes"}, ""},
+		{"non_full_policy_file_with_allow_writes", []string{"mcp", "--visibility-policy", cpaPolicyFile, "--allow-writes"}, ""},
+		{"deny_all_policy_file_with_allow_writes", []string{"mcp", "--visibility-policy", denyAllFile, "--allow-writes"}, ""},
+		{"missing_policy_file", []string{"mcp", "--visibility-policy", missingFile}, "/visibilityPolicy"},
+		{"directory_policy_path", []string{"mcp", "--visibility-policy", dirPath}, "/visibilityPolicy"},
+		{"empty_policy_path", []string{"mcp", "--visibility-policy", ""}, "/visibilityPolicy"},
+		{"empty_policy_file", []string{"mcp", "--visibility-policy", emptyFile}, "/visibilityPolicy"},
+		{"malformed_policy_json", []string{"mcp", "--visibility-policy", malformedFile}, "/visibilityPolicy"},
+		{"unknown_field_policy_json", []string{"mcp", "--visibility-policy", unknownFieldFile}, "/visibilityPolicy/bogusField"},
+		{"wrong_schema_version", []string{"mcp", "--visibility-policy", wrongVersionFile}, "/visibilityPolicy/schemaVersion"},
+		{"oversized_policy_file", []string{"mcp", "--visibility-policy", oversizedFile}, "/visibilityPolicy"},
+		{"max_view_scope_custom_rejected", []string{"mcp", "--max-view-scope", "custom"}, "/viewScope"},
+		{"max_view_scope_unknown_rejected", []string{"mcp", "--max-view-scope", "auditor"}, "/viewScope"},
+		{"max_view_scope_empty_rejected", []string{"mcp", "--max-view-scope", ""}, "/viewScope"},
+	}
+	for _, tc := range failCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := Run(context.Background(), tc.args, strings.NewReader(initFrame), &out)
+			if err == nil {
+				t.Fatalf("Run(%v) succeeded, want startup error", tc.args)
+			}
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("Run(%v) err = %v, want planning.ErrInvalidInput", tc.args, err)
+			}
+			if out.Len() != 0 {
+				t.Fatalf("Run(%v) wrote %d bytes to stdout before failing startup: %q", tc.args, out.Len(), out.String())
+			}
+			if tc.wantPointer != "" {
+				ptr, ok := planning.InputPointer(err)
+				if !ok || ptr != tc.wantPointer {
+					t.Fatalf("Run(%v) pointer = (%q, %v), want %q (err=%v)", tc.args, ptr, ok, tc.wantPointer, err)
+				}
+			}
+		})
+	}
+
+	// Positive control: unrestricted full ceiling (either --max-view-scope full or full policy file)
+	// is compatible with --allow-writes and reports visibilityCeilingActive: false.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"max_view_scope_full_with_allow_writes", []string{"mcp", "--max-view-scope", "full", "--allow-writes"}},
+		{"policy_file_full_with_allow_writes", []string{"mcp", "--visibility-policy", fullPolicyFile, "--allow-writes"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resps := runMCPSession(t, tc.args,
+				`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"packets"}}}`,
+			)
+			callRes, obj := decodeCallToolResult(t, resps[0])
+			if callRes.IsError {
+				t.Fatalf("catalog failed: %+v", obj)
+			}
+			if obj["allowWrites"] != true || obj["visibilityCeilingActive"] != false {
+				t.Fatalf("catalog flags = allowWrites:%v visibilityCeilingActive:%v, want true/false", obj["allowWrites"], obj["visibilityCeilingActive"])
+			}
+		})
+	}
+}
+
+func TestMCPVisibilityCeilingMaterializePolicyParity(t *testing.T) {
+	// Every preset ceiling x PacketKind default intersection must materialize
+	// to a VisibilityPolicy whose compiled Digest matches the lattice meet bit-for-bit.
+	for _, scope := range planning.AllViewScopes() {
+		ceiling, err := planning.CompileViewScope(scope)
+		if err != nil {
+			t.Fatalf("CompileViewScope(%s): %v", scope, err)
+		}
+		for _, kind := range planning.AllPacketKinds() {
+			defaultPol, err := planning.CompileViewScope(kind.DefaultViewScope())
+			if err != nil {
+				t.Fatalf("CompileViewScope(%s): %v", kind.DefaultViewScope(), err)
+			}
+			effective := planning.IntersectVisibilityPolicies(ceiling, defaultPol)
+			mat, err := materializeMCPVisibilityPolicy(effective, nil)
+			if err != nil {
+				t.Fatalf("materialize(%s ∩ %s): %v", scope, kind, err)
+			}
+			recompiled, err := planning.CompileVisibilityPolicy(mat)
+			if err != nil {
+				t.Fatalf("recompile(%s ∩ %s): %v", scope, kind, err)
+			}
+			if recompiled.Digest() != effective.Digest() {
+				t.Fatalf("digest mismatch for %s ∩ %s: got %s, want %s", scope, kind, recompiled.Digest(), effective.Digest())
+			}
+			if !recompiled.IsSubsetOf(ceiling) || !recompiled.IsSubsetOf(defaultPol) {
+				t.Fatalf("monotonicity violated for %s ∩ %s", scope, kind)
+			}
+		}
+	}
+
+	// Custom ceilings including allowAssetRefs, denyAssetRefs, empty-allowlist
+	// (allowAssetRefs == denyAssetRefs), taxYears, effectiveRange, and deny-all.
+	customCeilings := []planning.VisibilityPolicy{
+		{SchemaVersion: 1},
+		{
+			SchemaVersion:  1,
+			BaseScope:      planning.ViewScopeCPA,
+			AllowAssetRefs: []planning.AssetRef{"entity:alex", "account:acct-trust-1"},
+			DenyAssetRefs:  []planning.AssetRef{"doc:doc-secret"},
+			TaxYears:       []int{2026},
+			EffectiveRange: &planning.VisibilityEffectiveRange{From: "2026-01-01", Until: "2026-12-31"},
+		},
+		{
+			SchemaVersion:  1,
+			BaseScope:      planning.ViewScopeSpouse,
+			AllowAssetRefs: []planning.AssetRef{"account:acct-trust-1"},
+			DenyAssetRefs:  []planning.AssetRef{"account:acct-trust-1"},
+		},
+	}
+	for i, raw := range customCeilings {
+		ceiling, err := planning.CompileVisibilityPolicy(raw)
+		if err != nil {
+			t.Fatalf("compile custom[%d]: %v", i, err)
+		}
+		for _, kind := range planning.AllPacketKinds() {
+			defaultPol, _ := planning.CompileViewScope(kind.DefaultViewScope())
+			effective := planning.IntersectVisibilityPolicies(ceiling, defaultPol)
+			mat, err := materializeMCPVisibilityPolicy(effective, &raw)
+			if err != nil {
+				t.Fatalf("materialize custom[%d] ∩ %s: %v", i, kind, err)
+			}
+			recompiled, err := planning.CompileVisibilityPolicy(mat)
+			if err != nil {
+				t.Fatalf("recompile custom[%d] ∩ %s: %v", i, kind, err)
+			}
+			if recompiled.Digest() != effective.Digest() {
+				t.Fatalf("custom[%d] ∩ %s digest mismatch: got %s, want %s", i, kind, recompiled.Digest(), effective.Digest())
+			}
+		}
+	}
+}
+
+func TestMCPVisibilityCeilingEnforcementAndWidening(t *testing.T) {
+	dbPath, beforeBytes := seedMCPVisibilityCeilingHousehold(t)
+
+	// Verify cli/run.go and cli/mcp.go map planning.ErrScopeWideningDenied -> "scope_widening_denied".
+	if got := cliJSONErrorCode([]string{"ops", "household-graph"}, planning.ErrScopeWideningDenied); got != "scope_widening_denied" {
+		t.Fatalf("cliJSONErrorCode(ErrScopeWideningDenied) = %q, want scope_widening_denied", got)
+	}
+	mcpWideningRes, err := mcpErrorFromGo("household-graph", planning.ErrScopeWideningDenied)
+	if err != nil {
+		t.Fatalf("mcpErrorFromGo(ErrScopeWideningDenied) err: %v", err)
+	}
+	if !mcpWideningRes.IsError {
+		t.Fatal("mcpErrorFromGo(ErrScopeWideningDenied) expected IsError=true")
+	}
+	var mcpWideningDetail map[string]any
+	if err := json.Unmarshal([]byte(mcpWideningRes.Content[0].Text), &mcpWideningDetail); err != nil {
+		t.Fatalf("decode mcpErrorFromGo payload: %v", err)
+	}
+	if mcpWideningDetail["code"] != "scope_widening_denied" || mcpWideningDetail["operation"] != "household-graph" {
+		t.Fatalf("mcpErrorFromGo payload = %+v, want code=scope_widening_denied operation=household-graph", mcpWideningDetail)
+	}
+
+	// Build custom CPA-2026 host visibility policy file.
+	policyJSON := `{
+		"schemaVersion": 1,
+		"baseScope": "cpa",
+		"allowAssetRefs": ["entity:alex", "account:acct-trust-1"],
+		"taxYears": [2026],
+		"effectiveRange": {"from": "2026-01-01", "until": "2026-12-31"}
+	}`
+	policyFile := filepath.Join(t.TempDir(), "cpa-2026.json")
+	if err := os.WriteFile(policyFile, []byte(policyJSON), 0o600); err != nil {
+		t.Fatalf("write policy file: %v", err)
+	}
+	parsedCeiling, err := planning.ParseVisibilityPolicyFile(policyFile)
+	if err != nil {
+		t.Fatalf("ParseVisibilityPolicyFile: %v", err)
+	}
+	compiledCeiling, err := planning.CompileVisibilityPolicy(parsedCeiling)
+	if err != nil {
+		t.Fatalf("CompileVisibilityPolicy: %v", err)
+	}
+	cpaPreset, _ := planning.CompileViewScope(planning.ViewScopeCPA)
+	spousePreset, _ := planning.CompileViewScope(planning.ViewScopeSpouse)
+	wantCPASpouseMeet := planning.IntersectVisibilityPolicies(cpaPreset, spousePreset)
+	wantCustomSpouseMeet := planning.IntersectVisibilityPolicies(compiledCeiling, spousePreset)
+
+	// 1. Preset ceiling (--max-view-scope cpa): omitted scope applies cpa on household-graph/audit-log
+	//    and Intersect(cpa, spouse) on export-packet kind:"spouse" (never defaulting to full).
+	presetResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--max-view-scope", "cpa"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"cpa","asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"spouse","asOf":"2026-06-15"}}}}`,
+	)
+	if len(presetResps) != 4 {
+		t.Fatalf("preset session got %d responses, want 4", len(presetResps))
+	}
+	// household-graph omitted scope -> viewScope:"cpa" (preset parity, policyDigest omitted).
+	gCall, gObj := decodeCallToolResult(t, presetResps[0])
+	if gCall.IsError {
+		t.Fatalf("preset household-graph failed: %+v", gObj)
+	}
+	gMeta := gObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if gMeta["viewScope"] != "cpa" {
+		t.Fatalf("preset household-graph viewScope = %v, want cpa", gMeta["viewScope"])
+	}
+	if _, hasDigest := gMeta["policyDigest"]; hasDigest {
+		t.Fatalf("preset household-graph should omit policyDigest, got %v", gMeta["policyDigest"])
+	}
+	// audit-log omitted scope -> CPA coveredDomains (insurance-policy omitted).
+	aCall, aObj := decodeCallToolResult(t, presetResps[1])
+	if aCall.IsError {
+		t.Fatalf("preset audit-log failed: %+v", aObj)
+	}
+	aRes := aObj["result"].(map[string]any)
+	for _, dom := range aRes["coveredDomains"].([]any) {
+		if dom == "insurance-policy" {
+			t.Fatal("preset cpa audit-log leaked insurance-policy domain")
+		}
+	}
+	// export-packet kind:"cpa" omitted scope -> viewScope:"cpa" (cpa ∩ cpa == cpa).
+	cpaPktCall, cpaPktObj := decodeCallToolResult(t, presetResps[2])
+	if cpaPktCall.IsError {
+		t.Fatalf("preset export-packet(cpa) failed: %+v", cpaPktObj)
+	}
+	if cpaPktObj["result"].(map[string]any)["scopeMeta"].(map[string]any)["viewScope"] != "cpa" {
+		t.Fatalf("preset export-packet(cpa) scopeMeta = %+v, want cpa", cpaPktObj["result"].(map[string]any)["scopeMeta"])
+	}
+	// export-packet kind:"spouse" omitted scope -> Intersect(cpa, spouse) (custom policyDigest).
+	spPktCall, spPktObj := decodeCallToolResult(t, presetResps[3])
+	if spPktCall.IsError {
+		t.Fatalf("preset export-packet(spouse) failed: %+v", spPktObj)
+	}
+	spMeta := spPktObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if spMeta["viewScope"] != "custom" || spMeta["policyDigest"] != wantCPASpouseMeet.Digest() {
+		t.Fatalf("preset export-packet(spouse) scopeMeta = %+v, want custom digest %s", spMeta, wantCPASpouseMeet.Digest())
+	}
+
+	// 2. Custom policy file ceiling (--visibility-policy cpa-2026.json):
+	//    omitted scope injection + valid narrowing succeed on live DB.
+	narrowedPolicy := planning.VisibilityPolicy{
+		SchemaVersion:  1,
+		BaseScope:      planning.ViewScopeCPA,
+		DenyDomains:    []string{"hsa-receipt"},
+		AllowAssetRefs: []planning.AssetRef{"account:acct-trust-1"},
+		TaxYears:       []int{2026},
+		EffectiveRange: &planning.VisibilityEffectiveRange{From: "2026-06-01", Until: "2026-06-30"},
+	}
+	compiledNarrowed, err := planning.CompileVisibilityPolicy(narrowedPolicy)
+	if err != nil {
+		t.Fatalf("compile narrowed: %v", err)
+	}
+	narrowedRaw, _ := json.Marshal(narrowedPolicy)
+
+	customResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--visibility-policy", policyFile},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15"}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","visibilityPolicy":`+string(narrowedRaw)+`}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"recordedFrom":"2026-06-01T00:00:00Z","recordedUntil":"2026-07-01T00:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"cpa","asOf":"2026-06-15","taxYear":2026}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"spouse","asOf":"2026-06-15"}}}}`,
+	)
+	if len(customResps) != 5 {
+		t.Fatalf("custom session got %d responses, want 5", len(customResps))
+	}
+	// (1) household-graph omitted scope -> injected ceiling digest, hidden IRA & 2025 doc absent.
+	cgCall, cgObj := decodeCallToolResult(t, customResps[0])
+	if cgCall.IsError {
+		t.Fatalf("custom household-graph failed: %+v", cgObj)
+	}
+	cgRes := cgObj["result"].(map[string]any)
+	cgMeta := cgRes["scopeMeta"].(map[string]any)
+	if cgMeta["viewScope"] != "custom" || cgMeta["policyDigest"] != compiledCeiling.Digest() {
+		t.Fatalf("custom household-graph scopeMeta = %+v, want digest %s", cgMeta, compiledCeiling.Digest())
+	}
+	cgBytes, _ := json.Marshal(cgRes)
+	if strings.Contains(string(cgBytes), "acct-ira-alex") || strings.Contains(string(cgBytes), "doc-1099-2025") || strings.Contains(string(cgBytes), "homeowners-1") {
+		t.Fatalf("custom ceiling household-graph leaked hidden records: %s", string(cgBytes))
+	}
+	if !strings.Contains(string(cgBytes), "acct-trust-1") || !strings.Contains(string(cgBytes), "doc-1099-2026") {
+		t.Fatalf("custom ceiling household-graph missing permitted records: %s", string(cgBytes))
+	}
+	// (2) household-graph explicit valid narrowing -> narrowed policy digest.
+	ngCall, ngObj := decodeCallToolResult(t, customResps[1])
+	if ngCall.IsError {
+		t.Fatalf("narrowed household-graph failed: %+v", ngObj)
+	}
+	ngMeta := ngObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if ngMeta["viewScope"] != "custom" || ngMeta["policyDigest"] != compiledNarrowed.Digest() {
+		t.Fatalf("narrowed household-graph scopeMeta = %+v, want digest %s", ngMeta, compiledNarrowed.Digest())
+	}
+	// (3) audit-log in-window recordedFrom/recordedUntil -> succeeds with ceiling digest.
+	caCall, caObj := decodeCallToolResult(t, customResps[2])
+	if caCall.IsError {
+		t.Fatalf("custom audit-log failed: %+v", caObj)
+	}
+	caMeta := caObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if caMeta["viewScope"] != "custom" || caMeta["policyDigest"] != compiledCeiling.Digest() {
+		t.Fatalf("custom audit-log scopeMeta = %+v, want digest %s", caMeta, compiledCeiling.Digest())
+	}
+	// (4) export-packet kind:"cpa" taxYear:2026 -> succeeds with ceiling digest.
+	ccCall, ccObj := decodeCallToolResult(t, customResps[3])
+	if ccCall.IsError {
+		t.Fatalf("custom export-packet(cpa) failed: %+v", ccObj)
+	}
+	ccMeta := ccObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if ccMeta["viewScope"] != "custom" || ccMeta["policyDigest"] != compiledCeiling.Digest() {
+		t.Fatalf("custom export-packet(cpa) scopeMeta = %+v, want digest %s", ccMeta, compiledCeiling.Digest())
+	}
+	// (5) export-packet kind:"spouse" omitted scope -> Intersect(ceiling, spouse).
+	csCall, csObj := decodeCallToolResult(t, customResps[4])
+	if csCall.IsError {
+		t.Fatalf("custom export-packet(spouse) failed: %+v", csObj)
+	}
+	csMeta := csObj["result"].(map[string]any)["scopeMeta"].(map[string]any)
+	if csMeta["viewScope"] != "custom" || csMeta["policyDigest"] != wantCustomSpouseMeet.Digest() {
+		t.Fatalf("custom export-packet(spouse) scopeMeta = %+v, want digest %s", csMeta, wantCustomSpouseMeet.Digest())
+	}
+
+	// 3. Pre-DB widening escalation checks: run against a NON-EXISTENT DB path to prove
+	//    every widening attempt fails closed with code:"scope_widening_denied" BEFORE
+	//    opening the database (and never creates the missing SQLite file).
+	missingDB := filepath.Join(t.TempDir(), "must-not-open.sqlite")
+	wideningFrames := []struct {
+		name     string
+		op       string
+		frame    string
+		wantCode string
+		wantPtr  string
+	}{
+		{
+			name:     "graph_viewScope_full",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","viewScope":"full"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_viewScope_spouse_widens_cpa",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","viewScope":"spouse"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_policy_widens_domains",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa","allowDomains":["insurance-policy"],"allowAssetRefs":["account:acct-trust-1"],"taxYears":[2026],"effectiveRange":{"from":"2026-01-01","until":"2026-12-31"}}}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_policy_widens_asset_refs",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa","allowAssetRefs":["account:acct-ira-alex"],"taxYears":[2026],"effectiveRange":{"from":"2026-01-01","until":"2026-12-31"}}}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_policy_widens_tax_years",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa","allowAssetRefs":["account:acct-trust-1"],"taxYears":[2025,2026],"effectiveRange":{"from":"2026-01-01","until":"2026-12-31"}}}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_policy_widens_effective_range",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa","allowAssetRefs":["account:acct-trust-1"],"taxYears":[2026],"effectiveRange":{"from":"2025-01-01","until":"2026-12-31"}}}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_out_of_window_asOf_omitted_scope",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2025-06-15"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_out_of_window_asOf_explicit_policy",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2025-06-15","visibilityPolicy":` + string(narrowedRaw) + `}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "audit_log_viewScope_full",
+			op:       "audit-log",
+			frame:    `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"viewScope":"full"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "audit_log_recordedFrom_before_ceiling",
+			op:       "audit-log",
+			frame:    `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"recordedFrom":"2025-12-31T23:59:59Z"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "audit_log_recordedUntil_after_ceiling",
+			op:       "audit-log",
+			frame:    `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"recordedUntil":"2027-01-01T00:00:01Z"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "audit_log_recordedFrom_at_ceiling_end",
+			op:       "audit-log",
+			frame:    `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"recordedFrom":"2027-01-01T00:00:00Z"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "audit_log_recordedUntil_at_ceiling_start",
+			op:       "audit-log",
+			frame:    `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"recordedUntil":"2026-01-01T00:00:00Z"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "export_packet_viewScope_full",
+			op:       "export-packet",
+			frame:    `{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"cpa","asOf":"2026-06-15","viewScope":"full"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "export_packet_cpa_out_of_window_taxYear_omitted_scope",
+			op:       "export-packet",
+			frame:    `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"cpa","asOf":"2026-12-31","taxYear":2025}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "export_packet_cpa_out_of_window_taxYear_explicit_policy",
+			op:       "export-packet",
+			frame:    `{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"cpa","asOf":"2026-06-15","taxYear":2025,"visibilityPolicy":` + string(narrowedRaw) + `}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "export_packet_out_of_window_asOf",
+			op:       "export-packet",
+			frame:    `{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"export-packet","request":{"kind":"spouse","asOf":"2027-01-01"}}}}`,
+			wantCode: "scope_widening_denied",
+		},
+		{
+			name:     "graph_simultaneous_viewScope_and_visibilityPolicy",
+			op:       "household-graph",
+			frame:    `{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","viewScope":"cpa","visibilityPolicy":` + string(narrowedRaw) + `}}}}`,
+			wantCode: "invalid_input",
+			wantPtr:  "/visibilityPolicy",
+		},
+	}
+
+	frames := make([]string, len(wideningFrames))
+	for i, wf := range wideningFrames {
+		frames[i] = wf.frame
+	}
+	wResps := runMCPSession(t, []string{"--db", missingDB, "mcp", "--visibility-policy", policyFile}, frames...)
+	if len(wResps) != len(wideningFrames) {
+		t.Fatalf("widening session got %d responses, want %d", len(wResps), len(wideningFrames))
+	}
+	for i, wf := range wideningFrames {
+		c, obj := decodeCallToolResult(t, wResps[i])
+		if !c.IsError || obj["code"] != wf.wantCode || obj["operation"] != wf.op {
+			t.Errorf("%s: got isError=%v obj=%+v, want code=%q operation=%q", wf.name, c.IsError, obj, wf.wantCode, wf.op)
+		}
+		if wf.wantPtr != "" && obj["pointer"] != wf.wantPtr {
+			t.Errorf("%s: pointer = %v, want %q", wf.name, obj["pointer"], wf.wantPtr)
+		}
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("pre-DB widening rejection created missing DB: statErr=%v", statErr)
+	}
+	afterBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read db bytes: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterBytes) {
+		t.Fatal("visibility ceiling session mutated SQLite database bytes")
+	}
+}
+
+func TestMCPVisibilityCeilingUnscopedReadsStatelessAndCatalogParity(t *testing.T) {
+	missingDB := filepath.Join(t.TempDir(), "must-not-open-unscoped.sqlite")
+	calcDoc, err := exampleRequest("calculate")
+	if err != nil {
+		t.Fatalf("calculate example: %v", err)
+	}
+	calcFrame, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      9,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "calculate",
+				"request":   json.RawMessage(calcDoc),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal calculate frame: %v", err)
+	}
+	planDoc, err := exampleRequest("forecast")
+	if err != nil {
+		t.Fatalf("forecast example: %v", err)
+	}
+	forecastFrame, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      20,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "forecast",
+				"request":   json.RawMessage(planDoc),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal forecast frame: %v", err)
+	}
+
+	// 1. Without ceiling, planfi_ops_catalog emits visibilityCeilingActive: false.
+	noCeilResps := runMCPSession(t, []string{"mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"packets"}}}`,
+	)
+	noCeilCall, noCeilObj := decodeCallToolResult(t, noCeilResps[0])
+	if noCeilCall.IsError || noCeilObj["visibilityCeilingActive"] != false {
+		t.Fatalf("no-ceiling catalog = isError:%v %+v, want visibilityCeilingActive:false", noCeilCall.IsError, noCeilObj)
+	}
+
+	// 2. Under non-full ceiling (--max-view-scope cpa):
+	//    - Unscoped advisor tools & raw read ops & read-only action-dependent ops fail with policy_enforced_op_required
+	//    - Stateless householdAccess=="none" ops (calculate, forecast) and planfi_guide remain permitted
+	//    - Catalog emits visibilityCeilingActive: true and matches schema/sample permitted flags 1:1
+	resps := runMCPSession(t, []string{"--db", missingDB, "mcp", "--max-view-scope", "cpa"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-investment-accounts","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"get-document-ref","request":{"id":"doc-1"}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-state","request":{}}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"use-budget-cash","request":{"scenario":"default","action":"status"}}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"src-1","dryRun":true}}}}`,
+		string(calcFrame),
+		string(forecastFrame),
+		`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"planfi_guide","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"includeWriteOps":true}}}`,
+	)
+	if len(resps) != 12 {
+		t.Fatalf("got %d responses, want 12", len(resps))
+	}
+
+	// Verify initialize instructions describe the active visibility ceiling.
+	initRaw, _ := json.Marshal(resps[0].Result)
+	if !strings.Contains(string(initRaw), "visibility ceiling") {
+		t.Fatalf("initialize instructions under ceiling missing ceiling guidance: %s", string(initRaw))
+	}
+
+	// Blocked unscoped reads: responses[1..7].
+	unscopedChecks := []struct {
+		idx int
+		op  string
+	}{
+		{1, "planfi_household_review"},
+		{2, "planfi_opportunity_brief"},
+		{3, "list-investment-accounts"},
+		{4, "get-document-ref"},
+		{5, "household-state"},
+		{6, "use-budget-cash"},
+		{7, "ingest-normalized-batch"},
+	}
+	for _, uc := range unscopedChecks {
+		c, obj := decodeCallToolResult(t, resps[uc.idx])
+		if !c.IsError || obj["code"] != "policy_enforced_op_required" || obj["operation"] != uc.op || obj["message"] != mcpPolicyEnforcedOpRequiredMessage {
+			t.Errorf("unscoped[%d] (%s): got isError=%v obj=%+v, want policy_enforced_op_required", uc.idx, uc.op, c.IsError, obj)
+		}
+	}
+
+	// Stateless calculate, forecast, and guide succeed without touching DB.
+	calcCall, calcObj := decodeCallToolResult(t, resps[8])
+	if calcCall.IsError || calcObj["operation"] != "calculate" {
+		t.Fatalf("stateless calculate under ceiling failed: isError=%v %+v", calcCall.IsError, calcObj)
+	}
+	fcCall, fcObj := decodeCallToolResult(t, resps[9])
+	if fcCall.IsError || fcObj["operation"] != "forecast" {
+		t.Fatalf("stateless forecast under ceiling failed: isError=%v %+v", fcCall.IsError, fcObj)
+	}
+	guideCall, guideObj := decodeCallToolResult(t, resps[10])
+	if guideCall.IsError || guideObj["kind"] != "guide" {
+		t.Fatalf("planfi_guide under ceiling failed: isError=%v %+v", guideCall.IsError, guideObj)
+	}
+
+	// Catalog reports visibilityCeilingActive: true and exact permitted flags for all operations.
+	catCall, catObj := decodeCallToolResult(t, resps[11])
+	if catCall.IsError {
+		t.Fatalf("catalog under ceiling failed: %+v", catObj)
+	}
+	if catObj["visibilityCeilingActive"] != true || catObj["allowWrites"] != false {
+		t.Fatalf("catalog flags = %+v, want visibilityCeilingActive:true allowWrites:false", catObj)
+	}
+	catalogPermitted := map[string]bool{}
+	for _, item := range catObj["operations"].([]any) {
+		m := item.(map[string]any)
+		name := m["name"].(string)
+		access := m["householdAccess"].(string)
+		gotPerm := m["permitted"].(bool)
+		wantPerm := access == "none" || isMCPPolicyEnforcedReadOp(name)
+		if gotPerm != wantPerm {
+			t.Errorf("catalog op %q (access=%q): permitted=%v, want %v", name, access, gotPerm, wantPerm)
+		}
+		catalogPermitted[name] = gotPerm
+	}
+
+	// Verify 1:1 parity across planfi_ops_catalog, planfi_ops_schema, and planfi_ops_sample.
+	parityOps := []string{
+		"forecast",
+		"calculate",
+		"household-graph",
+		"audit-log",
+		"export-packet",
+		"list-investment-accounts",
+		"get-document-ref",
+		"household-state",
+		"use-budget-cash",
+		"ingest-normalized-batch",
+		"stage-change-proposal",
+		"save-household-entity",
+	}
+	parityFrames := make([]string, 0, len(parityOps)*2)
+	id := 1
+	for _, opName := range parityOps {
+		fSchema, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{"name": "planfi_ops_schema", "arguments": map[string]any{"operation": opName}},
+		})
+		id++
+		fSample, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{"name": "planfi_ops_sample", "arguments": map[string]any{"name": opName}},
+		})
+		id++
+		parityFrames = append(parityFrames, string(fSchema), string(fSample))
+	}
+	parityResps := runMCPSession(t, []string{"mcp", "--max-view-scope", "cpa"}, parityFrames...)
+	for i, opName := range parityOps {
+		wantPerm := catalogPermitted[opName]
+		scCall, scObj := decodeCallToolResult(t, parityResps[i*2])
+		if scCall.IsError || scObj["permitted"] != wantPerm {
+			t.Errorf("planfi_ops_schema(%q): isError=%v permitted=%v, want %v", opName, scCall.IsError, scObj["permitted"], wantPerm)
+		}
+		smCall, smObj := decodeCallToolResult(t, parityResps[i*2+1])
+		if smCall.IsError || smObj["permitted"] != wantPerm {
+			t.Errorf("planfi_ops_sample(%q): isError=%v permitted=%v, want %v", opName, smCall.IsError, smObj["permitted"], wantPerm)
+		}
+	}
+
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("unscoped-read block created missing DB: statErr=%v", statErr)
+	}
+}
+
+func TestMCPVisibilityCeilingWriteRejection(t *testing.T) {
+	dbPath, beforeBytes := seedMCPVisibilityCeilingHousehold(t)
+
+	// 1. Under non-full MCP visibility ceiling, ALL writes (including stage-change-proposal)
+	//    and mutating action-dependent calls are hard-blocked with write_not_permitted before DB open.
+	missingDB := filepath.Join(t.TempDir(), "must-not-open-writes.sqlite")
+	stageReq := `{"id":"prop-vis-1","title":"Stage under ceiling","proposedBy":"agent:mcp","effectiveAt":"2026-06-15","operations":[{"op":"save-household-entity","targetRef":{"domain":"household-entity","keyParts":["sam"]},"payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}]}`
+	entityReq := `{"effectiveAt":"2026-06-15","payload":{"id":"sam","kind":"person","displayName":"Sam Rivera"}}`
+	docReq := `{"effectiveAt":"2026-06-15","payload":{"id":"doc-new","kind":"statement","title":"New","uri":"file:///demo/new.pdf","sha256":"` + strings.Repeat("d", 64) + `","effectiveDate":"2026-06-15","linkedRefs":["entity:alex"]}}`
+
+	ceilWriteResps := runMCPSession(t, []string{"--db", missingDB, "mcp", "--max-view-scope", "cpa"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":`+stageReq+`}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":`+entityReq+`}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":`+docReq+`}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"use-budget-cash","request":{"scenario":"default","revision":"1","action":"link","month":"opening"}}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"ingest-normalized-batch","request":{"sourceId":"src-1","dryRun":false}}}}`,
+	)
+	for i, wantOp := range []string{"stage-change-proposal", "save-household-entity", "save-document-ref", "use-budget-cash", "ingest-normalized-batch"} {
+		c, obj := decodeCallToolResult(t, ceilWriteResps[i])
+		if !c.IsError || obj["code"] != "write_not_permitted" || obj["operation"] != wantOp || obj["message"] != mcpWriteBlockedMessage {
+			t.Errorf("ceiling write[%d] (%s): got isError=%v obj=%+v, want write_not_permitted", i, wantOp, c.IsError, obj)
+		}
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("ceiling write rejection created missing DB: statErr=%v", statErr)
+	}
+
+	// 2. Write operations reject viewScope and visibilityPolicy fail-closed with invalid_input
+	//    and exact RFC 6901 pointer across BOTH CLI --json ops and MCP --allow-writes.
+	writePayloads := []struct {
+		op      string
+		baseObj string
+	}{
+		{"save-household-entity", entityReq},
+		{"save-document-ref", docReq},
+		{"stage-change-proposal", stageReq},
+	}
+	injectField := func(baseJSON, key, valJSON string) string {
+		trimmed := strings.TrimSpace(baseJSON)
+		return trimmed[:len(trimmed)-1] + `,"` + key + `":` + valJSON + `}`
+	}
+	injectedCases := []struct {
+		field   string
+		valJSON string
+		wantPtr string
+	}{
+		{"viewScope", `"full"`, "/viewScope"},
+		{"visibilityPolicy", `{"schemaVersion":1,"baseScope":"full"}`, "/visibilityPolicy"},
+	}
+
+	// 2a. CLI --json ops rejection.
+	for _, wp := range writePayloads {
+		for _, ic := range injectedCases {
+			body := injectField(wp.baseObj, ic.field, ic.valJSON)
+			var out bytes.Buffer
+			err := Run(context.Background(), []string{"--json", "--db", dbPath, "ops", wp.op, "-"}, strings.NewReader(body), &out)
+			if err == nil {
+				t.Fatalf("CLI ops %s with %s succeeded, want error", wp.op, ic.field)
+			}
+			var env struct {
+				OK    bool `json:"ok"`
+				Error struct {
+					Code    string `json:"code"`
+					Pointer string `json:"pointer"`
+				} `json:"error"`
+			}
+			if jErr := json.Unmarshal(out.Bytes(), &env); jErr != nil {
+				t.Fatalf("decode CLI json error for %s/%s: %v (%s)", wp.op, ic.field, jErr, out.String())
+			}
+			if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != ic.wantPtr {
+				t.Errorf("CLI ops %s with %s = %+v, want ok=false code=invalid_input pointer=%q", wp.op, ic.field, env, ic.wantPtr)
+			}
+		}
+	}
+
+	// 2b. MCP --allow-writes rejection.
+	rwFrames := make([]string, 0, len(writePayloads)*len(injectedCases))
+	type rwExpect struct {
+		op      string
+		field   string
+		wantPtr string
+	}
+	var rwExpects []rwExpect
+	id := 1
+	for _, wp := range writePayloads {
+		for _, ic := range injectedCases {
+			body := injectField(wp.baseObj, ic.field, ic.valJSON)
+			frame, _ := json.Marshal(map[string]any{
+				"jsonrpc": "2.0", "id": id, "method": "tools/call",
+				"params": map[string]any{
+					"name": "planfi_run_op",
+					"arguments": map[string]any{
+						"operation": wp.op,
+						"request":   json.RawMessage(body),
+					},
+				},
+			})
+			id++
+			rwFrames = append(rwFrames, string(frame))
+			rwExpects = append(rwExpects, rwExpect{op: wp.op, field: ic.field, wantPtr: ic.wantPtr})
+		}
+	}
+	rwResps := runMCPSession(t, []string{"--db", dbPath, "mcp", "--allow-writes"}, rwFrames...)
+	for i, exp := range rwExpects {
+		c, obj := decodeCallToolResult(t, rwResps[i])
+		if !c.IsError || obj["code"] != "invalid_input" || obj["operation"] != exp.op || obj["pointer"] != exp.wantPtr {
+			t.Errorf("MCP --allow-writes %s with %s = isError:%v %+v, want invalid_input pointer=%q", exp.op, exp.field, c.IsError, obj, exp.wantPtr)
+		}
+	}
+
+	// Verify SQLite bytes are still byte-for-byte identical after all rejected write attempts.
+	afterRejectedBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read db bytes: %v", err)
+	}
+	if !bytes.Equal(beforeBytes, afterRejectedBytes) {
+		t.Fatal("rejected write operations mutated SQLite bytes")
+	}
+
+	// 3. Default read-only MCP (no ceiling, no --allow-writes): mode=ro and ProposalStagingStore
+	//    invariants remain intact — visibilityPolicy/viewScope never grant canonical write authority,
+	//    stage-change-proposal still rejects unknown viewScope/visibilityPolicy with invalid_input,
+	//    and valid stage-change-proposal succeeds strictly inside ProposalStagingStore.
+	roResps := runMCPSession(t, []string{"--db", dbPath, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":`+injectField(entityReq, "viewScope", `"full"`)+`}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-document-ref","request":`+injectField(docReq, "visibilityPolicy", `{"schemaVersion":1,"baseScope":"full"}`)+`}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":`+injectField(stageReq, "visibilityPolicy", `{"schemaVersion":1,"baseScope":"full"}`)+`}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":`+stageReq+`}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-household-entities","request":{}}}}`,
+	)
+	if len(roResps) != 5 {
+		t.Fatalf("default RO session got %d responses, want 5", len(roResps))
+	}
+	for _, idx := range []int{0, 1} {
+		c, obj := decodeCallToolResult(t, roResps[idx])
+		if !c.IsError || obj["code"] != "write_not_permitted" {
+			t.Errorf("default RO canonical write[%d] = isError:%v %+v, want write_not_permitted", idx, c.IsError, obj)
+		}
+	}
+	badStageCall, badStageObj := decodeCallToolResult(t, roResps[2])
+	if !badStageCall.IsError || badStageObj["code"] != "invalid_input" || badStageObj["pointer"] != "/visibilityPolicy" {
+		t.Errorf("default RO stage-change-proposal with visibilityPolicy = isError:%v %+v, want invalid_input /visibilityPolicy", badStageCall.IsError, badStageObj)
+	}
+	okStageCall, okStageObj := decodeCallToolResult(t, roResps[3])
+	if okStageCall.IsError {
+		t.Fatalf("default RO valid stage-change-proposal failed: %+v", okStageObj)
+	}
+	// Canonical entities must NOT contain "sam" (staged only in ProposalStagingStore, zero canonical mutations).
+	entCall, entObj := decodeCallToolResult(t, roResps[4])
+	if entCall.IsError {
+		t.Fatalf("list-household-entities failed: %+v", entObj)
+	}
+	entJSON, _ := json.Marshal(entObj)
+	if strings.Contains(string(entJSON), `"sam"`) {
+		t.Fatalf("ProposalStagingStore leaked staged entity into canonical household entities: %s", string(entJSON))
 	}
 }
