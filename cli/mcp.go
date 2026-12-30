@@ -16,31 +16,42 @@ import (
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/mcp"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
-const mcpUsage = `Usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes]
+const mcpUsage = `Usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes] [--visibility-policy FILE | --max-view-scope SCOPE]
 
 Run an offline stdio Model Context Protocol (MCP) JSON-RPC 2.0 server.
 Reads newline-delimited JSON-RPC 2.0 frames from stdin and writes JSON-RPC
 responses to stdout. No non-JSON-RPC output is written to stdout.
 
 Options:
-  --db TARGET       Household SQLite file or store URL (defaults to PLANFI_DB).
-  --allow-writes    Permit canonical write operations and mutating action-dependent calls
-                    (non-status use-budget-cash, non-dryRun ingest-normalized-batch).
-                    Default is read-only: canonical write operations are rejected,
-                    read-only action-dependent calls (use-budget-cash status,
-                    ingest-normalized-batch dryRun: true) run read-only (mode=ro),
-                    stage-change-proposal is permitted strictly through the proposal-staging
-                    fence (zero canonical table mutations), and all other existing SQLite
-                    reads are opened read-only (mode=ro).
+  --db TARGET               Household SQLite file or store URL (defaults to PLANFI_DB).
+  --allow-writes            Permit canonical write operations and mutating action-dependent calls
+                            (non-status use-budget-cash, non-dryRun ingest-normalized-batch).
+                            Cannot be combined with a non-full visibility ceiling.
+                            Default is read-only: canonical write operations are rejected,
+                            read-only action-dependent calls (use-budget-cash status,
+                            ingest-normalized-batch dryRun: true) run read-only (mode=ro),
+                            stage-change-proposal is permitted strictly through the proposal-staging
+                            fence (zero canonical table mutations), and all other existing SQLite
+                            reads are opened read-only (mode=ro).
+  --visibility-policy FILE  Pin a host-enforced VisibilityPolicy/v1 JSON ceiling file (max 64 KiB;
+                            mutually exclusive with --max-view-scope). Non-full ceilings permit only
+                            policy-enforced read ops (household-graph, audit-log, export-packet) and
+                            stateless calculations, block unscoped household reads and all writes
+                            (including stage-change-proposal), and reject caller scope widening
+                            before opening the household database.
+  --max-view-scope SCOPE    Pin a host-enforced ViewScope ceiling (full, spouse, cpa, estate_attorney,
+                            insurance_broker, executor; mutually exclusive with --visibility-policy).
 `
 
 const (
-	mcpWriteBlockedMessage    = "Write operations require starting planfi mcp with --allow-writes."
-	mcpStageProposalOperation = "stage-change-proposal"
+	mcpWriteBlockedMessage             = "Write operations require starting planfi mcp with --allow-writes."
+	mcpPolicyEnforcedOpRequiredMessage = "Operation requires full visibility; active MCP visibility ceiling permits only policy-enforced read operations (household-graph, audit-log, export-packet) and stateless calculations."
+	mcpStageProposalOperation          = "stage-change-proposal"
 )
 
 // mcpAccessMode classifies how an MCP tool call is permitted to access the
@@ -50,10 +61,24 @@ type mcpAccessMode uint8
 
 const (
 	mcpAccessDenyWrite mcpAccessMode = iota
+	mcpAccessDenyUnscopedRead
 	mcpAccessAllowReadOnly
 	mcpAccessAllowProposalStaging
 	mcpAccessAllowWrite
 )
+
+// mcpPolicyEnforcedReadOps lists the read-only operations that enforce
+// ViewScope / VisibilityPolicy/v1 projections under a host-pinned MCP ceiling.
+var mcpPolicyEnforcedReadOps = map[string]struct{}{
+	"household-graph": {},
+	"audit-log":       {},
+	"export-packet":   {},
+}
+
+func isMCPPolicyEnforcedReadOp(opName string) bool {
+	_, ok := mcpPolicyEnforcedReadOps[opName]
+	return ok
+}
 
 // mcpActionDependentReadOnlyPredicates maps each action-dependent operation
 // name to a strict predicate deciding whether the raw request JSON object is
@@ -64,9 +89,15 @@ var mcpActionDependentReadOnlyPredicates = map[string]func([]byte) bool{
 }
 
 type mcpOptions struct {
-	dbPath      string
-	allowWrites bool
-	version     string
+	dbPath               string
+	allowWrites          bool
+	version              string
+	visibilityCeiling    *planning.CompiledVisibilityPolicy
+	visibilityCeilingRaw *planning.VisibilityPolicy
+}
+
+func (o mcpOptions) visibilityCeilingActive() bool {
+	return o.visibilityCeiling != nil && o.visibilityCeiling.IsRestricted()
 }
 
 func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
@@ -81,6 +112,8 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 	flags.SetOutput(io.Discard)
 	subDB := flags.String("db", "", "household SQLite file or store URL")
 	allowWrites := flags.Bool("allow-writes", false, "permit write operations")
+	visibilityPolicyPath := flags.String("visibility-policy", "", "host-pinned VisibilityPolicy/v1 JSON ceiling file")
+	maxViewScope := flags.String("max-view-scope", "", "host-pinned ViewScope ceiling")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			if _, werr := io.WriteString(out, mcpUsage); werr != nil {
@@ -91,7 +124,45 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 		return contractjson.Invalid(err)
 	}
 	if flags.NArg() != 0 {
-		return contractjson.Invalid(errors.New("usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes]"))
+		return contractjson.Invalid(errors.New("usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes] [--visibility-policy FILE | --max-view-scope SCOPE]"))
+	}
+
+	seen := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) {
+		seen[f.Name] = true
+	})
+
+	if seen["visibility-policy"] && seen["max-view-scope"] {
+		return contractjson.At("visibilityPolicy", errors.New("--visibility-policy cannot be specified together with --max-view-scope"))
+	}
+
+	var visibilityCeiling *planning.CompiledVisibilityPolicy
+	var visibilityCeilingRaw *planning.VisibilityPolicy
+	if seen["visibility-policy"] {
+		rawPolicy, err := planning.ParseVisibilityPolicyFile(*visibilityPolicyPath)
+		if err != nil {
+			return contractjson.At("visibilityPolicy", err)
+		}
+		compiled, err := planning.CompileVisibilityPolicy(rawPolicy)
+		if err != nil {
+			return contractjson.At("visibilityPolicy", err)
+		}
+		visibilityCeiling = compiled
+		visibilityCeilingRaw = &rawPolicy
+	}
+	if seen["max-view-scope"] {
+		scope, err := planning.ParseViewScope(*maxViewScope)
+		if err != nil {
+			return err
+		}
+		compiled, err := planning.CompileViewScope(scope)
+		if err != nil {
+			return err
+		}
+		visibilityCeiling = compiled
+	}
+	if visibilityCeiling != nil && visibilityCeiling.IsRestricted() && *allowWrites {
+		return contractjson.Invalid(errors.New("--allow-writes cannot be combined with a non-full MCP visibility ceiling"))
 	}
 
 	dbPath := *subDB
@@ -106,19 +177,23 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 	}
 
 	server := newMCPServer(mcpOptions{
-		dbPath:      dbPath,
-		allowWrites: *allowWrites,
-		version:     strings.TrimSpace(releaseVersion),
+		dbPath:               dbPath,
+		allowWrites:          *allowWrites,
+		version:              strings.TrimSpace(releaseVersion),
+		visibilityCeiling:    visibilityCeiling,
+		visibilityCeilingRaw: visibilityCeilingRaw,
 	})
 	return server.Serve(ctx, in, out)
 }
 
 func newMCPServer(opts mcpOptions) *mcp.Server {
 	modeNote := "Server is running in read-only mode (default): canonical write operations and mutating action-dependent calls (non-status use-budget-cash, non-dryRun ingest-normalized-batch) are blocked, while read-only action-dependent calls (use-budget-cash status, ingest-normalized-batch dryRun: true) run read-only (mode=ro) and stage-change-proposal is permitted through the proposal-staging fence (mutating only ChangeProposal staging collections with zero canonical table writes). Start with --allow-writes to permit canonical household mutations."
-	if opts.allowWrites {
+	if opts.visibilityCeilingActive() {
+		modeNote = "Server is running under a host-pinned read-only visibility ceiling: only policy-enforced read operations (household-graph, audit-log, export-packet) and stateless calculations (householdAccess: none) are permitted. Omitted scopes inherit the host ceiling (never full), caller widening attempts fail before opening the household database (scope_widening_denied), unscoped household reads (planfi_household_review, planfi_opportunity_brief, raw list-/get- ops, and read-only action-dependent calls) are blocked (policy_enforced_op_required), and all write operations (including stage-change-proposal) are blocked (write_not_permitted)."
+	} else if opts.allowWrites {
 		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
 	}
-	viewScopeNote := "Read-only operations that accept viewScope (household-graph, export-packet, and audit-log) apply deterministic fail-closed output redaction only; ViewScope is never caller authentication, household isolation, or write authorization and never weakens read-only defaults or --allow-writes enforcement."
+	viewScopeNote := "Read-only operations that accept viewScope or visibilityPolicy (household-graph, export-packet, and audit-log) apply deterministic fail-closed output redaction only; ViewScope and VisibilityPolicy are never caller authentication, household isolation, or write authorization and never weaken read-only defaults or --allow-writes enforcement."
 	server := mcp.NewServer(mcp.ServerConfig{
 		Name:         "planfi",
 		Version:      opts.version,
@@ -159,6 +234,9 @@ func registerMCPAdvisorTools(server *mcp.Server, opts mcpOptions) {
 			OpenWorldHint:   false,
 		},
 	}, func(ctx context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		if opts.visibilityCeilingActive() {
+			return mcp.JSONToolResult(mcpPolicyEnforcedOpRequiredDetail("planfi_household_review"), true)
+		}
 		reqBytes := bytes.TrimSpace(raw)
 		if len(reqBytes) == 0 {
 			reqBytes = []byte("{}")
@@ -193,6 +271,9 @@ func registerMCPAdvisorTools(server *mcp.Server, opts mcpOptions) {
 			OpenWorldHint:   false,
 		},
 	}, func(ctx context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		if opts.visibilityCeilingActive() {
+			return mcp.JSONToolResult(mcpPolicyEnforcedOpRequiredDetail("planfi_opportunity_brief"), true)
+		}
 		reqBytes := bytes.TrimSpace(raw)
 		if len(reqBytes) == 0 {
 			reqBytes = []byte("{}")
@@ -334,6 +415,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			Search:            args.Search,
 			ExcludeDeprecated: args.ExcludeDeprecated,
 		})
+		ceilingActive := opts.visibilityCeilingActive()
 		items := make([]mcpCatalogOperation, 0, len(matched))
 		for _, op := range matched {
 			if !includeWrites && op.HouseholdAccess == "write" {
@@ -341,13 +423,14 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			}
 			items = append(items, mcpCatalogOperation{
 				operationInfo: op,
-				Permitted:     mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites),
+				Permitted:     mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, ceilingActive),
 			})
 		}
 		return mcp.JSONToolResult(map[string]any{
-			"allowWrites": opts.allowWrites,
-			"count":       len(items),
-			"operations":  items,
+			"allowWrites":             opts.allowWrites,
+			"visibilityCeilingActive": ceilingActive,
+			"count":                   len(items),
+			"operations":              items,
 		}, false)
 	})
 
@@ -402,7 +485,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		}
 		return mcp.JSONToolResult(mcpSchemaResult{
 			operationContract: contract,
-			Permitted:         mcpOperationPermittedInCatalog(contract.Name, contract.HouseholdAccess, opts.allowWrites),
+			Permitted:         mcpOperationPermittedInCatalog(contract.Name, contract.HouseholdAccess, opts.allowWrites, opts.visibilityCeilingActive()),
 		}, false)
 	})
 
@@ -450,7 +533,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			Domain:          op.Domain,
 			HouseholdAccess: op.HouseholdAccess,
 			DeprecatedFor:   op.DeprecatedFor,
-			Permitted:       mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites),
+			Permitted:       mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, opts.visibilityCeilingActive()),
 			Sample:          sample,
 		}, false)
 	})
@@ -501,13 +584,27 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		}
 
 		// Layer 1: Operation access policy gate (runs before any household store open).
-		accessMode := evaluateMCPAccessPolicy(op, reqBytes, opts.allowWrites)
-		if accessMode == mcpAccessDenyWrite {
+		ceilingActive := opts.visibilityCeilingActive()
+		accessMode := evaluateMCPAccessPolicy(op, reqBytes, opts.allowWrites, ceilingActive)
+		switch accessMode {
+		case mcpAccessDenyWrite:
 			return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
+		case mcpAccessDenyUnscopedRead:
+			return mcp.JSONToolResult(mcpPolicyEnforcedOpRequiredDetail(op.Name), true)
 		}
 
 		if reqBytes[0] != '{' {
 			return mcpToolError("invalid_input", op.Name, "request must be a JSON object")
+		}
+
+		// Layer 1b: Pre-DB visibility ceiling validation and scope injection for
+		// policy-enforced read operations under a non-full host ceiling.
+		if ceilingActive && isMCPPolicyEnforcedReadOp(op.Name) {
+			var err error
+			reqBytes, err = enforceMCPVisibilityCeiling(op.Name, reqBytes, opts)
+			if err != nil {
+				return mcpErrorFromGo(op.Name, err)
+			}
 		}
 
 		// Layer 2: Storage layer enforcement gate driven directly by accessMode.
@@ -592,7 +689,20 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 	})
 }
 
-func mcpOperationPermittedInCatalog(opName, access string, allowWrites bool) bool {
+func mcpOperationPermittedInCatalog(opName, access string, allowWrites, ceilingActive bool) bool {
+	if ceilingActive {
+		switch access {
+		case "none":
+			return true
+		case "read":
+			return isMCPPolicyEnforcedReadOp(opName)
+		case "write", "action-dependent":
+			return false
+		default:
+			// Fail closed for any unrecognized household access mode.
+			return false
+		}
+	}
 	switch access {
 	case "none", "read":
 		return true
@@ -610,7 +720,28 @@ func mcpOperationPermittedInCatalog(opName, access string, allowWrites bool) boo
 	}
 }
 
-func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrites bool) mcpAccessMode {
+func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrites, ceilingActive bool) mcpAccessMode {
+	if ceilingActive {
+		switch op.HouseholdAccess {
+		case "none":
+			return mcpAccessAllowReadOnly
+		case "read":
+			if isMCPPolicyEnforcedReadOp(op.Name) {
+				return mcpAccessAllowReadOnly
+			}
+			return mcpAccessDenyUnscopedRead
+		case "write":
+			return mcpAccessDenyWrite
+		case "action-dependent":
+			if pred, ok := mcpActionDependentReadOnlyPredicates[op.Name]; ok && pred(reqBytes) {
+				return mcpAccessDenyUnscopedRead
+			}
+			return mcpAccessDenyWrite
+		default:
+			// Fail closed for any unrecognized household access mode.
+			return mcpAccessDenyWrite
+		}
+	}
 	switch op.HouseholdAccess {
 	case "none", "read":
 		return mcpAccessAllowReadOnly
@@ -633,6 +764,418 @@ func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrite
 	default:
 		// Fail closed for any unrecognized household access mode.
 		return mcpAccessDenyWrite
+	}
+}
+
+var (
+	mcpAllGraphNodeKinds = []planning.GraphNodeKind{
+		planning.GraphNodeAccount,
+		planning.GraphNodeContact,
+		planning.GraphNodeDocument,
+		planning.GraphNodeEntity,
+		planning.GraphNodeEstateInstrument,
+		planning.GraphNodeGrant,
+		planning.GraphNodeLoan,
+		planning.GraphNodeObligation,
+		planning.GraphNodeOtherAsset,
+		planning.GraphNodePolicy,
+		planning.GraphNodeProperty,
+	}
+	mcpAllGraphEdgeKinds = []planning.GraphEdgeKind{
+		planning.GraphEdgeAdvisorLink,
+		planning.GraphEdgeBeneficiary,
+		planning.GraphEdgeDocumentProvenance,
+		planning.GraphEdgeFiduciaryAppointment,
+		planning.GraphEdgeInsuredBy,
+		planning.GraphEdgeInsuresAsset,
+		planning.GraphEdgeOwnership,
+		planning.GraphEdgePaymentAutopay,
+		planning.GraphEdgeSecuredBy,
+		planning.GraphEdgeTrustFunding,
+	}
+	mcpAllHealthFlagCategories = []planning.GraphHealthFlagCategory{
+		planning.GraphFlagCategoryContinuity,
+		planning.GraphFlagCategoryCoverage,
+		planning.GraphFlagCategoryDocuments,
+		planning.GraphFlagCategoryOwnership,
+	}
+	mcpAllDocumentKinds = []planning.DocumentKind{
+		planning.DocumentKind1040,
+		planning.DocumentKind1099,
+		planning.DocumentKindCapitalImprovement,
+		planning.DocumentKindDeed,
+		planning.DocumentKindEstimatedTaxReceipt,
+		planning.DocumentKindK1,
+		planning.DocumentKindPOA,
+		planning.DocumentKindPaystub,
+		planning.DocumentKindPolicyDec,
+		planning.DocumentKindStatement,
+		planning.DocumentKindTrust,
+		planning.DocumentKindW2,
+		planning.DocumentKindWill,
+	}
+	mcpAllEstateInstrumentKinds = []planning.EstateInstrumentKind{
+		planning.EstateInstrumentFinPOA,
+		planning.EstateInstrumentIrrevocableTrust,
+		planning.EstateInstrumentMedPOA,
+		planning.EstateInstrumentRevocableTrust,
+		planning.EstateInstrumentWill,
+	}
+	mcpAllAdvisorRoles = []planning.AdvisorRole{
+		planning.AdvisorRoleAdvisor,
+		planning.AdvisorRoleCPA,
+		planning.AdvisorRoleEstateAttorney,
+		planning.AdvisorRoleHR,
+		planning.AdvisorRoleInsurance,
+	}
+	mcpAllDecisionCategories = []planning.DecisionCategory{
+		planning.DecisionCategoryBudget,
+		planning.DecisionCategoryCashReserve,
+		planning.DecisionCategoryDebt,
+		planning.DecisionCategoryEducation,
+		planning.DecisionCategoryEstate,
+		planning.DecisionCategoryHealthcare,
+		planning.DecisionCategoryInsurance,
+		planning.DecisionCategoryInvesting,
+		planning.DecisionCategoryOther,
+		planning.DecisionCategoryRealEstate,
+		planning.DecisionCategoryRebalancing,
+		planning.DecisionCategoryRetirement,
+		planning.DecisionCategoryTax,
+	}
+	mcpAllOtherAssetKinds = []planning.OtherAssetKind{
+		planning.OtherAssetBoat,
+		planning.OtherAssetCollectible,
+		planning.OtherAssetCryptoCustody,
+		planning.OtherAssetNote,
+		planning.OtherAssetPrivateBusiness,
+		planning.OtherAssetVehicle,
+	}
+)
+
+func cloneMCPVisibilityPolicy(p planning.VisibilityPolicy) planning.VisibilityPolicy {
+	out := planning.VisibilityPolicy{
+		SchemaVersion:              p.SchemaVersion,
+		BaseScope:                  p.BaseScope,
+		AllowDomains:               slices.Clone(p.AllowDomains),
+		DenyDomains:                slices.Clone(p.DenyDomains),
+		AllowFieldGroups:           slices.Clone(p.AllowFieldGroups),
+		DenyFieldGroups:            slices.Clone(p.DenyFieldGroups),
+		AllowGraphNodeKinds:        slices.Clone(p.AllowGraphNodeKinds),
+		DenyGraphNodeKinds:         slices.Clone(p.DenyGraphNodeKinds),
+		AllowGraphEdgeKinds:        slices.Clone(p.AllowGraphEdgeKinds),
+		DenyGraphEdgeKinds:         slices.Clone(p.DenyGraphEdgeKinds),
+		AllowHealthFlagCategories:  slices.Clone(p.AllowHealthFlagCategories),
+		DenyHealthFlagCategories:   slices.Clone(p.DenyHealthFlagCategories),
+		AllowDocumentKinds:         slices.Clone(p.AllowDocumentKinds),
+		DenyDocumentKinds:          slices.Clone(p.DenyDocumentKinds),
+		AllowEstateInstrumentKinds: slices.Clone(p.AllowEstateInstrumentKinds),
+		DenyEstateInstrumentKinds:  slices.Clone(p.DenyEstateInstrumentKinds),
+		AllowAdvisorRoles:          slices.Clone(p.AllowAdvisorRoles),
+		DenyAdvisorRoles:           slices.Clone(p.DenyAdvisorRoles),
+		AllowDecisionCategories:    slices.Clone(p.AllowDecisionCategories),
+		DenyDecisionCategories:     slices.Clone(p.DenyDecisionCategories),
+		AllowOtherAssetKinds:       slices.Clone(p.AllowOtherAssetKinds),
+		DenyOtherAssetKinds:        slices.Clone(p.DenyOtherAssetKinds),
+		AllowAssetRefs:             slices.Clone(p.AllowAssetRefs),
+		DenyAssetRefs:              slices.Clone(p.DenyAssetRefs),
+		TaxYears:                   slices.Clone(p.TaxYears),
+	}
+	if p.EffectiveRange != nil {
+		rng := *p.EffectiveRange
+		out.EffectiveRange = &rng
+	}
+	return out
+}
+
+func materializeMCPVisibilityPolicy(
+	effective *planning.CompiledVisibilityPolicy,
+	rawCeiling *planning.VisibilityPolicy,
+) (planning.VisibilityPolicy, error) {
+	if effective == nil {
+		return planning.VisibilityPolicy{}, planning.ErrScopeWideningDenied
+	}
+	if rawCeiling != nil {
+		if rawCompiled, err := planning.CompileVisibilityPolicy(*rawCeiling); err == nil && rawCompiled.Digest() == effective.Digest() {
+			return cloneMCPVisibilityPolicy(*rawCeiling), nil
+		}
+	}
+	pol := planning.VisibilityPolicy{
+		SchemaVersion: planning.VisibilityPolicySchemaVersion,
+	}
+	for _, d := range planning.AllVisibilityDomains() {
+		if effective.AllowsDomain(d) {
+			pol.AllowDomains = append(pol.AllowDomains, d)
+		}
+	}
+	for _, fg := range planning.AllVisibilityFieldGroups() {
+		if effective.AllowsFieldGroup(fg) {
+			pol.AllowFieldGroups = append(pol.AllowFieldGroups, fg)
+		}
+	}
+	for _, nk := range mcpAllGraphNodeKinds {
+		if effective.AllowsGraphNodeKind(nk) {
+			pol.AllowGraphNodeKinds = append(pol.AllowGraphNodeKinds, nk)
+		}
+	}
+	for _, ek := range mcpAllGraphEdgeKinds {
+		if effective.AllowsGraphEdgeKind(ek) {
+			pol.AllowGraphEdgeKinds = append(pol.AllowGraphEdgeKinds, ek)
+		}
+	}
+	for _, hc := range mcpAllHealthFlagCategories {
+		if effective.AllowsHealthFlagCategory(hc) {
+			pol.AllowHealthFlagCategories = append(pol.AllowHealthFlagCategories, hc)
+		}
+	}
+	for _, dk := range mcpAllDocumentKinds {
+		if effective.AllowsDocumentKind(dk) {
+			pol.AllowDocumentKinds = append(pol.AllowDocumentKinds, dk)
+		}
+	}
+	for _, ik := range mcpAllEstateInstrumentKinds {
+		if effective.AllowsEstateInstrument(ik) {
+			pol.AllowEstateInstrumentKinds = append(pol.AllowEstateInstrumentKinds, ik)
+		}
+	}
+	for _, ar := range mcpAllAdvisorRoles {
+		if effective.AllowsAdvisorContact(ar) {
+			pol.AllowAdvisorRoles = append(pol.AllowAdvisorRoles, ar)
+		}
+	}
+	for _, dc := range mcpAllDecisionCategories {
+		if effective.AllowsDecisionRecord(dc) {
+			pol.AllowDecisionCategories = append(pol.AllowDecisionCategories, dc)
+		}
+	}
+	for _, ok := range mcpAllOtherAssetKinds {
+		if effective.AllowsOtherAsset(ok) {
+			pol.AllowOtherAssetKinds = append(pol.AllowOtherAssetKinds, ok)
+		}
+	}
+	if rawCeiling != nil {
+		pol.AllowAssetRefs = slices.Clone(rawCeiling.AllowAssetRefs)
+		pol.DenyAssetRefs = slices.Clone(rawCeiling.DenyAssetRefs)
+		pol.TaxYears = slices.Clone(rawCeiling.TaxYears)
+		if rawCeiling.EffectiveRange != nil {
+			rng := *rawCeiling.EffectiveRange
+			pol.EffectiveRange = &rng
+		}
+	}
+	recompiled, err := planning.CompileVisibilityPolicy(pol)
+	if err != nil || recompiled.Digest() != effective.Digest() {
+		return planning.VisibilityPolicy{}, fmt.Errorf("mcp: materialized visibility policy digest mismatch")
+	}
+	return pol, nil
+}
+
+func applyMCPCeilingToScopeFields(
+	effective *planning.CompiledVisibilityPolicy,
+	rawCeiling *planning.VisibilityPolicy,
+	viewScope *planning.ViewScope,
+	visPolicy **planning.VisibilityPolicy,
+) error {
+	if effective == nil {
+		return planning.ErrScopeWideningDenied
+	}
+	if preset, ok := effective.PresetScope(); ok {
+		*viewScope = preset
+		*visPolicy = nil
+		return nil
+	}
+	pol, err := materializeMCPVisibilityPolicy(effective, rawCeiling)
+	if err != nil {
+		return err
+	}
+	*viewScope = ""
+	*visPolicy = &pol
+	return nil
+}
+
+func mcpShouldUpgradeAsOfWidening(reqBytes []byte, err error, ceiling *planning.CompiledVisibilityPolicy) bool {
+	if !ceiling.HasEffectiveRange() {
+		return false
+	}
+	ptr, ok := planning.InputPointer(err)
+	if !ok || ptr != "/asOf" {
+		return false
+	}
+	obj, ok := decodeStrictMCPJSONObject(reqBytes)
+	if !ok {
+		return false
+	}
+	asOf, ok := obj["asOf"].(string)
+	if !ok || storage.ValidateEffectiveAt(asOf) != nil {
+		return false
+	}
+	return !ceiling.AllowsCivilDate(asOf)
+}
+
+func mcpShouldUpgradeCPATaxYearWidening(reqBytes []byte, err error, ceiling *planning.CompiledVisibilityPolicy) bool {
+	if !ceiling.HasTaxYearFilter() {
+		return false
+	}
+	ptr, ok := planning.InputPointer(err)
+	if !ok || ptr != "/taxYear" {
+		return false
+	}
+	obj, ok := decodeStrictMCPJSONObject(reqBytes)
+	if !ok {
+		return false
+	}
+	kind, ok := obj["kind"].(string)
+	if !ok || kind != string(planning.PacketKindCPA) {
+		return false
+	}
+	asOf, _ := obj["asOf"].(string)
+	var taxYear int
+	if rawYear, exists := obj["taxYear"]; exists {
+		f, ok := rawYear.(float64)
+		if !ok || f != float64(int(f)) {
+			return false
+		}
+		taxYear = int(f)
+		if taxYear < 1900 || taxYear > 2199 {
+			return false
+		}
+	}
+	effectiveTaxYear, yErr := (planning.CPAPacketRequest{AsOf: asOf, TaxYear: taxYear}).EffectiveTaxYear()
+	if yErr != nil {
+		return false
+	}
+	return !ceiling.AllowsTaxYear(effectiveTaxYear)
+}
+
+func enforceAuditLogWindowCeiling(req planning.AuditLogRequest, ceiling *planning.CompiledVisibilityPolicy) error {
+	if !ceiling.HasEffectiveRange() {
+		return nil
+	}
+	cFrom, cHasFrom, cUntilExcl, cHasUntil, cEmpty := ceiling.EffectiveRangeBounds()
+	if req.RecordedFrom != "" {
+		reqFrom, err := storage.ValidateRecordedAt(req.RecordedFrom)
+		if err != nil {
+			return contractjson.At("recordedFrom", err)
+		}
+		if cEmpty || (cHasFrom && reqFrom.Before(cFrom)) || (cHasUntil && !reqFrom.Before(cUntilExcl)) {
+			return fmt.Errorf("%w: recordedFrom is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+		}
+	}
+	if req.RecordedUntil != "" {
+		reqUntil, err := storage.ValidateRecordedAt(req.RecordedUntil)
+		if err != nil {
+			return contractjson.At("recordedUntil", err)
+		}
+		if cEmpty || (cHasUntil && reqUntil.After(cUntilExcl)) || (cHasFrom && !reqUntil.After(cFrom)) {
+			return fmt.Errorf("%w: recordedUntil is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+		}
+	}
+	return nil
+}
+
+func enforceMCPVisibilityCeiling(opName string, reqBytes []byte, opts mcpOptions) ([]byte, error) {
+	ceiling := opts.visibilityCeiling
+	if ceiling == nil || !ceiling.IsRestricted() {
+		return reqBytes, nil
+	}
+
+	switch opName {
+	case "household-graph":
+		var req planning.HouseholdGraphRequest
+		if err := decodeContractObjectJSON(reqBytes, &req); err != nil {
+			if mcpShouldUpgradeAsOfWidening(reqBytes, err, ceiling) {
+				return nil, fmt.Errorf("%w: asOf is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+			}
+			return nil, err
+		}
+		if ceiling.HasEffectiveRange() && !ceiling.AllowsCivilDate(req.AsOf) {
+			return nil, fmt.Errorf("%w: asOf is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+		}
+		if req.ViewScope == "" && req.VisibilityPolicy == nil {
+			if err := applyMCPCeilingToScopeFields(ceiling, opts.visibilityCeilingRaw, &req.ViewScope, &req.VisibilityPolicy); err != nil {
+				return nil, err
+			}
+		} else {
+			requested, err := planning.ResolveRequestVisibilityPolicy(req.ViewScope, req.VisibilityPolicy, planning.ViewScopeFull)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := planning.EnforceVisibilityCeiling(ceiling, requested); err != nil {
+				return nil, fmt.Errorf("%w: requested visibility widens beyond host-pinned MCP ceiling", err)
+			}
+		}
+		return json.Marshal(req)
+
+	case "audit-log":
+		var req planning.AuditLogRequest
+		if err := contractjson.Object(reqBytes, &req); err != nil {
+			return nil, err
+		}
+		if err := req.Validate(); err != nil {
+			return nil, err
+		}
+		if err := enforceAuditLogWindowCeiling(req, ceiling); err != nil {
+			return nil, err
+		}
+		if req.ViewScope == "" && req.VisibilityPolicy == nil {
+			if err := applyMCPCeilingToScopeFields(ceiling, opts.visibilityCeilingRaw, &req.ViewScope, &req.VisibilityPolicy); err != nil {
+				return nil, err
+			}
+		} else {
+			requested, err := planning.ResolveRequestVisibilityPolicy(req.ViewScope, req.VisibilityPolicy, planning.ViewScopeFull)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := planning.EnforceVisibilityCeiling(ceiling, requested); err != nil {
+				return nil, fmt.Errorf("%w: requested visibility widens beyond host-pinned MCP ceiling", err)
+			}
+		}
+		return json.Marshal(req)
+
+	case "export-packet":
+		var req planning.ExportPacketRequest
+		if err := decodeContractObjectJSON(reqBytes, &req); err != nil {
+			if mcpShouldUpgradeAsOfWidening(reqBytes, err, ceiling) {
+				return nil, fmt.Errorf("%w: asOf is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+			}
+			if mcpShouldUpgradeCPATaxYearWidening(reqBytes, err, ceiling) {
+				return nil, fmt.Errorf("%w: taxYear is outside host-pinned visibility ceiling taxYears", planning.ErrScopeWideningDenied)
+			}
+			return nil, err
+		}
+		if ceiling.HasEffectiveRange() && !ceiling.AllowsCivilDate(req.AsOf) {
+			return nil, fmt.Errorf("%w: asOf is outside host-pinned visibility ceiling effectiveRange", planning.ErrScopeWideningDenied)
+		}
+		if req.Kind == planning.PacketKindCPA && ceiling.HasTaxYearFilter() {
+			effectiveTaxYear, err := (planning.CPAPacketRequest{AsOf: req.AsOf, TaxYear: req.TaxYear}).EffectiveTaxYear()
+			if err != nil {
+				return nil, err
+			}
+			if !ceiling.AllowsTaxYear(effectiveTaxYear) {
+				return nil, fmt.Errorf("%w: taxYear is outside host-pinned visibility ceiling taxYears", planning.ErrScopeWideningDenied)
+			}
+		}
+		if req.ViewScope == "" && req.VisibilityPolicy == nil {
+			defaultPol, err := planning.CompileViewScope(req.Kind.DefaultViewScope())
+			if err != nil {
+				return nil, err
+			}
+			effective := planning.IntersectVisibilityPolicies(ceiling, defaultPol)
+			if err := applyMCPCeilingToScopeFields(effective, opts.visibilityCeilingRaw, &req.ViewScope, &req.VisibilityPolicy); err != nil {
+				return nil, err
+			}
+		} else {
+			requested, err := planning.ResolveRequestVisibilityPolicy(req.ViewScope, req.VisibilityPolicy, req.Kind.DefaultViewScope())
+			if err != nil {
+				return nil, err
+			}
+			if _, err := planning.EnforceVisibilityCeiling(ceiling, requested); err != nil {
+				return nil, fmt.Errorf("%w: requested visibility widens beyond host-pinned MCP ceiling", err)
+			}
+		}
+		return json.Marshal(req)
+
+	default:
+		return nil, fmt.Errorf("%w: operation %q is not policy-enforced", planning.ErrScopeWideningDenied, opName)
 	}
 }
 
@@ -672,6 +1215,14 @@ func mcpWriteBlockedDetail(opName string) map[string]any {
 	}
 }
 
+func mcpPolicyEnforcedOpRequiredDetail(opName string) map[string]any {
+	return map[string]any{
+		"code":      "policy_enforced_op_required",
+		"operation": opName,
+		"message":   mcpPolicyEnforcedOpRequiredMessage,
+	}
+}
+
 func mcpToolError(code, operation, message string) (mcp.CallToolResult, error) {
 	detail := map[string]any{
 		"code":    code,
@@ -699,6 +1250,8 @@ func mcpErrorFromGo(operation string, err error) (mcp.CallToolResult, error) {
 		code = "already_exists"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		code = "canceled"
+	case errors.Is(err, planning.ErrScopeWideningDenied):
+		code = "scope_widening_denied"
 	case errors.Is(err, planning.ErrInvalidInput):
 		code = "invalid_input"
 	}

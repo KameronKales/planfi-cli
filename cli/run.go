@@ -168,31 +168,7 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 				"message": msg,
 			}
 		} else {
-			code := "command_failed"
-			if (len(args) > 0 && (args[0] == "ops" || args[0] == "packet")) || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
-				switch {
-				case errors.Is(err, planning.ErrRevisionConflict):
-					code = "revision_conflict"
-				case errors.Is(err, planning.ErrScenarioNotFound):
-					code = "not_found"
-				case errors.Is(err, planning.ErrIncompatibleReceipt):
-					code = "incompatible_version"
-				case errors.Is(err, planning.ErrScenarioExists):
-					code = "already_exists"
-				case len(args) > 0 && args[0] == "packet" && errors.Is(err, os.ErrExist):
-					code = "already_exists"
-				case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-					code = "canceled"
-				}
-			}
-			switch {
-			case errors.Is(err, planning.ErrInvalidInput):
-				code = "invalid_input"
-			case errors.Is(err, cli.ErrInteractive):
-				code = "interactive_required"
-			case errors.Is(err, cli.ErrInput):
-				code = "input_required"
-			}
+			code := cliJSONErrorCode(args, err)
 			detail := map[string]any{"code": code, "message": err.Error()}
 			var syntax *requestSyntaxError
 			if errors.As(err, &syntax) {
@@ -223,6 +199,37 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 type reportedError struct{ error }
 
 func (e *reportedError) Unwrap() error { return e.error }
+
+func cliJSONErrorCode(args []string, err error) string {
+	code := "command_failed"
+	if (len(args) > 0 && (args[0] == "ops" || args[0] == "packet")) || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
+		switch {
+		case errors.Is(err, planning.ErrRevisionConflict):
+			code = "revision_conflict"
+		case errors.Is(err, planning.ErrScenarioNotFound):
+			code = "not_found"
+		case errors.Is(err, planning.ErrIncompatibleReceipt):
+			code = "incompatible_version"
+		case errors.Is(err, planning.ErrScenarioExists):
+			code = "already_exists"
+		case len(args) > 0 && args[0] == "packet" && errors.Is(err, os.ErrExist):
+			code = "already_exists"
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			code = "canceled"
+		}
+	}
+	switch {
+	case errors.Is(err, planning.ErrScopeWideningDenied):
+		code = "scope_widening_denied"
+	case errors.Is(err, planning.ErrInvalidInput):
+		code = "invalid_input"
+	case errors.Is(err, cli.ErrInteractive):
+		code = "interactive_required"
+	case errors.Is(err, cli.ErrInput):
+		code = "input_required"
+	}
+	return code
+}
 
 func dispatch(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 || args[0] == "welcome" {
