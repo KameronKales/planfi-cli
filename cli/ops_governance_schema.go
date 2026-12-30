@@ -6,7 +6,6 @@ import (
 )
 
 const (
-	governanceCanonicalIDPattern       = `^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$`
 	governanceFingerprintPattern       = `^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$`
 	governanceRFC6901PointerRegex      = `^(?:|/(?:[^~]|~[01])*)$`
 	governanceVerificationSymbolMaxLen = 32
@@ -65,15 +64,6 @@ func init() {
 	}
 }
 
-func governanceCanonicalIDSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.ChangeProposalMaxIDBytes,
-		"pattern":   governanceCanonicalIDPattern,
-	}
-}
-
 func governanceFingerprintSchema() schema {
 	return schema{
 		"type":      "string",
@@ -83,22 +73,8 @@ func governanceFingerprintSchema() schema {
 	}
 }
 
-func governanceTextSchema(maxBytes int) schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": maxBytes,
-		"pattern":   `\S`,
-	}
-}
-
 func governanceSelectorIDSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.DecisionVerificationMaxSelectorBytes,
-		"pattern":   ownershipLabelPattern,
-	}
+	return sharedBoundedSingleLineTextSchema(planning.DecisionVerificationMaxSelectorBytes)
 }
 
 func governanceRFC6901PointerSchema() schema {
@@ -140,7 +116,7 @@ func governanceChangeProposalTargetRefSchema() schema {
 				"type":      "string",
 				"minLength": 1,
 				"maxLength": planning.MaxDocumentURIBytes,
-				"pattern":   ownershipLabelPattern,
+				"pattern":   sharedTrimmedSingleLinePattern,
 			},
 		},
 	}, "domain", "keyParts")
@@ -150,8 +126,8 @@ func governanceChangeProposalOperationSchema() schema {
 	op := objectSchema(schema{
 		"op":               governanceChangeProposalOpSchema(),
 		"targetRef":        governanceChangeProposalTargetRefSchema(),
-		"expectedRevision": ownershipCounterRevisionSchema(),
-		"effectiveAt":      otherAssetCivilDateSchema(),
+		"expectedRevision": sharedCounterRevisionSchema(),
+		"effectiveAt":      sharedCivilDateSchema(),
 		"payload":          schema{"type": "object"},
 	}, "op", "targetRef")
 	op["if"] = schema{
@@ -180,10 +156,10 @@ func governanceCommittedProposalRevisionSchema() schema {
 		},
 		"op":          governanceChangeProposalOpSchema(),
 		"targetRef":   governanceChangeProposalTargetRefSchema(),
-		"revision":    ownershipCounterRevisionSchema(),
+		"revision":    sharedCounterRevisionSchema(),
 		"status":      schema{"type": "string", "enum": []string{string(planning.EnvelopeStatusActive), string(planning.EnvelopeStatusTombstoned)}},
-		"effectiveAt": otherAssetCivilDateSchema(),
-		"recordedAt":  documentUTCInstantSchema(),
+		"effectiveAt": sharedCivilDateSchema(),
+		"recordedAt":  sharedUTCInstantSchema(),
 	}, "index", "op", "targetRef", "revision", "status", "effectiveAt", "recordedAt")
 }
 
@@ -193,14 +169,14 @@ func governanceChangeProposalPayloadSchema(fixedStatus planning.ChangeProposalSt
 		statusSchema = schema{"type": "string", "const": string(fixedStatus)}
 	}
 	payload := objectSchema(schema{
-		"id":                  governanceCanonicalIDSchema(),
+		"id":                  sharedCanonicalIDSchema(),
 		"status":              statusSchema,
-		"title":               governanceTextSchema(planning.ChangeProposalMaxTitleBytes),
-		"summary":             governanceTextSchema(planning.ChangeProposalMaxSummaryBytes),
-		"sourceDocumentRefId": documentIDSchema(),
-		"proposedBy":          governanceTextSchema(planning.ChangeProposalMaxProposedByBytes),
-		"proposedAt":          documentUTCInstantSchema(),
-		"effectiveAt":         otherAssetCivilDateSchema(),
+		"title":               sharedNonBlankTextSchema(planning.ChangeProposalMaxTitleBytes),
+		"summary":             sharedNonBlankTextSchema(planning.ChangeProposalMaxSummaryBytes),
+		"sourceDocumentRefId": sharedProvenanceIDSchema(),
+		"proposedBy":          sharedNonBlankTextSchema(planning.ChangeProposalMaxProposedByBytes),
+		"proposedAt":          sharedUTCInstantSchema(),
+		"effectiveAt":         sharedCivilDateSchema(),
 		"operations": schema{
 			"type":     "array",
 			"minItems": 1,
@@ -212,20 +188,20 @@ func governanceChangeProposalPayloadSchema(fixedStatus planning.ChangeProposalSt
 			"minItems":    1,
 			"maxItems":    planning.ChangeProposalMaxApprovedBy,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		},
-		"standingAuthId":       governanceCanonicalIDSchema(),
-		"standingAuthRevision": ownershipCounterRevisionSchema(),
-		"committedAt":          documentUTCInstantSchema(),
+		"standingAuthId":       sharedCanonicalIDSchema(),
+		"standingAuthRevision": sharedCounterRevisionSchema(),
+		"committedAt":          sharedUTCInstantSchema(),
 		"committedRevisions": schema{
 			"type":     "array",
 			"minItems": 1,
 			"maxItems": planning.ChangeProposalMaxOperations,
 			"items":    governanceCommittedProposalRevisionSchema(),
 		},
-		"rejectedBy":      governanceTextSchema(planning.ChangeProposalMaxRejectedByBytes),
-		"rejectedAt":      documentUTCInstantSchema(),
-		"rejectionReason": governanceTextSchema(planning.ChangeProposalMaxRejectionReasonBytes),
+		"rejectedBy":      sharedNonBlankTextSchema(planning.ChangeProposalMaxRejectedByBytes),
+		"rejectedAt":      sharedUTCInstantSchema(),
+		"rejectionReason": sharedNonBlankTextSchema(planning.ChangeProposalMaxRejectionReasonBytes),
 	}, "id", "status", "title", "proposedBy", "proposedAt", "effectiveAt", "operations")
 
 	payload["if"] = schema{
@@ -351,9 +327,9 @@ func governanceOperationDiffSchema() schema {
 				string(planning.ChangeProposalActionNoop),
 			},
 		},
-		"currentRevision":  ownershipCounterRevisionSchema(),
-		"expectedRevision": ownershipCounterRevisionSchema(),
-		"effectiveAt":      otherAssetCivilDateSchema(),
+		"currentRevision":  sharedCounterRevisionSchema(),
+		"expectedRevision": sharedCounterRevisionSchema(),
+		"effectiveAt":      sharedCivilDateSchema(),
 		"fieldChanges": schema{
 			"type":  "array",
 			"items": governanceFieldChangeSchema(),
@@ -369,8 +345,8 @@ func governanceValidationErrorSchema() schema {
 			"maximum": planning.ChangeProposalMaxOperations - 1,
 		},
 		"pointer": governanceRFC6901PointerSchema(),
-		"code":    documentIDSchema(),
-		"message": governanceTextSchema(planning.ChangeProposalMaxSummaryBytes),
+		"code":    sharedProvenanceIDSchema(),
+		"message": sharedNonBlankTextSchema(planning.ChangeProposalMaxSummaryBytes),
 	}, "code", "message")
 }
 
@@ -380,7 +356,7 @@ func governanceDiffPreviewSchema(requireValid bool) schema {
 		validSchema = schema{"type": "boolean", "const": true}
 	}
 	preview := objectSchema(schema{
-		"proposalId": governanceCanonicalIDSchema(),
+		"proposalId": sharedCanonicalIDSchema(),
 		"valid":      validSchema,
 		"operationCount": schema{
 			"type":    "integer",
@@ -419,19 +395,19 @@ func governanceDiffPreviewSchema(requireValid bool) schema {
 
 func governanceStageChangeProposalRequestSchema() schema {
 	return objectSchema(schema{
-		"id":                  governanceCanonicalIDSchema(),
-		"title":               governanceTextSchema(planning.ChangeProposalMaxTitleBytes),
-		"summary":             governanceTextSchema(planning.ChangeProposalMaxSummaryBytes),
-		"sourceDocumentRefId": documentIDSchema(),
-		"proposedBy":          governanceTextSchema(planning.ChangeProposalMaxProposedByBytes),
-		"effectiveAt":         otherAssetCivilDateSchema(),
+		"id":                  sharedCanonicalIDSchema(),
+		"title":               sharedNonBlankTextSchema(planning.ChangeProposalMaxTitleBytes),
+		"summary":             sharedNonBlankTextSchema(planning.ChangeProposalMaxSummaryBytes),
+		"sourceDocumentRefId": sharedProvenanceIDSchema(),
+		"proposedBy":          sharedNonBlankTextSchema(planning.ChangeProposalMaxProposedByBytes),
+		"effectiveAt":         sharedCivilDateSchema(),
 		"operations": schema{
 			"type":     "array",
 			"minItems": 1,
 			"maxItems": planning.ChangeProposalMaxOperations,
 			"items":    governanceChangeProposalOperationSchema(),
 		},
-		"actorEntityId": documentIDSchema(),
+		"actorEntityId": sharedProvenanceIDSchema(),
 	}, "id", "title", "proposedBy", "effectiveAt", "operations")
 }
 
@@ -472,9 +448,9 @@ func governanceDecisionCategorySchema() schema {
 
 func governanceDecisionAlternativeSchema() schema {
 	return objectSchema(schema{
-		"title":          governanceTextSchema(planning.DecisionRecordMaxTitleBytes),
-		"summary":        governanceTextSchema(planning.DecisionRecordMaxSummaryBytes),
-		"rejectedReason": governanceTextSchema(planning.DecisionRecordMaxSummaryBytes),
+		"title":          sharedNonBlankTextSchema(planning.DecisionRecordMaxTitleBytes),
+		"summary":        sharedNonBlankTextSchema(planning.DecisionRecordMaxSummaryBytes),
+		"rejectedReason": sharedNonBlankTextSchema(planning.DecisionRecordMaxSummaryBytes),
 	}, "title", "summary")
 }
 
@@ -517,8 +493,8 @@ func governancePaycheckMetricSchema() schema {
 func governanceDecisionVerificationRuleSchema() schema {
 	rule := objectSchema(schema{
 		"kind":           governanceVerificationRuleKindSchema(),
-		"windowStart":    otherAssetCivilDateSchema(),
-		"windowEnd":      otherAssetCivilDateSchema(),
+		"windowStart":    sharedCivilDateSchema(),
+		"windowEnd":      sharedCivilDateSchema(),
 		"expectedAmount": nonNegativeUSDSchema(),
 		"tolerance":      nonNegativeUSDSchema(),
 		"matchMode":      governanceVerificationMatchModeSchema(),
@@ -532,7 +508,7 @@ func governanceDecisionVerificationRuleSchema() schema {
 			},
 		},
 		"destination":   governanceSelectorIDSchema(),
-		"payeeContains": governanceTextSchema(planning.DecisionVerificationMaxSelectorBytes),
+		"payeeContains": sharedNonBlankTextSchema(planning.DecisionVerificationMaxSelectorBytes),
 		"category":      governanceSelectorIDSchema(),
 		"fromAccount":   governanceSelectorIDSchema(),
 		"toAccount":     governanceSelectorIDSchema(),
@@ -638,19 +614,19 @@ func governanceDecisionVerificationRuleSchema() schema {
 
 func governanceDecisionRecordPayloadSchema() schema {
 	rec := objectSchema(schema{
-		"id":             governanceCanonicalIDSchema(),
-		"title":          governanceTextSchema(planning.DecisionRecordMaxTitleBytes),
+		"id":             sharedCanonicalIDSchema(),
+		"title":          sharedNonBlankTextSchema(planning.DecisionRecordMaxTitleBytes),
 		"status":         governanceDecisionStatusSchema(),
 		"category":       governanceDecisionCategorySchema(),
-		"snapshotDigest": documentSHA256Schema(),
+		"snapshotDigest": sharedSHA256HexSchema(),
 		"receiptId": schema{
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.DecisionRecordMaxReceiptIDBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
-		"summary":   governanceTextSchema(planning.DecisionRecordMaxSummaryBytes),
-		"rationale": governanceTextSchema(planning.DecisionRecordMaxRationaleBytes),
+		"summary":   sharedNonBlankTextSchema(planning.DecisionRecordMaxSummaryBytes),
+		"rationale": sharedNonBlankTextSchema(planning.DecisionRecordMaxRationaleBytes),
 		"alternatives": schema{
 			"type":     "array",
 			"maxItems": planning.DecisionRecordMaxAlternatives,
@@ -660,11 +636,11 @@ func governanceDecisionRecordPayloadSchema() schema {
 			"type":        "array",
 			"maxItems":    planning.DecisionRecordMaxApprovedBy,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		},
-		"decidedAt":        otherAssetCivilDateSchema(),
+		"decidedAt":        sharedCivilDateSchema(),
 		"verificationRule": governanceDecisionVerificationRuleSchema(),
-		"verifiedAt":       otherAssetCivilDateSchema(),
+		"verifiedAt":       sharedCivilDateSchema(),
 	}, "id", "title", "status", "category", "snapshotDigest", "summary", "rationale", "alternatives", "approvedBy")
 
 	rec["if"] = schema{
@@ -726,7 +702,7 @@ func governanceDecisionRecordPayloadSchema() schema {
 func governancePaycheckObservationSchema() schema {
 	return objectSchema(schema{
 		"earnerId":     governanceSelectorIDSchema(),
-		"observedDate": otherAssetCivilDateSchema(),
+		"observedDate": sharedCivilDateSchema(),
 		"metric":       governancePaycheckMetricSchema(),
 		"amount":       nonNegativeUSDSchema(),
 	}, "earnerId", "observedDate", "metric", "amount")
@@ -749,23 +725,23 @@ func governanceVerificationStatusSchema() schema {
 
 func governanceVerificationEvidenceSchema() schema {
 	return objectSchema(schema{
-		"recordId":    documentIDSchema(),
-		"date":        otherAssetCivilDateSchema(),
+		"recordId":    sharedProvenanceIDSchema(),
+		"date":        sharedCivilDateSchema(),
 		"amount":      nonNegativeUSDSchema(),
-		"description": governanceTextSchema(planning.DecisionVerificationMaxEvidenceDescriptionBytes),
+		"description": sharedNonBlankTextSchema(planning.DecisionVerificationMaxEvidenceDescriptionBytes),
 	}, "recordId", "date", "amount")
 }
 
 func governanceVerificationItemSchema() schema {
 	return objectSchema(schema{
-		"decisionId":     governanceCanonicalIDSchema(),
-		"title":          governanceTextSchema(planning.DecisionRecordMaxTitleBytes),
+		"decisionId":     sharedCanonicalIDSchema(),
+		"title":          sharedNonBlankTextSchema(planning.DecisionRecordMaxTitleBytes),
 		"decisionStatus": governanceDecisionStatusSchema(),
 		"status":         governanceVerificationStatusSchema(),
 		"ruleKind":       governanceVerificationRuleKindSchema(),
 		"matchMode":      governanceVerificationMatchModeSchema(),
-		"windowStart":    otherAssetCivilDateSchema(),
-		"windowEnd":      otherAssetCivilDateSchema(),
+		"windowStart":    sharedCivilDateSchema(),
+		"windowEnd":      sharedCivilDateSchema(),
 		"expectedAmount": riskBalanceSchema(nonNegativeUSDSchema()),
 		"observedAmount": riskBalanceSchema(nonNegativeUSDSchema()),
 		"variance":       riskBalanceSchema(planwire.USDSchema()),
@@ -773,8 +749,8 @@ func governanceVerificationItemSchema() schema {
 			"type":  "array",
 			"items": governanceVerificationEvidenceSchema(),
 		},
-		"diagnosticCode": documentIDSchema(),
-		"message":        governanceTextSchema(planning.DecisionRecordMaxSummaryBytes),
+		"diagnosticCode": sharedProvenanceIDSchema(),
+		"message":        sharedNonBlankTextSchema(planning.DecisionRecordMaxSummaryBytes),
 	}, "decisionId", "title", "decisionStatus", "status", "expectedAmount", "observedAmount", "variance", "evidence", "message")
 }
 
@@ -822,15 +798,15 @@ func governanceFinancialExceptionDetailSchema() schema {
 			"maxItems": planning.FinancialExceptionMaxAffectedTargets,
 			"items":    sourcesTargetRefSchema(""),
 		},
-		"evidenceSummary": governanceTextSchema(planning.FinancialExceptionMaxEvidenceSummaryBytes),
+		"evidenceSummary": sharedNonBlankTextSchema(planning.FinancialExceptionMaxEvidenceSummaryBytes),
 		"sourceRule": schema{
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.FinancialExceptionMaxSourceRuleBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
 		"autoResolved":   schema{"type": "boolean"},
-		"resolvedReason": governanceTextSchema(planning.FinancialExceptionMaxResolvedReasonBytes),
+		"resolvedReason": sharedNonBlankTextSchema(planning.FinancialExceptionMaxResolvedReasonBytes),
 	}, "category", "domain", "severity", "closeBlocking", "period", "affectedTargets", "evidenceSummary", "sourceRule")
 
 	detail["if"] = schema{
@@ -849,13 +825,13 @@ func governanceExceptionStatePayloadSchema() schema {
 	state := objectSchema(schema{
 		"fingerprint":  governanceFingerprintSchema(),
 		"status":       governanceExceptionStatusSchema(),
-		"snoozedUntil": otherAssetCivilDateSchema(),
-		"note":         governanceTextSchema(planning.ExceptionStateMaxNoteBytes),
+		"snoozedUntil": sharedCivilDateSchema(),
+		"note":         sharedNonBlankTextSchema(planning.ExceptionStateMaxNoteBytes),
 		"updatedBy": schema{
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.ExceptionStateMaxUpdatedByBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
 		"financial": governanceFinancialExceptionDetailSchema(),
 	}, "fingerprint", "status")
@@ -898,17 +874,12 @@ func governanceExceptionStatePayloadSchema() schema {
 	return state
 }
 
-func refineGovernanceEnvelopeSchema(target schema, payload schema, status string) {
-	refineDocumentEnvelopeSchema(target, payload, status)
-	target["properties"].(schema)["effectiveAt"] = otherAssetCivilDateSchema()
-}
-
 func governanceContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "stage-change-proposal":
 			fields := root["properties"].(schema)
-			refineGovernanceEnvelopeSchema(fields["proposal"].(schema), governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusPending), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(fields["proposal"].(schema), governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusPending), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["diffPreview"] = governanceDiffPreviewSchema(true)
 		case "preview-change-proposal":
 			clear(root)
@@ -916,12 +887,12 @@ func governanceContractSchema(root schema, name string, request bool) {
 				root[k] = v
 			}
 		case "get-change-proposal":
-			refineGovernanceEnvelopeSchema(root, governanceChangeProposalPayloadSchema(""), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, governanceChangeProposalPayloadSchema(""), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-change-proposals":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), governanceChangeProposalPayloadSchema(""), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), governanceChangeProposalPayloadSchema(""), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "commit-change-proposal":
 			fields := root["properties"].(schema)
-			refineGovernanceEnvelopeSchema(fields["proposal"].(schema), governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusCommitted), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(fields["proposal"].(schema), governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusCommitted), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["committedRevisions"] = schema{
 				"type":     "array",
 				"minItems": 1,
@@ -929,28 +900,28 @@ func governanceContractSchema(root schema, name string, request bool) {
 				"items":    governanceCommittedProposalRevisionSchema(),
 			}
 		case "reject-change-proposal":
-			refineGovernanceEnvelopeSchema(root, governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusRejected), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusRejected), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "save-decision-record", "get-decision-record":
-			refineGovernanceEnvelopeSchema(root, governanceDecisionRecordPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, governanceDecisionRecordPayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-decision-records":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), governanceDecisionRecordPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), governanceDecisionRecordPayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-decision-record":
-			refineGovernanceEnvelopeSchema(root, governanceDecisionRecordPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, governanceDecisionRecordPayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "verify-decision-execution":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["snapshotDigest"] = documentSHA256Schema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["snapshotDigest"] = sharedSHA256HexSchema()
 			fields["items"] = schema{
 				"type":  "array",
 				"items": governanceVerificationItemSchema(),
 			}
 			fields["summary"] = governanceVerificationSummarySchema()
 		case "save-exception-state", "get-exception-state":
-			refineGovernanceEnvelopeSchema(root, governanceExceptionStatePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, governanceExceptionStatePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-exception-states":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), governanceExceptionStatePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), governanceExceptionStatePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-exception-state":
-			refineGovernanceEnvelopeSchema(root, governanceExceptionStatePayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, governanceExceptionStatePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		}
 		return
 	}
@@ -965,40 +936,40 @@ func governanceContractSchema(root schema, name string, request bool) {
 	case "preview-change-proposal":
 		clear(root)
 		root["oneOf"] = []schema{
-			objectSchema(schema{"proposalId": governanceCanonicalIDSchema()}, "proposalId"),
+			objectSchema(schema{"proposalId": sharedCanonicalIDSchema()}, "proposalId"),
 			objectSchema(schema{"draft": governanceStageChangeProposalRequestSchema()}, "draft"),
 		}
 	case "get-change-proposal":
-		fields["id"] = governanceCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-change-proposals":
 		fields["status"] = governanceChangeProposalStatusSchema()
-		fields["sourceDocumentRefId"] = documentIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["sourceDocumentRefId"] = sharedProvenanceIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "commit-change-proposal":
-		fields["id"] = governanceCanonicalIDSchema()
-		fields["expectedRevision"] = ownershipCounterRevisionSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["expectedRevision"] = sharedCounterRevisionSchema()
 		fields["approvedBy"] = schema{
 			"type":        "array",
 			"minItems":    1,
 			"maxItems":    planning.ChangeProposalMaxApprovedBy,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		}
 		fields["standingAuth"] = objectSchema(schema{
-			"grantId": governanceCanonicalIDSchema(),
+			"grantId": sharedCanonicalIDSchema(),
 			"actorId": schema{
 				"type":      "string",
 				"minLength": 1,
 				"maxLength": planning.StandingAuthMaxActorIDBytes,
 				"pattern":   `^[\x21-\x7e]{1,128}$`,
 			},
-			"expectedSnapshotDigest": documentSHA256Schema(),
-			"idempotencyKey":         governanceTextSchema(planning.StandingAuthMaxIdempotencyKeyBytes),
+			"expectedSnapshotDigest": sharedSHA256HexSchema(),
+			"idempotencyKey":         sharedNonBlankTextSchema(planning.StandingAuthMaxIdempotencyKeyBytes),
 		}, "grantId", "actorId")
-		fields["expectedSnapshotDigest"] = documentSHA256Schema()
-		fields["actorEntityId"] = documentIDSchema()
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		fields["expectedSnapshotDigest"] = sharedSHA256HexSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["effectiveAt"] = sharedCivilDateSchema()
 		root["if"] = schema{
 			"required": []string{"standingAuth"},
 		}
@@ -1021,30 +992,28 @@ func governanceContractSchema(root schema, name string, request bool) {
 			"required": []string{"approvedBy"},
 		}
 	case "reject-change-proposal":
-		fields["id"] = governanceCanonicalIDSchema()
-		fields["expectedRevision"] = ownershipCounterRevisionSchema()
-		fields["rejectedBy"] = governanceTextSchema(planning.ChangeProposalMaxRejectedByBytes)
-		fields["rejectionReason"] = governanceTextSchema(planning.ChangeProposalMaxRejectionReasonBytes)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["actorEntityId"] = documentIDSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["expectedRevision"] = sharedCounterRevisionSchema()
+		fields["rejectedBy"] = sharedNonBlankTextSchema(planning.ChangeProposalMaxRejectedByBytes)
+		fields["rejectionReason"] = sharedNonBlankTextSchema(planning.ChangeProposalMaxRejectionReasonBytes)
+		fields["effectiveAt"] = sharedCivilDateSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
 	case "save-decision-record":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = governanceDecisionRecordPayloadSchema()
 	case "get-decision-record":
-		fields["id"] = governanceCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-decision-records":
 		fields["status"] = governanceDecisionStatusSchema()
 		fields["category"] = governanceDecisionCategorySchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "archive-decision-record":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["id"] = governanceCanonicalIDSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
+		fields["id"] = sharedCanonicalIDSchema()
 	case "verify-decision-execution":
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["decisionId"] = governanceCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["decisionId"] = sharedCanonicalIDSchema()
 		fields["statuses"] = schema{
 			"type":        "array",
 			"minItems":    1,
@@ -1057,19 +1026,17 @@ func governanceContractSchema(root schema, name string, request bool) {
 			"items": governancePaycheckObservationSchema(),
 		}
 	case "save-exception-state":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = governanceExceptionStatePayloadSchema()
 	case "get-exception-state":
 		fields["fingerprint"] = governanceFingerprintSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-exception-states":
 		fields["status"] = governanceExceptionStatusSchema()
 		fields["prefix"] = governanceFingerprintSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "archive-exception-state":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["fingerprint"] = governanceFingerprintSchema()
 	}
 }

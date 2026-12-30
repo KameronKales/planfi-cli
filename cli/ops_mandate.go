@@ -317,7 +317,7 @@ func mandateComplianceSummarySchema() schema {
 }
 
 func refineEvaluateMandateRequestSchema(fields schema) {
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["month"] = schema{
 		"type":        "string",
 		"pattern":     mandateMonthPattern,
@@ -327,7 +327,7 @@ func refineEvaluateMandateRequestSchema(fields schema) {
 		"type":        "array",
 		"minItems":    1,
 		"uniqueItems": true,
-		"items":       ownershipLabelSchema(),
+		"items":       sharedTrimmedSingleLineSchema(),
 		"description": "Optional subset of active investment account IDs to evaluate for allocation_targets.",
 	}
 	fields["realEstateMarketValues"] = schema{
@@ -418,11 +418,11 @@ func mandateGoalAlignmentSummarySchema() schema {
 }
 
 func refineEvaluateMandateResultSchema(fields schema) {
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["month"] = schema{"type": "string", "pattern": mandateMonthPattern}
 	fields["snapshotDigest"] = schema{"type": "string", "minLength": 1}
-	fields["mandateRevision"] = ownershipCounterRevisionSchema()
-	fields["mandateEffectiveAt"] = otherAssetCivilDateSchema()
+	fields["mandateRevision"] = sharedCounterRevisionSchema()
+	fields["mandateEffectiveAt"] = sharedCivilDateSchema()
 	fields["alertMaterialityUsd"] = nonNegativeUSDSchema()
 	fields["taxPriorityOrder"] = mandateTaxPriorityOrderSchema()
 	fields["familyPriorities"] = mandateFamilyPrioritiesSchema()
@@ -443,11 +443,11 @@ func mandateContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-household-mandate", "get-household-mandate":
-			refineDocumentEnvelopeSchema(root, householdMandatePayloadSchema(), string(planning.EnvelopeStatusActive))
-			root["properties"].(schema)["effectiveAt"] = otherAssetCivilDateSchema()
+			refineVersionedEnvelopeSchema(root, householdMandatePayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
+			root["properties"].(schema)["effectiveAt"] = sharedCivilDateSchema()
 		case "archive-household-mandate":
-			refineDocumentEnvelopeSchema(root, householdMandatePayloadSchema(), string(planning.EnvelopeStatusTombstoned))
-			root["properties"].(schema)["effectiveAt"] = otherAssetCivilDateSchema()
+			refineVersionedEnvelopeSchema(root, householdMandatePayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
+			root["properties"].(schema)["effectiveAt"] = sharedCivilDateSchema()
 		case "evaluate-mandate":
 			refineEvaluateMandateResultSchema(root["properties"].(schema))
 		}
@@ -457,14 +457,12 @@ func mandateContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-household-mandate":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = householdMandatePayloadSchema()
 	case "get-household-mandate":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "archive-household-mandate":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 	case "evaluate-mandate":
 		refineEvaluateMandateRequestSchema(fields)
 	}

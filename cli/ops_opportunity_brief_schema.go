@@ -185,13 +185,13 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 		// goalFeasibility (inherits top-level brief asOf)
 		gf := fields["goalFeasibility"].(schema)["properties"].(schema)
-		gf["planId"] = goalsCanonicalIDSchema()
+		gf["planId"] = sharedCanonicalIDSchema()
 		gfIDList := func() schema {
 			return schema{
 				"type":        "array",
 				"minItems":    1,
 				"uniqueItems": true,
-				"items":       goalsCanonicalIDSchema(),
+				"items":       sharedCanonicalIDSchema(),
 			}
 		}
 		gf["goalIds"] = gfIDList()

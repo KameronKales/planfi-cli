@@ -3,9 +3,6 @@ package cli
 import "github.com/KameronKales/planfi-cli/planning"
 
 const (
-	ownershipLabelPattern       = `^\S(?:.*\S)?$`
-	ownershipISODatePattern     = `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`
-	ownershipCounterRevPattern  = `^[1-9][0-9]*$`
 	ownershipEntityRefPattern   = `^entity:(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$`
 	ownershipOwnableRefPattern  = `^(?:account|property|policy|grant|other):(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$`
 	ownershipAnyAssetRefPattern = `^(?:account|property|policy|grant|other|entity|doc):(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$`
@@ -35,22 +32,6 @@ func init() {
 	}
 }
 
-func ownershipLabelSchema() schema {
-	return schema{"type": "string", "minLength": 1, "pattern": ownershipLabelPattern}
-}
-
-func ownershipDateSchema() schema {
-	return schema{"type": "string", "format": "date", "pattern": ownershipISODatePattern}
-}
-
-func ownershipCounterRevisionSchema() schema {
-	return schema{"type": "string", "pattern": ownershipCounterRevPattern}
-}
-
-func ownershipProvenanceSchema() schema {
-	return schema{"type": "string", "maxLength": 128}
-}
-
 func ownershipEntityRefSchema() schema {
 	return schema{"type": "string", "pattern": ownershipEntityRefPattern}
 }
@@ -65,14 +46,14 @@ func ownershipAnyAssetRefSchema() schema {
 
 func ownershipHouseholdEntityPayloadSchema() schema {
 	return objectSchema(schema{
-		"id": ownershipLabelSchema(),
+		"id": sharedTrimmedSingleLineSchema(),
 		"kind": schema{"type": "string", "enum": []string{
 			string(planning.HouseholdEntityPerson),
 			string(planning.HouseholdEntityTrust),
 			string(planning.HouseholdEntityLLC),
 			string(planning.HouseholdEntityEstate),
 		}},
-		"displayName": ownershipLabelSchema(),
+		"displayName": sharedTrimmedSingleLineSchema(),
 	}, "id", "kind", "displayName")
 }
 
@@ -98,7 +79,7 @@ func ownershipEstateAppointmentSchema() schema {
 
 func ownershipEstateInstrumentPayloadSchema() schema {
 	inst := objectSchema(schema{
-		"id": ownershipLabelSchema(),
+		"id": sharedTrimmedSingleLineSchema(),
 		"kind": schema{"type": "string", "enum": []string{
 			string(planning.EstateInstrumentRevocableTrust),
 			string(planning.EstateInstrumentIrrevocableTrust),
@@ -277,7 +258,7 @@ func ownershipEdgePayloadSchema() schema {
 			string(planning.TransferEvidenceNone),
 			string(planning.TransferEvidenceUnknown),
 		}},
-		"verifiedAsOf": ownershipDateSchema(),
+		"verifiedAsOf": sharedISODateSchema(),
 	}, "assetRef", "currentTitling", "targetTitling", "fundingStatus", "owners")
 	edge["if"] = schema{"properties": schema{"fundingStatus": schema{"const": string(planning.OwnershipFundingFunded)}}}
 	edge["then"] = schema{
@@ -303,55 +284,27 @@ func ownershipEdgePayloadSchema() schema {
 	return edge
 }
 
-func refineOwnershipEnvelopeSchema(target schema, payload schema, status string) {
-	fields := target["properties"].(schema)
-	fields["schemaVersion"] = schema{"type": "integer", "const": 1}
-	fields["revision"] = ownershipCounterRevisionSchema()
-	if status != "" {
-		fields["status"] = schema{"type": "string", "const": status}
-	} else {
-		fields["status"] = schema{"type": "string", "enum": []string{
-			string(planning.EnvelopeStatusActive),
-			string(planning.EnvelopeStatusTombstoned),
-		}}
-	}
-	fields["effectiveAt"] = ownershipDateSchema()
-	fields["recordedAt"] = schema{"type": "string", "format": "date-time"}
-	fields["actorEntityId"] = ownershipProvenanceSchema()
-	fields["sourceDocId"] = ownershipProvenanceSchema()
-	fields["proposalId"] = ownershipProvenanceSchema()
-	fields["payload"] = payload
-}
-
-func refineOwnershipMutationEnvelopeFields(fields schema) {
-	fields["effectiveAt"] = ownershipDateSchema()
-	fields["expectedRevision"] = ownershipCounterRevisionSchema()
-	fields["actorEntityId"] = ownershipProvenanceSchema()
-	fields["sourceDocId"] = ownershipProvenanceSchema()
-	fields["proposalId"] = ownershipProvenanceSchema()
-}
-
 func ownershipContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-household-entity", "get-household-entity":
-			refineOwnershipEnvelopeSchema(root, ownershipHouseholdEntityPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, ownershipHouseholdEntityPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-household-entities":
-			refineOwnershipEnvelopeSchema(root["items"].(schema), ownershipHouseholdEntityPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), ownershipHouseholdEntityPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-household-entity":
-			refineOwnershipEnvelopeSchema(root, ownershipHouseholdEntityPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, ownershipHouseholdEntityPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "save-estate-instrument", "get-estate-instrument":
-			refineOwnershipEnvelopeSchema(root, ownershipEstateInstrumentPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, ownershipEstateInstrumentPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-estate-instruments":
-			refineOwnershipEnvelopeSchema(root["items"].(schema), ownershipEstateInstrumentPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), ownershipEstateInstrumentPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-estate-instrument":
-			refineOwnershipEnvelopeSchema(root, ownershipEstateInstrumentPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, ownershipEstateInstrumentPayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "save-ownership-edge", "get-ownership-edge":
-			refineOwnershipEnvelopeSchema(root, ownershipEdgePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, ownershipEdgePayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-ownership-edges":
-			refineOwnershipEnvelopeSchema(root["items"].(schema), ownershipEdgePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), ownershipEdgePayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-ownership-edge":
-			refineOwnershipEnvelopeSchema(root, ownershipEdgePayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, ownershipEdgePayloadSchema(), ownershipEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "audit-ownership":
 			fields := root["properties"].(schema)
 			fields["assetsReviewed"] = schema{"type": "integer", "minimum": 0}
@@ -378,23 +331,23 @@ func ownershipContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-household-entity":
-		refineOwnershipMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, ownershipEnvelopeOptions(""))
 		fields["payload"] = ownershipHouseholdEntityPayloadSchema()
 	case "get-household-entity", "get-estate-instrument":
-		fields["id"] = ownershipLabelSchema()
+		fields["id"] = sharedTrimmedSingleLineSchema()
 	case "archive-household-entity", "archive-estate-instrument":
-		refineOwnershipMutationEnvelopeFields(fields)
-		fields["id"] = ownershipLabelSchema()
+		refineVersionedMutationEnvelopeFields(fields, ownershipEnvelopeOptions(""))
+		fields["id"] = sharedTrimmedSingleLineSchema()
 	case "save-estate-instrument":
-		refineOwnershipMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, ownershipEnvelopeOptions(""))
 		fields["payload"] = ownershipEstateInstrumentPayloadSchema()
 	case "save-ownership-edge":
-		refineOwnershipMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, ownershipEnvelopeOptions(""))
 		fields["payload"] = ownershipEdgePayloadSchema()
 	case "get-ownership-edge":
 		fields["assetRef"] = ownershipOwnableRefSchema()
 	case "archive-ownership-edge":
-		refineOwnershipMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, ownershipEnvelopeOptions(""))
 		fields["assetRef"] = ownershipOwnableRefSchema()
 	case "list-household-entities", "list-estate-instruments", "list-ownership-edges", "audit-ownership":
 		// Empty closed object: additionalProperties: false, properties: {}.

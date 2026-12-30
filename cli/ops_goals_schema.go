@@ -24,15 +24,6 @@ func init() {
 	}
 }
 
-func goalsCanonicalIDSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": 64,
-		"pattern":   governanceCanonicalIDPattern,
-	}
-}
-
 func goalsCategorySchema() schema {
 	return schema{
 		"type": "string",
@@ -108,8 +99,8 @@ func goalsRecurrenceSchema() schema {
 
 func goalsDateRangeSchema() schema {
 	return objectSchema(schema{
-		"earliest": otherAssetCivilDateSchema(),
-		"latest":   otherAssetCivilDateSchema(),
+		"earliest": sharedCivilDateSchema(),
+		"latest":   sharedCivilDateSchema(),
 	}, "earliest", "latest")
 }
 
@@ -174,7 +165,7 @@ func goalsFundingSourceSchema(forRequest bool) schema {
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.HouseholdGoalMaxSourceRefBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
 		"allocationBps": schema{
 			"type":    "integer",
@@ -226,7 +217,7 @@ func goalsFundingSourceSchema(forRequest bool) schema {
 func goalsManualProgressSchema() schema {
 	return objectSchema(schema{
 		"amount": riskBalanceSchema(nonNegativeUSDSchema()),
-		"asOf":   otherAssetCivilDateSchema(),
+		"asOf":   sharedCivilDateSchema(),
 	}, "amount", "asOf")
 }
 
@@ -251,11 +242,11 @@ func goalsHouseholdGoalPayloadSchema(forRequest bool) schema {
 		)
 	}
 	goal := objectSchema(schema{
-		"id":                 goalsCanonicalIDSchema(),
-		"name":               governanceTextSchema(planning.HouseholdGoalMaxNameBytes),
+		"id":                 sharedCanonicalIDSchema(),
+		"name":               sharedNonBlankTextSchema(planning.HouseholdGoalMaxNameBytes),
 		"category":           goalsCategorySchema(),
 		"status":             goalsStatusSchema(),
-		"supersededByGoalId": goalsCanonicalIDSchema(),
+		"supersededByGoalId": sharedCanonicalIDSchema(),
 		"priority":           goalsPrioritySchema(),
 		"priorityRank": schema{
 			"type":    "integer",
@@ -272,19 +263,19 @@ func goalsHouseholdGoalPayloadSchema(forRequest bool) schema {
 				planning.GoalTargetBasisRealToday,
 			},
 		},
-		"inflationReferenceDate": otherAssetCivilDateSchema(),
-		"targetDate":             otherAssetCivilDateSchema(),
+		"inflationReferenceDate": sharedCivilDateSchema(),
+		"targetDate":             sharedCivilDateSchema(),
 		"targetDateRange":        goalsDateRangeSchema(),
 		"flexibility":            goalsFlexibilitySchema(),
 		"ownerEntityIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"beneficiaryEntityIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"fundingSources": schema{
 			"type":     "array",
@@ -295,10 +286,10 @@ func goalsHouseholdGoalPayloadSchema(forRequest bool) schema {
 		"dependsOnGoalIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		},
-		"linkedScenarioId":        documentIDSchema(),
-		"linkedSinkingFundBillId": documentIDSchema(),
+		"linkedScenarioId":        sharedProvenanceIDSchema(),
+		"linkedSinkingFundBillId": sharedProvenanceIDSchema(),
 		"notes": schema{
 			"type":      "string",
 			"maxLength": planning.HouseholdGoalMaxNotesBytes,
@@ -458,21 +449,21 @@ func goalsLifeEventPayloadSchema(forRequest bool) schema {
 		required = append(required, "affectedEntityIds", "affectedGoalIds")
 	}
 	return objectSchema(schema{
-		"id":        goalsCanonicalIDSchema(),
-		"name":      governanceTextSchema(planning.HouseholdLifeEventMaxNameBytes),
+		"id":        sharedCanonicalIDSchema(),
+		"name":      sharedNonBlankTextSchema(planning.HouseholdLifeEventMaxNameBytes),
 		"kind":      lifeEventKindSchema(),
 		"status":    lifeEventStatusSchema(),
-		"eventDate": otherAssetCivilDateSchema(),
-		"endDate":   otherAssetCivilDateSchema(),
+		"eventDate": sharedCivilDateSchema(),
+		"endDate":   sharedCivilDateSchema(),
 		"affectedEntityIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"affectedGoalIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		},
 		"impacts":       lifeEventImpactsSchema(),
 		"investMapping": lifeEventInvestMappingSchema(),
@@ -495,14 +486,14 @@ func goalsLifeEventMonthlyImpactSchema() schema {
 		"netMonthlyCapacityDelta": planwire.USDSchema(),
 		"eventIds": schema{
 			"type":  "array",
-			"items": goalsCanonicalIDSchema(),
+			"items": sharedCanonicalIDSchema(),
 		},
 	}, "monthOffset", "month", "incomeDelta", "expenseDelta", "debtPaymentDelta", "oneTimeCashFlow", "oneTimeTaxImpact", "netMonthlyCapacityDelta", "eventIds")
 }
 
 func goalsUnmappedLifeEventDiagnosticSchema() schema {
 	return objectSchema(schema{
-		"eventId": goalsCanonicalIDSchema(),
+		"eventId": sharedCanonicalIDSchema(),
 		"kind":    lifeEventKindSchema(),
 		"reason": schema{
 			"type": "string",
@@ -513,7 +504,7 @@ func goalsUnmappedLifeEventDiagnosticSchema() schema {
 				planning.LifeEventUnmappedOutsideHorizon,
 			},
 		},
-		"message": closeNonBlankStringSchema(),
+		"message": sharedNonBlankStringSchema(),
 	}, "eventId", "kind", "reason", "message")
 }
 
@@ -521,34 +512,34 @@ func goalsContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-household-goal", "get-household-goal":
-			refineGovernanceEnvelopeSchema(root, goalsHouseholdGoalPayloadSchema(false), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, goalsHouseholdGoalPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-household-goals":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), goalsHouseholdGoalPayloadSchema(false), "")
+			refineVersionedEnvelopeSchema(root["items"].(schema), goalsHouseholdGoalPayloadSchema(false), civilDateEnvelopeOptions(""))
 		case "archive-household-goal":
-			refineGovernanceEnvelopeSchema(root, goalsHouseholdGoalPayloadSchema(false), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, goalsHouseholdGoalPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "save-life-event", "get-life-event":
-			refineGovernanceEnvelopeSchema(root, goalsLifeEventPayloadSchema(false), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, goalsLifeEventPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-life-events":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), goalsLifeEventPayloadSchema(false), "")
+			refineVersionedEnvelopeSchema(root["items"].(schema), goalsLifeEventPayloadSchema(false), civilDateEnvelopeOptions(""))
 		case "archive-life-event":
-			refineGovernanceEnvelopeSchema(root, goalsLifeEventPayloadSchema(false), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, goalsLifeEventPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "compose-life-events":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["horizonMonths"] = schema{
 				"type":    "integer",
 				"minimum": 1,
 				"maximum": planning.HouseholdLifeEventMaxHorizonMonths,
 			}
-			fields["scenarioId"] = closeNonBlankStringSchema()
-			fields["scenarioRevision"] = ownershipCounterRevisionSchema()
+			fields["scenarioId"] = sharedNonBlankStringSchema()
+			fields["scenarioRevision"] = sharedCounterRevisionSchema()
 			fields["completeness"] = schema{
 				"type": "string",
 				"enum": []string{"complete", "partial"},
 			}
 			fields["appliedEventIds"] = schema{
 				"type":  "array",
-				"items": goalsCanonicalIDSchema(),
+				"items": sharedCanonicalIDSchema(),
 			}
 			fields["monthlyImpacts"] = schema{
 				"type":  "array",
@@ -578,7 +569,7 @@ func goalsContractSchema(root schema, name string, request bool) {
 			}
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 		}
 		return
@@ -587,48 +578,44 @@ func goalsContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-household-goal":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = goalsHouseholdGoalPayloadSchema(true)
 	case "get-household-goal":
-		fields["id"] = goalsCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-household-goals":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["category"] = goalsCategorySchema()
 		fields["status"] = goalsStatusSchema()
 		fields["priority"] = goalsPrioritySchema()
-		fields["entityId"] = ownershipLabelSchema()
+		fields["entityId"] = sharedTrimmedSingleLineSchema()
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-household-goal":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["id"] = goalsCanonicalIDSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
+		fields["id"] = sharedCanonicalIDSchema()
 	case "save-life-event":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = goalsLifeEventPayloadSchema(true)
 	case "get-life-event":
-		fields["id"] = goalsCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["id"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-life-events":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["kind"] = lifeEventKindSchema()
 		fields["status"] = lifeEventStatusSchema()
-		fields["entityId"] = ownershipLabelSchema()
-		fields["goalId"] = goalsCanonicalIDSchema()
+		fields["entityId"] = sharedTrimmedSingleLineSchema()
+		fields["goalId"] = sharedCanonicalIDSchema()
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-life-event":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["id"] = goalsCanonicalIDSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
+		fields["id"] = sharedCanonicalIDSchema()
 	case "compose-life-events":
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["scenarioId"] = closeNonBlankStringSchema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["scenarioId"] = sharedNonBlankStringSchema()
 		fields["eventIds"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		}
 		fields["includeStatuses"] = schema{
 			"type":        "array",

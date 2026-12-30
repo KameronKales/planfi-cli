@@ -28,14 +28,6 @@ func closeMonthSchema() schema {
 	}
 }
 
-func closeNonBlankStringSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"pattern":   `\S`,
-	}
-}
-
 func closeBalanceSchema() schema {
 	return schema{
 		"oneOf": []schema{
@@ -109,7 +101,7 @@ func closeGateResultSchema() schema {
 		"code":     closeGateCodeSchema(),
 		"blocking": schema{"type": "boolean"},
 		"status":   closeGateStatusSchema(),
-		"message":  closeNonBlankStringSchema(),
+		"message":  sharedNonBlankStringSchema(),
 		"details": schema{
 			"type":  "array",
 			"items": schema{"type": "string", "minLength": 1},
@@ -120,12 +112,12 @@ func closeGateResultSchema() schema {
 func closeBalanceSheetAccountSchema() schema {
 	return objectSchema(schema{
 		"sleeve":        closeBalanceSheetSleeveIDSchema(),
-		"source":        closeNonBlankStringSchema(),
-		"id":            closeNonBlankStringSchema(),
-		"date":          otherAssetCivilDateSchema(),
+		"source":        sharedNonBlankStringSchema(),
+		"id":            sharedNonBlankStringSchema(),
+		"date":          sharedCivilDateSchema(),
 		"native":        closeCurrencyAmountSchema(),
 		"value":         closeBalanceSchema(),
-		"missingReason": closeNonBlankStringSchema(),
+		"missingReason": sharedNonBlankStringSchema(),
 	}, "sleeve", "source", "id", "value")
 }
 
@@ -141,7 +133,7 @@ func closeBalanceSheetSleeveSchema() schema {
 
 func closeBalanceSheetSchema() schema {
 	return objectSchema(schema{
-		"asOf":             otherAssetCivilDateSchema(),
+		"asOf":             sharedCivilDateSchema(),
 		"currency":         schema{"type": "string", "const": "USD"},
 		"complete":         schema{"type": "boolean"},
 		"knownAssets":      nonNegativeUSDSchema(),
@@ -159,7 +151,7 @@ func closeBalanceSheetSchema() schema {
 		},
 		"missingValuationRefs": schema{
 			"type":  "array",
-			"items": closeNonBlankStringSchema(),
+			"items": sharedNonBlankStringSchema(),
 		},
 	}, "asOf", "currency", "complete", "knownAssets", "knownLiabilities", "knownNetWorth", "netWorth", "cash", "investments", "debt", "realEstate", "otherAssets", "accounts", "missingValuationRefs")
 }
@@ -167,9 +159,9 @@ func closeBalanceSheetSchema() schema {
 func closeSweepSummarySchema() schema {
 	return objectSchema(schema{
 		"readiness":            schema{"type": "string", "enum": []string{"ready", "provisional", "incomplete"}},
-		"quoteDate":            otherAssetCivilDateSchema(),
-		"throughDate":          otherAssetCivilDateSchema(),
-		"destinationAccountId": closeNonBlankStringSchema(),
+		"quoteDate":            sharedCivilDateSchema(),
+		"throughDate":          sharedCivilDateSchema(),
+		"destinationAccountId": sharedNonBlankStringSchema(),
 		"reserveFloor":         nonNegativeUSDSchema(),
 		"shareBps":             schema{"type": "integer", "minimum": planning.MinMonthlyCloseSweepShareBps, "maximum": planning.MaxMonthlyCloseSweepShareBps},
 		"surplus":              closeBalanceSchema(),
@@ -177,15 +169,15 @@ func closeSweepSummarySchema() schema {
 		"limitingConstraint":   schema{"type": "string", "enum": []string{"household", "source", "both"}},
 		"missingInputs": schema{
 			"type":  "array",
-			"items": closeNonBlankStringSchema(),
+			"items": sharedNonBlankStringSchema(),
 		},
 	}, "readiness", "quoteDate", "throughDate", "reserveFloor", "shareBps", "surplus", "proposedTransfer", "missingInputs")
 }
 
 func closeMandateSummarySchema() schema {
 	return objectSchema(schema{
-		"asOf":            otherAssetCivilDateSchema(),
-		"mandateRevision": ownershipCounterRevisionSchema(),
+		"asOf":            sharedCivilDateSchema(),
+		"mandateRevision": sharedCounterRevisionSchema(),
 		"overallStatus":   mandateOverallStatusSchema(),
 		"complete":        schema{"type": "boolean"},
 		"summary":         mandateComplianceSummarySchema(),
@@ -194,10 +186,10 @@ func closeMandateSummarySchema() schema {
 
 func closeReviewSummarySchema() schema {
 	return objectSchema(schema{
-		"scenario":       closeNonBlankStringSchema(),
-		"asOf":           otherAssetCivilDateSchema(),
-		"cashSource":     closeNonBlankStringSchema(),
-		"engineVersion":  closeNonBlankStringSchema(),
+		"scenario":       sharedNonBlankStringSchema(),
+		"asOf":           sharedCivilDateSchema(),
+		"cashSource":     sharedNonBlankStringSchema(),
+		"engineVersion":  sharedNonBlankStringSchema(),
 		"netWorth":       planwire.USDSchema(),
 		"liquidNetWorth": planwire.USDSchema(),
 		"cash":           planwire.USDSchema(),
@@ -212,13 +204,13 @@ func closeReviewSummarySchema() schema {
 func closeCompletenessSummarySchema() schema {
 	return objectSchema(schema{
 		"period":             sourcesDateRangeSchema(),
-		"asOf":               otherAssetCivilDateSchema(),
+		"asOf":               sharedCivilDateSchema(),
 		"status":             reconciliationCompletenessStatusSchema(),
 		"closeReady":         schema{"type": "boolean"},
 		"strictReconciled":   schema{"type": "boolean"},
-		"openBlockingCount":  sourcesNonNegativeIntSchema(),
-		"authorizedCount":    sourcesNonNegativeIntSchema(),
-		"pendingSettlements": sourcesNonNegativeIntSchema(),
+		"openBlockingCount":  sharedNonNegativeIntSchema(),
+		"authorizedCount":    sharedNonNegativeIntSchema(),
+		"pendingSettlements": sharedNonNegativeIntSchema(),
 		"missingCoverageRefs": schema{
 			"type":  "array",
 			"items": sourcesTargetRefSchema(""),
@@ -229,15 +221,15 @@ func closeCompletenessSummarySchema() schema {
 func closeMonthlyClosePayloadSchema() schema {
 	return objectSchema(schema{
 		"month":          closeMonthSchema(),
-		"monthStart":     otherAssetCivilDateSchema(),
-		"monthEnd":       otherAssetCivilDateSchema(),
-		"closedAsOf":     otherAssetCivilDateSchema(),
-		"snapshotDigest": documentSHA256Schema(),
+		"monthStart":     sharedCivilDateSchema(),
+		"monthEnd":       sharedCivilDateSchema(),
+		"closedAsOf":     sharedCivilDateSchema(),
+		"snapshotDigest": sharedSHA256HexSchema(),
 		"domainDigests": schema{
 			"type":                 "object",
 			"minProperties":        1,
-			"propertyNames":        closeNonBlankStringSchema(),
-			"additionalProperties": documentSHA256Schema(),
+			"propertyNames":        sharedNonBlankStringSchema(),
+			"additionalProperties": sharedSHA256HexSchema(),
 		},
 		"gates": schema{
 			"type":     "array",
@@ -259,20 +251,20 @@ func closeMonthlyClosePayloadSchema() schema {
 
 func refineCloseSharedRequestFields(fields schema) {
 	fields["month"] = closeMonthSchema()
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["quoteMaxAgeDays"] = schema{
 		"type":    "integer",
 		"minimum": planning.MinMonthlyCloseQuoteMaxAgeDays,
 		"maximum": planning.MaxMonthlyCloseQuoteMaxAgeDays,
 	}
-	fields["scenario"] = closeNonBlankStringSchema()
+	fields["scenario"] = sharedNonBlankStringSchema()
 	fields["realEstateMarketValues"] = schema{
 		"type":                 "object",
 		"propertyNames":        schema{"pattern": realEstateSlugPattern},
 		"additionalProperties": nonNegativeUSDSchema(),
 	}
-	fields["sweepThroughDate"] = otherAssetCivilDateSchema()
-	fields["sweepAccountId"] = ownershipLabelSchema()
+	fields["sweepThroughDate"] = sharedCivilDateSchema()
+	fields["sweepAccountId"] = sharedTrimmedSingleLineSchema()
 	fields["sweepReserveFloor"] = nonNegativeUSDSchema()
 	fields["sweepShareBps"] = schema{
 		"type":    "integer",
@@ -281,12 +273,12 @@ func refineCloseSharedRequestFields(fields schema) {
 	}
 	fields["symbolPrices"] = schema{
 		"type":                 "object",
-		"propertyNames":        closeNonBlankStringSchema(),
+		"propertyNames":        sharedNonBlankStringSchema(),
 		"additionalProperties": positiveUnitPriceSchema(),
 	}
 	nonBlankSymbols := schema{
 		"type":  "array",
-		"items": closeNonBlankStringSchema(),
+		"items": sharedNonBlankStringSchema(),
 	}
 	fields["employerSymbols"] = nonBlankSymbols
 	fields["excludeDiversifiedSymbols"] = nonBlankSymbols
@@ -345,7 +337,7 @@ func closeNetWorthBridgeResidualItemSchema() schema {
 			},
 		},
 		"amount": planwire.USDSchema(),
-		"reason": closeNonBlankStringSchema(),
+		"reason": sharedNonBlankStringSchema(),
 		"detail": schema{"type": "string"},
 	}, "sleeve", "amount", "reason")
 }
@@ -359,11 +351,11 @@ func closeDeadlineCategorySchema() schema {
 
 func closeDeadlineItemSchema() schema {
 	return objectSchema(schema{
-		"id":            closeNonBlankStringSchema(),
+		"id":            sharedNonBlankStringSchema(),
 		"category":      closeDeadlineCategorySchema(),
-		"subtype":       closeNonBlankStringSchema(),
-		"dueDate":       otherAssetCivilDateSchema(),
-		"statutoryDate": otherAssetCivilDateSchema(),
+		"subtype":       sharedNonBlankStringSchema(),
+		"dueDate":       sharedCivilDateSchema(),
+		"statutoryDate": sharedCivilDateSchema(),
 		"status": schema{
 			"type": "string",
 			"enum": []string{
@@ -380,8 +372,8 @@ func closeDeadlineItemSchema() schema {
 				planning.DeadlineSeverityInfo,
 			},
 		},
-		"title":           closeNonBlankStringSchema(),
-		"description":     closeNonBlankStringSchema(),
+		"title":           sharedNonBlankStringSchema(),
+		"description":     sharedNonBlankStringSchema(),
 		"amount":          closeBalanceSchema(),
 		"paidAmount":      nonNegativeUSDSchema(),
 		"remainingAmount": nonNegativeUSDSchema(),
@@ -395,10 +387,10 @@ func closeDeadlineItemSchema() schema {
 			},
 		},
 		"projected": schema{"type": "boolean"},
-		"source":    closeNonBlankStringSchema(),
-		"sourceId":  closeNonBlankStringSchema(),
-		"owner":     closeNonBlankStringSchema(),
-		"authority": closeNonBlankStringSchema(),
+		"source":    sharedNonBlankStringSchema(),
+		"sourceId":  sharedNonBlankStringSchema(),
+		"owner":     sharedNonBlankStringSchema(),
+		"authority": sharedNonBlankStringSchema(),
 		"taxYear":   schema{"type": "integer", "minimum": 1899, "maximum": 2200},
 	}, "id", "category", "dueDate", "status", "severity", "title", "amount")
 }
@@ -407,16 +399,16 @@ func closeContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "close-month":
-			refineGovernanceEnvelopeSchema(root, closeMonthlyClosePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, closeMonthlyClosePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "monthly-close-status":
 			fields := root["properties"].(schema)
 			fields["month"] = closeMonthSchema()
-			fields["monthStart"] = otherAssetCivilDateSchema()
-			fields["monthEnd"] = otherAssetCivilDateSchema()
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["monthStart"] = sharedCivilDateSchema()
+			fields["monthEnd"] = sharedCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["status"] = closeMonthlyStatusSchema()
 			fields["canClose"] = schema{"type": "boolean"}
-			fields["blockers"] = schema{"type": "array", "items": closeNonBlankStringSchema()}
+			fields["blockers"] = schema{"type": "array", "items": sharedNonBlankStringSchema()}
 			fields["gates"] = schema{
 				"type":     "array",
 				"minItems": planning.MonthlyCloseGateCount,
@@ -428,15 +420,15 @@ func closeContractSchema(root schema, name string, request bool) {
 			fields["mandateSummary"] = closeMandateSummarySchema()
 			fields["reviewSummary"] = closeReviewSummarySchema()
 			fields["completenessSummary"] = closeCompletenessSummarySchema()
-			refineGovernanceEnvelopeSchema(fields["closedRecord"].(schema), closeMonthlyClosePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(fields["closedRecord"].(schema), closeMonthlyClosePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["recentClosedMonths"] = schema{"type": "array", "items": closeMonthSchema()}
-			fields["currentSnapshotDigest"] = documentSHA256Schema()
+			fields["currentSnapshotDigest"] = sharedSHA256HexSchema()
 			fields["changedSinceClose"] = schema{"type": "boolean"}
-			fields["changedDomainsSinceClose"] = schema{"type": "array", "items": closeNonBlankStringSchema()}
+			fields["changedDomainsSinceClose"] = schema{"type": "array", "items": sharedNonBlankStringSchema()}
 		case "net-worth-bridge":
 			fields := root["properties"].(schema)
-			fields["fromDate"] = otherAssetCivilDateSchema()
-			fields["toDate"] = otherAssetCivilDateSchema()
+			fields["fromDate"] = sharedCivilDateSchema()
+			fields["toDate"] = sharedCivilDateSchema()
 			fields["fromCloseMonth"] = closeMonthSchema()
 			fields["toCloseMonth"] = closeMonthSchema()
 			fields["currency"] = schema{"type": "string", "const": "USD"}
@@ -458,13 +450,13 @@ func closeContractSchema(root schema, name string, request bool) {
 			}
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 		case "household-deadlines":
 			fields := root["properties"].(schema)
-			fields["from"] = otherAssetCivilDateSchema()
-			fields["through"] = otherAssetCivilDateSchema()
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["from"] = sharedCivilDateSchema()
+			fields["through"] = sharedCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["complete"] = schema{"type": "boolean"}
 			fields["count"] = schema{"type": "integer", "minimum": 0}
 			fields["overdueCount"] = schema{"type": "integer", "minimum": 0}
@@ -482,7 +474,7 @@ func closeContractSchema(root schema, name string, request bool) {
 			}
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 		}
 		return
@@ -498,15 +490,15 @@ func closeContractSchema(root schema, name string, request bool) {
 			"type":      "string",
 			"maxLength": planning.MonthlyCloseMaxNotesBytes,
 		}
-		fields["actorEntityId"] = documentIDSchema()
-		fields["sourceDocId"] = documentIDSchema()
-		fields["proposalId"] = documentIDSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["sourceDocId"] = sharedProvenanceIDSchema()
+		fields["proposalId"] = sharedProvenanceIDSchema()
 	case "net-worth-bridge":
 		clear(root)
 		root["oneOf"] = []schema{
 			objectSchema(schema{
-				"fromDate":                   otherAssetCivilDateSchema(),
-				"toDate":                     otherAssetCivilDateSchema(),
+				"fromDate":                   sharedCivilDateSchema(),
+				"toDate":                     sharedCivilDateSchema(),
 				"fromRealEstateMarketValues": closeNetWorthBridgeRealEstateMapSchema(),
 				"toRealEstateMarketValues":   closeNetWorthBridgeRealEstateMapSchema(),
 				"extraTaxAndFeeCategories":   closeNetWorthBridgeExtraCategoriesSchema(),
@@ -518,20 +510,20 @@ func closeContractSchema(root schema, name string, request bool) {
 			}, "fromCloseMonth", "toCloseMonth"),
 		}
 	case "household-deadlines":
-		fields["from"] = otherAssetCivilDateSchema()
-		fields["through"] = otherAssetCivilDateSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["from"] = sharedCivilDateSchema()
+		fields["through"] = sharedCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["categories"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
 			"items":       closeDeadlineCategorySchema(),
 		}
-		fields["scenario"] = closeNonBlankStringSchema()
+		fields["scenario"] = sharedNonBlankStringSchema()
 		fields["owners"] = schema{
 			"type": "array",
 			"items": objectSchema(schema{
-				"id":        ownershipLabelSchema(),
-				"birthDate": otherAssetCivilDateSchema(),
+				"id":        sharedTrimmedSingleLineSchema(),
+				"birthDate": sharedCivilDateSchema(),
 			}, "id", "birthDate"),
 		}
 		fields["includeStatutoryDefaults"] = schema{"type": "boolean"}

@@ -136,7 +136,7 @@ func insurancePolicyKindSchema() schema {
 
 func insurancePolicyBeneficiaryShareSchema() schema {
 	return objectSchema(schema{
-		"entityId": ownershipLabelSchema(),
+		"entityId": sharedTrimmedSingleLineSchema(),
 		"bps": schema{
 			"type":        "integer",
 			"minimum":     planning.MinOwnershipShareBps,
@@ -187,25 +187,25 @@ func insurancePolicyPayloadSchema() schema {
 			"type":        "boolean",
 			"description": "Explicit portability flag: false for portable individual coverage, true for employer-sponsored coverage that terminates on job loss.",
 		},
-		"insuredEntityId": ownershipLabelSchema(),
-		"ownerEntityId":   ownershipLabelSchema(),
+		"insuredEntityId": sharedTrimmedSingleLineSchema(),
+		"ownerEntityId":   sharedTrimmedSingleLineSchema(),
 		"linkedAssetRef": schema{
 			"type":        "string",
 			"pattern":     insurancePolicyLinkedAssetRefPattern,
 			"description": "Optional canonical native AssetRef (property:, other:, account:, or grant:) linked to this policy.",
 		},
-		"linkedExpenseId": ownershipLabelSchema(),
+		"linkedExpenseId": sharedTrimmedSingleLineSchema(),
 		"coverageAmount":  coverage,
 		"deductible":      deductible,
 		"annualPremium":   premium,
-		"renewalDate":     otherAssetCivilDateSchema(),
-		"termEndDate":     otherAssetCivilDateSchema(),
+		"renewalDate":     sharedCivilDateSchema(),
+		"termEndDate":     sharedCivilDateSchema(),
 		"beneficiaries":   insurancePolicyBeneficiariesSchema(),
 		"documentRefIds": schema{
 			"type":        "array",
 			"maxItems":    100,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 			"description": "Optional list of up to 100 unique active C2 DocumentRef IDs, persisted sorted in ascending byte order.",
 		},
 	}, "id", "kind", "carrier", "policyNumber", "employerSponsored", "insuredEntityId", "ownerEntityId", "coverageAmount", "deductible", "annualPremium", "renewalDate")
@@ -279,7 +279,7 @@ func riskDiagnosticSchema() schema {
 }
 
 func refineAssessHouseholdRiskRequestSchema(fields schema) {
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	refineHouseholdRiskOptionsSchema(fields, nonNegativeUSDSchema, positiveUSDSchema)
 }
 
@@ -367,7 +367,7 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 	bpsRatio := schema{"type": "integer", "minimum": 0, "maximum": 10000}
 	diagList := schema{"type": "array", "items": riskDiagnosticSchema()}
 
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["policySummary"] = objectSchema(schema{
 		"activePolicyCount":                nonNegInt,
 		"portablePolicyCount":              nonNegInt,
@@ -396,16 +396,16 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 	termPolicyDetail := objectSchema(schema{
 		"policyId":          insurancePolicyIDSchema(),
 		"carrier":           schema{"type": "string", "minLength": 1},
-		"insuredEntityId":   ownershipLabelSchema(),
+		"insuredEntityId":   sharedTrimmedSingleLineSchema(),
 		"employerSponsored": schema{"type": "boolean"},
 		"coverageAmountUsd": positiveUSDSchema(),
-		"termEndDate":       otherAssetCivilDateSchema(),
+		"termEndDate":       sharedCivilDateSchema(),
 		"status":            schema{"type": "string", "enum": []string{"expired", "expiring_soon", "active"}},
 		"daysRemaining":     schema{"type": "integer"},
 	}, "policyId", "carrier", "insuredEntityId", "employerSponsored", "coverageAmountUsd", "termEndDate", "status", "daysRemaining")
 
 	insuredLifeDetail := objectSchema(schema{
-		"insuredEntityId":                             ownershipLabelSchema(),
+		"insuredEntityId":                             sharedTrimmedSingleLineSchema(),
 		"annualIncomeUsd":                             nonNegativeUSDSchema(),
 		"targetLifeCoverageUsd":                       nonNegativeUSDSchema(),
 		"portableLifeCoverageUsd":                     nonNegativeUSDSchema(),
@@ -432,7 +432,7 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 			"minimum": planning.MinTermExpiryWarningMonths,
 			"maximum": planning.MaxTermExpiryWarningMonths,
 		},
-		"expiryCutoffDate":                            otherAssetCivilDateSchema(),
+		"expiryCutoffDate":                            sharedCivilDateSchema(),
 		"portableLifeCoverageUsd":                     nonNegativeUSDSchema(),
 		"employerSponsoredLifeCoverageUsd":            nonNegativeUSDSchema(),
 		"totalLifeCoverageUsd":                        nonNegativeUSDSchema(),
@@ -494,7 +494,7 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 		"policyId":          insurancePolicyIDSchema(),
 		"kind":              insurancePolicyKindSchema(),
 		"carrier":           schema{"type": "string", "minLength": 1},
-		"insuredEntityId":   ownershipLabelSchema(),
+		"insuredEntityId":   sharedTrimmedSingleLineSchema(),
 		"coverageAmountUsd": positiveUSDSchema(),
 	}, "policyId", "kind", "carrier", "insuredEntityId", "coverageAmountUsd")
 
@@ -531,7 +531,7 @@ func refineAssessHouseholdRiskResultSchema(fields schema) {
 	mandateSchema["description"] = "Provenance recorded when omitted thresholds were hydrated from the bi-temporal HouseholdMandate; omitted otherwise."
 	mandateProps := mandateSchema["properties"].(schema)
 	mandateProps["revision"] = schema{"type": "string", "pattern": `^[1-9][0-9]*$`}
-	mandateProps["effectiveAt"] = otherAssetCivilDateSchema()
+	mandateProps["effectiveAt"] = sharedCivilDateSchema()
 	mandateProps["hydratedFields"] = schema{
 		"type":        "array",
 		"minItems":    1,
@@ -544,11 +544,11 @@ func riskContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-insurance-policy", "get-insurance-policy":
-			refineDocumentEnvelopeSchema(root, insurancePolicyPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, insurancePolicyPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-insurance-policies":
-			refineDocumentEnvelopeSchema(root["items"].(schema), insurancePolicyPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), insurancePolicyPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-insurance-policy":
-			refineDocumentEnvelopeSchema(root, insurancePolicyPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, insurancePolicyPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "assess-household-risk":
 			refineAssessHouseholdRiskResultSchema(root["properties"].(schema))
 		}
@@ -558,19 +558,17 @@ func riskContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-insurance-policy":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = insurancePolicyPayloadSchema()
 	case "get-insurance-policy":
 		fields["id"] = insurancePolicyIDSchema()
 	case "list-insurance-policies":
 		fields["kind"] = insurancePolicyKindSchema()
-		fields["insuredEntityId"] = ownershipLabelSchema()
-		fields["ownerEntityId"] = ownershipLabelSchema()
+		fields["insuredEntityId"] = sharedTrimmedSingleLineSchema()
+		fields["ownerEntityId"] = sharedTrimmedSingleLineSchema()
 		fields["employerSponsored"] = schema{"type": "boolean"}
 	case "archive-insurance-policy":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["id"] = insurancePolicyIDSchema()
 	case "assess-household-risk":
 		refineAssessHouseholdRiskRequestSchema(fields)

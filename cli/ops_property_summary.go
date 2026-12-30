@@ -43,15 +43,15 @@ func dispatchPropertySummaryOp(ctx context.Context, path, op string, raw []byte)
 func propertyDocumentSummarySchema() schema {
 	// Explicitly omits raw DocumentRef.uri via additionalProperties: false.
 	return objectSchema(schema{
-		"id": documentIDSchema(),
+		"id": sharedProvenanceIDSchema(),
 		"kind": schema{
 			"type": "string",
 			"enum": allDocumentKindEnum(),
 		},
-		"title":         documentTextSchema(),
-		"effectiveDate": ownershipDateSchema(),
-		"expiresOn":     ownershipDateSchema(),
-		"verifiedAt":    documentUTCInstantSchema(),
+		"title":         sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"effectiveDate": sharedISODateSchema(),
+		"expiresOn":     sharedISODateSchema(),
+		"verifiedAt":    sharedUTCInstantSchema(),
 		"status": schema{
 			"type": "string",
 			"enum": []string{
@@ -92,7 +92,7 @@ func propertyIdentitySummarySchema() schema {
 		"name":         schema{"type": "string", "minLength": 1, "maxLength": 120},
 		"kind":         schema{"type": "string", "enum": []string{"primary_residence", "rental", "converted_residence"}},
 		"owner":        schema{"type": "string", "minLength": 1, "maxLength": 120},
-		"purchaseDate": ownershipDateSchema(),
+		"purchaseDate": sharedISODateSchema(),
 		"archived":     schema{"type": "boolean"},
 		"revision":     schema{"type": "string", "minLength": 1},
 	}, "id", "name", "kind", "owner", "purchaseDate", "archived", "revision")
@@ -138,7 +138,7 @@ func propertyTitlingSummarySchema() schema {
 			"items":    ownershipShareSchema(),
 		},
 		"beneficiaries": ownershipBeneficiariesSchema(),
-		"verifiedAsOf":  ownershipDateSchema(),
+		"verifiedAsOf":  sharedISODateSchema(),
 		"entities": schema{
 			"type":  "array",
 			"items": ownershipHouseholdEntityPayloadSchema(),
@@ -149,7 +149,7 @@ func propertyTitlingSummarySchema() schema {
 func propertyMortgageSummarySchema() schema {
 	return objectSchema(schema{
 		"loanId":               schema{"type": "string", "pattern": lenderLoanSlugPattern},
-		"date":                 ownershipDateSchema(),
+		"date":                 sharedISODateSchema(),
 		"archived":             schema{"type": "boolean"},
 		"status":               schema{"type": "string", "enum": []string{"open", "not_open_as_of", "archived"}},
 		"remainingDebtUsd":     planwire.USDSchema(),
@@ -176,8 +176,8 @@ func propertyBillSummarySchema() schema {
 		"category":               schema{"type": "string"},
 		"frequency":              schema{"type": "string", "enum": []string{"weekly", "monthly", "quarterly", "annual"}},
 		"amountUsd":              positiveUSDSchema(),
-		"startDate":              ownershipDateSchema(),
-		"endDate":                ownershipDateSchema(),
+		"startDate":              sharedISODateSchema(),
+		"endDate":                sharedISODateSchema(),
 		"status":                 schema{"type": "string", "enum": []string{"active", "upcoming", "ended"}},
 		"annualizedUsd":          positiveUSDSchema(),
 		"provider":               schema{"type": "string", "minLength": 1, "maxLength": 120},
@@ -284,7 +284,7 @@ func propertySummaryItemSchema() schema {
 func propertySummarySchema(root schema, request bool) {
 	fields := root["properties"].(schema)
 	if request {
-		asOf := otherAssetCivilDateSchema()
+		asOf := sharedCivilDateSchema()
 		asOf["description"] = "Inclusive valuation and audit cutoff civil date (YYYY-MM-DD, 1900-2199)."
 		fields["asOf"] = asOf
 		fields["propertyId"] = schema{
@@ -298,7 +298,7 @@ func propertySummarySchema(root schema, request bool) {
 		}
 		return
 	}
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["properties"] = schema{
 		"type":  "array",
 		"items": propertySummaryItemSchema(),

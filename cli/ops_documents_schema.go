@@ -3,11 +3,7 @@ package cli
 import "github.com/KameronKales/planfi-cli/planning"
 
 const (
-	documentLocalURIPattern  = `^file:///[^/\s?#\\]+(?:/[^/\s?#\\]+)*$`
-	documentSHA256Pattern    = `^[0-9a-f]{64}$`
-	documentUTCInstantRegex  = `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z$`
-	documentRecordedAtRegex  = `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$`
-	documentMultilinePattern = `^\S(?:[\s\S]*\S)?$`
+	documentLocalURIPattern = `^file:///[^/\s?#\\]+(?:/[^/\s?#\\]+)*$`
 )
 
 func init() {
@@ -30,31 +26,8 @@ func init() {
 	}
 }
 
-func documentIDSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.MaxDocumentIDChars,
-		"pattern":   ownershipLabelPattern,
-	}
-}
-
-func documentTextSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.MaxDocumentTextBytes,
-		"pattern":   ownershipLabelPattern,
-	}
-}
-
 func documentNotesSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.MaxAdvisorNotesBytes,
-		"pattern":   documentMultilinePattern,
-	}
+	return sharedBoundedMultilineTextSchema(planning.MaxAdvisorNotesBytes)
 }
 
 func documentLocalURISchema() schema {
@@ -67,38 +40,8 @@ func documentLocalURISchema() schema {
 	}
 }
 
-func documentSHA256Schema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": planning.DocumentSHA256HexLen,
-		"maxLength": planning.DocumentSHA256HexLen,
-		"pattern":   documentSHA256Pattern,
-	}
-}
-
-func documentUTCInstantSchema() schema {
-	return schema{
-		"type":    "string",
-		"format":  "date-time",
-		"pattern": documentUTCInstantRegex,
-	}
-}
-
-func documentRecordedAtSchema() schema {
-	return schema{
-		"type":    "string",
-		"format":  "date-time",
-		"pattern": documentRecordedAtRegex,
-	}
-}
-
 func documentCursorSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.MaxDocumentURIBytes,
-		"pattern":   ownershipLabelPattern,
-	}
+	return sharedBoundedSingleLineTextSchema(planning.MaxDocumentURIBytes)
 }
 
 func documentLinkedRefsSchema() schema {
@@ -253,17 +196,17 @@ func allDocumentKindEnum() []string {
 
 func documentRefPayloadSchema() schema {
 	doc := objectSchema(schema{
-		"id": documentIDSchema(),
+		"id": sharedProvenanceIDSchema(),
 		"kind": schema{
 			"type": "string",
 			"enum": allDocumentKindEnum(),
 		},
-		"title":         documentTextSchema(),
+		"title":         sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
 		"uri":           documentLocalURISchema(),
-		"sha256":        documentSHA256Schema(),
-		"effectiveDate": ownershipDateSchema(),
-		"expiresOn":     ownershipDateSchema(),
-		"verifiedAt":    documentUTCInstantSchema(),
+		"sha256":        sharedSHA256HexSchema(),
+		"effectiveDate": sharedISODateSchema(),
+		"expiresOn":     sharedISODateSchema(),
+		"verifiedAt":    sharedUTCInstantSchema(),
 		"taxYear":       documentTaxYearSchema(),
 		"poaType":       documentPOATypeSchema(),
 		"linkedRefs":    documentLinkedRefsSchema(),
@@ -274,12 +217,12 @@ func documentRefPayloadSchema() schema {
 
 func advisorContactPayloadSchema() schema {
 	return objectSchema(schema{
-		"id":         documentIDSchema(),
+		"id":         sharedProvenanceIDSchema(),
 		"role":       documentAdvisorRoleSchema(),
-		"name":       documentTextSchema(),
-		"firm":       documentTextSchema(),
-		"email":      documentTextSchema(),
-		"phone":      documentTextSchema(),
+		"name":       sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"firm":       sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"email":      sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"phone":      sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
 		"notes":      documentNotesSchema(),
 		"linkedRefs": documentLinkedRefsSchema(),
 	}, "id", "role", "name", "linkedRefs")
@@ -321,7 +264,7 @@ func checkDocumentRowSchema() schema {
 		},
 		"documentIds": schema{
 			"type":  "array",
-			"items": documentIDSchema(),
+			"items": sharedProvenanceIDSchema(),
 		},
 	}, "requirement", "status", "documentIds")
 	row["if"] = schema{
@@ -363,62 +306,34 @@ func auditLogTargetRefSchema() schema {
 func auditLogEntrySchema() schema {
 	return objectSchema(schema{
 		"targetRef":     auditLogTargetRefSchema(),
-		"revision":      ownershipCounterRevisionSchema(),
+		"revision":      sharedCounterRevisionSchema(),
 		"status":        schema{"type": "string", "enum": []string{string(planning.EnvelopeStatusActive), string(planning.EnvelopeStatusTombstoned)}},
-		"effectiveAt":   ownershipDateSchema(),
-		"recordedAt":    documentRecordedAtSchema(),
-		"actorEntityId": documentIDSchema(),
-		"sourceDocId":   documentIDSchema(),
-		"proposalId":    documentIDSchema(),
+		"effectiveAt":   sharedISODateSchema(),
+		"recordedAt":    sharedRFC3339DateTimeSchema(),
+		"actorEntityId": sharedProvenanceIDSchema(),
+		"sourceDocId":   sharedProvenanceIDSchema(),
+		"proposalId":    sharedProvenanceIDSchema(),
 	}, "targetRef", "revision", "status", "effectiveAt", "recordedAt")
-}
-
-func refineDocumentEnvelopeSchema(target schema, payload schema, status string) {
-	fields := target["properties"].(schema)
-	fields["schemaVersion"] = schema{"type": "integer", "const": 1}
-	fields["revision"] = ownershipCounterRevisionSchema()
-	if status != "" {
-		fields["status"] = schema{"type": "string", "const": status}
-	} else {
-		fields["status"] = schema{"type": "string", "enum": []string{
-			string(planning.EnvelopeStatusActive),
-			string(planning.EnvelopeStatusTombstoned),
-		}}
-	}
-	fields["effectiveAt"] = ownershipDateSchema()
-	fields["recordedAt"] = documentRecordedAtSchema()
-	fields["actorEntityId"] = documentIDSchema()
-	fields["sourceDocId"] = documentIDSchema()
-	fields["proposalId"] = documentIDSchema()
-	fields["payload"] = payload
-}
-
-func refineDocumentMutationEnvelopeFields(fields schema) {
-	fields["effectiveAt"] = ownershipDateSchema()
-	fields["expectedRevision"] = ownershipCounterRevisionSchema()
-	fields["actorEntityId"] = documentIDSchema()
-	fields["sourceDocId"] = documentIDSchema()
-	fields["proposalId"] = documentIDSchema()
 }
 
 func documentsContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-document-ref", "get-document-ref":
-			refineDocumentEnvelopeSchema(root, documentRefPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, documentRefPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-document-refs":
-			refineDocumentEnvelopeSchema(root["items"].(schema), documentRefPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), documentRefPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-document-ref":
-			refineDocumentEnvelopeSchema(root, documentRefPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, documentRefPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "save-advisor-contact", "get-advisor-contact":
-			refineDocumentEnvelopeSchema(root, advisorContactPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, advisorContactPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-advisor-contacts":
-			refineDocumentEnvelopeSchema(root["items"].(schema), advisorContactPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), advisorContactPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-advisor-contact":
-			refineDocumentEnvelopeSchema(root, advisorContactPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, advisorContactPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "check-documents":
 			fields := root["properties"].(schema)
-			fields["asOf"] = ownershipDateSchema()
+			fields["asOf"] = sharedISODateSchema()
 			fields["checks"] = schema{
 				"type":  "array",
 				"items": checkDocumentRowSchema(),
@@ -449,24 +364,24 @@ func documentsContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-document-ref":
-		refineDocumentMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, isoDateEnvelopeOptions(""))
 		fields["payload"] = documentRefPayloadSchema()
 	case "get-document-ref", "get-advisor-contact":
-		fields["id"] = documentIDSchema()
+		fields["id"] = sharedProvenanceIDSchema()
 	case "list-document-refs":
 		fields["linkedRef"] = ownershipAnyAssetRefSchema()
 		fields["taxYear"] = documentTaxYearSchema()
 	case "archive-document-ref", "archive-advisor-contact":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["id"] = documentIDSchema()
+		refineVersionedMutationEnvelopeFields(fields, isoDateEnvelopeOptions(""))
+		fields["id"] = sharedProvenanceIDSchema()
 	case "save-advisor-contact":
-		refineDocumentMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, isoDateEnvelopeOptions(""))
 		fields["payload"] = advisorContactPayloadSchema()
 	case "list-advisor-contacts":
 		fields["role"] = documentAdvisorRoleSchema()
 		fields["linkedRef"] = ownershipAnyAssetRefSchema()
 	case "check-documents":
-		fields["asOf"] = ownershipDateSchema()
+		fields["asOf"] = sharedISODateSchema()
 		fields["requirements"] = schema{
 			"type":        "array",
 			"minItems":    planning.MinCheckDocumentRequirements,
@@ -477,11 +392,11 @@ func documentsContractSchema(root schema, name string, request bool) {
 	case "audit-log":
 		root["$defs"] = packetsVisibilityPolicyRequestDefs()
 		fields["targetRef"] = auditLogTargetRefSchema()
-		fields["actorEntityId"] = documentIDSchema()
-		fields["sourceDocId"] = documentIDSchema()
-		fields["proposalId"] = documentIDSchema()
-		fields["recordedFrom"] = documentRecordedAtSchema()
-		fields["recordedUntil"] = documentRecordedAtSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["sourceDocId"] = sharedProvenanceIDSchema()
+		fields["proposalId"] = sharedProvenanceIDSchema()
+		fields["recordedFrom"] = sharedRFC3339DateTimeSchema()
+		fields["recordedUntil"] = sharedRFC3339DateTimeSchema()
 		fields["limit"] = schema{
 			"type":    "integer",
 			"minimum": planning.MinAuditLogLimit,
