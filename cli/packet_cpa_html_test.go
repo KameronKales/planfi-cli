@@ -870,6 +870,12 @@ func TestCPAPacketHTMLVisibilityPolicyThinDocumentURIRendering(t *testing.T) {
 	if !strings.Contains(htmlAllowURI, canaryURI) {
 		t.Fatalf("expected custom policy with document_uri allowed to render URI %q", canaryURI)
 	}
+	if !strings.Contains(htmlAllowURI, "URI (policy-permitted)") {
+		t.Fatalf("expected custom policy with document_uri allowed to use 'URI (policy-permitted)' column heading")
+	}
+	if strings.Contains(htmlAllowURI, "URI (full scope only)") {
+		t.Fatalf("expected custom policy HTML not to display legacy 'URI (full scope only)' heading")
+	}
 
 	// Custom policy based on full but denying document_uri: engine strips URI,
 	// and thin HTML renderer omits URI column and URI value completely.
@@ -890,8 +896,25 @@ func TestCPAPacketHTMLVisibilityPolicyThinDocumentURIRendering(t *testing.T) {
 		t.Fatalf("RenderCPAPacketHTML(deny document_uri): %v", err)
 	}
 	assertStrictCPACSPAndOffline(t, htmlDenyURI)
-	if strings.Contains(htmlDenyURI, canaryURI) || strings.Contains(htmlDenyURI, "URI (full scope only)") {
+	if strings.Contains(htmlDenyURI, canaryURI) || strings.Contains(htmlDenyURI, "URI (full scope only)") || strings.Contains(htmlDenyURI, "URI (policy-permitted)") {
 		t.Fatalf("expected custom policy denying document_uri to omit URI column and URI value")
+	}
+
+	// Legacy full scope preserves the exact "URI (full scope only)" heading.
+	pktFull, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:      "2026-06-15",
+		TaxYear:   2026,
+		ViewScope: planning.ViewScopeFull,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(full): %v", err)
+	}
+	htmlFull, err := RenderCPAPacketHTML(pktFull)
+	if err != nil {
+		t.Fatalf("RenderCPAPacketHTML(full): %v", err)
+	}
+	if !strings.Contains(htmlFull, "URI (full scope only)") {
+		t.Fatalf("expected legacy full scope HTML to preserve 'URI (full scope only)' heading")
 	}
 
 	// All 6 presets render bit-for-bit identical HTML whether selected by ViewScope or VisibilityPolicy.

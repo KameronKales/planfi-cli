@@ -992,7 +992,7 @@ footer.packet-footer{
             <th scope="col">Effective Date</th>
             <th scope="col">Verified At</th>
             <th scope="col">SHA-256</th>
-            {{if .ShowDocumentURI}}<th scope="col">URI (full scope only)</th>{{end}}
+            {{if .ShowDocumentURI}}<th scope="col">{{.DocumentURIColumnLabel}}</th>{{end}}
           </tr>
         </thead>
         <tbody>

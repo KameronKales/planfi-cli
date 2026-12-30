@@ -266,6 +266,7 @@ type cpaPacketHTMLDoc struct {
 	Complete                    bool
 	MissingInputs               []string
 	ShowDocumentURI             bool
+	DocumentURIColumnLabel      string
 	RealizedLots                cpaHTMLRealizedLots
 	DividendsAndInterest        cpaHTMLDividendsAndInterest
 	TaxAdvantagedFlows          cpaHTMLTaxAdvantagedFlows
@@ -329,6 +330,10 @@ func buildCPAPacketHTMLDoc(p planning.CPAPacket) cpaPacketHTMLDoc {
 			break
 		}
 	}
+	docURIColumnLabel := "URI (full scope only)"
+	if p.ScopeMeta.ViewScope == planning.ViewScopeCustom {
+		docURIColumnLabel = "URI (policy-permitted)"
+	}
 	doc := cpaPacketHTMLDoc{
 		TaxYear:                     p.TaxYear,
 		AsOf:                        p.AsOf,
@@ -343,6 +348,7 @@ func buildCPAPacketHTMLDoc(p planning.CPAPacket) cpaPacketHTMLDoc {
 		Complete:                    p.Complete,
 		MissingInputs:               p.MissingInputs,
 		ShowDocumentURI:             showDocumentURI,
+		DocumentURIColumnLabel:      docURIColumnLabel,
 		RealizedLots: cpaHTMLRealizedLots{
 			Annotation:           p.RealizedLots.Annotation,
 			ShortTermNetGain:     formatReviewSignedUSD(p.RealizedLots.ShortTermNetGain),

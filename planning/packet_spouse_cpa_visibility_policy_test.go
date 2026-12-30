@@ -968,3 +968,924 @@ func TestSpouseCPAVisibilityPolicySixPresetBitForBitParity(t *testing.T) {
 		})
 	}
 }
+
+func TestSpouseCPAVisibilityPolicyFinding1CPATaxYearPositionRedaction(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+
+	if _, err := h.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+		EffectiveAt: "2024-01-01",
+		Payload:     HouseholdEntity{ID: "alice", Kind: HouseholdEntityPerson, DisplayName: "Alice Rivera"},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	val := USDFromCents(25_000_000)
+	if _, err := h.SaveOtherAsset(ctx, SaveOtherAssetRequest{
+		EffectiveAt: "2025-01-01",
+		Payload: OtherAsset{
+			ID:           "cedar-lp",
+			Name:         "Cedar Partners LP",
+			Kind:         OtherAssetPrivateBusiness,
+			ValuationUSD: &val,
+			ValuedAsOf:   "2026-01-01",
+		},
+	}); err != nil {
+		t.Fatalf("SaveOtherAsset: %v", err)
+	}
+	sha := strings.Repeat("d", 64)
+	if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+		EffectiveAt: "2026-04-15",
+		Payload: DocumentRef{
+			ID:            "doc-k1-2026",
+			Kind:          DocumentKindK1,
+			Title:         "2026 Cedar LP K-1",
+			URI:           "file:///vault/cedar-k1-2026.pdf",
+			SHA256:        sha,
+			EffectiveDate: "2026-04-15",
+			TaxYear:       2026,
+			LinkedRefs:    []AssetRef{"other:cedar-lp"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDocumentRef: %v", err)
+	}
+	if _, err := h.SavePrivateBusinessK1(ctx, SavePrivateBusinessK1Request{
+		EffectiveAt: "2026-04-15",
+		Payload: PrivateBusinessK1{
+			ID:           "k1-cedar-2026",
+			AssetID:      "cedar-lp",
+			TaxYear:      2026,
+			EntityForm:   PrivateBusinessK1EntityFormPartnership1065,
+			Status:       PrivateBusinessK1StatusFinal,
+			ActivityType: PrivateBusinessK1ActivityNonPassive,
+			Items: PrivateBusinessK1Items{
+				OrdinaryBusinessIncome: USDFromCents(4_825_050),
+				Distributions:          USDFromCents(1_500_000),
+			},
+			DocumentRefIDs: []string{"doc-k1-2026"},
+		},
+	}); err != nil {
+		t.Fatalf("SavePrivateBusinessK1: %v", err)
+	}
+	zero := USDFromCents(0)
+	if _, err := h.SaveTaxYearPosition(ctx, SaveTaxYearPositionRequest{
+		EffectiveAt: "2026-01-15",
+		Payload: TaxYearPosition{
+			TaxYear:      2026,
+			FilingStatus: TaxYearFilingStatusSingle,
+			Carryforwards: &TaxYearCarryforwards{
+				ShortTermCapitalLoss: &zero,
+				LongTermCapitalLoss:  &zero,
+			},
+			EstimatedTaxPayments: []EstimatedTaxPaymentRecord{
+				{
+					ID:           "fed-q1",
+					Jurisdiction: TaxJurisdictionFederal,
+					Quarter:      1,
+					PaymentDate:  "2026-04-14",
+					Amount:       USDFromCents(500_000),
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SaveTaxYearPosition: %v", err)
+	}
+
+	// Baseline CPA preset embeds TaxYearPosition with Cedar LP and April K-1.
+	basePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:      "2026-06-20",
+		TaxYear:   2026,
+		ViewScope: ViewScopeCPA,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(cpa): %v", err)
+	}
+	if basePkt.TaxYearPosition == nil || len(basePkt.TaxYearPosition.PrivateBusinesses.Assets) != 1 {
+		t.Fatalf("expected baseline CPA TaxYearPosition with Cedar LP, got %+v", basePkt.TaxYearPosition)
+	}
+
+	// Deny private_business kind + June 1 effectiveRange start: Cedar LP and April K-1
+	// must be absent from both main sections and embedded TaxYearPosition.
+	restrictedPkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-20",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:       1,
+			BaseScope:           ViewScopeCPA,
+			DenyOtherAssetKinds: []OtherAssetKind{OtherAssetPrivateBusiness},
+			EffectiveRange:      &VisibilityEffectiveRange{From: "2026-06-01"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(restricted): %v", err)
+	}
+	if restrictedPkt.TaxYearPosition != nil {
+		t.Fatalf("expected omitted TaxYearPosition under denied private_business + effectiveRange, got %+v", restrictedPkt.TaxYearPosition)
+	}
+	if len(restrictedPkt.Documents) != 0 {
+		t.Fatalf("expected April K-1 excluded from Documents under June 1 start, got %+v", restrictedPkt.Documents)
+	}
+	raw, err := json.Marshal(restrictedPkt)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	var rt CPAPacket
+	if err := json.Unmarshal(raw, &rt); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	for _, forbidden := range []string{"cedar-lp", "Cedar Partners LP", "k1-cedar-2026", "doc-k1-2026", "48250.50", "15000.00", "5000.00"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("restricted CPA packet leaked %q: %s", forbidden, string(raw))
+		}
+	}
+
+	// Denying only OtherAssetPrivateBusiness also omits embedded TaxYearPosition.
+	denyBizPkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-20",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:       1,
+			BaseScope:           ViewScopeCPA,
+			DenyOtherAssetKinds: []OtherAssetKind{OtherAssetPrivateBusiness},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(deny private_business): %v", err)
+	}
+	if denyBizPkt.TaxYearPosition != nil {
+		t.Fatalf("expected nil TaxYearPosition when private_business is denied, got %+v", denyBizPkt.TaxYearPosition)
+	}
+
+	// Denying GraphNodeDocument filters TaxYearPosition.Documents while keeping
+	// TaxYearPosition embedded when all non-document inputs remain permitted.
+	denyDocNodePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-20",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:      1,
+			BaseScope:          ViewScopeCPA,
+			DenyGraphNodeKinds: []GraphNodeKind{GraphNodeDocument},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(deny GraphNodeDocument): %v", err)
+	}
+	if denyDocNodePkt.TaxYearPosition == nil {
+		t.Fatalf("expected TaxYearPosition when only GraphNodeDocument is denied")
+	}
+	if len(denyDocNodePkt.TaxYearPosition.Documents) != 0 || len(denyDocNodePkt.Documents) != 0 {
+		t.Fatalf("GraphNodeDocument denial leaked documents: main=%+v embedded=%+v", denyDocNodePkt.Documents, denyDocNodePkt.TaxYearPosition.Documents)
+	}
+
+	// Direct defense-in-depth verification on redactTaxYearDocumentSummariesWithPolicy:
+	// effectiveRange and GraphNodeDocument checks exclude April K-1 summaries.
+	pJune, err := CompileVisibilityPolicy(VisibilityPolicy{
+		SchemaVersion:  1,
+		BaseScope:      ViewScopeCPA,
+		EffectiveRange: &VisibilityEffectiveRange{From: "2026-06-01"},
+	})
+	if err != nil {
+		t.Fatalf("CompileVisibilityPolicy: %v", err)
+	}
+	if got := redactTaxYearDocumentSummariesWithPolicy(basePkt.TaxYearPosition.Documents, pJune, map[AssetRef]struct{}{"other:cedar-lp": {}}); len(got) != 0 {
+		t.Fatalf("redactTaxYearDocumentSummariesWithPolicy(effectiveRange June 1) = %+v, want []", got)
+	}
+}
+
+func TestSpouseCPAVisibilityPolicyFinding2CPARealEstateEscrowAndReceipts(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+
+	if _, err := h.SaveLenderLoan(ctx, LenderLoan{
+		ID:            "mort-home",
+		Date:          "2020-05-01",
+		Principal:     USDFromCents(40_000_000),
+		OpeningEscrow: usdPtr(500_000),
+	}); err != nil {
+		t.Fatalf("SaveLenderLoan: %v", err)
+	}
+	if _, err := h.SaveRealEstateProperty(ctx, SaveRealEstatePropertyRequest{
+		Property: RealEstateProperty{
+			ID:                        "main-home",
+			Name:                      "Primary Residence",
+			Kind:                      "primary_residence",
+			Owner:                     "Alice",
+			PurchaseDate:              "2020-05-01",
+			PrimaryResidenceStartDate: "2020-05-01",
+			PrimaryResidenceEndDate:   "2030-05-01",
+			PurchasePrice:             USDFromCents(50_000_000),
+			CapitalImprovements:       USDFromCents(4_000_000),
+			LenderLoanID:              "mort-home",
+		},
+	}); err != nil {
+		t.Fatalf("SaveRealEstateProperty: %v", err)
+	}
+	if _, err := h.RecordEscrowDisbursement(ctx, EscrowDisbursement{
+		LoanID:   "mort-home",
+		ID:       "esc-tax-apr",
+		Date:     "2026-04-15",
+		Category: "property-tax",
+		Amount:   USDFromCents(325_050),
+	}); err != nil {
+		t.Fatalf("RecordEscrowDisbursement(apr): %v", err)
+	}
+	if _, err := h.RecordEscrowDisbursement(ctx, EscrowDisbursement{
+		LoanID:   "mort-home",
+		ID:       "esc-tax-jun",
+		Date:     "2026-06-10",
+		Category: "property-tax",
+		Amount:   USDFromCents(111_125),
+	}); err != nil {
+		t.Fatalf("RecordEscrowDisbursement(jun): %v", err)
+	}
+	if _, err := h.SaveDocumentRef(ctx, SaveDocumentRefRequest{
+		EffectiveAt: "2025-07-10",
+		Payload: DocumentRef{
+			ID:            "doc-roof-2025",
+			Kind:          DocumentKindCapitalImprovement,
+			Title:         "2025 Roof Replacement Receipt",
+			URI:           "file:///vault/roof-2025.pdf",
+			SHA256:        strings.Repeat("b", 64),
+			EffectiveDate: "2025-07-10",
+			VerifiedAt:    "2025-07-15T00:00:00Z",
+			LinkedRefs:    []AssetRef{"property:main-home"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDocumentRef(roof): %v", err)
+	}
+
+	// Baseline CPA preset includes both escrow payments ($4,361.75) and July 2025 receipt.
+	basePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:      "2026-06-15",
+		TaxYear:   2026,
+		ViewScope: ViewScopeCPA,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(base): %v", err)
+	}
+	if len(basePkt.RealEstate.Properties) != 1 {
+		t.Fatalf("base properties len = %d, want 1", len(basePkt.RealEstate.Properties))
+	}
+	baseProp := basePkt.RealEstate.Properties[0]
+	if baseProp.PropertyTaxEscrowYTD.Cents() != 436_175 || baseProp.PropertyTaxEscrowCount != 2 {
+		t.Fatalf("base escrow = (%s, %d), want ($4,361.75, 2)", baseProp.PropertyTaxEscrowYTD, baseProp.PropertyTaxEscrowCount)
+	}
+	if !slices.Equal(baseProp.CapitalImprovementDocIDs, []string{"doc-roof-2025"}) || baseProp.BasisAuditStatus != PropertyBasisAuditDocumented {
+		t.Fatalf("base receipts/status = (%v, %s), want ([doc-roof-2025], documented)", baseProp.CapitalImprovementDocIDs, baseProp.BasisAuditStatus)
+	}
+
+	// June 1 policy start excludes April 15 escrow ($3,250.50) and July 2025 roof receipt,
+	// retains June 10 escrow ($1,111.25), and updates BasisAuditStatus & MissingInputs.
+	junePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-15",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:  1,
+			BaseScope:      ViewScopeCPA,
+			EffectiveRange: &VisibilityEffectiveRange{From: "2026-06-01"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(june): %v", err)
+	}
+	juneProp := junePkt.RealEstate.Properties[0]
+	if juneProp.PropertyTaxEscrowYTD.Cents() != 111_125 || juneProp.PropertyTaxEscrowCount != 1 || junePkt.RealEstate.TotalPropertyTaxEscrowYTD.Cents() != 111_125 {
+		t.Fatalf("june escrow = (prop=%s/%d, total=%s), want ($1,111.25/1, $1,111.25)", juneProp.PropertyTaxEscrowYTD, juneProp.PropertyTaxEscrowCount, junePkt.RealEstate.TotalPropertyTaxEscrowYTD)
+	}
+	if len(juneProp.CapitalImprovementDocIDs) != 0 {
+		t.Fatalf("june CapitalImprovementDocIDs = %v, want []", juneProp.CapitalImprovementDocIDs)
+	}
+	if juneProp.BasisAuditStatus != PropertyBasisAuditMissingReceipts {
+		t.Fatalf("june BasisAuditStatus = %q, want %q", juneProp.BasisAuditStatus, PropertyBasisAuditMissingReceipts)
+	}
+	if !slices.Contains(junePkt.MissingInputs, "property:main-home:capital_improvement_receipts") {
+		t.Fatalf("june MissingInputs = %v, want property:main-home:capital_improvement_receipts", junePkt.MissingInputs)
+	}
+	rawJune, _ := json.Marshal(junePkt)
+	for _, forbidden := range []string{"3250.50", "doc-roof-2025"} {
+		if strings.Contains(string(rawJune), forbidden) {
+			t.Fatalf("june CPA packet leaked %q: %s", forbidden, string(rawJune))
+		}
+	}
+
+	// Denying lender-loan domain zeroes escrow sum & count while keeping permitted receipts.
+	noLoanPkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-15",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion: 1,
+			BaseScope:     ViewScopeCPA,
+			DenyDomains:   []string{"lender-loan"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(deny lender-loan): %v", err)
+	}
+	noLoanProp := noLoanPkt.RealEstate.Properties[0]
+	if noLoanProp.PropertyTaxEscrowYTD.Cents() != 0 || noLoanProp.PropertyTaxEscrowCount != 0 || noLoanPkt.RealEstate.TotalPropertyTaxEscrowYTD.Cents() != 0 {
+		t.Fatalf("deny lender-loan escrow = (prop=%s/%d, total=%s), want ($0.00/0, $0.00)", noLoanProp.PropertyTaxEscrowYTD, noLoanProp.PropertyTaxEscrowCount, noLoanPkt.RealEstate.TotalPropertyTaxEscrowYTD)
+	}
+	if !slices.Equal(noLoanProp.CapitalImprovementDocIDs, []string{"doc-roof-2025"}) || noLoanProp.BasisAuditStatus != PropertyBasisAuditDocumented {
+		t.Fatalf("deny lender-loan receipts/status = (%v, %s), want ([doc-roof-2025], documented)", noLoanProp.CapitalImprovementDocIDs, noLoanProp.BasisAuditStatus)
+	}
+}
+
+func TestSpouseCPAVisibilityPolicyFinding3Plan529TransferClassificationInvariant(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+
+	for _, acct := range []InvestmentAccount{
+		{
+			ID:                "acct-529-src",
+			Name:              "Child A 529",
+			Owners:            []string{"Alice"},
+			Beneficiary:       "Child A",
+			Institution:       "Vanguard",
+			Kind:              "529",
+			OpenedOn:          "2018-09-01",
+			AsOf:              "2026-01-01",
+			Balance:           KnownBalance(USDFromCents(2_000_000)),
+			ContributionBasis: usdPtr(1_500_000),
+		},
+		{
+			ID:                "acct-529-dst",
+			Name:              "Child B 529",
+			Owners:            []string{"Alice"},
+			Beneficiary:       "Child B",
+			Institution:       "Vanguard",
+			Kind:              "529",
+			OpenedOn:          "2020-09-01",
+			AsOf:              "2026-01-01",
+			Balance:           KnownBalance(USDFromCents(3_000_000)),
+			ContributionBasis: usdPtr(2_000_000),
+		},
+	} {
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: acct}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(%s): %v", acct.ID, err)
+		}
+	}
+
+	// External $6,000.00 deposit into acct-529-dst.
+	if _, err := h.SaveInvestmentFlow(ctx, InvestmentFlow{
+		ID:        "dep-529-ext",
+		Date:      "2026-03-01",
+		ToAccount: "acct-529-dst",
+		Amount:    USDFromCents(600_000),
+	}); err != nil {
+		t.Fatalf("SaveInvestmentFlow(ext): %v", err)
+	}
+	// Internal $123.45 transfer between 529 accounts (NOT a new deposit).
+	if _, err := h.SaveInvestmentFlow(ctx, InvestmentFlow{
+		ID:          "xfer-529-internal",
+		Date:        "2026-04-01",
+		FromAccount: "acct-529-src",
+		ToAccount:   "acct-529-dst",
+		Amount:      USDFromCents(12_345),
+	}); err != nil {
+		t.Fatalf("SaveInvestmentFlow(internal): %v", err)
+	}
+
+	// 1. Both 529 accounts visible: Total529Deposits == $6,000.00.
+	basePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:      "2026-06-15",
+		TaxYear:   2026,
+		ViewScope: ViewScopeCPA,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(base): %v", err)
+	}
+	if basePkt.TaxAdvantagedFlows.Total529Deposits.Cents() != 600_000 || len(basePkt.TaxAdvantagedFlows.Plan529Deposits) != 1 {
+		t.Fatalf("base 529 deposits = (%s, %d), want ($6,000.00, 1)", basePkt.TaxAdvantagedFlows.Total529Deposits, len(basePkt.TaxAdvantagedFlows.Plan529Deposits))
+	}
+
+	// 2. Source 529 hidden via denyAssetRefs AND via allowAssetRefs: Total529Deposits MUST stay $6,000.00 (never $6,123.45).
+	for name, pol := range map[string]*VisibilityPolicy{
+		"deny-source": {
+			SchemaVersion: 1,
+			BaseScope:     ViewScopeCPA,
+			DenyAssetRefs: []AssetRef{"account:acct-529-src"},
+		},
+		"allow-dest-only": {
+			SchemaVersion:  1,
+			BaseScope:      ViewScopeCPA,
+			AllowAssetRefs: []AssetRef{"account:acct-529-dst"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+				AsOf:             "2026-06-15",
+				TaxYear:          2026,
+				VisibilityPolicy: pol,
+			})
+			if err != nil {
+				t.Fatalf("BuildCPAPacket(%s): %v", name, err)
+			}
+			if pkt.TaxAdvantagedFlows.Total529Deposits.Cents() != 600_000 || len(pkt.TaxAdvantagedFlows.Plan529Deposits) != 1 {
+				t.Fatalf("%s Total529Deposits = (%s, %d), want ($6,000.00, 1)", name, pkt.TaxAdvantagedFlows.Total529Deposits, len(pkt.TaxAdvantagedFlows.Plan529Deposits))
+			}
+			raw, _ := json.Marshal(pkt)
+			for _, forbidden := range []string{"acct-529-src", "xfer-529-internal", "123.45", "6123.45"} {
+				if strings.Contains(string(raw), forbidden) {
+					t.Fatalf("%s leaked hidden 529 transfer token %q", name, forbidden)
+				}
+			}
+		})
+	}
+}
+
+func TestSpouseCPAVisibilityPolicyFinding6CPAAccountTaxBasisDenial(t *testing.T) {
+	ctx := context.Background()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:                "acct-529",
+			Name:              "College 529",
+			Owners:            []string{"Alice"},
+			Beneficiary:       "Child A",
+			Institution:       "Vanguard",
+			Kind:              "529",
+			OpenedOn:          "2018-09-01",
+			AsOf:              "2026-06-15",
+			Balance:           KnownBalance(USDFromCents(4_200_000)),
+			ContributionBasis: usdPtr(3_000_000),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount(529): %v", err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID:                    "acct-401k",
+			Name:                  "Employer 401k",
+			Owners:                []string{"Alice"},
+			Institution:           "Fidelity",
+			Employer:              "Acme Corp",
+			Kind:                  "401k",
+			AsOf:                  "2026-06-15",
+			Balance:               KnownBalance(USDFromCents(18_000_000)),
+			DesignatedRothBalance: usdPtr(4_500_000),
+			DesignatedRothBasis:   usdPtr(3_200_000),
+		},
+	}); err != nil {
+		t.Fatalf("SaveInvestmentAccount(401k): %v", err)
+	}
+
+	// Baseline CPA preset emits both balances and tax basis figures.
+	basePkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:      "2026-06-15",
+		TaxYear:   2026,
+		ViewScope: ViewScopeCPA,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(cpa): %v", err)
+	}
+	if len(basePkt.TaxAdvantagedFlows.Plan529Accounts) != 1 || basePkt.TaxAdvantagedFlows.Plan529Accounts[0].ContributionBasis == nil || basePkt.TaxAdvantagedFlows.Plan529Accounts[0].ContributionBasis.Cents() != 3_000_000 {
+		t.Fatalf("base 529 ContributionBasis = %+v, want $30,000.00", basePkt.TaxAdvantagedFlows.Plan529Accounts)
+	}
+	if len(basePkt.TaxAdvantagedFlows.Plan401kRothAccounts) != 1 || basePkt.TaxAdvantagedFlows.Plan401kRothAccounts[0].DesignatedRothBasis == nil || basePkt.TaxAdvantagedFlows.Plan401kRothAccounts[0].DesignatedRothBasis.Cents() != 3_200_000 {
+		t.Fatalf("base 401k DesignatedRothBasis = %+v, want $32,000.00", basePkt.TaxAdvantagedFlows.Plan401kRothAccounts)
+	}
+
+	// Denying VisibilityFieldAccountTaxBasis preserves visible balances while omitting
+	// ContributionBasis ($30,000.00) and DesignatedRothBasis ($32,000.00).
+	noBasisPkt, err := h.BuildCPAPacket(ctx, CPAPacketRequest{
+		AsOf:    "2026-06-15",
+		TaxYear: 2026,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:   1,
+			BaseScope:       ViewScopeCPA,
+			DenyFieldGroups: []VisibilityFieldGroup{VisibilityFieldAccountTaxBasis},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(deny account_tax_basis): %v", err)
+	}
+	if len(noBasisPkt.TaxAdvantagedFlows.Plan529Accounts) != 1 {
+		t.Fatalf("529 accounts len = %d, want 1", len(noBasisPkt.TaxAdvantagedFlows.Plan529Accounts))
+	}
+	acct529 := noBasisPkt.TaxAdvantagedFlows.Plan529Accounts[0]
+	if bal, ok := acct529.Balance.Value(); !ok || bal.Cents() != 4_200_000 {
+		t.Fatalf("529 Balance = (%s, %t), want ($42,000.00, true)", bal, ok)
+	}
+	if acct529.ContributionBasis != nil {
+		t.Fatalf("529 ContributionBasis leaked %s when account_tax_basis denied", acct529.ContributionBasis)
+	}
+	if len(noBasisPkt.TaxAdvantagedFlows.Plan401kRothAccounts) != 1 {
+		t.Fatalf("401k accounts len = %d, want 1", len(noBasisPkt.TaxAdvantagedFlows.Plan401kRothAccounts))
+	}
+	acct401k := noBasisPkt.TaxAdvantagedFlows.Plan401kRothAccounts[0]
+	if bal, ok := acct401k.Balance.Value(); !ok || bal.Cents() != 18_000_000 {
+		t.Fatalf("401k Balance = (%s, %t), want ($180,000.00, true)", bal, ok)
+	}
+	if acct401k.DesignatedRothBalance == nil || acct401k.DesignatedRothBalance.Cents() != 4_500_000 {
+		t.Fatalf("401k DesignatedRothBalance = %v, want $45,000.00", acct401k.DesignatedRothBalance)
+	}
+	if acct401k.DesignatedRothBasis != nil {
+		t.Fatalf("401k DesignatedRothBasis leaked %s when account_tax_basis denied", acct401k.DesignatedRothBasis)
+	}
+	raw, _ := json.Marshal(noBasisPkt)
+	for _, forbidden := range []string{"30000.00", "32000.00"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("deny account_tax_basis leaked %q: %s", forbidden, string(raw))
+		}
+	}
+}
+
+func TestSpouseCPAVisibilityPolicyFinding4And7SpouseDeadlinesSourcesAndMissingInputs(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("mortgage_escrow deny-only and allowlist", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		if _, err := h.SaveLenderLoan(ctx, LenderLoan{
+			ID:            "mort-main",
+			Date:          "2020-05-01",
+			Principal:     USDFromCents(40_000_000),
+			OpeningEscrow: usdPtr(500_000),
+		}); err != nil {
+			t.Fatalf("SaveLenderLoan: %v", err)
+		}
+		if _, err := h.SaveRealEstateProperty(ctx, SaveRealEstatePropertyRequest{
+			Property: RealEstateProperty{
+				ID:                        "main-home",
+				Name:                      "Main Home",
+				Kind:                      "primary_residence",
+				Owner:                     "Alice",
+				PurchaseDate:              "2020-05-01",
+				PrimaryResidenceStartDate: "2020-05-01",
+				PrimaryResidenceEndDate:   "2030-05-01",
+				PurchasePrice:             USDFromCents(50_000_000),
+				LenderLoanID:              "mort-main",
+			},
+		}); err != nil {
+			t.Fatalf("SaveRealEstateProperty: %v", err)
+		}
+		if _, err := h.RecordEscrowDisbursement(ctx, EscrowDisbursement{
+			LoanID:   "mort-main",
+			ID:       "esc-2026-apr",
+			Date:     "2026-04-15",
+			Category: "property-tax",
+			Amount:   USDFromCents(325_050),
+		}); err != nil {
+			t.Fatalf("RecordEscrowDisbursement: %v", err)
+		}
+
+		// Baseline spouse packet on 2027-04-01 includes the 2027-04-15 mortgage_escrow item.
+		basePkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf:      "2027-04-01",
+			ViewScope: ViewScopeSpouse,
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(base): %v", err)
+		}
+		hasEscrowItem := func(p SpousePacket) bool {
+			for _, item := range p.Deadlines.Highlights {
+				if item.Source == "mortgage_escrow" && item.SourceID == "main-home" {
+					return true
+				}
+			}
+			return false
+		}
+		if !hasEscrowItem(basePkt) {
+			t.Fatalf("baseline spouse packet missing mortgage_escrow highlight for main-home: %+v", basePkt.Deadlines.Highlights)
+		}
+
+		// Deny-only policy denying property:main-home MUST exclude mortgage_escrow highlight and count.
+		denyPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf: "2027-04-01",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion: 1,
+				BaseScope:     ViewScopeSpouse,
+				DenyAssetRefs: []AssetRef{"property:main-home"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(deny main-home): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-deny-main-home", denyPkt)
+		if hasEscrowItem(denyPkt) {
+			t.Fatalf("deny policy leaked mortgage_escrow highlight for denied property:main-home: %+v", denyPkt.Deadlines.Highlights)
+		}
+		for _, c := range denyPkt.Deadlines.CountsByCategory {
+			if c.Category == DeadlineCategoryPropertyTax {
+				t.Fatalf("deny policy still counted property_tax deadline for denied property:main-home: %+v", denyPkt.Deadlines.CountsByCategory)
+			}
+		}
+		if denyPkt.Deadlines.Count != basePkt.Deadlines.Count-1 {
+			t.Fatalf("deny policy Deadlines.Count = %d, want %d (%+v)", denyPkt.Deadlines.Count, basePkt.Deadlines.Count-1, denyPkt.Deadlines.Highlights)
+		}
+
+		// Allowlist policy explicitly allowing property:main-home MUST retain mortgage_escrow highlight and count.
+		allowPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf: "2027-04-01",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion:  1,
+				BaseScope:      ViewScopeSpouse,
+				AllowAssetRefs: []AssetRef{"property:main-home"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(allow main-home): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-allow-main-home", allowPkt)
+		if !hasEscrowItem(allowPkt) || allowPkt.Deadlines.Count != 1 {
+			t.Fatalf("allowlist policy dropped mortgage_escrow highlight for visible property:main-home: count=%d highlights=%+v", allowPkt.Deadlines.Count, allowPkt.Deadlines.Highlights)
+		}
+	})
+
+	t.Run("investment RMD deny-only and allowlist", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		plan := loadDeadlineSamplePlan(t)
+		empFormer := HouseholdBenefitsAccountsEmploymentKindFormer
+		plan.HouseholdBenefits = &HouseholdBenefits{
+			FirstCalendarYear:    2026,
+			OrdinaryMarginalRate: deadlineFloatPtr(0.24),
+			Accounts: []BenefitAccount{
+				{
+					ID:             "ira-benefit-morgan",
+					Kind:           HouseholdBenefitsAccountsKindKind401K,
+					OwnerID:        "morgan",
+					Employer:       deadlineStrPtr("Example Corp"),
+					BirthDate:      "1952-03-20",
+					OpeningBalance: USDFromCents(20_000_000),
+					AnnualReturn:   0.05,
+					Employment:     &empFormer,
+				},
+			},
+		}
+		if _, err := h.CreateScenario(ctx, "rmd-plan", plan); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "acct-ira-morgan",
+				Name:        "Morgan Traditional IRA",
+				Owners:      []string{"morgan"},
+				Institution: "Fidelity",
+				Kind:        "traditional-ira",
+				AsOf:        "2025-12-31",
+				Balance:     KnownBalance(USDFromCents(20_000_000)),
+			},
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount: %v", err)
+		}
+
+		hasRMDItem := func(p SpousePacket) bool {
+			for _, item := range p.Deadlines.Highlights {
+				if item.Source == "investment" && item.SourceID == "acct-ira-morgan" {
+					return true
+				}
+			}
+			return false
+		}
+
+		// Deny-only policy denying account:acct-ira-morgan excludes the investment RMD highlight.
+		denyPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf:     "2026-12-10",
+			Scenario: "rmd-plan",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion: 1,
+				BaseScope:     ViewScopeSpouse,
+				DenyAssetRefs: []AssetRef{"account:acct-ira-morgan"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(deny rmd): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-deny-rmd", denyPkt)
+		if hasRMDItem(denyPkt) {
+			t.Fatalf("deny policy leaked investment RMD highlight for denied account:acct-ira-morgan: %+v", denyPkt.Deadlines.Highlights)
+		}
+
+		// Allowlist policy allowing account:acct-ira-morgan retains the investment RMD highlight.
+		allowPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf:     "2026-12-10",
+			Scenario: "rmd-plan",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion:  1,
+				BaseScope:      ViewScopeSpouse,
+				AllowAssetRefs: []AssetRef{"account:acct-ira-morgan"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(allow rmd): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-allow-rmd", allowPkt)
+		if !hasRMDItem(allowPkt) || allowPkt.Deadlines.Count != 1 {
+			t.Fatalf("allowlist policy dropped investment RMD highlight for visible account:acct-ira-morgan: count=%d highlights=%+v", allowPkt.Deadlines.Count, allowPkt.Deadlines.Highlights)
+		}
+	})
+
+	t.Run("missing tax schedule and RMD birth date filtered individually", func(t *testing.T) {
+		h, err := WithStore(memory.New())
+		if err != nil {
+			t.Fatalf("WithStore: %v", err)
+		}
+		for _, prop := range []RealEstateProperty{
+			{
+				ID:                        "home",
+				Name:                      "Primary Home",
+				Kind:                      "primary_residence",
+				Owner:                     "Alice",
+				PurchaseDate:              "2020-05-01",
+				PrimaryResidenceStartDate: "2020-05-01",
+				PrimaryResidenceEndDate:   "2030-05-01",
+				PurchasePrice:             USDFromCents(45_000_000),
+			},
+			{
+				ID:            "cabin",
+				Name:          "Hidden Cabin",
+				Kind:          "rental",
+				Owner:         "Alice",
+				PurchaseDate:  "2021-06-01",
+				InServiceDate: "2021-06-01",
+				PurchasePrice: USDFromCents(20_000_000),
+			},
+		} {
+			if _, err := h.SaveRealEstateProperty(ctx, SaveRealEstatePropertyRequest{Property: prop}); err != nil {
+				t.Fatalf("SaveRealEstateProperty(%s): %v", prop.ID, err)
+			}
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "acct-ira-nodob",
+				Name:        "Unlinked IRA",
+				Owners:      []string{"pat"},
+				Institution: "Vanguard",
+				Kind:        "traditional-ira",
+				AsOf:        "2026-06-01",
+				Balance:     KnownBalance(USDFromCents(10_000_000)),
+			},
+		}); err != nil {
+			t.Fatalf("SaveInvestmentAccount(acct-ira-nodob): %v", err)
+		}
+
+		// Property-only allowlist for property:home MUST keep property_tax_schedule:property:home
+		// with Deadlines.Complete == false, while excluding hidden cabin and hidden IRA gaps.
+		homeOnlyPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf: "2026-06-15",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion:  1,
+				BaseScope:      ViewScopeSpouse,
+				AllowAssetRefs: []AssetRef{"property:home"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(home only): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-missing-home-only", homeOnlyPkt)
+		if homeOnlyPkt.Deadlines.Complete {
+			t.Fatalf("expected Deadlines.Complete=false when visible property:home lacks tax schedule")
+		}
+		if !slices.Equal(homeOnlyPkt.Deadlines.MissingInputs, []string{"property_tax_schedule:property:home"}) {
+			t.Fatalf("home-only Deadlines.MissingInputs = %v, want [property_tax_schedule:property:home]", homeOnlyPkt.Deadlines.MissingInputs)
+		}
+
+		// Account-only allowlist for acct-ira-nodob MUST keep rmd_owner_birth_date:pat
+		// with Deadlines.Complete == false, while excluding hidden properties.
+		iraOnlyPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf: "2026-06-15",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion:  1,
+				BaseScope:      ViewScopeSpouse,
+				AllowAssetRefs: []AssetRef{"account:acct-ira-nodob"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(ira only): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-missing-ira-only", iraOnlyPkt)
+		if iraOnlyPkt.Deadlines.Complete {
+			t.Fatalf("expected Deadlines.Complete=false when visible acct-ira-nodob lacks owner birth date")
+		}
+		if !slices.Equal(iraOnlyPkt.Deadlines.MissingInputs, []string{"rmd_owner_birth_date:pat"}) {
+			t.Fatalf("ira-only Deadlines.MissingInputs = %v, want [rmd_owner_birth_date:pat]", iraOnlyPkt.Deadlines.MissingInputs)
+		}
+
+		// Denying both properties and the IRA clears all gaps and yields Deadlines.Complete == true.
+		allDeniedPkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+			AsOf: "2026-06-15",
+			VisibilityPolicy: &VisibilityPolicy{
+				SchemaVersion: 1,
+				BaseScope:     ViewScopeSpouse,
+				DenyAssetRefs: []AssetRef{"property:home", "property:cabin", "account:acct-ira-nodob"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSpousePacket(all denied): %v", err)
+		}
+		assertSpousePacketRoundTrip(t, "deadlines-missing-all-denied", allDeniedPkt)
+		if !allDeniedPkt.Deadlines.Complete || len(allDeniedPkt.Deadlines.MissingInputs) != 0 {
+			t.Fatalf("all-denied Deadlines = (complete=%t, missing=%v), want (true, [])", allDeniedPkt.Deadlines.Complete, allDeniedPkt.Deadlines.MissingInputs)
+		}
+	})
+}
+
+func TestSpouseCPAVisibilityPolicyFinding5OmittedBridgeWithTwoSavedCloses(t *testing.T) {
+	ctx := context.Background()
+	h := seedCaseF1Household(t, KnownBalance(USDFromCents(25_000_037)), true)
+	marketVals := map[string]USD{"home": USDFromCents(60_000_000)}
+
+	// Persist two MonthlyClose snapshots (2026-04 and 2026-05) so
+	// resolveSpouseBridgeRequestTx would select month-selector mode when permitted.
+	bsApr := MonthlyCloseBalanceSheet{
+		AsOf:             "2026-04-30",
+		Currency:         "USD",
+		Complete:         true,
+		KnownAssets:      USDFromCents(126_250_100),
+		KnownLiabilities: USDFromCents(30_000_025),
+		KnownNetWorth:    USDFromCents(96_250_075),
+		NetWorth:         KnownBalance(USDFromCents(96_250_075)),
+		Cash:             MonthlyCloseBalanceSheetSleeve{KnownTotal: USDFromCents(0), Total: KnownBalance(USDFromCents(0)), AccountCount: 0, Complete: true},
+		Investments:      MonthlyCloseBalanceSheetSleeve{KnownTotal: USDFromCents(66_250_100), Total: KnownBalance(USDFromCents(66_250_100)), AccountCount: 2, Complete: true},
+		Debt:             MonthlyCloseBalanceSheetSleeve{KnownTotal: USDFromCents(30_000_025), Total: KnownBalance(USDFromCents(30_000_025)), AccountCount: 1, Complete: true},
+		RealEstate:       MonthlyCloseBalanceSheetSleeve{KnownTotal: USDFromCents(60_000_000), Total: KnownBalance(USDFromCents(60_000_000)), AccountCount: 1, Complete: true},
+		OtherAssets:      MonthlyCloseBalanceSheetSleeve{KnownTotal: USDFromCents(0), Total: KnownBalance(USDFromCents(0)), AccountCount: 0, Complete: true},
+		Accounts: []MonthlyCloseBalanceSheetAccount{
+			{Sleeve: BalanceSheetSleeveInvestments, Source: "investment-account", ID: "acct-trust-1", Date: "2026-04-30", Value: KnownBalance(USDFromCents(25_000_037))},
+		},
+		MissingValuationRefs: []string{},
+	}
+	bsMay := bsApr
+	bsMay.AsOf = "2026-05-31"
+	bsMay.Accounts = []MonthlyCloseBalanceSheetAccount{
+		{Sleeve: BalanceSheetSleeveInvestments, Source: "investment-account", ID: "acct-trust-1", Date: "2026-05-31", Value: KnownBalance(USDFromCents(25_000_037))},
+	}
+	seedPersistedMonthlyClose(t, h, "2026-04", bsApr, MonthlyCloseSchemaVersion)
+	seedPersistedMonthlyClose(t, h, "2026-05", bsMay, MonthlyCloseSchemaVersion)
+
+	// Unrestricted spouse preset uses the two saved closes cleanly.
+	basePkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:                   "2026-06-15",
+		ViewScope:              ViewScopeSpouse,
+		RealEstateMarketValues: marketVals,
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(spouse with two closes): %v", err)
+	}
+	if !basePkt.NetWorthBridge.Available || basePkt.NetWorthBridge.Result == nil ||
+		basePkt.NetWorthBridge.Result.FromCloseMonth != "2026-04" || basePkt.NetWorthBridge.Result.ToCloseMonth != "2026-05" {
+		t.Fatalf("expected spouse baseline to use 2026-04 -> 2026-05 closes, got %+v", basePkt.NetWorthBridge)
+	}
+
+	// Restricted asset-subset policy omits NetWorthBridge while resolving valid
+	// non-empty FromDate < ToDate so SpouseNetWorthBridge.Validate and JSON round-trip succeed.
+	pkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf: "2026-06-15",
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:  1,
+			BaseScope:      ViewScopeSpouse,
+			AllowAssetRefs: []AssetRef{"entity:rivera-trust", "account:acct-trust-1"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(P_trust with two closes): %v", err)
+	}
+	if pkt.NetWorthBridge.Available || !pkt.NetWorthBridge.PolicyOmitted || pkt.NetWorthBridge.Result != nil {
+		t.Fatalf("expected omitted bridge, got %+v", pkt.NetWorthBridge)
+	}
+	if pkt.NetWorthBridge.FromDate == "" || pkt.NetWorthBridge.ToDate == "" || pkt.NetWorthBridge.FromDate >= pkt.NetWorthBridge.ToDate {
+		t.Fatalf("omitted bridge has invalid dates: from=%q to=%q", pkt.NetWorthBridge.FromDate, pkt.NetWorthBridge.ToDate)
+	}
+	if err := pkt.NetWorthBridge.Validate(); err != nil {
+		t.Fatalf("omitted bridge failed Validate(): %v", err)
+	}
+	assertSpousePacketRoundTrip(t, "omitted-bridge-two-closes", pkt)
+
+	// EffectiveRange excluding prior closes also yields a valid omitted bridge envelope.
+	rangePkt, err := h.BuildSpousePacket(ctx, SpousePacketRequest{
+		AsOf:                   "2026-06-15",
+		RealEstateMarketValues: marketVals,
+		VisibilityPolicy: &VisibilityPolicy{
+			SchemaVersion:  1,
+			BaseScope:      ViewScopeSpouse,
+			EffectiveRange: &VisibilityEffectiveRange{From: "2026-06-01"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildSpousePacket(effectiveRange with two closes): %v", err)
+	}
+	if rangePkt.NetWorthBridge.Available || !rangePkt.NetWorthBridge.PolicyOmitted || rangePkt.NetWorthBridge.Result != nil {
+		t.Fatalf("expected omitted bridge under effectiveRange, got %+v", rangePkt.NetWorthBridge)
+	}
+	if err := rangePkt.NetWorthBridge.Validate(); err != nil {
+		t.Fatalf("effectiveRange omitted bridge failed Validate(): %v", err)
+	}
+	assertSpousePacketRoundTrip(t, "omitted-bridge-effective-range", rangePkt)
+}

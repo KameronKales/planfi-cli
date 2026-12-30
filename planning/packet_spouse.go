@@ -965,21 +965,25 @@ func assembleSpousePacketTx(
 	if err != nil {
 		return SpousePacket{}, err
 	}
+	bridgeFromDate := bridgeReq.FromDate
+	bridgeToDate := bridgeReq.ToDate
+	if bridgeReq.FromCloseMonth != "" {
+		_, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.FromCloseMonth)
+		if mErr != nil {
+			return SpousePacket{}, mErr
+		}
+		bridgeFromDate = monthEnd
+	}
+	if bridgeReq.ToCloseMonth != "" {
+		_, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.ToCloseMonth)
+		if mErr != nil {
+			return SpousePacket{}, mErr
+		}
+		bridgeToDate = monthEnd
+	}
 	bridgeAllowed := policyAllowsSpouseNetWorthBridge(policy)
 	if bridgeAllowed && policy.HasEffectiveRange() {
-		fromDate := bridgeReq.FromDate
-		toDate := bridgeReq.ToDate
-		if bridgeReq.FromCloseMonth != "" {
-			if _, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.FromCloseMonth); mErr == nil {
-				fromDate = monthEnd
-			}
-		}
-		if bridgeReq.ToCloseMonth != "" {
-			if _, monthEnd, mErr := monthlyCloseMonthBounds(bridgeReq.ToCloseMonth); mErr == nil {
-				toDate = monthEnd
-			}
-		}
-		if !policy.AllowsCivilDate(fromDate) || !policy.AllowsCivilDate(toDate) {
+		if !policy.AllowsCivilDate(bridgeFromDate) || !policy.AllowsCivilDate(bridgeToDate) {
 			bridgeAllowed = false
 		}
 	}
@@ -993,8 +997,8 @@ func assembleSpousePacketTx(
 			Available:         false,
 			PolicyOmitted:     true,
 			UnavailableReason: reason,
-			FromDate:          bridgeReq.FromDate,
-			ToDate:            bridgeReq.ToDate,
+			FromDate:          bridgeFromDate,
+			ToDate:            bridgeToDate,
 			Currency:          "USD",
 		}
 	} else {
@@ -1562,8 +1566,8 @@ func resolveSpouseBridgeRequestTx(
 	}
 
 	// Prefer the latest two active MonthlyClose records whose monthEnd <= AsOf
-	// when monthly-close records are permitted under policy.
-	if policy.AllowsAuditDomain("monthly-close") {
+	// when the bridge and monthly-close records are permitted under policy.
+	if policyAllowsSpouseNetWorthBridge(policy) && policy.AllowsAuditDomain("monthly-close") {
 		closedMonths, err := listRecentClosedMonthsTx(tx)
 		if err != nil {
 			return NetWorthBridgeRequest{}, err
@@ -1573,6 +1577,9 @@ func resolveSpouseBridgeRequestTx(
 			_, monthEnd, err := monthlyCloseMonthBounds(month)
 			if err != nil {
 				return NetWorthBridgeRequest{}, err
+			}
+			if policy.HasEffectiveRange() && !policy.AllowsCivilDate(monthEnd) {
+				continue
 			}
 			if monthEnd <= req.AsOf {
 				eligible = append(eligible, month)
@@ -1938,19 +1945,31 @@ func policyAllowsSpouseDeadlineCategory(policy *CompiledVisibilityPolicy, catego
 		return policy.AllowsAuditDomain("tax-year-position") || policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
 	case DeadlineCategoryRMD:
 		return policy.AllowsDomain("investment-account") &&
+			policy.AllowsGraphNodeKind(GraphNodeAccount) &&
 			(policy.AllowsDecisionRecord(DecisionCategoryRetirement) || policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities))
 	case DeadlineCategoryEquityVesting:
-		return policy.AllowsAuditDomain("equity-grant") && policy.AllowsFieldGroup(VisibilityFieldGrantShareDetails)
+		return policy.AllowsAuditDomain("equity-grant") &&
+			policy.AllowsGraphNodeKind(GraphNodeGrant) &&
+			policy.AllowsFieldGroup(VisibilityFieldGrantShareDetails)
 	case DeadlineCategoryOpenEnrollment:
-		return policy.AllowsAuditDomain("insurance-policy") && policy.AllowsHealthFlagCategory(GraphFlagCategoryCoverage)
+		return policy.AllowsAuditDomain("insurance-policy") &&
+			policy.AllowsGraphNodeKind(GraphNodePolicy) &&
+			policy.AllowsHealthFlagCategory(GraphFlagCategoryCoverage)
 	case DeadlineCategoryInsuranceRenewal:
-		return policy.AllowsAuditDomain("insurance-policy")
+		return policy.AllowsAuditDomain("insurance-policy") &&
+			policy.AllowsGraphNodeKind(GraphNodePolicy)
 	case DeadlineCategoryPropertyTax:
-		return policy.AllowsAuditDomain("real-estate-property") && policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
+		return policy.AllowsAuditDomain("real-estate-property") &&
+			policy.AllowsGraphNodeKind(GraphNodeProperty) &&
+			policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
 	case DeadlineCategoryLLCFiling:
-		return policy.AllowsAuditDomain("other-asset") && policy.AllowsOtherAsset(OtherAssetPrivateBusiness)
+		return policy.AllowsAuditDomain("other-asset") &&
+			policy.AllowsGraphNodeKind(GraphNodeOtherAsset) &&
+			policy.AllowsOtherAsset(OtherAssetPrivateBusiness)
 	case DeadlineCategoryDocumentExpiration:
-		return policy.AllowsAuditDomain("document-ref") && policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership)
+		return policy.AllowsAuditDomain("document-ref") &&
+			policy.AllowsGraphNodeKind(GraphNodeDocument) &&
+			policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership)
 	case DeadlineCategoryEstateReview:
 		return policy.AllowsAuditDomain("estate-instrument") && policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership)
 	default:
@@ -1988,7 +2007,7 @@ func buildSpouseDeadlinesSectionTx(
 	}
 
 	deadlineScenario := ""
-	if policy.AllowsAuditDomain("scenario") && !policy.HasAssetRefFilter() {
+	if policy.AllowsAuditDomain("scenario") {
 		deadlineScenario = req.Scenario
 	}
 	dlRes, err := householdDeadlinesTx(ctx, tx, HouseholdDeadlinesRequest{
@@ -2039,8 +2058,11 @@ func buildSpouseDeadlinesSectionTx(
 	var missingCopy []string
 	dlComplete := dlRes.Complete
 	if policy.HasAssetRefFilter() {
-		missingCopy = []string{}
-		dlComplete = true
+		missingCopy, err = filterDeadlineMissingInputsForPolicyTx(ctx, tx, req.AsOf, policy, dlRes.MissingInputs)
+		if err != nil {
+			return SpouseDeadlinesSection{}, err
+		}
+		dlComplete = len(missingCopy) == 0
 	} else {
 		missingCopy = slices.Clone(dlRes.MissingInputs)
 		if missingCopy == nil {
@@ -2062,6 +2084,101 @@ func buildSpouseDeadlinesSectionTx(
 	}, nil
 }
 
+func filterDeadlineMissingInputsForPolicyTx(
+	ctx context.Context,
+	tx household.Reader,
+	asOf string,
+	policy *CompiledVisibilityPolicy,
+	missing []string,
+) ([]string, error) {
+	out := make([]string, 0, len(missing))
+	if len(missing) == 0 {
+		return out, nil
+	}
+
+	needRMDOwners := false
+	for _, token := range missing {
+		if strings.HasPrefix(token, "rmd_owner_birth_date:") {
+			needRMDOwners = true
+			break
+		}
+	}
+	var visibleRMDOwners map[string]bool
+	if needRMDOwners {
+		visibleRMDOwners = make(map[string]bool)
+		if err := scanInvestmentAccounts(tx, func(current InvestmentAccountDetail) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			history, err := readValuations(tx, current.Account.ID)
+			if err != nil {
+				return err
+			}
+			snap, found := valuationAsOf(history, asOf)
+			var acct InvestmentAccount
+			if found {
+				if snap.Account.Archived {
+					return nil
+				}
+				acct = snap.Account
+			} else {
+				if current.Account.Archived || (current.Account.AsOf != "" && current.Account.AsOf > asOf) {
+					return nil
+				}
+				acct = current.Account
+			}
+			if _, ok := inventoryKindToRMDAccountType(acct.Kind); !ok {
+				return nil
+			}
+			acctRef, refErr := FormatAssetRef(AssetRefAccount, acct.ID)
+			if refErr != nil || !policy.AllowsAssetRef(acctRef) {
+				return nil
+			}
+			tokenOwner := acct.ID
+			if len(acct.Owners) > 0 && acct.Owners[0] != "" {
+				tokenOwner = acct.Owners[0]
+			}
+			visibleRMDOwners[tokenOwner] = true
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, token := range missing {
+		switch {
+		case strings.HasPrefix(token, "property_tax_schedule:"):
+			rawRef := strings.TrimPrefix(token, "property_tax_schedule:")
+			if ref, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(ref) {
+				out = append(out, token)
+			}
+		case strings.HasPrefix(token, "llc_filing_schedule:"):
+			rawRef := strings.TrimPrefix(token, "llc_filing_schedule:")
+			if ref, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(ref) {
+				out = append(out, token)
+			}
+		case strings.HasPrefix(token, "rmd_owner_birth_date:"):
+			ownerToken := strings.TrimPrefix(token, "rmd_owner_birth_date:")
+			if visibleRMDOwners[ownerToken] {
+				out = append(out, token)
+			}
+		default:
+			if idx := strings.IndexByte(token, ':'); idx >= 0 {
+				if ref, err := ParseAssetRef(token[idx+1:]); err == nil {
+					if policy.AllowsAssetRef(ref) {
+						out = append(out, token)
+					}
+					continue
+				}
+			}
+			if !policy.HasAllowAssetRefs() {
+				out = append(out, token)
+			}
+		}
+	}
+	return out, nil
+}
+
 func filterDeadlinesForPolicyTx(
 	ctx context.Context,
 	tx household.Reader,
@@ -2069,18 +2186,27 @@ func filterDeadlinesForPolicyTx(
 	policy *CompiledVisibilityPolicy,
 	items []HouseholdDeadlineItem,
 ) ([]HouseholdDeadlineItem, error) {
+	hasAssetFilter := policy.HasAssetRefFilter()
+	hasAllowRefs := policy.HasAllowAssetRefs()
 	needDocs := false
 	needInstruments := false
+	needBudgetPropLinks := false
 	for _, item := range items {
-		if item.Source == "document_ref" {
+		switch item.Source {
+		case "document_ref":
 			needDocs = true
-		}
-		if item.Source == "estate_instrument" && policy.HasAllowAssetRefs() {
-			needInstruments = true
+		case "estate_instrument":
+			if hasAssetFilter {
+				needInstruments = true
+			}
+		case "budget":
+			if hasAssetFilter && item.Category == DeadlineCategoryPropertyTax {
+				needBudgetPropLinks = true
+			}
 		}
 	}
 	var allowedDocs map[string]bool
-	if needDocs {
+	if needDocs && policy.AllowsDomain("document-ref") && policy.AllowsGraphNodeKind(GraphNodeDocument) {
 		docs, err := loadActiveDocumentsForDeadlines(ctx, tx, asOf)
 		if err != nil {
 			return nil, err
@@ -2094,7 +2220,7 @@ func filterDeadlinesForPolicyTx(
 			if !policyAllowsDocumentCandidate(policy, doc, docRef) {
 				continue
 			}
-			if policy.HasAllowAssetRefs() && !policy.IsAssetRefExplicitlyAllowed(docRef) {
+			if hasAllowRefs && !policy.IsAssetRefExplicitlyAllowed(docRef) {
 				hasAllowedLink := false
 				for _, lref := range doc.LinkedRefs {
 					if policy.AllowsAssetRef(lref) {
@@ -2117,6 +2243,12 @@ func filterDeadlinesForPolicyTx(
 		}
 		allowedInstruments = make(map[string]bool, len(insts))
 		for _, inst := range insts {
+			if len(inst.SubjectRefs) == 0 {
+				if !hasAllowRefs {
+					allowedInstruments[inst.ID] = true
+				}
+				continue
+			}
 			for _, subRef := range inst.SubjectRefs {
 				if policy.AllowsAssetRef(subRef) {
 					allowedInstruments[inst.ID] = true
@@ -2125,9 +2257,24 @@ func filterDeadlinesForPolicyTx(
 			}
 		}
 	}
+	var budgetEntryPropertyID map[string]string
+	if needBudgetPropLinks {
+		plan, err := budget.Records(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		budgetEntryPropertyID = make(map[string]string)
+		for _, entry := range plan.Entries {
+			if entry.ObligationMeta != nil && entry.ObligationMeta.LinkedPropertyID != "" {
+				budgetEntryPropertyID[entry.ID] = entry.ObligationMeta.LinkedPropertyID
+			}
+		}
+	}
 
-	hasAssetFilter := policy.HasAssetRefFilter()
-	hasAllowRefs := policy.HasAllowAssetRefs()
+	allowEscrowDeadlines := policy.AllowsDomain("lender-loan") &&
+		policy.AllowsGraphNodeKind(GraphNodeLoan) &&
+		policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+
 	out := make([]HouseholdDeadlineItem, 0, len(items))
 	for _, item := range items {
 		if policy.HasTaxYearFilter() && item.TaxYear > 0 && !policy.AllowsTaxYear(item.TaxYear) {
@@ -2142,15 +2289,25 @@ func filterDeadlinesForPolicyTx(
 				continue
 			}
 		case "estate_instrument":
-			if !policy.AllowsEstateInstrument(EstateInstrumentKind(item.Subtype)) {
+			if !policy.AllowsGraphNodeKind(GraphNodeEstateInstrument) || !policy.AllowsEstateInstrument(EstateInstrumentKind(item.Subtype)) {
 				continue
 			}
-			if hasAllowRefs && !allowedInstruments[item.SourceID] {
+			if hasAssetFilter && !allowedInstruments[item.SourceID] {
 				continue
 			}
-		case "investment_account", "rmd":
+		case "investment", "investment_account", "rmd":
 			if hasAssetFilter {
 				ref, err := FormatAssetRef(AssetRefAccount, item.SourceID)
+				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "mortgage_escrow":
+			if !allowEscrowDeadlines {
+				continue
+			}
+			if hasAssetFilter {
+				ref, err := FormatAssetRef(AssetRefProperty, item.SourceID)
 				if err != nil || !policy.AllowsAssetRef(ref) {
 					continue
 				}
@@ -2159,6 +2316,21 @@ func filterDeadlinesForPolicyTx(
 			if hasAssetFilter {
 				ref, err := FormatAssetRef(AssetRefProperty, item.SourceID)
 				if err != nil || !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+		case "budget":
+			if hasAssetFilter {
+				if item.Category == DeadlineCategoryPropertyTax {
+					if propID := budgetEntryPropertyID[item.SourceID]; propID != "" {
+						ref, err := FormatAssetRef(AssetRefProperty, propID)
+						if err != nil || !policy.AllowsAssetRef(ref) {
+							continue
+						}
+					} else if hasAllowRefs {
+						continue
+					}
+				} else if hasAllowRefs {
 					continue
 				}
 			}

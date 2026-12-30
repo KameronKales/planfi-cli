@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
@@ -643,6 +644,32 @@ func policyAllowsCPARealEstate(policy *CompiledVisibilityPolicy) bool {
 		policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
 }
 
+func policyAllowsCPAEscrow(policy *CompiledVisibilityPolicy) bool {
+	return policy != nil &&
+		policy.AllowsDomain("lender-loan") &&
+		policy.AllowsGraphNodeKind(GraphNodeLoan) &&
+		policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+}
+
+func policyAllowsCPATaxYearPosition(policy *CompiledVisibilityPolicy) bool {
+	if policy == nil || policy.HasAssetRefFilter() || policy.HasEffectiveRange() || policy.HasTaxYearFilter() {
+		return false
+	}
+	return policy.AllowsAuditDomain("tax-year-position") &&
+		policy.AllowsAuditDomain("private-business-k1") &&
+		policy.AllowsDomain("other-asset") &&
+		policy.AllowsGraphNodeKind(GraphNodeOtherAsset) &&
+		policy.AllowsOtherAsset(OtherAssetPrivateBusiness) &&
+		policyAllowsCPARealizedLots(policy) &&
+		policyAllowsCPAHSA(policy) &&
+		policyAllowsCPAEquityComp(policy) &&
+		policyAllowsCPARealEstate(policy) &&
+		policyAllowsCPAEscrow(policy) &&
+		policy.AllowsAuditDomain("decision-record") &&
+		policy.AllowsDecisionRecord(DecisionCategoryTax) &&
+		policy.AllowsDecisionRecord(DecisionCategoryRetirement)
+}
+
 func isRothConversionSourceKind(kind string) bool {
 	switch kind {
 	case "traditional-ira", "401k", "403b", "457b":
@@ -798,7 +825,9 @@ func assembleCPAPacketTx(
 	// tax-advantaged investment flows.
 	allowBrokerage := policyAllowsCPABrokerage(policy)
 	allowRealizedLots := policyAllowsCPARealizedLots(policy)
+	allowAccountTaxBasis := policy.AllowsFieldGroup(VisibilityFieldAccountTaxBasis)
 	accountsByID := make(map[string]InvestmentAccount)
+	allAccountKindByID := make(map[string]string)
 	if allowBrokerage {
 		var (
 			shortTermCents     int64
@@ -825,10 +854,6 @@ func assembleCPAPacketTx(
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			acctRef, refErr := FormatAssetRef(AssetRefAccount, current.Account.ID)
-			if hasAssetFilter && (refErr != nil || !policy.AllowsAssetRef(acctRef)) {
-				return nil
-			}
 			history, err := readValuations(tx, current.Account.ID)
 			if err != nil {
 				return err
@@ -841,6 +866,15 @@ func assembleCPAPacketTx(
 				hasAsOfSnap = true
 			} else if current.Account.AsOf == "" && !current.Account.Archived {
 				hasAsOfSnap = true
+			}
+			// Record every account's true kind before asset-ref filtering so
+			// internal 529-to-529 transfers are never misclassified as external
+			// deposits when the source account is hidden by policy.
+			allAccountKindByID[current.Account.ID] = acctAsOf.Kind
+
+			acctRef, refErr := FormatAssetRef(AssetRefAccount, current.Account.ID)
+			if hasAssetFilter && (refErr != nil || !policy.AllowsAssetRef(acctRef)) {
+				return nil
 			}
 			accountsByID[current.Account.ID] = acctAsOf
 			if hasAsOfSnap || (current.Account.AsOf != "" && current.Account.AsOf <= req.AsOf) {
@@ -1002,11 +1036,14 @@ func assembleCPAPacketTx(
 			}
 
 			// 529 and 401(k) designated Roth account metadata as of windowEnd.
+			// Account tax basis fields are gated independently on
+			// VisibilityFieldAccountTaxBasis so denying basis preserves visible
+			// balances without publishing contribution/Roth basis figures.
 			if hasAsOfSnap && !acctAsOf.Archived {
 				switch acctAsOf.Kind {
 				case "529":
 					var basis *USD
-					if acctAsOf.ContributionBasis != nil {
+					if allowAccountTaxBasis && acctAsOf.ContributionBasis != nil {
 						v := *acctAsOf.ContributionBasis
 						basis = &v
 					}
@@ -1022,16 +1059,16 @@ func assembleCPAPacketTx(
 						ContributionBasis: basis,
 					})
 				case "401k":
-					if acctAsOf.DesignatedRothBalance != nil || acctAsOf.DesignatedRothBasis != nil {
-						var rothBal, rothBasis *USD
-						if acctAsOf.DesignatedRothBalance != nil {
-							v := *acctAsOf.DesignatedRothBalance
-							rothBal = &v
-						}
-						if acctAsOf.DesignatedRothBasis != nil {
-							v := *acctAsOf.DesignatedRothBasis
-							rothBasis = &v
-						}
+					var rothBal, rothBasis *USD
+					if acctAsOf.DesignatedRothBalance != nil {
+						v := *acctAsOf.DesignatedRothBalance
+						rothBal = &v
+					}
+					if allowAccountTaxBasis && acctAsOf.DesignatedRothBasis != nil {
+						v := *acctAsOf.DesignatedRothBasis
+						rothBasis = &v
+					}
+					if rothBal != nil || rothBasis != nil {
 						packet.TaxAdvantagedFlows.Plan401kRothAccounts = append(packet.TaxAdvantagedFlows.Plan401kRothAccounts, CPA401kRothSummary{
 							AccountID:             acctAsOf.ID,
 							AccountName:           acctAsOf.Name,
@@ -1140,7 +1177,8 @@ func assembleCPAPacketTx(
 					return CPAPacket{}, err
 				}
 			}
-			if hasTo && toAcct.Kind == "529" && (!hasFrom || fromAcct.Kind != "529") {
+			actualFromKind, hasActualFrom := allAccountKindByID[f.FromAccount]
+			if hasTo && toAcct.Kind == "529" && (!hasActualFrom || actualFromKind != "529") {
 				fromID := f.FromAccount
 				if hasAssetFilter && !hasFrom {
 					fromID = ""
@@ -1325,12 +1363,42 @@ func assembleCPAPacketTx(
 
 	// (f) Real estate IRC §121/§1016 cost basis & YTD property-tax escrow via
 	// propertySummaryTx (strictly allowlisted: zero utility/autopay/portalUrl fields).
+	// Escrow totals and capital-improvement receipt audit states are computed
+	// strictly from policy-permitted disbursements and documents.
 	if policyAllowsCPARealEstate(policy) {
 		propSummary, err := propertySummaryTx(ctx, tx, PropertySummaryRequest{AsOf: windowEnd}, endOfWindowDay)
 		if err != nil {
 			return CPAPacket{}, err
 		}
-		allowCapImpDocs := policy.AllowsDomain("document-ref") && policy.AllowsDocumentKind(DocumentKindCapitalImprovement)
+		allowEscrow := policyAllowsCPAEscrow(policy)
+		escrowByLoan := make(map[string][]budget.EscrowDisbursement)
+		if allowEscrow {
+			budgetPlan, err := budget.Records(ctx, tx)
+			if err != nil {
+				return CPAPacket{}, err
+			}
+			for _, d := range budgetPlan.EscrowDisbursements {
+				if d.Category != "property-tax" {
+					continue
+				}
+				if !dateInPolicyWindow(policy, d.Date, windowStart, windowEnd) {
+					continue
+				}
+				escrowByLoan[d.LoanID] = append(escrowByLoan[d.LoanID], d)
+			}
+		}
+
+		allowCapImpDocs := policy.AllowsDomain("document-ref") &&
+			policy.AllowsGraphNodeKind(GraphNodeDocument) &&
+			policy.AllowsDocumentKind(DocumentKindCapitalImprovement)
+		var eligibleWindowDocs []evaluatedCheckDocument
+		if allowCapImpDocs {
+			eligibleWindowDocs, err = loadEligibleCheckDocuments(ctx, tx, windowEnd, endOfWindowDay)
+			if err != nil {
+				return CPAPacket{}, err
+			}
+		}
+
 		var totalPropTaxEscrowCents int64
 		for _, item := range propSummary.Properties {
 			if item.Property.PurchaseDate > windowEnd {
@@ -1347,16 +1415,18 @@ func assembleCPAPacketTx(
 				propTaxCents int64
 				propTaxCount int
 			)
-			for _, m := range item.Mortgages {
-				for _, esc := range m.EscrowDisbursementsYTD {
-					if esc.Category != "property-tax" {
+			if allowEscrow {
+				for _, m := range item.Mortgages {
+					if m.Date > windowEnd {
 						continue
 					}
-					propTaxCents, err = checkedAdd64(propTaxCents, esc.TotalUSD.Cents())
-					if err != nil {
-						return CPAPacket{}, err
+					for _, d := range escrowByLoan[m.LoanID] {
+						propTaxCents, err = checkedAdd64(propTaxCents, d.Cents)
+						if err != nil {
+							return CPAPacket{}, err
+						}
+						propTaxCount++
 					}
-					propTaxCount += esc.Count
 				}
 			}
 			totalPropTaxEscrowCents, err = checkedAdd64(totalPropTaxEscrowCents, propTaxCents)
@@ -1364,16 +1434,42 @@ func assembleCPAPacketTx(
 				return CPAPacket{}, err
 			}
 
-			capDocIDs := make([]string, 0, len(item.CostBasis.CapitalImprovementDocs))
-			if allowCapImpDocs {
-				for _, doc := range item.CostBasis.CapitalImprovementDocs {
-					if docRef, dErr := FormatAssetRef(AssetRefDoc, doc.ID); dErr == nil && policy.IsDocumentRefExplicitlyDenied(docRef) {
+			capDocIDs := make([]string, 0)
+			var (
+				hasCurrentCapDoc    bool
+				hasUnverifiedCapDoc bool
+			)
+			if allowCapImpDocs && refErr == nil {
+				for _, entry := range eligibleWindowDocs {
+					if entry.doc.Kind != DocumentKindCapitalImprovement || !slices.Contains(entry.doc.LinkedRefs, propRef) {
 						continue
 					}
-					capDocIDs = append(capDocIDs, doc.ID)
+					docRef, dErr := entry.doc.Ref()
+					if dErr != nil || !policyAllowsDocumentCandidate(policy, entry.doc, docRef) {
+						continue
+					}
+					capDocIDs = append(capDocIDs, entry.doc.ID)
+					switch classifyEvaluatedDocStatus(entry) {
+					case string(CheckDocumentStatusCurrent):
+						hasCurrentCapDoc = true
+					case string(CheckDocumentStatusUnverified):
+						hasUnverifiedCapDoc = true
+					}
 				}
 			}
 			slices.Sort(capDocIDs)
+
+			needsReceipts := item.CostBasis.CapitalImprovementsUSD.Cents() > 0 ||
+				(item.CostBasis.CostBasisAdjustmentUSD != nil && item.CostBasis.CostBasisAdjustmentUSD.Cents() != 0)
+			var basisAuditStatus PropertyBasisAuditStatus
+			switch {
+			case needsReceipts && !hasCurrentCapDoc && !hasUnverifiedCapDoc:
+				basisAuditStatus = PropertyBasisAuditMissingReceipts
+			case hasUnverifiedCapDoc:
+				basisAuditStatus = PropertyBasisAuditUnverifiedReceipts
+			default:
+				basisAuditStatus = PropertyBasisAuditDocumented
+			}
 
 			var adjPtr *USD
 			if item.CostBasis.CostBasisAdjustmentUSD != nil {
@@ -1391,13 +1487,13 @@ func assembleCPAPacketTx(
 				CapitalImprovementsUSD:   item.CostBasis.CapitalImprovementsUSD,
 				CostBasisAdjustmentUSD:   adjPtr,
 				AdjustedBasisUSD:         item.CostBasis.AdjustedBasisUSD,
-				BasisAuditStatus:         item.CostBasis.BasisAuditStatus,
+				BasisAuditStatus:         basisAuditStatus,
 				CapitalImprovementDocIDs: capDocIDs,
 				PropertyTaxEscrowYTD:     USDFromCents(propTaxCents),
 				PropertyTaxEscrowCount:   propTaxCount,
 			})
 
-			switch item.CostBasis.BasisAuditStatus {
+			switch basisAuditStatus {
 			case PropertyBasisAuditMissingReceipts:
 				packet.MissingInputs = append(packet.MissingInputs, fmt.Sprintf("property:%s:capital_improvement_receipts", item.Property.ID))
 			case PropertyBasisAuditUnverifiedReceipts:
@@ -1561,10 +1657,10 @@ func assembleCPAPacketTx(
 	}
 
 	// (g-tax-year-position): Embed URI-free, policy-redacted TaxYearPositionProjection
-	// when the policy permits tax-year-position and private-business-k1 without
-	// asset-ref subsetting and persisted tax-year position or private-business/K-1
-	// data exists.
-	if policy.AllowsAuditDomain("tax-year-position") && policy.AllowsAuditDomain("private-business-k1") && !hasAssetFilter {
+	// only when the policy permits all domains, kinds, and windows contributing
+	// to the unified tax-year projection (omitting it fail-closed when any
+	// contributing slice is denied or narrowed by asset refs/effectiveRange/taxYears).
+	if policyAllowsCPATaxYearPosition(policy) {
 		hasTaxData, err := hasTaxYearBriefDataTx(ctx, tx, taxYear, req.AsOf)
 		if err != nil {
 			return CPAPacket{}, err
@@ -1646,17 +1742,34 @@ func redactTaxYearDocumentSummariesWithPolicy(
 	visibleRefs map[AssetRef]struct{},
 ) []TaxYearDocumentSummary {
 	out := make([]TaxYearDocumentSummary, 0, len(docs))
+	if policy == nil || !policy.AllowsDomain("document-ref") || !policy.AllowsGraphNodeKind(GraphNodeDocument) {
+		return out
+	}
 	for _, doc := range docs {
-		if policy == nil || !policy.AllowsDomain("document-ref") || !policy.AllowsDocumentKind(doc.Kind) {
+		if !policy.AllowsDocumentKind(doc.Kind) {
 			continue
 		}
-		if docRef, err := FormatAssetRef(AssetRefDoc, doc.ID); err == nil && policy.IsDocumentRefExplicitlyDenied(docRef) {
+		docRef, refErr := FormatAssetRef(AssetRefDoc, doc.ID)
+		if refErr == nil && policy.IsDocumentRefExplicitlyDenied(docRef) {
 			continue
 		}
-		filteredRefs := make([]AssetRef, 0, len(doc.LinkedRefs))
-		for _, ref := range doc.LinkedRefs {
-			if _, ok := visibleRefs[ref]; ok {
-				filteredRefs = append(filteredRefs, ref)
+		if policy.HasTaxYearFilter() {
+			if isTaxSpecificDocumentKind(doc.Kind) {
+				if doc.TaxYear <= 0 || !policy.AllowsTaxYear(doc.TaxYear) {
+					continue
+				}
+			} else if doc.TaxYear > 0 && !policy.AllowsTaxYear(doc.TaxYear) {
+				continue
+			}
+		}
+		if policy.HasEffectiveRange() && !policy.AllowsCivilDate(doc.EffectiveDate) {
+			continue
+		}
+		filteredRefs := filterVisibleAssetRefsForPolicy(doc.LinkedRefs, policy, visibleRefs)
+		if policy.HasAllowAssetRefs() {
+			explicitlyAllowed := refErr == nil && policy.IsAssetRefExplicitlyAllowed(docRef)
+			if !explicitlyAllowed && len(filteredRefs) == 0 {
+				continue
 			}
 		}
 		doc.LinkedRefs = filteredRefs
