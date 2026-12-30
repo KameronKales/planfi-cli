@@ -1,4 +1,0 @@
-interface:
-  display_name: "PlanFi Market Research"
-  short_description: "Compare planning workflows and identify evidenced opportunities"
-  default_prompt: "Use $planfi-market-research to research a household decision across PlanFi, Owl, Actual Budget, and a commercial planner and return a standalone brief."
