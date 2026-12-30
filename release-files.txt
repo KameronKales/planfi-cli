@@ -603,6 +603,7 @@ internal/storage/022.sql
 internal/storage/023.sql
 internal/storage/024.sql
 internal/storage/025.sql
+internal/storage/026.sql
 internal/storage/a1_verify.go
 internal/storage/architecture_test.go
 internal/storage/as_of.go
@@ -630,6 +631,8 @@ internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
 internal/storage/staging.go
 internal/storage/staging_test.go
+internal/storage/standing_auth_verify.go
+internal/storage/standing_auth_verify_test.go
 internal/storage/tax_year_position_verify.go
 internal/storage/upgrade_corpus_test.go
 internal/storage/verify_c10.go

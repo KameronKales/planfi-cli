@@ -1602,3 +1602,180 @@ func TestStagingC11EvidenceAndIntakeWriteDenial(t *testing.T) {
 		})
 	}
 }
+
+func TestStagingStandingAuthorizationWriteDenial(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v26",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v26-a3.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	grantPayload := json.RawMessage(mustMarshalStandingAuth(t, testValidStandingAuthMap("grant-stage-1")))
+	usagePayload := json.RawMessage(mustMarshalStandingAuth(t, testValidStandingAuthUsageMap("usage-stage-1")))
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-a3-rb","status":"pending"}`))
+			grantRow1 := stagingEnvelopeRow(t, 1, grantPayload)
+			grantRow2 := stagingEnvelopeRow(t, 2, grantPayload)
+			usageRow1 := stagingEnvelopeRow(t, 1, usagePayload)
+			usageRow2 := stagingEnvelopeRow(t, 2, usagePayload)
+
+			// Seed all 4 A3 collections via full store.
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("standingauthorization", "grant-stage-1"), grantRow1); err != nil {
+					return err
+				}
+				if err := tx.Put(K("standingauthorizationrev", "grant-stage-1", FormatRevisionKey(1)), grantRow1); err != nil {
+					return err
+				}
+				if err := tx.Put(K("standingauthusage", "usage-stage-1"), usageRow1); err != nil {
+					return err
+				}
+				return tx.Put(K("standingauthusagerev", "usage-stage-1", FormatRevisionKey(1)), usageRow1)
+			}); err != nil {
+				t.Fatalf("seed A3 rows: %v", err)
+			}
+
+			// 1. View permits reads of all 4 A3 collections.
+			var beforeGrantCur, beforeGrantRev, beforeUsageCur, beforeUsageRev []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				var err error
+				if beforeGrantCur, err = r.Get(K("standingauthorization", "grant-stage-1")); err != nil {
+					return err
+				}
+				if beforeGrantRev, err = r.Get(K("standingauthorizationrev", "grant-stage-1", FormatRevisionKey(1))); err != nil {
+					return err
+				}
+				if beforeUsageCur, err = r.Get(K("standingauthusage", "usage-stage-1")); err != nil {
+					return err
+				}
+				if beforeUsageRev, err = r.Get(K("standingauthusagerev", "usage-stage-1", FormatRevisionKey(1))); err != nil {
+					return err
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View A3 collections failed: %v", err)
+			}
+
+			// 2. Direct Put and Delete fail closed with ErrWriteNotPermitted on all 4 A3 collections.
+			for _, tc := range []struct {
+				key Key
+				val []byte
+			}{
+				{K("standingauthorization", "grant-stage-1"), grantRow2},
+				{K("standingauthorization", "grant-stage-new"), grantRow1},
+				{K("standingauthorizationrev", "grant-stage-1", FormatRevisionKey(2)), grantRow2},
+				{K("standingauthusage", "usage-stage-1"), usageRow2},
+				{K("standingauthusage", "usage-stage-new"), usageRow1},
+				{K("standingauthusagerev", "usage-stage-1", FormatRevisionKey(2)), usageRow2},
+			} {
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(tc.key, tc.val)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Delete(tc.key)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+			}
+
+			// 3. Mixed allowed changeproposal Put + forbidden A3 Put/Delete (with swallowed error) rolls back atomically.
+			for _, tc := range []struct {
+				label string
+				op    func(tx Writer) error
+			}{
+				{"put_grant_cur", func(tx Writer) error { return tx.Put(K("standingauthorization", "grant-stage-new"), grantRow1) }},
+				{"put_grant_rev", func(tx Writer) error {
+					return tx.Put(K("standingauthorizationrev", "grant-stage-new", FormatRevisionKey(1)), grantRow1)
+				}},
+				{"del_grant_cur", func(tx Writer) error { return tx.Delete(K("standingauthorization", "grant-stage-1")) }},
+				{"del_grant_rev", func(tx Writer) error {
+					return tx.Delete(K("standingauthorizationrev", "grant-stage-1", FormatRevisionKey(1)))
+				}},
+				{"put_usage_cur", func(tx Writer) error { return tx.Put(K("standingauthusage", "usage-stage-new"), usageRow1) }},
+				{"put_usage_rev", func(tx Writer) error {
+					return tx.Put(K("standingauthusagerev", "usage-stage-new", FormatRevisionKey(1)), usageRow1)
+				}},
+				{"del_usage_cur", func(tx Writer) error { return tx.Delete(K("standingauthusage", "usage-stage-1")) }},
+				{"del_usage_rev", func(tx Writer) error {
+					return tx.Delete(K("standingauthusagerev", "usage-stage-1", FormatRevisionKey(1)))
+				}},
+			} {
+				propID := "prop-a3-" + tc.label
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+						return err
+					}
+					if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+						return err
+					}
+					_ = tc.op(tx) // intentionally swallow error; wrapper must still fail closed and roll back
+					return nil
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("%s swallowed err = %v, want ErrWriteNotPermitted", tc.label, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked changeproposal %s: err=%v", tc.label, propID, err)
+					}
+					if _, err := r.Get(K("standingauthorization", "grant-stage-new")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked standingauthorization: err=%v", tc.label, err)
+					}
+					if _, err := r.Get(K("standingauthusage", "usage-stage-new")); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked standingauthusage: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("standingauthorization", "grant-stage-1")); err != nil || string(got) != string(beforeGrantCur) {
+						return fmt.Errorf("%s mutated standingauthorization: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("standingauthorizationrev", "grant-stage-1", FormatRevisionKey(1))); err != nil || string(got) != string(beforeGrantRev) {
+						return fmt.Errorf("%s mutated standingauthorizationrev: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("standingauthusage", "usage-stage-1")); err != nil || string(got) != string(beforeUsageCur) {
+						return fmt.Errorf("%s mutated standingauthusage: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("standingauthusagerev", "usage-stage-1", FormatRevisionKey(1))); err != nil || string(got) != string(beforeUsageRev) {
+						return fmt.Errorf("%s mutated standingauthusagerev: err=%v", tc.label, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after %s: %v", tc.label, err)
+				}
+			}
+		})
+	}
+}

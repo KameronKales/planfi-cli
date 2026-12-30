@@ -67,68 +67,72 @@ type snapshotEmbeddedJSON struct {
 }
 
 var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
-	"assumption":            {{field: "value"}},
-	"account":               {{field: "assumptions"}},
-	"budget":                {{field: "payload"}},
-	"history":               {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
-	"statement":             {{field: "statement_json"}},
-	"inventory":             {{field: "account_json"}},
-	"valuation":             {{field: "account_json"}},
-	"investflow":            {{field: "flow_json"}},
-	"currency":              {{field: "document"}},
-	"equitygrant":           {{field: "grant_json"}},
-	"realestate":            {{field: "property_json"}},
-	"hsareceipt":            {{field: "receipt_json"}},
-	"quote_obs":             {{field: "envelope_json"}},
-	"scenario_rev":          {{field: "envelope_json"}},
-	"equitygrant_rev":       {{field: "envelope_json"}},
-	"realestate_rev":        {{field: "envelope_json"}},
-	"hsareceipt_rev":        {{field: "envelope_json"}},
-	"currency_rev":          {{field: "envelope_json"}},
-	"householdentity":       {{field: "envelope_json"}},
-	"householdentityrev":    {{field: "envelope_json"}},
-	"estateinstrument":      {{field: "envelope_json"}},
-	"estateinstrumentrev":   {{field: "envelope_json"}},
-	"ownershipedge":         {{field: "envelope_json"}},
-	"ownershipedgerev":      {{field: "envelope_json"}},
-	"documentref":           {{field: "envelope_json"}},
-	"documentrefrev":        {{field: "envelope_json"}},
-	"advisorcontact":        {{field: "envelope_json"}},
-	"advisorcontactrev":     {{field: "envelope_json"}},
-	"otherasset":            {{field: "envelope_json"}},
-	"otherassetrev":         {{field: "envelope_json"}},
-	"insurancepolicy":       {{field: "envelope_json"}},
-	"insurancepolicyrev":    {{field: "envelope_json"}},
-	"householdmandate":      {{field: "envelope_json"}},
-	"householdmandaterev":   {{field: "envelope_json"}},
-	"changeproposal":        {{field: "envelope_json"}},
-	"changeproposalrev":     {{field: "envelope_json"}},
-	"decisionrecord":        {{field: "envelope_json"}},
-	"decisionrecordrev":     {{field: "envelope_json"}},
-	"exceptionstate":        {{field: "envelope_json"}},
-	"exceptionstaterev":     {{field: "envelope_json"}},
-	"monthlyclose":          {{field: "envelope_json"}},
-	"monthlycloserev":       {{field: "envelope_json"}},
-	"datasource":            {{field: "envelope_json"}},
-	"datasourcerev":         {{field: "envelope_json"}},
-	"synccoverage":          {{field: "envelope_json"}},
-	"synccoveragerev":       {{field: "envelope_json"}},
-	"sourcerecord":          {{field: "envelope_json"}},
-	"sourcerecordrev":       {{field: "envelope_json"}},
-	"householdgoal":         {{field: "envelope_json"}},
-	"householdgoalrev":      {{field: "envelope_json"}},
-	"householdlifeevent":    {{field: "envelope_json"}},
-	"householdlifeeventrev": {{field: "envelope_json"}},
-	"baselineplan":          {{field: "envelope_json"}},
-	"baselineplanrev":       {{field: "envelope_json"}},
-	"taxyearposition":       {{field: "envelope_json"}},
-	"taxyearpositionrev":    {{field: "envelope_json"}},
-	"privatebusinessk1":     {{field: "envelope_json"}},
-	"privatebusinessk1rev":  {{field: "envelope_json"}},
-	"evidenceref":           {{field: "envelope_json"}},
-	"evidencerefrev":        {{field: "envelope_json"}},
-	"extractionintake":      {{field: "envelope_json"}},
-	"extractionintakerev":   {{field: "envelope_json"}},
+	"assumption":               {{field: "value"}},
+	"account":                  {{field: "assumptions"}},
+	"budget":                   {{field: "payload"}},
+	"history":                  {{field: "old_payload", nullable: true}, {field: "new_payload", nullable: true}},
+	"statement":                {{field: "statement_json"}},
+	"inventory":                {{field: "account_json"}},
+	"valuation":                {{field: "account_json"}},
+	"investflow":               {{field: "flow_json"}},
+	"currency":                 {{field: "document"}},
+	"equitygrant":              {{field: "grant_json"}},
+	"realestate":               {{field: "property_json"}},
+	"hsareceipt":               {{field: "receipt_json"}},
+	"quote_obs":                {{field: "envelope_json"}},
+	"scenario_rev":             {{field: "envelope_json"}},
+	"equitygrant_rev":          {{field: "envelope_json"}},
+	"realestate_rev":           {{field: "envelope_json"}},
+	"hsareceipt_rev":           {{field: "envelope_json"}},
+	"currency_rev":             {{field: "envelope_json"}},
+	"householdentity":          {{field: "envelope_json"}},
+	"householdentityrev":       {{field: "envelope_json"}},
+	"estateinstrument":         {{field: "envelope_json"}},
+	"estateinstrumentrev":      {{field: "envelope_json"}},
+	"ownershipedge":            {{field: "envelope_json"}},
+	"ownershipedgerev":         {{field: "envelope_json"}},
+	"documentref":              {{field: "envelope_json"}},
+	"documentrefrev":           {{field: "envelope_json"}},
+	"advisorcontact":           {{field: "envelope_json"}},
+	"advisorcontactrev":        {{field: "envelope_json"}},
+	"otherasset":               {{field: "envelope_json"}},
+	"otherassetrev":            {{field: "envelope_json"}},
+	"insurancepolicy":          {{field: "envelope_json"}},
+	"insurancepolicyrev":       {{field: "envelope_json"}},
+	"householdmandate":         {{field: "envelope_json"}},
+	"householdmandaterev":      {{field: "envelope_json"}},
+	"changeproposal":           {{field: "envelope_json"}},
+	"changeproposalrev":        {{field: "envelope_json"}},
+	"decisionrecord":           {{field: "envelope_json"}},
+	"decisionrecordrev":        {{field: "envelope_json"}},
+	"exceptionstate":           {{field: "envelope_json"}},
+	"exceptionstaterev":        {{field: "envelope_json"}},
+	"monthlyclose":             {{field: "envelope_json"}},
+	"monthlycloserev":          {{field: "envelope_json"}},
+	"datasource":               {{field: "envelope_json"}},
+	"datasourcerev":            {{field: "envelope_json"}},
+	"synccoverage":             {{field: "envelope_json"}},
+	"synccoveragerev":          {{field: "envelope_json"}},
+	"sourcerecord":             {{field: "envelope_json"}},
+	"sourcerecordrev":          {{field: "envelope_json"}},
+	"householdgoal":            {{field: "envelope_json"}},
+	"householdgoalrev":         {{field: "envelope_json"}},
+	"householdlifeevent":       {{field: "envelope_json"}},
+	"householdlifeeventrev":    {{field: "envelope_json"}},
+	"baselineplan":             {{field: "envelope_json"}},
+	"baselineplanrev":          {{field: "envelope_json"}},
+	"taxyearposition":          {{field: "envelope_json"}},
+	"taxyearpositionrev":       {{field: "envelope_json"}},
+	"privatebusinessk1":        {{field: "envelope_json"}},
+	"privatebusinessk1rev":     {{field: "envelope_json"}},
+	"evidenceref":              {{field: "envelope_json"}},
+	"evidencerefrev":           {{field: "envelope_json"}},
+	"extractionintake":         {{field: "envelope_json"}},
+	"extractionintakerev":      {{field: "envelope_json"}},
+	"standingauthorization":    {{field: "envelope_json"}},
+	"standingauthorizationrev": {{field: "envelope_json"}},
+	"standingauthusage":        {{field: "envelope_json"}},
+	"standingauthusagerev":     {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -539,60 +543,65 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 	datasets := map[string]struct{}{}
 	inventories := map[string]struct{}{}
 	currentEntities := map[string]map[string]struct{}{
-		"quote":              {},
-		"scenario":           {},
-		"equitygrant":        {},
-		"realestate":         {},
-		"hsareceipt":         {},
-		"currency":           {},
-		"householdentity":    {},
-		"estateinstrument":   {},
-		"ownershipedge":      {},
-		"documentref":        {},
-		"advisorcontact":     {},
-		"otherasset":         {},
-		"insurancepolicy":    {},
-		"householdmandate":   {},
-		"changeproposal":     {},
-		"decisionrecord":     {},
-		"exceptionstate":     {},
-		"monthlyclose":       {},
-		"datasource":         {},
-		"synccoverage":       {},
-		"sourcerecord":       {},
-		"householdgoal":      {},
-		"householdlifeevent": {},
-		"baselineplan":       {},
-		"taxyearposition":    {},
-		"privatebusinessk1":  {},
-		"evidenceref":        {},
-		"extractionintake":   {},
+		"quote":                 {},
+		"scenario":              {},
+		"equitygrant":           {},
+		"realestate":            {},
+		"hsareceipt":            {},
+		"currency":              {},
+		"householdentity":       {},
+		"estateinstrument":      {},
+		"ownershipedge":         {},
+		"documentref":           {},
+		"advisorcontact":        {},
+		"otherasset":            {},
+		"insurancepolicy":       {},
+		"householdmandate":      {},
+		"changeproposal":        {},
+		"decisionrecord":        {},
+		"exceptionstate":        {},
+		"monthlyclose":          {},
+		"datasource":            {},
+		"synccoverage":          {},
+		"sourcerecord":          {},
+		"householdgoal":         {},
+		"householdlifeevent":    {},
+		"baselineplan":          {},
+		"taxyearposition":       {},
+		"privatebusinessk1":     {},
+		"evidenceref":           {},
+		"extractionintake":      {},
+		"standingauthorization": {},
+		"standingauthusage":     {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
-		"householdentity":    {},
-		"estateinstrument":   {},
-		"ownershipedge":      {},
-		"documentref":        {},
-		"advisorcontact":     {},
-		"otherasset":         {},
-		"insurancepolicy":    {},
-		"householdmandate":   {},
-		"changeproposal":     {},
-		"decisionrecord":     {},
-		"exceptionstate":     {},
-		"monthlyclose":       {},
-		"datasource":         {},
-		"synccoverage":       {},
-		"sourcerecord":       {},
-		"householdgoal":      {},
-		"householdlifeevent": {},
-		"baselineplan":       {},
-		"taxyearposition":    {},
-		"privatebusinessk1":  {},
-		"evidenceref":        {},
-		"extractionintake":   {},
+		"householdentity":       {},
+		"estateinstrument":      {},
+		"ownershipedge":         {},
+		"documentref":           {},
+		"advisorcontact":        {},
+		"otherasset":            {},
+		"insurancepolicy":       {},
+		"householdmandate":      {},
+		"changeproposal":        {},
+		"decisionrecord":        {},
+		"exceptionstate":        {},
+		"monthlyclose":          {},
+		"datasource":            {},
+		"synccoverage":          {},
+		"sourcerecord":          {},
+		"householdgoal":         {},
+		"householdlifeevent":    {},
+		"baselineplan":          {},
+		"taxyearposition":       {},
+		"privatebusinessk1":     {},
+		"evidenceref":           {},
+		"extractionintake":      {},
+		"standingauthorization": {},
+		"standingauthusage":     {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
+	grantPeriods := make(standingAuthGrantPeriods)
 
 	// Validate collections in canonical FK order so parent key sets are populated
 	// before every referencing child collection.
@@ -608,7 +617,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						return nil, fmt.Errorf("malformed %s: %s", c.name, revIssues[0].Message)
 					}
 				} else if _, parentPresent := byName[revSpec.parentName]; parentPresent &&
-					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") {
+					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev" || c.name == "standingauthorizationrev" || c.name == "standingauthusagerev") {
 					return nil, fmt.Errorf("malformed %s: snapshot contains %s without companion %s", c.name, revSpec.parentName, c.name)
 				}
 			}
@@ -625,6 +634,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		}
 		seenKeys := make(map[string]struct{}, len(recs))
 		for idx, rec := range recs {
+			if !validStandingAuthKey(c.name, rec.Parts, len(rel.keys)) {
+				return nil, fmt.Errorf("malformed %s record %d: invalid standing authorization record key", c.name, idx)
+			}
 			if len(rec.Parts) != len(rel.keys) {
 				return nil, fmt.Errorf("malformed %s record %d: got %d key parts, want %d", c.name, idx, len(rec.Parts), len(rel.keys))
 			}
@@ -717,7 +729,11 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") && revInfo.schemaVersion > 1 {
 							return nil, fmt.Errorf("malformed %s record %d: %w: schemaVersion %d (max supported 1)", c.name, idx, ErrUnsupportedSchemaVersion, revInfo.schemaVersion)
 						}
-						if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+						if c.name == "standingauthorizationrev" || c.name == "standingauthusagerev" {
+							if issues := grantPeriods.validateRevision(c.name, c.receipt, rec.Parts, revInfo); len(issues) > 0 {
+								return nil, fmt.Errorf("malformed %s record %d: %w", c.name, idx, formatIntegrityError(issues))
+							}
+						} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 							var revPayloadIssues []IntegrityIssue
 							switch c.name {
 							case "ownershipedgerev":
@@ -780,14 +796,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {
 					if (c.name == "insurancepolicy" || c.name == "householdmandate" ||
 						c.name == "changeproposal" || c.name == "decisionrecord" || c.name == "exceptionstate" || c.name == "monthlyclose" ||
 						c.name == "datasource" || c.name == "synccoverage" || c.name == "sourcerecord" ||
-						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1" || c.name == "evidenceref" || c.name == "extractionintake") && curState.schemaVersion > 1 {
+						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1" || c.name == "evidenceref" || c.name == "extractionintake" || c.name == "standingauthorization" || c.name == "standingauthusage") && curState.schemaVersion > 1 {
 						return nil, fmt.Errorf("malformed %s record %d: %w: %s", c.name, idx, ErrUnsupportedSchemaVersion, curIssues[0].Message)
 					}
 					return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, curIssues[0].Message)
