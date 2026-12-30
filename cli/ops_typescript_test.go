@@ -217,7 +217,14 @@ func TestOperationTypescript(t *testing.T) {
 		case "audit-log":
 			for _, want := range []string{
 				`"proposalId"?: string`,
+				`type RequestViewScope = ("full" | "spouse" | "cpa" | "estate_attorney" | "insurance_broker" | "executor")`,
+				`type RequestVisibilityPolicy =`,
+				`type RequestVisibilityEffectiveRange =`,
+				`type ResultScopeProjectionMeta =`,
 				`"viewScope"?: RequestViewScope`,
+				`"visibilityPolicy"?: RequestVisibilityPolicy`,
+				`"scopeMeta"?: ResultScopeProjectionMeta`,
+				`"policyDigest"?: string`,
 				`"estate_attorney"`,
 				`"insurance_broker"`,
 				`"change-proposal"`,
@@ -242,7 +249,12 @@ func TestOperationTypescript(t *testing.T) {
 		case "household-graph":
 			for _, want := range []string{
 				`type RequestViewScope = ("full" | "spouse" | "cpa" | "estate_attorney" | "insurance_broker" | "executor")`,
+				`type RequestVisibilityPolicy =`,
+				`type RequestVisibilityEffectiveRange =`,
 				`type ResultScopeProjectionMeta =`,
+				`"visibilityPolicy"?: RequestVisibilityPolicy`,
+				`"policyDigest"?: string`,
+				`(ResultViewScope | "custom")`,
 				`"graphDigest": string`,
 				`"scopeMeta": ResultScopeProjectionMeta`,
 				`"healthFlags":`,
@@ -254,7 +266,12 @@ func TestOperationTypescript(t *testing.T) {
 		case "export-packet":
 			for _, want := range []string{
 				`type RequestViewScope = ("full" | "spouse" | "cpa" | "estate_attorney" | "insurance_broker" | "executor")`,
+				`type RequestVisibilityPolicy =`,
+				`type RequestVisibilityEffectiveRange =`,
 				`type ResultScopeProjectionMeta =`,
+				`"visibilityPolicy"?: RequestVisibilityPolicy`,
+				`"policyDigest"?: string`,
+				`(ResultViewScope | "custom")`,
 				`"packetDigest": string`,
 				`"kind": "spouse"`,
 				`"kind": "cpa"`,
@@ -554,6 +571,8 @@ func TestOperationTypescript(t *testing.T) {
 			"export type OperationResponse<TResult> =",
 			"export type Plan = ",
 			"export type ViewScope = ",
+			"export type VisibilityEffectiveRange = ",
+			"export type VisibilityPolicy = ",
 			"export type ScopeProjectionMeta = ",
 			"export interface OperationMap {",
 			"export type OperationName = keyof OperationMap;",

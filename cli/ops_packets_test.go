@@ -45,10 +45,114 @@ func runPacketsOperationContracts(h *contractHarness) {
 	if graph["asOf"] != "2026-06-15" || graph["schemaVersion"] != float64(1) {
 		t.Fatalf("unexpected household-graph result: %+v", graph)
 	}
+	if sm, ok := graph["scopeMeta"].(object); !ok || sm["viewScope"] != "full" || sm["policyDigest"] != nil {
+		t.Fatalf("unexpected preset household-graph scopeMeta: %+v", graph["scopeMeta"])
+	}
+
+	customPolicy := object{
+		"schemaVersion":              1,
+		"baseScope":                  "cpa",
+		"allowDomains":               []any{"document-ref", "household-entity"},
+		"denyDomains":                []any{"insurance-policy"},
+		"allowFieldGroups":           []any{"account_tax_basis"},
+		"denyFieldGroups":            []any{"document_uri"},
+		"allowGraphNodeKinds":        []any{"entity"},
+		"denyGraphNodeKinds":         []any{"policy"},
+		"allowGraphEdgeKinds":        []any{"ownership"},
+		"denyGraphEdgeKinds":         []any{"insured_by"},
+		"allowHealthFlagCategories":  []any{"documents"},
+		"denyHealthFlagCategories":   []any{"coverage"},
+		"allowDocumentKinds":         []any{"1040"},
+		"denyDocumentKinds":          []any{"poa"},
+		"allowEstateInstrumentKinds": []any{"revocable_trust"},
+		"denyEstateInstrumentKinds":  []any{"med_poa"},
+		"allowAdvisorRoles":          []any{"cpa"},
+		"denyAdvisorRoles":           []any{"insurance"},
+		"allowDecisionCategories":    []any{"tax"},
+		"denyDecisionCategories":     []any{"insurance"},
+		"allowOtherAssetKinds":       []any{"vehicle"},
+		"denyOtherAssetKinds":        []any{"crypto_custody"},
+		"allowAssetRefs":             []any{"entity:packets-alex"},
+		"denyAssetRefs":              []any{"entity:excluded"},
+		"taxYears":                   []any{2026},
+		"effectiveRange":             object{"from": "2026-01-01", "until": "2026-12-31"},
+	}
+
+	customGraph := h.run("household-graph", object{
+		"asOf":             "2026-06-15",
+		"visibilityPolicy": customPolicy,
+	}).(object)
+	if sm, ok := customGraph["scopeMeta"].(object); !ok || sm["viewScope"] != "custom" {
+		t.Fatalf("unexpected custom household-graph scopeMeta: %+v", customGraph["scopeMeta"])
+	} else if digest, ok := sm["policyDigest"].(string); !ok || len(digest) != 64 {
+		t.Fatalf("unexpected custom household-graph policyDigest: %+v", sm["policyDigest"])
+	}
 
 	pkt := h.run("export-packet", h.examples["export-packet"]).(object)
 	if pkt["kind"] != "spouse" || pkt["format"] != "json" || pkt["asOf"] != "2026-06-15" {
 		t.Fatalf("unexpected export-packet result: %+v", pkt)
+	}
+	if sm, ok := pkt["scopeMeta"].(object); !ok || sm["viewScope"] != "spouse" || sm["policyDigest"] != nil {
+		t.Fatalf("unexpected preset export-packet scopeMeta: %+v", pkt["scopeMeta"])
+	}
+
+	customPkt := h.run("export-packet", object{
+		"kind":             "cpa",
+		"asOf":             "2026-06-15",
+		"taxYear":          2026,
+		"format":           "json",
+		"visibilityPolicy": customPolicy,
+	}).(object)
+	if sm, ok := customPkt["scopeMeta"].(object); !ok || sm["viewScope"] != "custom" {
+		t.Fatalf("unexpected custom export-packet scopeMeta: %+v", customPkt["scopeMeta"])
+	} else if digest, ok := sm["policyDigest"].(string); !ok || len(digest) != 64 {
+		t.Fatalf("unexpected custom export-packet policyDigest: %+v", sm["policyDigest"])
+	}
+
+	// Negative Draft 2020-12 contract fixtures for VisibilityPolicy/v1 and ScopeProjectionMeta/v1.
+	for _, tc := range []struct {
+		name string
+		op   string
+		body object
+	}{
+		{"household-graph viewScope custom on input", "household-graph", object{"asOf": "2026-06-15", "viewScope": "custom"}},
+		{"household-graph baseScope custom on input", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "baseScope": "custom"}}},
+		{"household-graph simultaneous viewScope+visibilityPolicy", "household-graph", object{"asOf": "2026-06-15", "viewScope": "cpa", "visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa"}}},
+		{"household-graph unknown policy field", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "unknownField": true}}},
+		{"household-graph unknown effectiveRange field", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "effectiveRange": object{"from": "2026-01-01", "extra": true}}}},
+		{"household-graph empty effectiveRange", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "effectiveRange": object{}}}},
+		{"household-graph empty taxYears", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "taxYears": []any{}}}},
+		{"household-graph unknown domain", "household-graph", object{"asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "allowDomains": []any{"bogus-domain"}}}},
+		{"export-packet viewScope custom on input", "export-packet", object{"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2026, "viewScope": "custom"}},
+		{"export-packet simultaneous viewScope+visibilityPolicy", "export-packet", object{"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2026, "viewScope": "cpa", "visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa"}}},
+		{"export-packet unknown policy field", "export-packet", object{"kind": "spouse", "asOf": "2026-06-15", "visibilityPolicy": object{"schemaVersion": 1, "extra": 1}}},
+	} {
+		if err := h.validateRequest(tc.op, tc.body); err == nil {
+			t.Errorf("%s: request schema unexpectedly accepted %+v", tc.name, tc.body)
+		}
+	}
+
+	// Negative ScopeProjectionMeta result fixtures: custom requires 64-hex policyDigest, presets forbid policyDigest.
+	cloneGraph := func(sm object) object {
+		cp := object{}
+		for k, v := range customGraph {
+			cp[k] = v
+		}
+		cp["scopeMeta"] = sm
+		return cp
+	}
+	for _, tc := range []struct {
+		name string
+		meta object
+	}{
+		{"custom missing policyDigest", object{"viewScope": "custom", "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+		{"custom bad policyDigest", object{"viewScope": "custom", "policyDigest": "not-64-hex", "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+		{"preset with policyDigest", object{"viewScope": "cpa", "policyDigest": strings.Repeat("a", 64), "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+		{"unknown viewScope in result", object{"viewScope": "admin", "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+	} {
+		if err := h.validateResult("household-graph", cloneGraph(tc.meta)); err == nil {
+			t.Errorf("household-graph result schema unexpectedly accepted %s: %+v", tc.name, tc.meta)
+		}
 	}
 }
 
@@ -635,13 +739,29 @@ func TestPacketsOperationsCatalogSchemaAndErrors(t *testing.T) {
 	}
 	badCases := []badCase{
 		{"household-graph invalid viewScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": "admin"}, "/viewScope", true},
+		{"household-graph output-only custom viewScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": "custom"}, "/viewScope", true},
 		{"household-graph blank viewScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": ""}, "/viewScope", true},
 		{"household-graph uppercase viewScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": "FULL"}, "/viewScope", true},
 		{"household-graph null viewScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": nil}, "/viewScope", true},
 		{"household-graph invalid asOf", "household-graph", graphReqSchema, map[string]any{"asOf": "not-a-date"}, "/asOf", true},
 		{"household-graph unknown property", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "extra": true}, "", true},
+		{"household-graph simultaneous viewScope+visibilityPolicy", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "viewScope": "cpa", "visibilityPolicy": map[string]any{"schemaVersion": 1, "baseScope": "cpa"}}, "/visibilityPolicy", true},
+		{"household-graph policy wrong schemaVersion", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 2}}, "/visibilityPolicy/schemaVersion", true},
+		{"household-graph policy custom baseScope", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "baseScope": "custom"}}, "/visibilityPolicy/baseScope", true},
+		{"household-graph policy unknown property", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "bogus": true}}, "", true},
+		{"household-graph policy unknown domain", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "allowDomains": []any{"nope"}}}, "/visibilityPolicy/allowDomains/0", true},
+		{"household-graph policy unknown fieldGroup", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "denyFieldGroups": []any{"nope"}}}, "/visibilityPolicy/denyFieldGroups/0", true},
+		{"household-graph policy duplicate allowDomains", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "allowDomains": []any{"document-ref", "document-ref"}}}, "/visibilityPolicy/allowDomains/1", true},
+		{"household-graph policy invalid assetRef", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "allowAssetRefs": []any{"bogus:123"}}}, "/visibilityPolicy/allowAssetRefs/0", true},
+		{"household-graph policy empty taxYears", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "taxYears": []any{}}}, "/visibilityPolicy/taxYears", true},
+		{"household-graph policy taxYear out of range", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "taxYears": []any{1899}}}, "/visibilityPolicy/taxYears/0", true},
+		{"household-graph policy empty effectiveRange", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "effectiveRange": map[string]any{}}}, "/visibilityPolicy/effectiveRange", true},
+		{"household-graph policy bad effectiveRange bound", "household-graph", graphReqSchema, map[string]any{"asOf": "2026-06-15", "visibilityPolicy": map[string]any{"schemaVersion": 1, "effectiveRange": map[string]any{"from": "not-a-date"}}}, "/visibilityPolicy/effectiveRange/from", true},
 
 		{"export-packet invalid viewScope", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "viewScope": "root"}, "/viewScope", true},
+		{"export-packet output-only custom viewScope", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "viewScope": "custom"}, "/viewScope", true},
+		{"export-packet simultaneous viewScope+visibilityPolicy", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "viewScope": "spouse", "visibilityPolicy": map[string]any{"schemaVersion": 1, "baseScope": "spouse"}}, "/visibilityPolicy", true},
+		{"export-packet policy unknown field", "export-packet", packetReqSchema, map[string]any{"kind": "cpa", "asOf": "2026-06-15", "taxYear": 2026, "visibilityPolicy": map[string]any{"schemaVersion": 1, "unknownField": true}}, "", true},
 		{"export-packet invalid format", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "format": "pdf"}, "/format", true},
 		{"export-packet svg on spouse", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "format": "svg"}, "/format", true},
 		{"export-packet svg on continuity", "export-packet", packetReqSchema, map[string]any{"kind": "continuity", "asOf": "2026-06-15", "format": "svg"}, "/format", true},
@@ -657,8 +777,13 @@ func TestPacketsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"export-packet unknown property", "export-packet", packetReqSchema, map[string]any{"kind": "spouse", "asOf": "2026-06-15", "extra": 1}, "", true},
 
 		{"audit-log invalid viewScope", "audit-log", auditReqSchema, map[string]any{"viewScope": "superuser"}, "/viewScope", true},
+		{"audit-log output-only custom viewScope", "audit-log", auditReqSchema, map[string]any{"viewScope": "custom"}, "/viewScope", true},
 		{"audit-log blank viewScope", "audit-log", auditReqSchema, map[string]any{"viewScope": ""}, "/viewScope", true},
 		{"audit-log null viewScope", "audit-log", auditReqSchema, map[string]any{"viewScope": nil}, "/viewScope", true},
+		{"audit-log simultaneous viewScope+visibilityPolicy", "audit-log", auditReqSchema, map[string]any{"viewScope": "cpa", "visibilityPolicy": map[string]any{"schemaVersion": 1, "baseScope": "cpa"}}, "/visibilityPolicy", true},
+		{"audit-log policy unknown field", "audit-log", auditReqSchema, map[string]any{"visibilityPolicy": map[string]any{"schemaVersion": 1, "unknownField": true}}, "", true},
+		{"audit-log policy unknown decisionCategory", "audit-log", auditReqSchema, map[string]any{"visibilityPolicy": map[string]any{"schemaVersion": 1, "allowDecisionCategories": []any{"bogus"}}}, "/visibilityPolicy/allowDecisionCategories/0", true},
+		{"audit-log policy unknown otherAssetKind", "audit-log", auditReqSchema, map[string]any{"visibilityPolicy": map[string]any{"schemaVersion": 1, "allowOtherAssetKinds": []any{"bogus"}}}, "/visibilityPolicy/allowOtherAssetKinds/0", true},
 	}
 	for _, tc := range badCases {
 		raw, err := json.Marshal(tc.body)

@@ -367,7 +367,13 @@ func TestOperationPython(t *testing.T) {
 			for _, want := range []string{
 				"proposalId: NotRequired[str]",
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
+				"class ResultScopeProjectionMeta(TypedDict):",
 				"viewScope: NotRequired[RequestViewScope]",
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"scopeMeta: NotRequired[ResultScopeProjectionMeta]",
+				"policyDigest: NotRequired[str]",
 				`"change-proposal"`,
 				`"decision-record"`,
 				`"exception-state"`,
@@ -583,7 +589,12 @@ func TestOperationPython(t *testing.T) {
 		case "household-graph":
 			for _, want := range []string{
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
 				`class ResultScopeProjectionMeta(TypedDict):`,
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"policyDigest: NotRequired[str]",
+				`ResultViewScope | Literal["custom"]`,
 				"graphDigest: str",
 				"scopeMeta: ResultScopeProjectionMeta",
 			} {
@@ -594,7 +605,12 @@ func TestOperationPython(t *testing.T) {
 		case "export-packet":
 			for _, want := range []string{
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
 				`class ResultScopeProjectionMeta(TypedDict):`,
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"policyDigest: NotRequired[str]",
+				`ResultViewScope | Literal["custom"]`,
 				"packetDigest: str",
 				`kind: Literal["spouse"]`,
 				`kind: Literal["cpa"]`,
@@ -1081,6 +1097,8 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		{"goals.py", []string{"--db", db, "ops", "python", "-domain", "goals"}, []string{"ops", "catalog", "-domain", "goals"}},
 		{"tax.py", []string{"--db", db, "ops", "python", "-domain", "tax"}, []string{"ops", "catalog", "-domain", "tax"}},
 		{"evidence.py", []string{"--db", db, "ops", "python", "-domain", "evidence"}, []string{"ops", "catalog", "-domain", "evidence"}},
+		{"packets.py", []string{"--db", db, "ops", "python", "-domain", "packets"}, []string{"ops", "catalog", "-domain", "packets"}},
+		{"documents.py", []string{"--db", db, "ops", "python", "-domain", "documents"}, []string{"ops", "catalog", "-domain", "documents"}},
 	}
 	expectedOps := make(map[string][]string, len(bundles))
 	for _, b := range bundles {
@@ -1192,6 +1210,14 @@ for bundle_name, ops_list in expected_ops.items():
     elif bundle_name == "governance.py":
         assert "Plan" not in ns and "CurrencyAmount" not in ns and "USD" in ns, bundle_name
         assert {"StageChangeProposalRequest", "CommitChangeProposalResult", "SaveDecisionRecordRequest", "SaveExceptionStateRequest", "VerifyDecisionExecutionResult"}.issubset(ns), bundle_name
+    elif bundle_name == "packets.py":
+        assert ns["ScopeProjectionMeta"].__optional_keys__ == frozenset({"policyDigest"}), bundle_name
+        assert ns["ScopeProjectionMeta"].__required_keys__ == frozenset({"viewScope", "policyOmittedDomains", "authorizationBoundaryNotice"}), bundle_name
+        assert {"ViewScope", "ScopeProjectionMeta", "VisibilityPolicy", "VisibilityEffectiveRange"}.issubset(ns), bundle_name
+    elif bundle_name == "documents.py":
+        assert ns["ScopeProjectionMeta"].__optional_keys__ == frozenset({"policyDigest"}), bundle_name
+        assert ns["ScopeProjectionMeta"].__required_keys__ == frozenset({"viewScope", "policyOmittedDomains", "authorizationBoundaryNotice"}), bundle_name
+        assert {"ViewScope", "ScopeProjectionMeta", "VisibilityPolicy", "VisibilityEffectiveRange"}.issubset(ns), bundle_name
 `
 	if out, err := exec.CommandContext(t.Context(), python, "-c", script, dir, bundleDir).CombinedOutput(); err != nil {
 		t.Fatalf("python3 validation failed:\n%s\n%v", string(out), err)

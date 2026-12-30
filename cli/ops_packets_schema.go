@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/KameronKales/planfi-cli/planning"
 )
+
+const visibilityEffectiveBoundPattern = `^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2}))$`
 
 func init() {
 	for _, name := range []string{
@@ -30,8 +34,15 @@ func packetsViewScopeSchema() schema {
 }
 
 func packetsScopeProjectionMetaSchema() schema {
-	return objectSchema(schema{
-		"viewScope": schema{"$ref": "#/$defs/ViewScope"},
+	meta := objectSchema(schema{
+		"viewScope": schema{
+			"oneOf": []schema{
+				{"$ref": "#/$defs/ViewScope"},
+				{"const": string(planning.ViewScopeCustom)},
+			},
+			"description": "Effective redaction projection: one of the six canonical ViewScope presets, or output-only \"custom\" when a non-preset VisibilityPolicy/v1 is active.",
+		},
+		"policyDigest": documentSHA256Schema(),
 		"policyOmittedDomains": schema{
 			"type":  "array",
 			"items": documentIDSchema(),
@@ -41,6 +52,146 @@ func packetsScopeProjectionMetaSchema() schema {
 			"const": planning.ViewScopeAuthorizationBoundaryNotice,
 		},
 	}, "viewScope", "policyOmittedDomains", "authorizationBoundaryNotice")
+	meta["if"] = schema{
+		"properties": schema{
+			"viewScope": schema{"const": string(planning.ViewScopeCustom)},
+		},
+	}
+	meta["then"] = schema{
+		"required": []string{"policyDigest"},
+	}
+	meta["else"] = schema{
+		"properties": schema{
+			"policyDigest": false,
+		},
+	}
+	return meta
+}
+
+func visibilityEffectiveBoundSchema() schema {
+	return schema{
+		"type":    "string",
+		"pattern": visibilityEffectiveBoundPattern,
+	}
+}
+
+func packetsVisibilityEffectiveRangeSchema() schema {
+	out := objectSchema(schema{
+		"from":  visibilityEffectiveBoundSchema(),
+		"until": visibilityEffectiveBoundSchema(),
+	})
+	out["minProperties"] = 1
+	out["description"] = "Inclusive effective date/timestamp window (civil YYYY-MM-DD or RFC3339/RFC3339Nano); requires at least one of from or until with from <= until."
+	return out
+}
+
+func packetsVisibilityFieldGroupValues() []string {
+	groups := planning.AllVisibilityFieldGroups()
+	vals := make([]string, len(groups))
+	for i, g := range groups {
+		vals[i] = string(g)
+	}
+	return vals
+}
+
+func packetsHealthFlagCategoryValues() []string {
+	return []string{
+		string(planning.GraphFlagCategoryOwnership),
+		string(planning.GraphFlagCategoryDocuments),
+		string(planning.GraphFlagCategoryCoverage),
+		string(planning.GraphFlagCategoryContinuity),
+	}
+}
+
+func packetsEstateInstrumentKindValues() []string {
+	return []string{
+		string(planning.EstateInstrumentRevocableTrust),
+		string(planning.EstateInstrumentIrrevocableTrust),
+		string(planning.EstateInstrumentWill),
+		string(planning.EstateInstrumentFinPOA),
+		string(planning.EstateInstrumentMedPOA),
+	}
+}
+
+func uniqueStringEnumArraySchema(values []string) schema {
+	return schema{
+		"type":        "array",
+		"uniqueItems": true,
+		"items": schema{
+			"type": "string",
+			"enum": slices.Clone(values),
+		},
+	}
+}
+
+func uniqueItemArraySchema(item schema) schema {
+	return schema{
+		"type":        "array",
+		"uniqueItems": true,
+		"items":       item,
+	}
+}
+
+func packetsVisibilityPolicySchema() schema {
+	domains := planning.AllVisibilityDomains()
+	fieldGroups := packetsVisibilityFieldGroupValues()
+	nodeKinds := packetsGraphNodeKindValues()
+	edgeKinds := packetsGraphEdgeKindValues()
+	flagCategories := packetsHealthFlagCategoryValues()
+	docKinds := allDocumentKindEnum()
+	estateKinds := packetsEstateInstrumentKindValues()
+
+	policy := objectSchema(schema{
+		"schemaVersion": schema{
+			"type":  "integer",
+			"const": planning.VisibilityPolicySchemaVersion,
+		},
+		"baseScope":                  schema{"$ref": "#/$defs/ViewScope"},
+		"allowDomains":               uniqueStringEnumArraySchema(domains),
+		"denyDomains":                uniqueStringEnumArraySchema(domains),
+		"allowFieldGroups":           uniqueStringEnumArraySchema(fieldGroups),
+		"denyFieldGroups":            uniqueStringEnumArraySchema(fieldGroups),
+		"allowGraphNodeKinds":        uniqueStringEnumArraySchema(nodeKinds),
+		"denyGraphNodeKinds":         uniqueStringEnumArraySchema(nodeKinds),
+		"allowGraphEdgeKinds":        uniqueStringEnumArraySchema(edgeKinds),
+		"denyGraphEdgeKinds":         uniqueStringEnumArraySchema(edgeKinds),
+		"allowHealthFlagCategories":  uniqueStringEnumArraySchema(flagCategories),
+		"denyHealthFlagCategories":   uniqueStringEnumArraySchema(flagCategories),
+		"allowDocumentKinds":         uniqueStringEnumArraySchema(docKinds),
+		"denyDocumentKinds":          uniqueStringEnumArraySchema(docKinds),
+		"allowEstateInstrumentKinds": uniqueStringEnumArraySchema(estateKinds),
+		"denyEstateInstrumentKinds":  uniqueStringEnumArraySchema(estateKinds),
+		"allowAdvisorRoles":          uniqueItemArraySchema(documentAdvisorRoleSchema()),
+		"denyAdvisorRoles":           uniqueItemArraySchema(documentAdvisorRoleSchema()),
+		"allowDecisionCategories":    uniqueItemArraySchema(governanceDecisionCategorySchema()),
+		"denyDecisionCategories":     uniqueItemArraySchema(governanceDecisionCategorySchema()),
+		"allowOtherAssetKinds":       uniqueItemArraySchema(otherAssetKindSchema()),
+		"denyOtherAssetKinds":        uniqueItemArraySchema(otherAssetKindSchema()),
+		"allowAssetRefs":             uniqueItemArraySchema(ownershipAnyAssetRefSchema()),
+		"denyAssetRefs":              uniqueItemArraySchema(ownershipAnyAssetRefSchema()),
+		"taxYears": schema{
+			"type":     "array",
+			"minItems": 1,
+			"items":    packetsTaxYearSchema(),
+		},
+		"effectiveRange": schema{"$ref": "#/$defs/VisibilityEffectiveRange"},
+	}, "schemaVersion")
+	policy["description"] = "Declarative, composable, fail-closed VisibilityPolicy/v1 read-only projection policy (omitted baseScope starts deny-all; explicit deny* overrides allow* and baseScope)."
+	return policy
+}
+
+func packetsVisibilityPolicyRequestDefs() schema {
+	return schema{
+		"ViewScope":                packetsViewScopeSchema(),
+		"VisibilityEffectiveRange": packetsVisibilityEffectiveRangeSchema(),
+		"VisibilityPolicy":         packetsVisibilityPolicySchema(),
+	}
+}
+
+func applyViewScopeVisibilityPolicyExclusivity(root schema) {
+	root["not"] = schema{
+		"required": []string{"viewScope", "visibilityPolicy"},
+	}
 }
 
 func packetsKindSchema() schema {
@@ -173,12 +324,7 @@ func packetsGraphHealthFlagSchema() schema {
 		},
 		"category": schema{
 			"type": "string",
-			"enum": []string{
-				string(planning.GraphFlagCategoryOwnership),
-				string(planning.GraphFlagCategoryDocuments),
-				string(planning.GraphFlagCategoryCoverage),
-				string(planning.GraphFlagCategoryContinuity),
-			},
+			"enum": packetsHealthFlagCategoryValues(),
 		},
 		"nodeId":  closeNonBlankStringSchema(),
 		"message": closeNonBlankStringSchema(),
@@ -422,25 +568,27 @@ func packetsContractSchema(root schema, name string, request bool) {
 		return
 	}
 
-	root["$defs"] = schema{
-		"ViewScope": packetsViewScopeSchema(),
-	}
+	root["$defs"] = packetsVisibilityPolicyRequestDefs()
 	fields := root["properties"].(schema)
 	switch name {
 	case "household-graph":
 		fields["asOf"] = otherAssetCivilDateSchema()
 		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
+		fields["visibilityPolicy"] = schema{"$ref": "#/$defs/VisibilityPolicy"}
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
 		fields["includeHealthFlags"] = schema{"type": "boolean"}
+		applyViewScopeVisibilityPolicyExclusivity(root)
 	case "export-packet":
 		fields["kind"] = packetsKindSchema()
 		fields["asOf"] = otherAssetCivilDateSchema()
 		fields["format"] = packetsFormatSchema()
 		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
+		fields["visibilityPolicy"] = schema{"$ref": "#/$defs/VisibilityPolicy"}
 		fields["taxYear"] = packetsTaxYearSchema()
 		fields["scenario"] = closeNonBlankStringSchema()
 		fields["fromDate"] = otherAssetCivilDateSchema()
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
+		applyViewScopeVisibilityPolicyExclusivity(root)
 		root["oneOf"] = []schema{
 			{
 				"properties": schema{

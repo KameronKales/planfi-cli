@@ -1743,7 +1743,10 @@ def main() -> None:
         for op in packets_catalog:
             assert f'"{op["name"]}"' in packets_py, f"Python packets declarations missing {op['name']}"
         assert "ViewScope: TypeAlias =" in packets_py
-        assert "class ScopeProjectionMeta(TypedDict):" in packets_py
+        assert 'ScopeProjectionMeta = TypedDict("ScopeProjectionMeta", {' in packets_py
+        assert '"policyDigest": NotRequired[str]' in packets_py
+        assert 'VisibilityPolicy = TypedDict("VisibilityPolicy", {' in packets_py
+        assert 'VisibilityEffectiveRange = TypedDict("VisibilityEffectiveRange", {' in packets_py
 
         c8.call("save-household-entity", {
             "effectiveAt": "2026-05-01",

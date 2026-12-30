@@ -343,6 +343,24 @@ func (s *tsSchema) typeString(resolveRef func(string) string) (string, error) {
 	return strings.Join(terms, " & "), nil
 }
 
+func (s *tsSchema) isObjectRequiredExclusion() bool {
+	return s != nil &&
+		s.Not != nil &&
+		len(s.Not.Required) > 0 &&
+		s.Not.Bool == nil &&
+		s.Not.Type == "" &&
+		s.Not.Pattern == "" &&
+		s.Not.Ref == "" &&
+		s.Not.Const == nil &&
+		s.Not.Enum == nil &&
+		s.Not.Properties == nil &&
+		len(s.Not.OneOf) == 0 &&
+		len(s.Not.AnyOf) == 0 &&
+		len(s.Not.AllOf) == 0 &&
+		s.Not.Not == nil &&
+		(s.Type == "object" || s.Properties != nil || len(s.Required) > 0)
+}
+
 func (s *tsSchema) baseType(resolveRef func(string) string) (string, error) {
 	if s.Bool != nil {
 		if *s.Bool {
@@ -375,7 +393,11 @@ func (s *tsSchema) baseType(resolveRef func(string) string) (string, error) {
 		if s.Not.Pattern != "" {
 			return "string", nil
 		}
-		return "", fmt.Errorf("unsupported TypeScript schema exclusion")
+		// Object-level mutual-exclusivity constraints (not: {required: [...]})
+		// are validated at runtime and do not alter the structural object type.
+		if !s.isObjectRequiredExclusion() {
+			return "", fmt.Errorf("unsupported TypeScript schema exclusion")
+		}
 	}
 	if s.Type == "object" || s.Properties != nil || len(s.Required) > 0 {
 		return s.objectType(resolveRef)
