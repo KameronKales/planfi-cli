@@ -813,3 +813,138 @@ func TestPacketCPAHTMLWorkedCase4XSSNegativeControl(t *testing.T) {
 		t.Fatalf("CPA HTML missing UnknownTermNetGain card when populated")
 	}
 }
+
+func TestCPAPacketHTMLVisibilityPolicyThinDocumentURIRendering(t *testing.T) {
+	ctx := context.Background()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	seedCLICPAWorkedCase1(t, h)
+
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2024-01-01",
+		Payload:     planning.HouseholdEntity{ID: "alice", Kind: planning.HouseholdEntityPerson, DisplayName: "Alice Rivera"},
+	}); err != nil {
+		t.Fatalf("SaveHouseholdEntity: %v", err)
+	}
+	const canaryURI = "file:///vault/custom-policy-2026-w2.pdf"
+	if _, err := h.SaveDocumentRef(ctx, planning.SaveDocumentRefRequest{
+		EffectiveAt: "2026-02-01",
+		Payload: planning.DocumentRef{
+			ID:            "doc-w2-2026",
+			Kind:          planning.DocumentKindW2,
+			Title:         "2026 W-2",
+			URI:           canaryURI,
+			SHA256:        strings.Repeat("c", 64),
+			EffectiveDate: "2026-02-01",
+			TaxYear:       2026,
+			LinkedRefs:    []planning.AssetRef{"entity:alice"},
+		},
+	}); err != nil {
+		t.Fatalf("SaveDocumentRef: %v", err)
+	}
+
+	// Custom policy allowing document_uri: engine populates ProjectedDocumentRef.URI,
+	// and thin HTML renderer renders the URI column without any ScopeAllows* check.
+	pktAllowURI, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:    "2026-06-15",
+		TaxYear: 2026,
+		VisibilityPolicy: &planning.VisibilityPolicy{
+			SchemaVersion:    1,
+			BaseScope:        planning.ViewScopeCPA,
+			AllowFieldGroups: []planning.VisibilityFieldGroup{planning.VisibilityFieldDocumentURI},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(allow document_uri): %v", err)
+	}
+	if pktAllowURI.ScopeMeta.ViewScope != planning.ViewScopeCustom {
+		t.Fatalf("ScopeMeta.ViewScope = %q, want custom", pktAllowURI.ScopeMeta.ViewScope)
+	}
+	htmlAllowURI, err := RenderCPAPacketHTML(pktAllowURI)
+	if err != nil {
+		t.Fatalf("RenderCPAPacketHTML(allow document_uri): %v", err)
+	}
+	assertStrictCPACSPAndOffline(t, htmlAllowURI)
+	if !strings.Contains(htmlAllowURI, canaryURI) {
+		t.Fatalf("expected custom policy with document_uri allowed to render URI %q", canaryURI)
+	}
+	if !strings.Contains(htmlAllowURI, "URI (policy-permitted)") {
+		t.Fatalf("expected custom policy with document_uri allowed to use 'URI (policy-permitted)' column heading")
+	}
+	if strings.Contains(htmlAllowURI, "URI (full scope only)") {
+		t.Fatalf("expected custom policy HTML not to display legacy 'URI (full scope only)' heading")
+	}
+
+	// Custom policy based on full but denying document_uri: engine strips URI,
+	// and thin HTML renderer omits URI column and URI value completely.
+	pktDenyURI, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:    "2026-06-15",
+		TaxYear: 2026,
+		VisibilityPolicy: &planning.VisibilityPolicy{
+			SchemaVersion:   1,
+			BaseScope:       planning.ViewScopeFull,
+			DenyFieldGroups: []planning.VisibilityFieldGroup{planning.VisibilityFieldDocumentURI},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(deny document_uri): %v", err)
+	}
+	htmlDenyURI, err := RenderCPAPacketHTML(pktDenyURI)
+	if err != nil {
+		t.Fatalf("RenderCPAPacketHTML(deny document_uri): %v", err)
+	}
+	assertStrictCPACSPAndOffline(t, htmlDenyURI)
+	if strings.Contains(htmlDenyURI, canaryURI) || strings.Contains(htmlDenyURI, "URI (full scope only)") || strings.Contains(htmlDenyURI, "URI (policy-permitted)") {
+		t.Fatalf("expected custom policy denying document_uri to omit URI column and URI value")
+	}
+
+	// Legacy full scope preserves the exact "URI (full scope only)" heading.
+	pktFull, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+		AsOf:      "2026-06-15",
+		TaxYear:   2026,
+		ViewScope: planning.ViewScopeFull,
+	})
+	if err != nil {
+		t.Fatalf("BuildCPAPacket(full): %v", err)
+	}
+	htmlFull, err := RenderCPAPacketHTML(pktFull)
+	if err != nil {
+		t.Fatalf("RenderCPAPacketHTML(full): %v", err)
+	}
+	if !strings.Contains(htmlFull, "URI (full scope only)") {
+		t.Fatalf("expected legacy full scope HTML to preserve 'URI (full scope only)' heading")
+	}
+
+	// All 6 presets render bit-for-bit identical HTML whether selected by ViewScope or VisibilityPolicy.
+	for _, scope := range planning.AllViewScopes() {
+		pScope, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+			AsOf:      "2026-06-15",
+			TaxYear:   2026,
+			ViewScope: scope,
+		})
+		if err != nil {
+			t.Fatalf("BuildCPAPacket(scope=%s): %v", scope, err)
+		}
+		pPolicy, err := h.BuildCPAPacket(ctx, planning.CPAPacketRequest{
+			AsOf:             "2026-06-15",
+			TaxYear:          2026,
+			VisibilityPolicy: &planning.VisibilityPolicy{SchemaVersion: 1, BaseScope: scope},
+		})
+		if err != nil {
+			t.Fatalf("BuildCPAPacket(policy=%s): %v", scope, err)
+		}
+		h1, err := RenderCPAPacketHTML(pScope)
+		if err != nil {
+			t.Fatalf("RenderCPAPacketHTML(scope=%s): %v", scope, err)
+		}
+		h2, err := RenderCPAPacketHTML(pPolicy)
+		if err != nil {
+			t.Fatalf("RenderCPAPacketHTML(policy=%s): %v", scope, err)
+		}
+		if h1 != h2 {
+			t.Fatalf("CPA HTML drifted for preset %s between viewScope and visibilityPolicy", scope)
+		}
+	}
+}

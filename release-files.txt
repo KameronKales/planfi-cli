@@ -1502,6 +1502,7 @@ planning/packet_continuity_test.go
 planning/packet_cpa.go
 planning/packet_cpa_test.go
 planning/packet_spouse.go
+planning/packet_spouse_cpa_visibility_policy_test.go
 planning/packet_spouse_test.go
 planning/packet_export.go
 planning/packet_export_test.go
