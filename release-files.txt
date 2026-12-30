@@ -180,6 +180,7 @@ cmd/planfi/backtest_ops_test.go
 cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
+cmd/planfi/continuity_bundle_test.go
 cmd/planfi/data_test.go
 cmd/planfi/documents_test.go
 cmd/planfi/other_assets_property_summary_test.go
@@ -252,6 +253,7 @@ docs/bank-corrections.md
 docs/budget.md
 docs/bundle-receipt-schema.md
 docs/cash-calendar.md
+docs/continuity-bundle.md
 docs/data-sources.md
 docs/household-currency.md
 docs/household-sync.md
