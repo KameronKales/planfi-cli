@@ -1,12 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
-	"github.com/KameronKales/planfi-cli/household/memory"
 )
 
 func testStandingAuthAllProhibited() []string {
@@ -368,7 +370,7 @@ func TestValidateStandingAuthUsagePayloadValidAndNegativeCases(t *testing.T) {
 		impact    string
 	}{
 		{"monthly_monetary", "2026-03", "statement_ingestion", "4215.67"},
-		{"quarterly_ungated", "2026-Q4", "monthly_close", "0.00"},
+		{"quarterly_ungated", "2026-Q1", "monthly_close", "0.00"},
 		{"annual_restatement", "2026", "immaterial_restatement", "49.99"},
 	} {
 		t.Run("valid_"+tc.name, func(t *testing.T) {
@@ -485,8 +487,7 @@ func TestValidateStandingAuthUsagePayloadValidAndNegativeCases(t *testing.T) {
 
 func TestVerifyReaderStandingAuthOrphanAndFutureSchemaVersion(t *testing.T) {
 	ctx := t.Context()
-	mem := memory.New()
-	t.Cleanup(func() { _ = mem.Close() })
+	src, mem := registerMemoryStore(t)
 
 	grantPayload := mustMarshalStandingAuth(t, testValidStandingAuthMap("grant-orphan-1"))
 	usagePayload := mustMarshalStandingAuth(t, testValidStandingAuthUsageMap("usage-future-1"))
@@ -564,5 +565,202 @@ func TestVerifyReaderStandingAuthOrphanAndFutureSchemaVersion(t *testing.T) {
 	if !sawOrphan || !sawFutureCur || !sawFutureRev {
 		t.Fatalf("missing expected VerifyReader issues (orphan=%v, futureCur=%v, futureRev=%v): %+v",
 			sawOrphan, sawFutureCur, sawFutureRev, issues)
+	}
+	dst, _ := registerMemoryStore(t)
+	if err := Copy(ctx, src, dst); !errors.Is(err, ErrUnsupportedSchemaVersion) {
+		t.Fatalf("copy error = %v, want ErrUnsupportedSchemaVersion", err)
+	}
+	result, err := VerifyStore(ctx, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, n := range result.Records {
+		if n != 0 {
+			t.Fatalf("failed copy left %d records in %s", n, name)
+		}
+	}
+}
+
+// Check one committed source through whole-store verification, copy and portable
+// snapshot import. Both transfer failures must leave every destination row absent.
+func checkStandingAuthTransfers(t *testing.T, src string, wantMessage, redacted string) {
+	t.Helper()
+	ctx := t.Context()
+	checkError := func(t *testing.T, err error) {
+		t.Helper()
+		if wantMessage == "" {
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		if err == nil || !strings.Contains(err.Error(), wantMessage) {
+			t.Fatalf("error = %v, want %q", err, wantMessage)
+		}
+		if redacted != "" && strings.Contains(err.Error(), redacted) {
+			t.Fatal("diagnostic exposed rejected input")
+		}
+	}
+	if err := InspectRecords(ctx, src, func(r Reader, version int) error {
+		_, issues, err := VerifyReader(r, version)
+		if err != nil {
+			return err
+		}
+		if redacted != "" && bytes.Contains(mustMarshalStandingAuth(t, issues), []byte(redacted)) {
+			t.Fatal("serialized integrity issues exposed rejected input")
+		}
+		if len(issues) == 0 {
+			checkError(t, nil)
+		} else {
+			checkError(t, formatIntegrityError(issues))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var snapshot bytes.Buffer
+	if _, err := ExportSnapshot(ctx, src, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"copy", "snapshot"} {
+		t.Run(method, func(t *testing.T) {
+			dst, _ := registerMemoryStore(t)
+			var err error
+			if method == "copy" {
+				err = Copy(ctx, src, dst)
+			} else {
+				_, err = ImportSnapshot(ctx, dst, bytes.NewReader(snapshot.Bytes()))
+			}
+			checkError(t, err)
+			verified, err := VerifyStore(ctx, dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantMessage == "" {
+				if verified.Records["standing_auth_usage"] != 1 {
+					t.Fatal("missing restored receipt")
+				}
+			} else {
+				for col, count := range verified.Records {
+					if count != 0 {
+						t.Fatalf("failed transfer left %d rows in %s", count, col)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestStandingAuthUsageHistoryAndPeriod(t *testing.T) {
+	const grantID = "grant-bookkeeper-2026"
+	const usageID = "usage-receipt"
+	for _, tc := range []struct {
+		name, period, date, key, grantRevision, change, want string
+	}{
+		{"last_day_Q1", "quarterly", "2026-03-31", "2026-Q1", "1", "", ""},
+		{"first_day_Q2", "quarterly", "2026-04-01", "2026-Q2", "1", "", ""},
+		{"wrong_quarter", "quarterly", "2026-04-01", "2026-Q1", "1", "", "periodKey"},
+		{"wrong_granularity", "annual", "2026-04-01", "2026-04", "1", "", "periodKey"},
+		{"annual", "annual", "2026-04-01", "2026", "1", "", ""},
+		{"wrong_month", "monthly", "2026-04-01", "2026-03", "1", "", "periodKey"},
+		{"absent_revision", "monthly", "2026-04-01", "2026-04", "3", "", "missing active grant revision"},
+		{"replacement", "monthly", "2026-04-01", "2026-04", "1", "replace", "active revision 1"},
+		{"tombstone", "monthly", "2026-04-01", "2026-04", "1", "archive", "active revision 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, mem := registerMemoryStore(t)
+			if err := mem.Update(t.Context(), func(w household.Writer) error {
+				grant := testValidStandingAuthMap(grantID)
+				grant["cumulativePeriod"] = tc.period
+				write := func(collection, id, date string, rev int64, payload map[string]any) error {
+					at, err := time.Parse(time.DateOnly, date)
+					if err != nil {
+						return err
+					}
+					return writeC1Dual(t, w, "v1/"+collection, "v1/"+collection+"rev", id, rev, date, at, string(mustMarshalStandingAuth(t, payload)))
+				}
+				if err := write("standingauthorization", grantID, "2026-01-01", 1, grant); err != nil {
+					return err
+				}
+				usage := testValidStandingAuthUsageMap(usageID)
+				usage["periodKey"], usage["recordedAsOf"], usage["grantRevision"] = tc.key, tc.date, tc.grantRevision
+				if err := write("standingauthusage", usageID, tc.date, 1, usage); err != nil {
+					return err
+				}
+				grant["title"] = "Updated bookkeeping grant"
+				if err := write("standingauthorization", grantID, "2026-05-01", 2, grant); err != nil {
+					return err
+				}
+				switch tc.change {
+				case "replace":
+					usage["absImpact"] = map[string]string{"currency": "USD", "amount": "0.01"}
+					return write("standingauthusage", usageID, "2026-05-02", 2, usage)
+				case "archive":
+					return TombstoneDual(w, DualWriteRequest{
+						CurrentCollection: "v1/standingauthusage", RevisionCollection: "v1/standingauthusagerev",
+						EntityParts: []string{usageID}, SchemaVersion: 1, Revision: 2,
+						EffectiveAt: "2026-05-02", RecordedAt: time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC),
+					})
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			checkStandingAuthTransfers(t, src, tc.want, "")
+		})
+	}
+}
+
+func TestStandingAuthFixedZeroImpact(t *testing.T) {
+	for _, class := range []string{"monthly_close", "merchant_rule_application", "reconciliation_exception_sync", "routine_proposal_commit"} {
+		t.Run(class, func(t *testing.T) {
+			usage := testValidStandingAuthUsageMap("receipt")
+			usage["operationClass"] = class
+			for _, amount := range []string{"0.00", "0.01"} {
+				usage["absImpact"] = map[string]string{"currency": "USD", "amount": amount}
+				issues := validateStandingAuthUsagePayload("standing_auth_usage", []string{"receipt"}, mustMarshalStandingAuth(t, usage))
+				if amount == "0.00" && len(issues) != 0 || amount == "0.01" && (len(issues) != 1 || issues[0].Field != "absImpact") {
+					t.Fatalf("amount %s: %+v", amount, issues)
+				}
+			}
+		})
+	}
+}
+
+func TestStandingAuthDiagnosticsRedactInput(t *testing.T) {
+	const canary = "synthetic-private-input"
+	for _, tc := range []struct{ name, collection, old, replacement, want string }{
+		{"class_value", "standingauthusage", `"operationClass":"statement_ingestion"`, `"operationClass":"` + canary + `"`, "unknown operationClass"},
+		{"limit_key", "standingauthorization", `"statement_ingestion":`, `"` + canary + `":`, "unknown operation class"},
+		{"unknown_key", "standingauthusage", `"recordedAsOf":`, `"` + canary + `":`, "unknown field"},
+		{"nested_unknown_key", "standingauthorization", `"minAuthorityRank":`, `"` + canary + `":`, "unknown field"},
+		{"duplicate_key", "standingauthusage", `"recordedAsOf":`, `"` + canary + `":1,"` + canary + `":2,"recordedAsOf":`, "unique keys"},
+		{"duplicate_amount_key", "standingauthusage", `"amount":"4215.67"`, `"` + canary + `":1,"` + canary + `":2,"amount":"4215.67"`, "unique keys"},
+		{"duplicate_approver", "standingauthorization", `["entity-alex","entity-jordan"]`, `["` + canary + `","` + canary + `"]`, "approvedBy"},
+		{"invalid_date", "standingauthusage", `"2026-03-15"`, `"` + canary + `"`, "invalid recordedAsOf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := testValidStandingAuthUsageMap("record")
+			if tc.collection == "standingauthorization" {
+				payload = testValidStandingAuthMap("record")
+			}
+			raw := string(mustMarshalStandingAuth(t, payload))
+			if !strings.Contains(raw, tc.old) {
+				t.Fatal("fixture missing field")
+			}
+			raw = strings.Replace(raw, tc.old, tc.replacement, 1)
+			src, mem := registerMemoryStore(t)
+			if err := mem.Update(t.Context(), func(w household.Writer) error {
+				row := stagingEnvelopeRow(t, 1, json.RawMessage(raw))
+				if err := w.Put(K(tc.collection, "record"), row); err != nil {
+					return err
+				}
+				return w.Put(K(tc.collection+"rev", "record", FormatRevisionKey(1)), row)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			checkStandingAuthTransfers(t, src, tc.want, canary)
+		})
 	}
 }

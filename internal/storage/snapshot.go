@@ -601,6 +601,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"standingauthusage":     {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
+	grantPeriods := make(standingAuthGrantPeriods)
 
 	// Validate collections in canonical FK order so parent key sets are populated
 	// before every referencing child collection.
@@ -633,6 +634,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		}
 		seenKeys := make(map[string]struct{}, len(recs))
 		for idx, rec := range recs {
+			if !validStandingAuthKey(c.name, rec.Parts, len(rel.keys)) {
+				return nil, fmt.Errorf("malformed %s record %d: invalid standing authorization record key", c.name, idx)
+			}
 			if len(rec.Parts) != len(rel.keys) {
 				return nil, fmt.Errorf("malformed %s record %d: got %d key parts, want %d", c.name, idx, len(rec.Parts), len(rel.keys))
 			}
@@ -722,10 +726,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						if (c.name == "insurancepolicyrev" || c.name == "householdmandaterev" ||
 							c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" ||
 							c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" ||
-							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev" || c.name == "standingauthorizationrev" || c.name == "standingauthusagerev") && revInfo.schemaVersion > 1 {
+							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") && revInfo.schemaVersion > 1 {
 							return nil, fmt.Errorf("malformed %s record %d: %w: schemaVersion %d (max supported 1)", c.name, idx, ErrUnsupportedSchemaVersion, revInfo.schemaVersion)
 						}
-						if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+						if c.name == "standingauthorizationrev" || c.name == "standingauthusagerev" {
+							if issues := grantPeriods.validateRevision(c.name, c.receipt, rec.Parts, revInfo); len(issues) > 0 {
+								return nil, fmt.Errorf("malformed %s record %d: %w", c.name, idx, formatIntegrityError(issues))
+							}
+						} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 							var revPayloadIssues []IntegrityIssue
 							switch c.name {
 							case "ownershipedgerev":
@@ -768,10 +776,6 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 								revPayloadIssues = validateEvidenceRefPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "extractionintakerev":
 								revPayloadIssues = validateExtractionIntakePayload(c.receipt, rec.Parts, revInfo.rawPayload)
-							case "standingauthorizationrev":
-								revPayloadIssues = validateStandingAuthorizationPayload(c.receipt, rec.Parts, revInfo.rawPayload)
-							case "standingauthusagerev":
-								revPayloadIssues = validateStandingAuthUsagePayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							}
 							if len(revPayloadIssues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)

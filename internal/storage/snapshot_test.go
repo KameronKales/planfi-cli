@@ -4163,18 +4163,7 @@ func TestSnapshotStandingAuthorizationRoundTripAndLegacyCompatibility(t *testing
 		if err := writeC1Dual(t, w, "v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-bookkeeper-2026-2026-03-stmt-001", 1, "2026-03-15", t1, usageActive); err != nil {
 			return err
 		}
-		if err := writeC1Dual(t, w, "v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", t1, usageOld); err != nil {
-			return err
-		}
-		return TombstoneDual(w, DualWriteRequest{
-			CurrentCollection:  "v1/standingauthusage",
-			RevisionCollection: "v1/standingauthusagerev",
-			EntityParts:        []string{"usage-grant-legacy-2025-2025-Q4-close-001"},
-			SchemaVersion:      1,
-			Revision:           2,
-			EffectiveAt:        "2026-09-15",
-			RecordedAt:         t2,
-		})
+		return writeC1Dual(t, w, "v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", t1, usageOld)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -4218,7 +4207,7 @@ func TestSnapshotStandingAuthorizationRoundTripAndLegacyCompatibility(t *testing
 	}
 	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
 		expReceipt.Records["standing_authorization"] != 1 || expReceipt.Records["standing_authorization_revision"] != 4 ||
-		expReceipt.Records["standing_auth_usage"] != 1 || expReceipt.Records["standing_auth_usage_revision"] != 3 {
+		expReceipt.Records["standing_auth_usage"] != 2 || expReceipt.Records["standing_auth_usage_revision"] != 2 {
 		t.Fatalf("unexpected A3 export receipt: %+v", expReceipt)
 	}
 
@@ -4228,7 +4217,7 @@ func TestSnapshotStandingAuthorizationRoundTripAndLegacyCompatibility(t *testing
 	}
 	if ver, err := VerifyStore(ctx, memCopyDst); err != nil ||
 		ver.Records["standing_authorization"] != 1 || ver.Records["standing_authorization_revision"] != 4 ||
-		ver.Records["standing_auth_usage"] != 1 || ver.Records["standing_auth_usage_revision"] != 3 {
+		ver.Records["standing_auth_usage"] != 2 || ver.Records["standing_auth_usage_revision"] != 2 {
 		t.Fatalf("VerifyStore(memCopyDst): err=%v records=%+v", err, ver.Records)
 	}
 	if !reflect.DeepEqual(dumpA3(t, memCopyStore), wantDump) {
@@ -4250,7 +4239,7 @@ func TestSnapshotStandingAuthorizationRoundTripAndLegacyCompatibility(t *testing
 		}
 		if ver, err := Verify(ctx, sqlCopyDst); err != nil ||
 			ver.Records["standing_authorization"] != 1 || ver.Records["standing_authorization_revision"] != 4 ||
-			ver.Records["standing_auth_usage"] != 1 || ver.Records["standing_auth_usage_revision"] != 3 {
+			ver.Records["standing_auth_usage"] != 2 || ver.Records["standing_auth_usage_revision"] != 2 {
 			t.Fatalf("Verify(sqlCopyDst): err=%v records=%+v", err, ver.Records)
 		}
 		st, err := OpenStore(ctx, sqlCopyDst)

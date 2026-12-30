@@ -4006,7 +4006,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 					return err
 				}
 
-				// Seed A3 StandingAuthorization and StandingAuthorizationUsage collections (migration 26): active (v1 -> v2) and tombstoned (v1 -> tombstone v2).
+				// Seed updated and archived grants with two immutable usage receipts.
 				a3Prohibited := `["external_money_movement","institution_beneficiary_change","legal_arrangement_change","mutate_beneficiaries","mutate_close_policy","mutate_estate_instrument","mutate_household_entity","mutate_household_mandate","mutate_ownership_edge","mutate_standing_authorization","mutate_strategic_plan","securities_trade_execution"]`
 				a3GrantActiveV1 := `{"id":"grant-bookkeeper-2026","title":"Monthly Bookkeeping Grant","limits":{"merchant_rule_application":{},"statement_ingestion":{"single":{"currency":"USD","amount":"15000.00"},"cumulative":{"currency":"USD","amount":"50000.00"}}},"authorizedActors":["agent:bookkeeper","agent:closer"],"permittedDomains":["bank","brokerage"],"permittedAccounts":["bank:checking-main"],"requiredEvidence":{"requireCompletenessCloseReady":true,"minAuthorityRank":20,"requiredSourceDomains":["balances","transactions"]},"cumulativePeriod":"monthly","effectiveFrom":"2026-01-01","expiresAt":"2026-12-31","prohibitedActions":` + a3Prohibited + `,"approvedBy":["alex"],"snapshotDigest":"` + c11ShaA + `"}`
 				a3GrantActiveV2 := `{"id":"grant-bookkeeper-2026","title":"Monthly Bookkeeping Grant Narrowed","limits":{"statement_ingestion":{"single":{"currency":"USD","amount":"10000.00"},"cumulative":{"currency":"USD","amount":"40000.00"}}},"authorizedActors":["agent:bookkeeper"],"permittedDomains":["bank"],"permittedAccounts":["bank:checking-main"],"requiredEvidence":{"requireCompletenessCloseReady":true,"minAuthorityRank":10,"requiredSourceDomains":["balances","transactions"]},"cumulativePeriod":"monthly","effectiveFrom":"2026-02-01","expiresAt":"2026-11-30","prohibitedActions":` + a3Prohibited + `,"approvedBy":["alex"],"snapshotDigest":"` + c11ShaB + `"}`
@@ -4037,18 +4037,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-bookkeeper-2026-2026-03-stmt-001", 1, "2026-03-15", ts1, a3UsageActive); err != nil {
 					return err
 				}
-				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", ts1, a3UsageOld); err != nil {
-					return err
-				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
-					CurrentCollection:  "v1/standingauthusage",
-					RevisionCollection: "v1/standingauthusagerev",
-					EntityParts:        []string{"usage-grant-legacy-2025-2025-Q4-close-001"},
-					SchemaVersion:      1,
-					Revision:           2,
-					EffectiveAt:        "2026-02-02",
-					RecordedAt:         ts2,
-				})
+				return writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", ts1, a3UsageOld)
 			}); err != nil {
 				bfStore.Close()
 				t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -95,6 +96,28 @@ var (
 		"securities_trade_execution",
 	}
 )
+
+// Reject malformed ledger keys before generic history checks can include
+// the rejected key components in a structured issue or error.
+func validStandingAuthKey(name string, parts []string, expectedParts int) bool {
+	switch name {
+	case "standingauthorization", "standingauthorizationrev":
+		if len(parts) != expectedParts || !isValidStandingAuthGrantID(parts[0]) {
+			return false
+		}
+	case "standingauthusage", "standingauthusagerev":
+		if len(parts) != expectedParts || !isValidStandingAuthUsageID(parts[0]) {
+			return false
+		}
+	default:
+		return true
+	}
+	if expectedParts == 2 {
+		_, err := ParseRevisionKey(parts[1])
+		return err == nil
+	}
+	return true
+}
 
 func isValidStandingAuthGrantID(id string) bool {
 	if !isValidC6RecordID(id) || len(id) > standingAuthMaxGrantIDBytes {
@@ -201,8 +224,84 @@ func parseExact4DigitYear(s string) (int, error) {
 	return strconv.Atoi(s)
 }
 
+// Grant history precedes usage in the canonical collection order. Retain
+// just the period of each active revision, including superseded revisions.
+type standingAuthGrantRevision struct{ id, revision string }
+type standingAuthGrantPeriods map[standingAuthGrantRevision]string
+
+func (periods standingAuthGrantPeriods) validateRevision(name, receipt string, parts []string, rev validatedRevision) []IntegrityIssue {
+	issue := func(code, field, message string) []IntegrityIssue {
+		return []IntegrityIssue{{Code: code, Collection: receipt, Key: parts, Field: field, Message: message}}
+	}
+	if rev.schemaVersion > 1 {
+		return issue("invalid_json", "envelope_json", fmt.Sprintf("%s has unsupported schemaVersion %d (max supported 1)", receipt, rev.schemaVersion))
+	}
+	if name == "standingauthorizationrev" {
+		if rev.status != EnvelopeStatusActive {
+			return nil
+		}
+		if issues := validateStandingAuthorizationPayload(receipt, parts, rev.rawPayload); len(issues) > 0 {
+			return issues
+		}
+		var grant struct{ CumulativePeriod string }
+		if err := json.Unmarshal(rev.rawPayload, &grant); err != nil {
+			return issue("invalid_json", "cumulativePeriod", "invalid grant cumulative period")
+		}
+		periods[standingAuthGrantRevision{parts[0], strconv.FormatInt(rev.rev, 10)}] = grant.CumulativePeriod
+		return nil
+	}
+	if rev.rev != 1 || rev.status != EnvelopeStatusActive {
+		return issue("invalid_json", "envelope_json", "usage receipt must be an active revision 1")
+	}
+	if issues := validateStandingAuthUsagePayload(receipt, parts, rev.rawPayload); len(issues) > 0 {
+		return issues
+	}
+	var usage struct{ GrantID, GrantRevision, RecordedAsOf, PeriodKey string }
+	if err := json.Unmarshal(rev.rawPayload, &usage); err != nil {
+		return issue("invalid_json", "envelope_json", "invalid usage receipt")
+	}
+	period, ok := periods[standingAuthGrantRevision{usage.GrantID, usage.GrantRevision}]
+	if !ok {
+		return issue("orphan_reference", "grantRevision", "usage receipt references a missing active grant revision")
+	}
+	date, err := time.Parse(time.DateOnly, usage.RecordedAsOf)
+	if err != nil {
+		return issue("invalid_json", "recordedAsOf", "invalid receipt date")
+	}
+	var key string
+	switch period {
+	case "monthly":
+		key = date.Format("2006-01")
+	case "quarterly":
+		key = fmt.Sprintf("%04d-Q%d", date.Year(), (date.Month()-1)/3+1)
+	case "annual":
+		key = date.Format("2006")
+	}
+	if usage.PeriodKey != key {
+		return issue("invalid_json", "periodKey", "periodKey must match recordedAsOf and the referenced grant period")
+	}
+	return nil
+}
+
+// Object keys may themselves contain credential material. Only allowlisted
+// names may reach field paths, and decoder errors must not echo input.
+func parseStandingAuthObject(raw []byte, allowed map[string]struct{}) (map[string]json.RawMessage, error) {
+	fields, err := parseC11StrictJSONObject(raw)
+	if err != nil {
+		return nil, errors.New("expected a JSON object with unique keys")
+	}
+	if allowed != nil {
+		for name := range fields {
+			if _, ok := allowed[name]; !ok {
+				return nil, errors.New("contains an unknown field")
+			}
+		}
+	}
+	return fields, nil
+}
+
 func parseStrictStoredNonNegativeUSD(raw json.RawMessage) (int64, error) {
-	if _, err := parseC11StrictJSONObject(raw); err != nil {
+	if _, err := parseStandingAuthObject(raw, nil); err != nil {
 		return 0, err
 	}
 	return parseStoredNonNegativeUSD(raw, math.MaxInt64)
@@ -317,7 +416,7 @@ func validateStandingAuthSortedUniqueStrings(
 }
 
 func validateStandingAuthLimits(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
-	limitFields, err := parseC11StrictJSONObject(raw)
+	limitFields, err := parseStandingAuthObject(raw, nil)
 	if err != nil {
 		return []IntegrityIssue{{
 			Code:       "invalid_json",
@@ -351,12 +450,12 @@ func validateStandingAuthLimits(receipt string, parts []string, raw json.RawMess
 				Code:       "invalid_json",
 				Collection: receipt,
 				Key:        parts,
-				Field:      clsField,
-				Message:    fmt.Sprintf("%s %s has unknown StandingAuthorizationClass %q", receipt, formatRecordKey(parts), cls),
+				Field:      "limits",
+				Message:    "limits contains an unknown operation class",
 			})
 			continue
 		}
-		entryFields, err := parseC11StrictJSONObject(limitFields[cls])
+		entryFields, err := parseStandingAuthObject(limitFields[cls], standingAuthClassLimitAllowedFields)
 		if err != nil {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
@@ -460,7 +559,7 @@ func validateStandingAuthLimits(receipt string, parts []string, raw json.RawMess
 }
 
 func validateStandingAuthRequiredEvidence(receipt string, parts []string, raw json.RawMessage) []IntegrityIssue {
-	fields, err := parseC11StrictJSONObject(raw)
+	fields, err := parseStandingAuthObject(raw, standingAuthEvidenceAllowedFields)
 	if err != nil {
 		return []IntegrityIssue{{
 			Code:       "invalid_json",
@@ -513,7 +612,7 @@ func validateStandingAuthRequiredEvidence(receipt string, parts []string, raw js
 }
 
 func validateStandingAuthorizationPayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
-	fields, err := parseC11StrictJSONObject(rawPayload)
+	fields, err := parseStandingAuthObject(rawPayload, standingAuthAllowedFields)
 	if err != nil {
 		return []IntegrityIssue{{
 			Code:       "invalid_json",
@@ -550,7 +649,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 				Collection: receipt,
 				Key:        parts,
 				Field:      "id",
-				Message:    fmt.Sprintf("%s %s payload id %q does not match key %q", receipt, formatRecordKey(parts), id, parts[0]),
+				Message:    "payload id does not match the record key",
 			})
 		}
 	}
@@ -689,6 +788,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 		})
 	} else if !nullFields["effectiveFrom"] {
 		if d, iss := validateC6CivilDate(receipt, parts, "effectiveFrom", rawEff); iss != nil {
+			iss.Message = "invalid effectiveFrom"
 			issues = append(issues, *iss)
 		} else {
 			effFrom = d
@@ -704,6 +804,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 		})
 	} else if !nullFields["expiresAt"] {
 		if d, iss := validateC6CivilDate(receipt, parts, "expiresAt", rawExp); iss != nil {
+			iss.Message = "invalid expiresAt"
 			issues = append(issues, *iss)
 		} else {
 			expAt = d
@@ -715,7 +816,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 			Collection: receipt,
 			Key:        parts,
 			Field:      "expiresAt",
-			Message:    fmt.Sprintf("%s %s expiresAt %q precedes effectiveFrom %q", receipt, formatRecordKey(parts), expAt, effFrom),
+			Message:    "expiresAt precedes effectiveFrom",
 		})
 	}
 
@@ -726,6 +827,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 	if hasRevokedAt {
 		if !nullFields["revokedAt"] {
 			if _, iss := validateC6UTCInstant(receipt, parts, "revokedAt", rawRevokedAt); iss != nil {
+				iss.Message = "invalid revokedAt"
 				issues = append(issues, *iss)
 			}
 		}
@@ -845,6 +947,9 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 		})
 	} else if !nullFields["approvedBy"] {
 		approvers, appIssues := validateC6ApprovedBy(receipt, parts, "approvedBy", rawApprovedBy, standingAuthMinApprovedBy, standingAuthMaxApprovedBy)
+		for i := range appIssues {
+			appIssues[i].Message = "invalid " + appIssues[i].Field
+		}
 		issues = append(issues, appIssues...)
 		for i, a := range approvers {
 			if reason, bad := DetectStoredCredentialMaterial(a); bad {
@@ -877,7 +982,7 @@ func validateStandingAuthorizationPayload(receipt string, parts []string, rawPay
 }
 
 func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
-	fields, err := parseC11StrictJSONObject(rawPayload)
+	fields, err := parseStandingAuthObject(rawPayload, standingAuthUsageAllowedFields)
 	if err != nil {
 		return []IntegrityIssue{{
 			Code:       "invalid_json",
@@ -914,7 +1019,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 				Collection: receipt,
 				Key:        parts,
 				Field:      "id",
-				Message:    fmt.Sprintf("%s %s payload id %q does not match key %q", receipt, formatRecordKey(parts), id, parts[0]),
+				Message:    "payload id does not match the record key",
 			})
 		}
 	}
@@ -1016,6 +1121,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 	}
 
 	// operationClass (required closed 8-value enum)
+	fixedZeroImpact := false
 	if rawClass, ok := fields["operationClass"]; !ok {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
@@ -1034,14 +1140,16 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 				Field:      "operationClass",
 				Message:    fmt.Sprintf("%s %s operationClass must be a string", receipt, formatRecordKey(parts)),
 			})
-		} else if _, ok := isValidStandingAuthClass(cls); !ok {
+		} else if monetary, ok := isValidStandingAuthClass(cls); !ok {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
 				Collection: receipt,
 				Key:        parts,
 				Field:      "operationClass",
-				Message:    fmt.Sprintf("%s %s has unknown operationClass %q", receipt, formatRecordKey(parts), cls),
+				Message:    "unknown operationClass",
 			})
+		} else {
+			fixedZeroImpact = !monetary
 		}
 	}
 
@@ -1107,7 +1215,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 			Message:    fmt.Sprintf("%s %s missing required field absImpact", receipt, formatRecordKey(parts)),
 		})
 	} else if !nullFields["absImpact"] {
-		if _, err := parseStrictStoredNonNegativeUSD(rawImpact); err != nil {
+		if cents, err := parseStrictStoredNonNegativeUSD(rawImpact); err != nil {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
 				Collection: receipt,
@@ -1115,6 +1223,8 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 				Field:      "absImpact",
 				Message:    fmt.Sprintf("%s %s field absImpact: %v", receipt, formatRecordKey(parts), err),
 			})
+		} else if fixedZeroImpact && cents != 0 {
+			issues = append(issues, IntegrityIssue{Code: "invalid_json", Collection: receipt, Key: parts, Field: "absImpact", Message: "absImpact must be zero for this operation class"})
 		}
 	}
 
@@ -1212,6 +1322,7 @@ func validateStandingAuthUsagePayload(receipt string, parts []string, rawPayload
 		})
 	} else if !nullFields["recordedAsOf"] {
 		if _, iss := validateC6CivilDate(receipt, parts, "recordedAsOf", rawAsOf); iss != nil {
+			iss.Message = "invalid recordedAsOf"
 			issues = append(issues, *iss)
 		}
 	}

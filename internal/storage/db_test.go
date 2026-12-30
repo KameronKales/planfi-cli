@@ -5310,7 +5310,11 @@ func TestMigration26StandingAuthorizationUpgradeAndConstraints(t *testing.T) {
 	// 2. Synthetic databases at user_version=1, 5, and 25 upgrade cleanly to v26 with 0 altered rows.
 	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	grantJSON := string(mustMarshalStandingAuth(t, testValidStandingAuthMap("grant-v26-1")))
-	usageJSON := string(mustMarshalStandingAuth(t, testValidStandingAuthUsageMap("usage-v26-1")))
+	usage := testValidStandingAuthUsageMap("usage-v26-1")
+	usage["grantId"] = "grant-v26-1"
+	usage["recordedAsOf"] = "2026-06-01"
+	usage["periodKey"] = "2026-06"
+	usageJSON := string(mustMarshalStandingAuth(t, usage))
 
 	for _, startVer := range []int{1, 5, 25} {
 		t.Run(fmt.Sprintf("upgrade_v%d_to_v26", startVer), func(t *testing.T) {

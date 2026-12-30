@@ -29,7 +29,12 @@ type collection struct {
 	since         int
 }
 
-var collections = []collection{
+var standingAuthCollections = []collection{
+	{"standingauthorization", "standing_authorization", 26}, {"standingauthorizationrev", "standing_authorization_revision", 26},
+	{"standingauthusage", "standing_auth_usage", 26}, {"standingauthusagerev", "standing_auth_usage_revision", 26},
+}
+
+var collections = append([]collection{
 	{"scenario", "scenario", 1}, {"assumption", "scenario_assumption", 1}, {"account", "scenario_account", 1},
 	{"scenario_rev", "scenario_revision", 13},
 	{"quote", "quote", 1}, {"quote_obs", "quote_observation", 13},
@@ -64,9 +69,7 @@ var collections = []collection{
 	{"privatebusinessk1", "private_business_k1", 24}, {"privatebusinessk1rev", "private_business_k1_revision", 24},
 	{"evidenceref", "evidence_ref", 25}, {"evidencerefrev", "evidence_ref_revision", 25},
 	{"extractionintake", "extraction_intake", 25}, {"extractionintakerev", "extraction_intake_revision", 25},
-	{"standingauthorization", "standing_authorization", 26}, {"standingauthorizationrev", "standing_authorization_revision", 26},
-	{"standingauthusage", "standing_auth_usage", 26}, {"standingauthusagerev", "standing_auth_usage_revision", 26},
-}
+}, standingAuthCollections...)
 
 type revisionCollectionSpec struct {
 	parentName           string
@@ -199,7 +202,11 @@ var embeddedJSONFields = map[string][]jsonStringField{
 // read-only snapshot. Storage read errors are returned as error; data
 // integrity violations are returned in deterministic order in issues.
 func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIssue, error) {
-	records := make(map[string]int64, len(collections))
+	return verifyCollections(r, schemaVersion, collections)
+}
+
+func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[string]int64, []IntegrityIssue, error) {
+	records := make(map[string]int64, len(selected))
 	issues := []IntegrityIssue{}
 	scenarios := map[string]struct{}{}
 	datasets := map[string]struct{}{}
@@ -264,7 +271,8 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
-	for _, c := range collections {
+	grantPeriods := make(standingAuthGrantPeriods)
+	for _, c := range selected {
 		if schemaVersion < c.since {
 			continue
 		}
@@ -286,6 +294,10 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 			parts := slices.Clone(row.Parts)
 			if parts == nil {
 				parts = []string{}
+			}
+			if !validStandingAuthKey(name, parts, expectedParts) {
+				issues = append(issues, IntegrityIssue{Code: "invalid_key", Collection: receipt, Message: "invalid standing authorization record key"})
+				return nil
 			}
 			if expectedParts > 0 && len(parts) != expectedParts {
 				issues = append(issues, IntegrityIssue{
@@ -591,30 +603,8 @@ func VerifyReader(r Reader, schemaVersion int) (map[string]int64, []IntegrityIss
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 								issues = append(issues, validateExtractionIntakePayload(receipt, parts, revInfo.rawPayload)...)
 							}
-						case "standingauthorizationrev":
-							if revInfo.schemaVersion > 1 {
-								issues = append(issues, IntegrityIssue{
-									Code:       "invalid_json",
-									Collection: receipt,
-									Key:        parts,
-									Field:      "envelope_json",
-									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
-								})
-							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
-								issues = append(issues, validateStandingAuthorizationPayload(receipt, parts, revInfo.rawPayload)...)
-							}
-						case "standingauthusagerev":
-							if revInfo.schemaVersion > 1 {
-								issues = append(issues, IntegrityIssue{
-									Code:       "invalid_json",
-									Collection: receipt,
-									Key:        parts,
-									Field:      "envelope_json",
-									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
-								})
-							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
-								issues = append(issues, validateStandingAuthUsagePayload(receipt, parts, revInfo.rawPayload)...)
-							}
+						case "standingauthorizationrev", "standingauthusagerev":
+							issues = append(issues, grantPeriods.validateRevision(name, receipt, parts, revInfo)...)
 						}
 					}
 				}
@@ -866,6 +856,15 @@ func canonicalEnvelopeDigest(raw []byte) ([32]byte, bool) {
 	return sha256.Sum256(canon), true
 }
 
+func envelopeErrorMessage(receipt string, parts []string, err error) string {
+	switch receipt {
+	case "standing_authorization", "standing_authorization_revision", "standing_auth_usage", "standing_auth_usage_revision":
+		return fmt.Sprintf("invalid %s.envelope_json at %s", receipt, formatRecordKey(parts))
+	default:
+		return fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err)
+	}
+}
+
 func validateRevisionRow(
 	receipt string,
 	parts []string,
@@ -944,7 +943,7 @@ func validateRevisionRow(
 			Collection: receipt,
 			Key:        parts,
 			Field:      "envelope_json",
-			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+			Message:    envelopeErrorMessage(receipt, parts, err),
 		})
 		return validatedRevision{}, issues
 	}
@@ -972,7 +971,7 @@ func validateRevisionRow(
 			Collection: receipt,
 			Key:        parts,
 			Field:      "envelope_json",
-			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+			Message:    envelopeErrorMessage(receipt, parts, err),
 		})
 		return validatedRevision{}, issues
 	}
@@ -1144,22 +1143,7 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			Message:    fmt.Sprintf("%s has invalid id key", receipt),
 		}}
 	}
-	if name == "standingauthorizationrev" && !isValidStandingAuthGrantID(parts[0]) {
-		return []IntegrityIssue{{
-			Code:       "invalid_key",
-			Collection: receipt,
-			Key:        parts,
-			Message:    fmt.Sprintf("%s has invalid id key", receipt),
-		}}
-	}
-	if name == "standingauthusagerev" && !isValidStandingAuthUsageID(parts[0]) {
-		return []IntegrityIssue{{
-			Code:       "invalid_key",
-			Collection: receipt,
-			Key:        parts,
-			Message:    fmt.Sprintf("%s has invalid id key", receipt),
-		}}
-	}
+
 	return nil
 }
 
@@ -1270,20 +1254,6 @@ func validateC1CurrentRow(
 				Key:        parts,
 				Message:    fmt.Sprintf("%s has invalid id key", receipt),
 			})
-		} else if name == "standingauthorization" && !isValidStandingAuthGrantID(parts[0]) {
-			issues = append(issues, IntegrityIssue{
-				Code:       "invalid_key",
-				Collection: receipt,
-				Key:        parts,
-				Message:    fmt.Sprintf("%s has invalid id key", receipt),
-			})
-		} else if name == "standingauthusage" && !isValidStandingAuthUsageID(parts[0]) {
-			issues = append(issues, IntegrityIssue{
-				Code:       "invalid_key",
-				Collection: receipt,
-				Key:        parts,
-				Message:    fmt.Sprintf("%s has invalid id key", receipt),
-			})
 		}
 	}
 
@@ -1332,7 +1302,7 @@ func validateC1CurrentRow(
 			Collection: receipt,
 			Key:        parts,
 			Field:      "envelope_json",
-			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+			Message:    envelopeErrorMessage(receipt, parts, err),
 		})
 		return state, issues
 	}
@@ -1370,7 +1340,7 @@ func validateC1CurrentRow(
 			Collection: receipt,
 			Key:        parts,
 			Field:      "envelope_json",
-			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err),
+			Message:    envelopeErrorMessage(receipt, parts, err),
 		})
 		return state, issues
 	}
@@ -8046,6 +8016,15 @@ func Copy(ctx context.Context, source, dest string) error {
 		}
 	}
 	return InspectRecords(ctx, source, func(r Reader, version int) error {
+		// Validate both halves of the authorization ledger in the same
+		// committed snapshot that will supply the rows below.
+		_, issues, err := verifyCollections(r, version, standingAuthCollections)
+		if err != nil {
+			return err
+		}
+		if len(issues) > 0 {
+			return formatIntegrityError(issues)
+		}
 		dst, err := OpenStore(ctx, dest)
 		if err != nil {
 			return err
