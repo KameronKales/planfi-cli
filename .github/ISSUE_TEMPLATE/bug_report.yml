@@ -1,0 +1,37 @@
+name: Bug Report
+description: Report a calculation discrepancy, CLI error, schema mismatch, or storage bug
+labels: ["triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please use **synthetic/anonymized numbers only** — never paste real household account numbers, statements, or personal financial data.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and the affected command, operation, or Go API.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction (synthetic data only)
+      description: Exact command, JSON input, or Go snippet needed to reproduce the issue.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual result
+      description: Include the expected number/behavior (with statutory citation if tax/retirement related) and what PlanFi returned.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PlanFi version & OS
+      placeholder: "e.g. planfi 0.1.0-rc.28, macOS arm64 / Linux amd64"
+    validations:
+      required: false

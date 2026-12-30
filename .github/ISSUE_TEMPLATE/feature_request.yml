@@ -1,0 +1,29 @@
+name: Feature Request
+description: Propose a new planning capability, typed operation, or integration improvement
+labels: ["triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PlanFi is a local-first, exact-cent financial planning engine. Before proposing a feature, check `docs/mission.md` and `docs/architecture-principles.md`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Household decision or workflow problem
+      description: What real decision or workflow is currently unsupported or awkward?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior / contract
+      description: How should this work via CLI `ops`, MCP, or the Go `planning` package?
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Statutory rules, edge cases, or non-goals
+      description: Any relevant IRS/statutory rules, completeness boundaries, or explicit non-goals.
+    validations:
+      required: false
