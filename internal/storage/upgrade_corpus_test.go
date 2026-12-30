@@ -243,14 +243,25 @@ func TestUpgradeCorpusStorage(t *testing.T) {
 					t.Fatalf("FX rate document %s does not contain expected rate %s", doc, manifest.ExpectedTotals.FXRate)
 				}
 			}
-			// Verify additive v18 household_mandate singleton CHECK (id = 'default') constraint on upgraded corpus DB.
-			if _, err := db.ExecContext(ctx, `INSERT INTO household_mandate(id, revision, envelope_json) VALUES('non-default', 1, '{}')`); err == nil {
-				db.Close()
-				t.Fatalf("upgraded %s household_mandate accepted non-default id", tc.dir)
+			// Verify additive v18 household_mandate and v27 close_policy singleton CHECK (id = 'default') constraints on upgraded corpus DB.
+			for _, tbl := range []string{"household_mandate", "close_policy"} {
+				if _, err := db.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('non-default', 1, '{}')"); err == nil {
+					db.Close()
+					t.Fatalf("upgraded %s %s accepted non-default id", tc.dir, tbl)
+				}
+				if _, err := db.ExecContext(ctx, "INSERT INTO "+tbl+"_revision(id, revision_key, revision, envelope_json) VALUES('non-default', '00000000000000000001', 1, '{}')"); err == nil {
+					db.Close()
+					t.Fatalf("upgraded %s %s_revision accepted non-default id", tc.dir, tbl)
+				}
 			}
-			if _, err := db.ExecContext(ctx, `INSERT INTO household_mandate_revision(id, revision_key, revision, envelope_json) VALUES('non-default', '00000000000000000001', 1, '{}')`); err == nil {
+			// Verify additive v27 close_policy revision > 0 and json_valid(envelope_json) CHECK constraints on upgraded corpus DB.
+			if _, err := db.ExecContext(ctx, `INSERT INTO close_policy(id, revision, envelope_json) VALUES('default', 0, '{}')`); err == nil {
 				db.Close()
-				t.Fatalf("upgraded %s household_mandate_revision accepted non-default id", tc.dir)
+				t.Fatalf("upgraded %s close_policy accepted revision=0", tc.dir)
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO close_policy_revision(id, revision_key, revision, envelope_json) VALUES('default', '00000000000000000001', 1, 'not-json')`); err == nil {
+				db.Close()
+				t.Fatalf("upgraded %s close_policy_revision accepted invalid JSON", tc.dir)
 			}
 			// Verify additive v19 C6, v20 C7, v21 A1, v22 C10, v23 TaxYearPosition, v24 PrivateBusinessK1, v25 C11, and v26 A3 STRICT dual-table CHECK constraints on upgraded corpus DB.
 			for _, tbl := range []string{"change_proposal", "decision_record", "exception_state", "monthly_close", "data_source", "sync_coverage", "source_record", "household_goal", "household_life_event", "baseline_plan", "tax_year_position", "private_business_k1", "evidence_ref", "extraction_intake", "standing_authorization", "standing_auth_usage"} {

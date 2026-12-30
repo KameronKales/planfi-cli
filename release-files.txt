@@ -606,12 +606,15 @@ internal/storage/023.sql
 internal/storage/024.sql
 internal/storage/025.sql
 internal/storage/026.sql
+internal/storage/027.sql
 internal/storage/a1_verify.go
 internal/storage/architecture_test.go
 internal/storage/as_of.go
 internal/storage/as_of_test.go
 internal/storage/backfill.go
 internal/storage/backfill_test.go
+internal/storage/close_policy_verify.go
+internal/storage/close_policy_verify_test.go
 internal/storage/scenario_dual_write_test.go
 internal/storage/db.go
 internal/storage/db_test.go
@@ -766,6 +769,9 @@ planning/bank_correction.go
 planning/bank_transfer.go
 planning/bank_transfer_pair.go
 planning/bank_transfer_pair_test.go
+planning/close_policy.go
+planning/close_policy_test.go
+planning/close_policy_types.go
 planning/completeness.go
 planning/completeness_test.go
 planning/completeness_types.go

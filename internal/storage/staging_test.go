@@ -1779,3 +1779,141 @@ func TestStagingStandingAuthorizationWriteDenial(t *testing.T) {
 		})
 	}
 }
+
+func TestProposalStagingStoreRejectsClosePolicyCollections(t *testing.T) {
+	ctx := t.Context()
+
+	type backend struct {
+		name string
+		open func(t *testing.T) (full household.Store, staged household.Store)
+	}
+	backends := []backend{
+		{
+			name: "memory",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				mem := memory.New()
+				t.Cleanup(func() { _ = mem.Close() })
+				return mem, ProposalStagingStore(mem)
+			},
+		},
+	}
+	if sqliteEnabled {
+		backends = append(backends, backend{
+			name: "sqlite_v27",
+			open: func(t *testing.T) (household.Store, household.Store) {
+				dbPath := filepath.Join(t.TempDir(), "staging-v27-closepolicy.sqlite")
+				full, err := OpenStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenStore: %v", err)
+				}
+				t.Cleanup(func() { _ = full.Close() })
+				staged, err := OpenProposalStagingStore(ctx, dbPath)
+				if err != nil {
+					t.Fatalf("OpenProposalStagingStore: %v", err)
+				}
+				t.Cleanup(func() { _ = staged.Close() })
+				return full, staged
+			},
+		})
+	}
+
+	policyPayload1 := json.RawMessage(`{"reportingTimezone":"America/New_York","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`)
+	policyPayload2 := json.RawMessage(`{"reportingTimezone":"UTC","earliestEligibleDay":3,"targetCloseDay":6,"escalationDay":12,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":false,"quoteMaxAgeDays":5}`)
+
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			full, staged := b.open(t)
+			propRow := stagingEnvelopeRow(t, 1, json.RawMessage(`{"id":"prop-cp-rb","status":"pending"}`))
+			cpRow1 := stagingEnvelopeRow(t, 1, policyPayload1)
+			cpRow2 := stagingEnvelopeRow(t, 2, policyPayload2)
+
+			if err := full.Update(ctx, func(tx Writer) error {
+				if err := tx.Put(K("closepolicy", "default"), cpRow1); err != nil {
+					return err
+				}
+				return tx.Put(K("closepolicyrev", "default", FormatRevisionKey(1)), cpRow1)
+			}); err != nil {
+				t.Fatalf("seed close_policy rows: %v", err)
+			}
+
+			// 1. View permits reads of both v1/closepolicy and v1/closepolicyrev.
+			var beforeCur, beforeRev []byte
+			if err := staged.View(ctx, func(r Reader) error {
+				var err error
+				if beforeCur, err = r.Get(K("closepolicy", "default")); err != nil {
+					return err
+				}
+				if beforeRev, err = r.Get(K("closepolicyrev", "default", FormatRevisionKey(1))); err != nil {
+					return err
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("View close_policy collections failed: %v", err)
+			}
+
+			// 2. Direct Put and Delete fail closed with ErrWriteNotPermitted.
+			for _, tc := range []struct {
+				key Key
+				val []byte
+			}{
+				{K("closepolicy", "default"), cpRow2},
+				{K("closepolicyrev", "default", FormatRevisionKey(2)), cpRow2},
+			} {
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Put(tc.key, tc.val)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Put(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+				if err := staged.Update(ctx, func(tx Writer) error {
+					return tx.Delete(tc.key)
+				}); !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("Delete(%v) err = %v, want ErrWriteNotPermitted", tc.key, err)
+				}
+			}
+
+			// 3. Mixed allowed changeproposal Put + forbidden closepolicy Put/Delete rolls back atomically.
+			for _, tc := range []struct {
+				label string
+				op    func(tx Writer) error
+			}{
+				{"put_closepolicy_cur", func(tx Writer) error { return tx.Put(K("closepolicy", "default"), cpRow2) }},
+				{"put_closepolicy_rev", func(tx Writer) error {
+					return tx.Put(K("closepolicyrev", "default", FormatRevisionKey(2)), cpRow2)
+				}},
+				{"del_closepolicy_cur", func(tx Writer) error { return tx.Delete(K("closepolicy", "default")) }},
+				{"del_closepolicy_rev", func(tx Writer) error {
+					return tx.Delete(K("closepolicyrev", "default", FormatRevisionKey(1)))
+				}},
+			} {
+				propID := "prop-cp-" + tc.label
+				err := staged.Update(ctx, func(tx Writer) error {
+					if err := tx.Put(K("changeproposal", propID), propRow); err != nil {
+						return err
+					}
+					if err := tx.Put(K("changeproposalrev", propID, FormatRevisionKey(1)), propRow); err != nil {
+						return err
+					}
+					_ = tc.op(tx) // intentionally swallow error
+					return nil
+				})
+				if !errors.Is(err, ErrWriteNotPermitted) {
+					t.Fatalf("%s swallowed err = %v, want ErrWriteNotPermitted", tc.label, err)
+				}
+				if err := staged.View(ctx, func(r Reader) error {
+					if _, err := r.Get(K("changeproposal", propID)); !errors.Is(err, ErrNotFound) {
+						return fmt.Errorf("%s leaked changeproposal %s: err=%v", tc.label, propID, err)
+					}
+					if got, err := r.Get(K("closepolicy", "default")); err != nil || string(got) != string(beforeCur) {
+						return fmt.Errorf("%s mutated closepolicy: err=%v", tc.label, err)
+					}
+					if got, err := r.Get(K("closepolicyrev", "default", FormatRevisionKey(1))); err != nil || string(got) != string(beforeRev) {
+						return fmt.Errorf("%s mutated closepolicyrev: err=%v", tc.label, err)
+					}
+					return nil
+				}); err != nil {
+					t.Fatalf("verify rollback after %s: %v", tc.label, err)
+				}
+			}
+		})
+	}
+}

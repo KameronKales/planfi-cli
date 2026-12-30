@@ -68,8 +68,8 @@ func runDocumentsOperationContracts(h *contractHarness) {
 		t.Fatalf("expected 1 audit-log entry, got %+v", entries)
 	}
 	covered := auditRes["coveredDomains"].([]any)
-	if len(covered) != 28 {
-		t.Fatalf("expected 28 coveredDomains, got %+v", covered)
+	if len(covered) != 29 {
+		t.Fatalf("expected 29 coveredDomains, got %+v", covered)
 	}
 	if _, hasScopeMeta := auditRes["scopeMeta"]; hasScopeMeta {
 		t.Fatalf("preset audit-log should omit scopeMeta, got %+v", auditRes["scopeMeta"])

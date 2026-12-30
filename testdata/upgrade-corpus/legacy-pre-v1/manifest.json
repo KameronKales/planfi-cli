@@ -2,10 +2,10 @@
   "snapshotId": "legacy-pre-v1",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 0,
-  "expectedUpgradedSchemaVersion": 26,
+  "expectedUpgradedSchemaVersion": 27,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 26,
+    "schemaVersion": 27,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -16,6 +16,8 @@
       "browser_backup": 0,
       "change_proposal": 0,
       "change_proposal_revision": 0,
+      "close_policy": 0,
+      "close_policy_revision": 0,
       "data_source": 0,
       "data_source_revision": 0,
       "decision_record": 0,

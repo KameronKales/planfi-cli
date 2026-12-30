@@ -62,6 +62,12 @@ var auditLogSources = []auditLogSource{
 		targetVersion:      ChangeProposalSchemaVersion,
 	},
 	{
+		domain:             "close-policy",
+		revisionCollection: closePolicyRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      ClosePolicySchemaVersion,
+	},
+	{
 		domain:             "data-source",
 		revisionCollection: dataSourceRevisionCollection,
 		keyPartNames:       []string{"id"},

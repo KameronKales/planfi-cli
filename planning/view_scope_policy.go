@@ -347,8 +347,8 @@ func init() {
 	}
 }
 
-// AllVisibilityDomains returns a freshly allocated sorted slice of all 32
-// canonical domains accepted by VisibilityPolicy/v1 (28 C0 auditLogSources
+// AllVisibilityDomains returns a freshly allocated sorted slice of all 33
+// canonical domains accepted by VisibilityPolicy/v1 (29 C0 auditLogSources
 // domains plus 4 non-C0 graph/packet domains).
 func AllVisibilityDomains() []string {
 	return slices.Clone(allVisibilityDomains)

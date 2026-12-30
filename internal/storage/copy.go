@@ -34,7 +34,11 @@ var standingAuthCollections = []collection{
 	{"standingauthusage", "standing_auth_usage", 26}, {"standingauthusagerev", "standing_auth_usage_revision", 26},
 }
 
-var collections = append([]collection{
+var closePolicyCollections = []collection{
+	{"closepolicy", "close_policy", 27}, {"closepolicyrev", "close_policy_revision", 27},
+}
+
+var collections = append(append([]collection{
 	{"scenario", "scenario", 1}, {"assumption", "scenario_assumption", 1}, {"account", "scenario_account", 1},
 	{"scenario_rev", "scenario_revision", 13},
 	{"quote", "quote", 1}, {"quote_obs", "quote_observation", 13},
@@ -69,7 +73,7 @@ var collections = append([]collection{
 	{"privatebusinessk1", "private_business_k1", 24}, {"privatebusinessk1rev", "private_business_k1_revision", 24},
 	{"evidenceref", "evidence_ref", 25}, {"evidencerefrev", "evidence_ref_revision", 25},
 	{"extractionintake", "extraction_intake", 25}, {"extractionintakerev", "extraction_intake_revision", 25},
-}, standingAuthCollections...)
+}, standingAuthCollections...), closePolicyCollections...)
 
 type revisionCollectionSpec struct {
 	parentName           string
@@ -109,6 +113,7 @@ var revisionCollections = map[string]revisionCollectionSpec{
 	"extractionintakerev":      {parentName: "extractionintake", parentReceipt: "extraction_intake", entityPartCount: 1, strictCurrentHistory: true},
 	"standingauthorizationrev": {parentName: "standingauthorization", parentReceipt: "standing_authorization", entityPartCount: 1, strictCurrentHistory: true},
 	"standingauthusagerev":     {parentName: "standingauthusage", parentReceipt: "standing_auth_usage", entityPartCount: 1, strictCurrentHistory: true},
+	"closepolicyrev":           {parentName: "closepolicy", parentReceipt: "close_policy", entityPartCount: 1, strictCurrentHistory: true},
 }
 
 // IntegrityIssue describes one invalid JSON payload, malformed key, or broken
@@ -195,6 +200,8 @@ var embeddedJSONFields = map[string][]jsonStringField{
 	"standingauthorizationrev": {{field: "envelope_json"}},
 	"standingauthusage":        {{field: "envelope_json"}},
 	"standingauthusagerev":     {{field: "envelope_json"}},
+	"closepolicy":              {{field: "envelope_json"}},
+	"closepolicyrev":           {{field: "envelope_json"}},
 }
 
 // VerifyReader validates JSON payloads and cross-collection referential
@@ -242,6 +249,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 		"extractionintake":      {},
 		"standingauthorization": {},
 		"standingauthusage":     {},
+		"closepolicy":           {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":       {},
@@ -268,6 +276,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 		"extractionintake":      {},
 		"standingauthorization": {},
 		"standingauthusage":     {},
+		"closepolicy":           {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 
@@ -297,6 +306,10 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 			}
 			if !validStandingAuthKey(name, parts, expectedParts) {
 				issues = append(issues, IntegrityIssue{Code: "invalid_key", Collection: receipt, Message: "invalid standing authorization record key"})
+				return nil
+			}
+			if !validClosePolicyKey(name, parts, expectedParts) {
+				issues = append(issues, IntegrityIssue{Code: "invalid_key", Collection: receipt, Message: "invalid close policy record key"})
 				return nil
 			}
 			if expectedParts > 0 && len(parts) != expectedParts {
@@ -342,7 +355,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage", "closepolicy":
 				if len(parts) == expectedParts {
 					currentEntities[name][entityKeyID(parts)] = struct{}{}
 				}
@@ -605,6 +618,18 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 							}
 						case "standingauthorizationrev", "standingauthusagerev":
 							issues = append(issues, grantPeriods.validateRevision(name, receipt, parts, revInfo)...)
+						case "closepolicyrev":
+							if revInfo.schemaVersion > 1 {
+								issues = append(issues, IntegrityIssue{
+									Code:       "invalid_json",
+									Collection: receipt,
+									Key:        parts,
+									Field:      "envelope_json",
+									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+								})
+							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
+								issues = append(issues, validateClosePolicyPayload(receipt, parts, revInfo.rawPayload)...)
+							}
 						}
 					}
 				}
@@ -612,7 +637,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 			}
 
 			switch name {
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage", "closepolicy":
 				curState, curIssues := validateC1CurrentRow(name, receipt, parts, fields, expectedParts, embeddedBad, activeHouseholdEntities)
 				issues = append(issues, curIssues...)
 				if len(parts) == expectedParts {
@@ -858,7 +883,7 @@ func canonicalEnvelopeDigest(raw []byte) ([32]byte, bool) {
 
 func envelopeErrorMessage(receipt string, parts []string, err error) string {
 	switch receipt {
-	case "standing_authorization", "standing_authorization_revision", "standing_auth_usage", "standing_auth_usage_revision":
+	case "standing_authorization", "standing_authorization_revision", "standing_auth_usage", "standing_auth_usage_revision", "close_policy", "close_policy_revision":
 		return fmt.Sprintf("invalid %s.envelope_json at %s", receipt, formatRecordKey(parts))
 	default:
 		return fmt.Sprintf("invalid %s.envelope_json at %s: %v", receipt, formatRecordKey(parts), err)
@@ -1055,7 +1080,7 @@ func validateC1RevisionKey(name, receipt string, parts []string, expectedParts i
 			}}
 		}
 	}
-	if name == "householdmandaterev" && parts[0] != "default" {
+	if (name == "householdmandaterev" || name == "closepolicyrev") && parts[0] != "default" {
 		return []IntegrityIssue{{
 			Code:       "invalid_key",
 			Collection: receipt,
@@ -1177,7 +1202,7 @@ func validateC1CurrentRow(
 					Message:    fmt.Sprintf("%s %s has invalid asset_ref key: must be canonical account|property|policy|grant|other:<encoded-id>", receipt, formatRecordKey(parts)),
 				})
 			}
-		} else if name == "householdmandate" && parts[0] != "default" {
+		} else if (name == "householdmandate" || name == "closepolicy") && parts[0] != "default" {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_key",
 				Collection: receipt,
@@ -1317,7 +1342,7 @@ func validateC1CurrentRow(
 		return state, issues
 	}
 	state.schemaVersion = hdr.SchemaVersion
-	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord" || name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan" || name == "taxyearposition" || name == "privatebusinessk1" || name == "evidenceref" || name == "extractionintake" || name == "standingauthorization" || name == "standingauthusage") && hdr.SchemaVersion > 1 {
+	if (name == "insurancepolicy" || name == "householdmandate" || name == "changeproposal" || name == "decisionrecord" || name == "exceptionstate" || name == "monthlyclose" || name == "datasource" || name == "synccoverage" || name == "sourcerecord" || name == "householdgoal" || name == "householdlifeevent" || name == "baselineplan" || name == "taxyearposition" || name == "privatebusinessk1" || name == "evidenceref" || name == "extractionintake" || name == "standingauthorization" || name == "standingauthusage" || name == "closepolicy") && hdr.SchemaVersion > 1 {
 		issues = append(issues, IntegrityIssue{
 			Code:       "invalid_json",
 			Collection: receipt,
@@ -1444,6 +1469,8 @@ func validateC1CurrentRow(
 			issues = append(issues, validateStandingAuthorizationPayload(receipt, parts, trimmedPayload)...)
 		case "standingauthusage":
 			issues = append(issues, validateStandingAuthUsagePayload(receipt, parts, trimmedPayload)...)
+		case "closepolicy":
+			issues = append(issues, validateClosePolicyPayload(receipt, parts, trimmedPayload)...)
 		}
 	}
 	return state, issues
@@ -8025,9 +8052,9 @@ func Copy(ctx context.Context, source, dest string) error {
 		}
 	}
 	return InspectRecords(ctx, source, func(r Reader, version int) error {
-		// Validate both halves of the authorization ledger in the same
-		// committed snapshot that will supply the rows below.
-		_, issues, err := verifyCollections(r, version, standingAuthCollections)
+		// Validate both halves of the authorization ledger and ClosePolicy in
+		// the same committed snapshot that will supply the rows below.
+		_, issues, err := verifyCollections(r, version, append(append([]collection{}, standingAuthCollections...), closePolicyCollections...))
 		if err != nil {
 			return err
 		}
