@@ -25,22 +25,26 @@ const ContinuityEmployerPortabilityWarning = "Employer-sponsored group policy: c
 
 // ContinuityPacketRequest configures a read-only single-snapshot Continuity
 // ("Hit-by-a-Bus") binder build as of civil date AsOf under an optional
-// ViewScope (defaulting to ViewScopeExecutor when omitted).
+// ViewScope or composable VisibilityPolicy (mutually exclusive; defaulting to
+// ViewScopeExecutor when both are omitted).
 type ContinuityPacketRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes a ContinuityPacketRequest JSON object,
 // rejecting unknown fields, duplicate keys (including inside
-// realEstateMarketValues), missing required asOf, explicit null values, and
-// blank/invalid viewScope values with RFC 6901 JSON Pointer errors.
+// realEstateMarketValues), missing required asOf, explicit null values,
+// blank/invalid viewScope values, and simultaneous viewScope + visibilityPolicy
+// with RFC 6901 JSON Pointer errors.
 func (r *ContinuityPacketRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                   string          `json:"asOf"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		AsOf                   string            `json:"asOf"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -56,6 +60,7 @@ func (r *ContinuityPacketRequest) UnmarshalJSON(raw []byte) error {
 	decoded := ContinuityPacketRequest{
 		AsOf:                   wire.AsOf,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		RealEstateMarketValues: marketValues,
 	}
 	canon, err := decoded.Canonical()
@@ -81,15 +86,18 @@ func (r ContinuityPacketRequest) Validate() error {
 	return err
 }
 
-// Canonical validates r and returns a defensive copy with cloned maps.
+// Canonical validates r and returns a defensive copy with cloned maps and
+// pointers.
 func (r ContinuityPacketRequest) Canonical() (ContinuityPacketRequest, error) {
 	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
 		return ContinuityPacketRequest{}, contractjson.At("asOf", err)
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return ContinuityPacketRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeExecutor)
+	if err != nil {
+		return ContinuityPacketRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return ContinuityPacketRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	marketValues, err := validateRiskSlugUSDMap("realEstateMarketValues", r.RealEstateMarketValues)
 	if err != nil {
@@ -98,6 +106,7 @@ func (r ContinuityPacketRequest) Canonical() (ContinuityPacketRequest, error) {
 	return ContinuityPacketRequest{
 		AsOf:                   r.AsOf,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		RealEstateMarketValues: marketValues,
 	}, nil
 }
@@ -449,11 +458,59 @@ func (p ContinuityPacket) Validate() error {
 		return contractjson.At("healthFlags", errors.New("healthFlags must be a non-nil array"))
 	}
 
-	allowBillNotes := scope == ViewScopeFull || scope == ViewScopeSpouse
-	allowLoans := ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan))
-	allowLoanBalances := allowLoans && scope != ViewScopeEstateAttorney
-	allowUtilities := ScopeAllowsPropertyUtilities(scope)
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodeAccount)) && len(p.AccountsDirectory.InvestmentAccounts) > 0 {
+	for i, dep := range p.AccountsDirectory.DepositAccounts {
+		if dep.AutopayLinks == nil {
+			return contractjson.At("accountsDirectory", contractjson.At("depositAccounts", contractjson.At(strconv.Itoa(i), contractjson.At("autopayLinks", errors.New("autopayLinks must be a non-nil array")))))
+		}
+	}
+	for i, prop := range p.Properties {
+		if prop.Mortgages == nil {
+			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("mortgages", errors.New("mortgages must be a non-nil array"))))
+		}
+		if prop.RecurringBills == nil {
+			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("recurringBills", errors.New("recurringBills must be a non-nil array"))))
+		}
+		if prop.Gaps == nil {
+			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("gaps", errors.New("gaps must be a non-nil array"))))
+		}
+	}
+	for i, inst := range p.Fiduciaries {
+		if inst.Subjects == nil {
+			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), contractjson.At("subjects", errors.New("subjects must be a non-nil array"))))
+		}
+		if inst.Appointments == nil {
+			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), contractjson.At("appointments", errors.New("appointments must be a non-nil array"))))
+		}
+	}
+	for i, doc := range p.Documents {
+		if doc.LinkedRefs == nil {
+			return contractjson.At("documents", contractjson.At(strconv.Itoa(i), contractjson.At("linkedRefs", errors.New("linkedRefs must be a non-nil array"))))
+		}
+	}
+	for i, c := range p.AdvisorContacts {
+		if c.LinkedRefs == nil {
+			return contractjson.At("advisorContacts", contractjson.At(strconv.Itoa(i), contractjson.At("linkedRefs", errors.New("linkedRefs must be a non-nil array"))))
+		}
+	}
+
+	// Custom VisibilityPolicy/v1 projections carry a 64-hex PolicyDigest verified
+	// by ScopeMeta.Validate(); preset redaction checks apply only to presets.
+	if scope == ViewScopeCustom {
+		return nil
+	}
+	policy, err := CompileViewScope(scope)
+	if err != nil {
+		return contractjson.At("scopeMeta", err)
+	}
+
+	allowAccounts := policy.AllowsGraphNodeKind(GraphNodeAccount) && policy.AllowsDomain("investment-account")
+	allowBillNotes := policy.AllowsFieldGroup(VisibilityFieldObligationNotes)
+	allowLoans := policy.AllowsGraphNodeKind(GraphNodeLoan) && policy.AllowsDomain("lender-loan")
+	allowLoanBalances := allowLoans && policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+	allowUtilities := policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	allowTitling := policy.AllowsGraphEdgeKind(GraphEdgeOwnership)
+	allowBeneficiaries := policy.AllowsDomain("ownership-edge") && policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary)
+	if !allowAccounts && len(p.AccountsDirectory.InvestmentAccounts) > 0 {
 		return contractjson.At("accountsDirectory", contractjson.At("investmentAccounts", fmt.Errorf("investmentAccounts are not permitted under scope %q", scope)))
 	}
 	if !allowLoans && len(p.AccountsDirectory.LenderLoans) > 0 {
@@ -467,11 +524,6 @@ func (p ContinuityPacket) Validate() error {
 			return contractjson.At("accountsDirectory", contractjson.At("cards", fmt.Errorf("cards are not permitted under scope %q", scope)))
 		}
 	}
-	for i, dep := range p.AccountsDirectory.DepositAccounts {
-		if dep.AutopayLinks == nil {
-			return contractjson.At("accountsDirectory", contractjson.At("depositAccounts", contractjson.At(strconv.Itoa(i), contractjson.At("autopayLinks", errors.New("autopayLinks must be a non-nil array")))))
-		}
-	}
 	for i, loan := range p.AccountsDirectory.LenderLoans {
 		if !allowUtilities && (loan.AutopayAccountID != "" || loan.AutopayAccountStatus != "") {
 			return contractjson.At("accountsDirectory", contractjson.At("lenderLoans", contractjson.At(strconv.Itoa(i), fmt.Errorf("loan autopay fields are not permitted under scope %q", scope))))
@@ -481,31 +533,22 @@ func (p ContinuityPacket) Validate() error {
 		}
 	}
 	for i, asset := range p.AccountsDirectory.OtherAssets {
-		if !ScopeAllowsOtherAsset(scope, asset.Kind) {
+		if !policy.AllowsOtherAsset(asset.Kind) {
 			return contractjson.At("accountsDirectory", contractjson.At("otherAssets", contractjson.At(strconv.Itoa(i), fmt.Errorf("other asset kind %q is not permitted under scope %q", asset.Kind, scope))))
 		}
-		if !ScopeAllowsOtherAssetCostBasis(scope) && asset.CostBasisUSD != nil {
+		if !policy.AllowsFieldGroup(VisibilityFieldOtherAssetCostBasis) && asset.CostBasisUSD != nil {
 			return contractjson.At("accountsDirectory", contractjson.At("otherAssets", contractjson.At(strconv.Itoa(i), contractjson.At("costBasisUsd", fmt.Errorf("costBasisUsd is not permitted under scope %q", scope)))))
 		}
-		if !ScopeAllowsOtherAssetCustodyNote(scope) && asset.CustodyNote != "" {
+		if !policy.AllowsFieldGroup(VisibilityFieldOtherAssetCustodyNote) && asset.CustodyNote != "" {
 			return contractjson.At("accountsDirectory", contractjson.At("otherAssets", contractjson.At(strconv.Itoa(i), contractjson.At("custodyNote", fmt.Errorf("custodyNote is not permitted under scope %q", scope)))))
 		}
 	}
 	for i, prop := range p.Properties {
-		if prop.Mortgages == nil {
-			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("mortgages", errors.New("mortgages must be a non-nil array"))))
-		}
-		if prop.RecurringBills == nil {
-			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("recurringBills", errors.New("recurringBills must be a non-nil array"))))
-		}
-		if prop.Gaps == nil {
-			return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("gaps", errors.New("gaps must be a non-nil array"))))
-		}
 		if prop.Titling != nil {
-			if scope == ViewScopeInsuranceBroker {
+			if !allowTitling {
 				return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("titling", fmt.Errorf("property titling is not permitted under scope %q", scope))))
 			}
-			if !ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) &&
+			if !allowBeneficiaries &&
 				(len(prop.Titling.Beneficiaries.Primary) > 0 || len(prop.Titling.Beneficiaries.Contingent) > 0) {
 				return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("titling", contractjson.At("beneficiaries", fmt.Errorf("property beneficiaries are not permitted under scope %q", scope)))))
 			}
@@ -535,57 +578,45 @@ func (p ContinuityPacket) Validate() error {
 			}
 		}
 		for j, gap := range prop.Gaps {
-			if !scopeAllowsPropertyGap(scope, gap.Code) {
+			if !policyAllowsPropertyGap(policy, gap.Code) {
 				return contractjson.At("properties", contractjson.At(strconv.Itoa(i), contractjson.At("gaps", contractjson.At(strconv.Itoa(j), fmt.Errorf("property gap %q is not permitted under scope %q", gap.Code, scope)))))
 			}
 		}
 	}
 	for i, pol := range p.InsurancePolicies {
-		if !ScopeAllowsGraphNodeKind(scope, string(GraphNodePolicy)) {
+		if !policy.AllowsGraphNodeKind(GraphNodePolicy) || !policy.AllowsDomain("insurance-policy") {
 			return contractjson.At("insurancePolicies", contractjson.At(strconv.Itoa(i), fmt.Errorf("insurance policies are not permitted under scope %q", scope)))
 		}
-		if !ScopeAllowsInsurancePolicyNumber(scope) && pol.PolicyNumber != "" {
+		if !policy.AllowsFieldGroup(VisibilityFieldInsurancePolicyNumber) && pol.PolicyNumber != "" {
 			return contractjson.At("insurancePolicies", contractjson.At(strconv.Itoa(i), contractjson.At("policyNumber", fmt.Errorf("policyNumber is not permitted under scope %q", scope))))
 		}
 	}
 	for i, inst := range p.Fiduciaries {
-		if inst.Subjects == nil {
-			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), contractjson.At("subjects", errors.New("subjects must be a non-nil array"))))
-		}
-		if inst.Appointments == nil {
-			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), contractjson.At("appointments", errors.New("appointments must be a non-nil array"))))
-		}
-		if !ScopeAllowsEstateInstrument(scope, inst.Kind) {
+		if !policy.AllowsEstateInstrument(inst.Kind) {
 			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), fmt.Errorf("estate instrument kind %q is not permitted under scope %q", inst.Kind, scope)))
 		}
-		if !ScopeAllowsEstateAppointments(scope) && len(inst.Appointments) > 0 {
+		if !policy.AllowsFieldGroup(VisibilityFieldEstateAppointments) && len(inst.Appointments) > 0 {
 			return contractjson.At("fiduciaries", contractjson.At(strconv.Itoa(i), contractjson.At("appointments", fmt.Errorf("appointments are not permitted under scope %q", scope))))
 		}
 	}
 	for i, doc := range p.Documents {
-		if doc.LinkedRefs == nil {
-			return contractjson.At("documents", contractjson.At(strconv.Itoa(i), contractjson.At("linkedRefs", errors.New("linkedRefs must be a non-nil array"))))
-		}
-		if !ScopeAllowsDocumentRef(scope, doc.Kind, doc.POAType) {
+		if !policy.AllowsDocumentRef(doc.Kind, doc.POAType) {
 			return contractjson.At("documents", contractjson.At(strconv.Itoa(i), fmt.Errorf("document kind %q is not permitted under scope %q", doc.Kind, scope)))
 		}
-		if !ScopeAllowsDocumentURI(scope) && doc.URI != "" {
+		if !policy.AllowsFieldGroup(VisibilityFieldDocumentURI) && doc.URI != "" {
 			return contractjson.At("documents", contractjson.At(strconv.Itoa(i), contractjson.At("uri", fmt.Errorf("document uri is not permitted under scope %q", scope))))
 		}
 	}
 	for i, c := range p.AdvisorContacts {
-		if c.LinkedRefs == nil {
-			return contractjson.At("advisorContacts", contractjson.At(strconv.Itoa(i), contractjson.At("linkedRefs", errors.New("linkedRefs must be a non-nil array"))))
-		}
-		if !ScopeAllowsAdvisorContact(scope, c.Role) {
+		if !policy.AllowsAdvisorContact(c.Role) {
 			return contractjson.At("advisorContacts", contractjson.At(strconv.Itoa(i), fmt.Errorf("advisor role %q is not permitted under scope %q", c.Role, scope)))
 		}
-		if !ScopeAllowsAdvisorNotes(scope) && c.Notes != "" {
+		if !policy.AllowsFieldGroup(VisibilityFieldAdvisorNotes) && c.Notes != "" {
 			return contractjson.At("advisorContacts", contractjson.At(strconv.Itoa(i), contractjson.At("notes", fmt.Errorf("advisor notes are not permitted under scope %q", scope))))
 		}
 	}
 	for i, flag := range p.HealthFlags {
-		if !ScopeAllowsHealthFlagCategory(scope, string(flag.Category)) {
+		if !policy.AllowsHealthFlagCategory(flag.Category) {
 			return contractjson.At("healthFlags", contractjson.At(strconv.Itoa(i), fmt.Errorf("health flag category %q is not permitted under scope %q", flag.Category, scope)))
 		}
 	}
@@ -594,7 +625,7 @@ func (p ContinuityPacket) Validate() error {
 
 // BuildContinuityPacket builds a deterministic, read-only Continuity
 // ("Hit-by-a-Bus") binder inside a single h.db.View snapshot under the
-// requested ViewScope (defaulting to ViewScopeExecutor).
+// requested ViewScope or VisibilityPolicy (defaulting to ViewScopeExecutor).
 func (h *Household) BuildContinuityPacket(
 	ctx context.Context,
 	req ContinuityPacketRequest,
@@ -603,12 +634,15 @@ func (h *Household) BuildContinuityPacket(
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeExecutor)
+	if err != nil {
+		return ContinuityPacket{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (ContinuityPacket, error) {
-		return buildContinuityPacketTx(ctx, tx, canon)
+		return buildContinuityPacketTxWithPolicy(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return ContinuityPacket{}, SanitizeErrorForScope(scope, err)
+		return ContinuityPacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -631,10 +665,31 @@ func buildContinuityPacketTx(
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
-	scope := canon.EffectiveViewScope()
-	res, err := assembleContinuityPacketTx(ctx, tx, canon, scope)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeExecutor)
 	if err != nil {
-		return ContinuityPacket{}, SanitizeErrorForScope(scope, err)
+		return ContinuityPacket{}, err
+	}
+	return buildContinuityPacketTxWithPolicy(ctx, tx, canon, policy)
+}
+
+func buildContinuityPacketTxWithPolicy(
+	ctx context.Context,
+	tx household.Reader,
+	req ContinuityPacketRequest,
+	policy *CompiledVisibilityPolicy,
+) (ContinuityPacket, error) {
+	if err := ctx.Err(); err != nil {
+		return ContinuityPacket{}, err
+	}
+	if tx == nil {
+		return ContinuityPacket{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return ContinuityPacket{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	res, err := assembleContinuityPacketTx(ctx, tx, req, policy)
+	if err != nil {
+		return ContinuityPacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -643,23 +698,25 @@ func assembleContinuityPacketTx(
 	ctx context.Context,
 	tx household.Reader,
 	req ContinuityPacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (ContinuityPacket, error) {
-	scopeMeta, err := NewScopeProjectionMeta(scope)
+	scopeMeta, err := NewScopeProjectionMetaForPolicy(policy)
 	if err != nil {
 		return ContinuityPacket{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(req.AsOf) {
+		return ContinuityPacket{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", req.AsOf))
 	}
 	endOfAsOfDay, err := endOfCivilUTCDay(req.AsOf)
 	if err != nil {
 		return ContinuityPacket{}, contractjson.At("asOf", err)
 	}
 
-	// Section (g) + canonical visible-node/completeness reference via householdGraphTx.
-	graphRes, err := householdGraphTx(ctx, tx, HouseholdGraphRequest{
+	// Section (g) + canonical visible-node/completeness reference via householdGraphTxWithPolicy.
+	graphRes, err := householdGraphTxWithPolicy(ctx, tx, HouseholdGraphRequest{
 		AsOf:                   req.AsOf,
-		ViewScope:              scope,
 		RealEstateMarketValues: req.RealEstateMarketValues,
-	})
+	}, policy)
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
@@ -674,45 +731,58 @@ func assembleContinuityPacketTx(
 	}
 
 	// Shared entity lookup for human-readable labels across sections.
-	entities, err := loadHouseholdEntitiesAsOf(ctx, tx, req.AsOf)
+	entities := make(map[AssetRef]HouseholdEntity)
+	if policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity") {
+		allEntities, err := loadHouseholdEntitiesAsOf(ctx, tx, req.AsOf)
+		if err != nil {
+			return ContinuityPacket{}, err
+		}
+		for ref, ent := range allEntities {
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
+			}
+			entities[ref] = ent
+		}
+	}
+
+	// Section (e): Document Vault Index via RedactDocumentRefWithPolicy.
+	documents, visibleDocIDs, err := buildContinuityDocumentsTx(ctx, tx, req.AsOf, endOfAsOfDay, policy, visibleRefs)
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
 
-	// Section (e): Document Vault Index via RedactDocumentRef.
-	documents, visibleDocIDs, err := buildContinuityDocumentsTx(ctx, tx, req.AsOf, endOfAsOfDay, scope, visibleRefs)
+	// Section (f): Trusted Advisor Contacts via RedactAdvisorContactWithPolicy.
+	contacts, err := buildContinuityContactsTx(ctx, tx, req.AsOf, policy, visibleRefs)
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
 
-	// Section (f): Trusted Advisor Contacts via RedactAdvisorContact.
-	contacts, err := buildContinuityContactsTx(ctx, tx, req.AsOf, scope, visibleRefs)
-	if err != nil {
-		return ContinuityPacket{}, err
-	}
-
-	// Section (d): Fiduciaries Schedule (all scope-permitted EstateInstruments, priority-ordered).
-	fiduciaries, err := buildContinuityFiduciariesTx(ctx, tx, req.AsOf, scope, entities)
+	// Section (d): Fiduciaries Schedule (all policy-permitted EstateInstruments, priority-ordered).
+	fiduciaries, err := buildContinuityFiduciariesTx(ctx, tx, req.AsOf, policy, entities, visibleNodeIDs)
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
 
 	// Section (c): Insurance Policies Directory.
-	policies, err := buildContinuityPoliciesTx(ctx, tx, req.AsOf, scope, entities, visibleNodeIDs, visibleDocIDs)
+	policies, err := buildContinuityPoliciesTx(ctx, tx, req.AsOf, policy, entities, visibleNodeIDs, visibleDocIDs)
 	if err != nil {
 		return ContinuityPacket{}, err
 	}
 
 	// Section (b): Per-Property Utilities & Autopay Matrix via propertySummaryTx.
-	propSummary, err := propertySummaryTx(ctx, tx, PropertySummaryRequest{AsOf: req.AsOf}, endOfAsOfDay)
-	if err != nil {
-		return ContinuityPacket{}, err
+	properties := []ContinuityPropertySection{}
+	propertyLinkedLoanIDs := make(map[string]string)
+	if policy.AllowsGraphNodeKind(GraphNodeProperty) && policy.AllowsDomain("real-estate-property") {
+		propSummary, err := propertySummaryTx(ctx, tx, PropertySummaryRequest{AsOf: req.AsOf}, endOfAsOfDay)
+		if err != nil {
+			return ContinuityPacket{}, err
+		}
+		properties, propertyLinkedLoanIDs = projectContinuityProperties(propSummary.Properties, req, policy, visibleNodeIDs)
 	}
-	properties, propertyLinkedLoanIDs := projectContinuityProperties(propSummary.Properties, req, scope, visibleNodeIDs)
 
 	// Section (a): Accounts & Liabilities Directory.
 	directory, err := buildContinuityAccountsDirectoryTx(
-		ctx, tx, req, scope, entities, propertyLinkedLoanIDs, visibleDocIDs,
+		ctx, tx, req, policy, entities, propertyLinkedLoanIDs, visibleNodeIDs, visibleDocIDs,
 	)
 	if err != nil {
 		return ContinuityPacket{}, err
@@ -745,13 +815,31 @@ func assembleContinuityPacketTx(
 	}, nil
 }
 
+func policyAllowsPaymentAccountID(policy *CompiledVisibilityPolicy, acctID string) bool {
+	if acctID == "" || policy == nil {
+		return false
+	}
+	if !policy.AllowsGraphNodeKind(GraphNodeAccount) || !policy.AllowsDomain("investment-account") {
+		return false
+	}
+	if !policy.HasAssetRefFilter() {
+		return true
+	}
+	ref, err := FormatAssetRef(AssetRefAccount, acctID)
+	if err != nil {
+		return false
+	}
+	return policy.AllowsAssetRef(ref)
+}
+
 func buildContinuityAccountsDirectoryTx(
 	ctx context.Context,
 	tx household.Reader,
 	req ContinuityPacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	entities map[AssetRef]HouseholdEntity,
 	propertyLinkedLoanIDs map[string]string,
+	visibleNodeIDs map[string]struct{},
 	visibleDocIDs map[string]struct{},
 ) (ContinuityAccountsDirectory, error) {
 	dir := ContinuityAccountsDirectory{
@@ -762,8 +850,8 @@ func buildContinuityAccountsDirectoryTx(
 		OtherAssets:        []ContinuityOtherAsset{},
 	}
 
-	// 1. Investment accounts (omitted under insurance_broker).
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeAccount)) {
+	// 1. Investment accounts.
+	if policy.AllowsGraphNodeKind(GraphNodeAccount) && policy.AllowsDomain("investment-account") {
 		bs, err := householdBalanceSheetAsOfTx(ctx, tx, req.AsOf, req.RealEstateMarketValues)
 		if err != nil {
 			return ContinuityAccountsDirectory{}, err
@@ -793,6 +881,12 @@ func buildContinuityAccountsDirectoryTx(
 			if d.Account.Archived {
 				return nil
 			}
+			if policy.HasAssetRefFilter() {
+				acctRef, err := FormatAssetRef(AssetRefAccount, d.Account.ID)
+				if err != nil || !policy.AllowsAssetRef(acctRef) {
+					return nil
+				}
+			}
 			name := d.Account.Name
 			if name == "" {
 				name = d.Account.ID
@@ -821,8 +915,9 @@ func buildContinuityAccountsDirectoryTx(
 	}
 
 	// 2. Budget plan for loans, cards, and autopay deposit funding accounts.
-	needLoans := ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan))
-	needUtilities := ScopeAllowsPropertyUtilities(scope)
+	needLoans := policy.AllowsGraphNodeKind(GraphNodeLoan) && policy.AllowsDomain("lender-loan")
+	allowLoanBalances := needLoans && policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+	needUtilities := policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
 	if needLoans || needUtilities {
 		budgetPlan, err := budget.Records(ctx, tx)
 		if err != nil {
@@ -845,6 +940,9 @@ func buildContinuityAccountsDirectoryTx(
 			if acctID == "" {
 				return
 			}
+			if !policyAllowsPaymentAccountID(policy, acctID) {
+				return
+			}
 			depositLinks[acctID] = append(depositLinks[acctID], linkRef)
 		}
 
@@ -854,16 +952,30 @@ func buildContinuityAccountsDirectoryTx(
 				if loan.Archived || loan.Date > req.AsOf {
 					continue
 				}
+				loanNodeID, err := FormatGraphNodeID(GraphNodeLoan, loan.ID)
+				if err != nil {
+					return ContinuityAccountsDirectory{}, err
+				}
+				if _, visible := visibleNodeIDs[loanNodeID]; !visible {
+					continue
+				}
 				propID := loan.PropertyID
 				if propID == "" {
 					propID = propertyLinkedLoanIDs[loan.ID]
+				}
+				if propID != "" {
+					if propRef, err := FormatAssetRef(AssetRefProperty, propID); err == nil {
+						if _, ok := visibleNodeIDs[propRef.String()]; !ok {
+							propID = ""
+						}
+					}
 				}
 				row := ContinuityLenderLoan{
 					ID:         loan.ID,
 					Date:       loan.Date,
 					PropertyID: propID,
 				}
-				if scope != ViewScopeEstateAttorney {
+				if allowLoanBalances {
 					rep, err := lenderReport(ctx, budgetPlan, LoanRegisterRequest{LoanID: loan.ID, Date: req.AsOf})
 					if err != nil {
 						return ContinuityAccountsDirectory{}, err
@@ -880,9 +992,11 @@ func buildContinuityAccountsDirectoryTx(
 					}
 				}
 				if needUtilities {
-					row.AutopayAccountID = loan.AutopayAccountID
-					row.AutopayAccountStatus = classifyAutopayAccountStatus(loan.AutopayAccountID, knownAccounts)
-					if loan.AutopayAccountID != "" {
+					if loan.AutopayAccountID == "" {
+						row.AutopayAccountStatus = classifyAutopayAccountStatus("", knownAccounts)
+					} else if policyAllowsPaymentAccountID(policy, loan.AutopayAccountID) {
+						row.AutopayAccountID = loan.AutopayAccountID
+						row.AutopayAccountStatus = classifyAutopayAccountStatus(loan.AutopayAccountID, knownAccounts)
 						addDepositLink(loan.AutopayAccountID, "loan:"+loan.ID)
 					}
 				}
@@ -904,6 +1018,15 @@ func buildContinuityAccountsDirectoryTx(
 				if e.Start > req.AsOf || (e.End != "" && e.End < req.AsOf) {
 					continue
 				}
+				if policy.HasAllowAssetRefs() {
+					propRef, propErr := FormatAssetRef(AssetRefProperty, e.ObligationMeta.LinkedPropertyID)
+					if propErr != nil {
+						continue
+					}
+					if _, ok := visibleNodeIDs[propRef.String()]; !ok {
+						continue
+					}
+				}
 				resolvedAcct, resolvedCard, _ := resolveBillPaymentPlumbing(e, cardsByID, knownAccounts)
 				if resolvedCard != nil {
 					cardBills[resolvedCard.CardID] = append(cardBills[resolvedCard.CardID], e.ID)
@@ -917,33 +1040,58 @@ func buildContinuityAccountsDirectoryTx(
 				bills := slices.Clone(cardBills[c.ID])
 				slices.Sort(bills)
 				bills = slices.Compact(bills)
+				holderRef := c.PrimaryHolderEntityRef
 				holderName := ""
-				if c.PrimaryHolderEntityRef != "" {
-					if ref, err := ParseAssetRef(c.PrimaryHolderEntityRef); err == nil {
-						if ent, ok := entities[ref]; ok {
-							holderName = ent.DisplayName
+				holderAllowed := false
+				if holderRef != "" {
+					if ref, err := ParseAssetRef(holderRef); err == nil {
+						if !policy.HasAssetRefFilter() || policy.AllowsAssetRef(ref) {
+							holderAllowed = true
+							if ent, ok := entities[ref]; ok {
+								holderName = ent.DisplayName
+							}
+						} else {
+							holderRef = ""
 						}
 					}
 				}
 				var authUsers []string
 				if len(c.AuthorizedUserEntityRefs) > 0 {
-					authUsers = slices.Clone(c.AuthorizedUserEntityRefs)
+					for _, rawRef := range c.AuthorizedUserEntityRefs {
+						if policy.HasAssetRefFilter() {
+							if ref, err := ParseAssetRef(rawRef); err != nil || !policy.AllowsAssetRef(ref) {
+								continue
+							}
+						}
+						authUsers = append(authUsers, rawRef)
+					}
 					slices.Sort(authUsers)
+				}
+				autopayID := ""
+				autopayStatus := ""
+				if c.AutopayAccountID == "" {
+					autopayStatus = classifyAutopayAccountStatus("", knownAccounts)
+				} else if policyAllowsPaymentAccountID(policy, c.AutopayAccountID) {
+					autopayID = c.AutopayAccountID
+					autopayStatus = classifyAutopayAccountStatus(autopayID, knownAccounts)
+				}
+				if policy.HasAllowAssetRefs() && len(bills) == 0 && !holderAllowed && len(authUsers) == 0 && autopayID == "" {
+					continue
 				}
 				dir.Cards = append(dir.Cards, ContinuityCardAccount{
 					ID:                       c.ID,
 					Name:                     c.Name,
 					ClosingDay:               c.CloseDay,
 					PaymentDay:               c.DueDay,
-					AutopayAccountID:         c.AutopayAccountID,
-					AutopayAccountStatus:     classifyAutopayAccountStatus(c.AutopayAccountID, knownAccounts),
-					PrimaryHolderEntityRef:   c.PrimaryHolderEntityRef,
+					AutopayAccountID:         autopayID,
+					AutopayAccountStatus:     autopayStatus,
+					PrimaryHolderEntityRef:   holderRef,
 					PrimaryHolderName:        holderName,
 					AuthorizedUserEntityRefs: authUsers,
 					LinkedBillIDs:            bills,
 				})
-				if c.AutopayAccountID != "" {
-					addDepositLink(c.AutopayAccountID, "card:"+c.ID)
+				if autopayID != "" {
+					addDepositLink(autopayID, "card:"+c.ID)
 				}
 			}
 			slices.SortFunc(dir.Cards, func(a, b ContinuityCardAccount) int {
@@ -965,15 +1113,21 @@ func buildContinuityAccountsDirectoryTx(
 		}
 	}
 
-	// 3. OtherAssets (scope-filtered with secret-free custodyNote under full/spouse/executor).
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeOtherAsset)) {
+	// 3. OtherAssets (policy-filtered with secret-free custodyNote when allowed).
+	if policy.AllowsGraphNodeKind(GraphNodeOtherAsset) && policy.AllowsDomain("other-asset") {
 		otherAssets, err := loadOtherAssetsAsOf(ctx, tx, req.AsOf)
 		if err != nil {
 			return ContinuityAccountsDirectory{}, err
 		}
 		for _, asset := range otherAssets {
-			if !ScopeAllowsOtherAsset(scope, asset.Kind) {
+			if !policy.AllowsOtherAsset(asset.Kind) {
 				continue
+			}
+			if policy.HasAssetRefFilter() {
+				assetRef, err := asset.Ref()
+				if err != nil || !policy.AllowsAssetRef(assetRef) {
+					continue
+				}
 			}
 			var val Balance
 			valuedAsOf := ""
@@ -982,12 +1136,12 @@ func buildContinuityAccountsDirectoryTx(
 				valuedAsOf = asset.ValuedAsOf
 			}
 			var costBasis *USD
-			if asset.CostBasisUSD != nil && ScopeAllowsOtherAssetCostBasis(scope) {
+			if asset.CostBasisUSD != nil && policy.AllowsFieldGroup(VisibilityFieldOtherAssetCostBasis) {
 				cb := *asset.CostBasisUSD
 				costBasis = &cb
 			}
 			custodyNote := ""
-			if ScopeAllowsOtherAssetCustodyNote(scope) {
+			if policy.AllowsFieldGroup(VisibilityFieldOtherAssetCustodyNote) {
 				custodyNote = asset.CustodyNote
 			}
 			docIDs := filterVisibleDocIDs(asset.DocumentRefIDs, visibleDocIDs)
@@ -1010,19 +1164,48 @@ func buildContinuityAccountsDirectoryTx(
 	return dir, nil
 }
 
+func filterAssetRefsByPolicy(refs []AssetRef, policy *CompiledVisibilityPolicy) []AssetRef {
+	if !policy.HasAssetRefFilter() {
+		return slices.Clone(refs)
+	}
+	out := make([]AssetRef, 0, len(refs))
+	for _, r := range refs {
+		if policy.AllowsAssetRef(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func filterOwnershipSharesByPolicy(shares []OwnershipShare, policy *CompiledVisibilityPolicy) []OwnershipShare {
+	if !policy.HasAssetRefFilter() {
+		return slices.Clone(shares)
+	}
+	out := make([]OwnershipShare, 0, len(shares))
+	for _, s := range shares {
+		if policy.AllowsAssetRef(s.EntityRef) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func projectContinuityProperties(
 	items []PropertySummaryItem,
 	req ContinuityPacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleNodeIDs map[string]struct{},
 ) ([]ContinuityPropertySection, map[string]string) {
 	out := make([]ContinuityPropertySection, 0, len(items))
 	linkedLoanIDs := make(map[string]string)
 
-	allowUtilities := ScopeAllowsPropertyUtilities(scope)
-	allowBillNotes := scope == ViewScopeFull || scope == ViewScopeSpouse
-	allowLoans := ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan))
-	allowLoanBalances := allowLoans && scope != ViewScopeEstateAttorney
+	allowUtilities := policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	allowBillNotes := policy.AllowsFieldGroup(VisibilityFieldObligationNotes)
+	allowLoans := policy.AllowsGraphNodeKind(GraphNodeLoan) && policy.AllowsDomain("lender-loan")
+	allowLoanBalances := allowLoans && policy.AllowsFieldGroup(VisibilityFieldLoanFinancials)
+	allowTitling := policy.AllowsGraphEdgeKind(GraphEdgeOwnership)
+	allowBeneficiaries := policy.AllowsDomain("ownership-edge") && policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary)
+	allowEntities := policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity")
 
 	for _, item := range items {
 		if item.Property.PurchaseDate > req.AsOf {
@@ -1048,12 +1231,18 @@ func projectContinuityProperties(
 		}
 
 		var titling *PropertyTitlingSummary
-		if item.Titling != nil && scope != ViewScopeInsuranceBroker {
+		if item.Titling != nil && allowTitling {
 			cp := *item.Titling
-			cp.CurrentTitling.HolderRefs = slices.Clone(item.Titling.CurrentTitling.HolderRefs)
-			cp.TargetTitling.HolderRefs = slices.Clone(item.Titling.TargetTitling.HolderRefs)
-			cp.Owners = slices.Clone(item.Titling.Owners)
-			if !ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) {
+			cp.CurrentTitling.HolderRefs = filterAssetRefsByPolicy(item.Titling.CurrentTitling.HolderRefs, policy)
+			if cp.CurrentTitling.CustodianRef != "" && policy.HasAssetRefFilter() && !policy.AllowsAssetRef(cp.CurrentTitling.CustodianRef) {
+				cp.CurrentTitling.CustodianRef = ""
+			}
+			cp.TargetTitling.HolderRefs = filterAssetRefsByPolicy(item.Titling.TargetTitling.HolderRefs, policy)
+			if cp.TargetTitling.CustodianRef != "" && policy.HasAssetRefFilter() && !policy.AllowsAssetRef(cp.TargetTitling.CustodianRef) {
+				cp.TargetTitling.CustodianRef = ""
+			}
+			cp.Owners = filterOwnershipSharesByPolicy(item.Titling.Owners, policy)
+			if !allowBeneficiaries {
 				cp.Beneficiaries = BeneficiaryDesignations{}
 				allowedEntityRefs := make(map[AssetRef]struct{}, len(cp.Owners)+len(cp.CurrentTitling.HolderRefs)+len(cp.TargetTitling.HolderRefs)+2)
 				for _, o := range cp.Owners {
@@ -1072,18 +1261,34 @@ func projectContinuityProperties(
 					allowedEntityRefs[cp.TargetTitling.CustodianRef] = struct{}{}
 				}
 				filteredEntities := make([]HouseholdEntity, 0, len(item.Titling.Entities))
-				for _, ent := range item.Titling.Entities {
-					if ref, refErr := ent.Ref(); refErr == nil {
-						if _, ok := allowedEntityRefs[ref]; ok {
-							filteredEntities = append(filteredEntities, ent)
+				if allowEntities {
+					for _, ent := range item.Titling.Entities {
+						if ref, refErr := ent.Ref(); refErr == nil {
+							if _, ok := allowedEntityRefs[ref]; ok {
+								if !policy.HasAssetRefFilter() || policy.AllowsAssetRef(ref) {
+									filteredEntities = append(filteredEntities, ent)
+								}
+							}
 						}
 					}
 				}
 				cp.Entities = filteredEntities
 			} else {
-				cp.Beneficiaries.Primary = slices.Clone(item.Titling.Beneficiaries.Primary)
-				cp.Beneficiaries.Contingent = slices.Clone(item.Titling.Beneficiaries.Contingent)
-				cp.Entities = slices.Clone(item.Titling.Entities)
+				cp.Beneficiaries.Primary = filterOwnershipSharesByPolicy(item.Titling.Beneficiaries.Primary, policy)
+				cp.Beneficiaries.Contingent = filterOwnershipSharesByPolicy(item.Titling.Beneficiaries.Contingent, policy)
+				if !allowEntities {
+					cp.Entities = []HouseholdEntity{}
+				} else if policy.HasAssetRefFilter() {
+					filteredEntities := make([]HouseholdEntity, 0, len(item.Titling.Entities))
+					for _, ent := range item.Titling.Entities {
+						if ref, refErr := ent.Ref(); refErr == nil && policy.AllowsAssetRef(ref) {
+							filteredEntities = append(filteredEntities, ent)
+						}
+					}
+					cp.Entities = filteredEntities
+				} else {
+					cp.Entities = slices.Clone(item.Titling.Entities)
+				}
 			}
 			titling = &cp
 		}
@@ -1107,6 +1312,9 @@ func projectContinuityProperties(
 					}
 				}
 				if !allowUtilities {
+					cp.AutopayAccountID = ""
+					cp.AutopayAccountStatus = ""
+				} else if cp.AutopayAccountID != "" && !policyAllowsPaymentAccountID(policy, cp.AutopayAccountID) {
 					cp.AutopayAccountID = ""
 					cp.AutopayAccountStatus = ""
 				}
@@ -1136,17 +1344,46 @@ func projectContinuityProperties(
 				if !allowBillNotes {
 					cp.Notes = ""
 				}
+				if cp.PaymentMethodRef != "" {
+					if acctID, ok := strings.CutPrefix(cp.PaymentMethodRef, "account:"); ok && acctID != "" {
+						if !policyAllowsPaymentAccountID(policy, acctID) {
+							cp.PaymentMethodRef = ""
+						}
+					}
+				}
 				if bill.Autopay != nil {
 					v := *bill.Autopay
 					cp.Autopay = &v
 				}
 				if bill.ResolvedPaymentAccount != nil {
-					acc := *bill.ResolvedPaymentAccount
-					cp.ResolvedPaymentAccount = &acc
+					if policyAllowsPaymentAccountID(policy, bill.ResolvedPaymentAccount.AccountID) {
+						acc := *bill.ResolvedPaymentAccount
+						cp.ResolvedPaymentAccount = &acc
+					} else {
+						cp.ResolvedPaymentAccount = nil
+					}
 				}
 				if bill.ResolvedCard != nil {
 					card := *bill.ResolvedCard
-					card.AuthorizedUserEntityRefs = slices.Clone(bill.ResolvedCard.AuthorizedUserEntityRefs)
+					if card.AutopayAccountID != "" && !policyAllowsPaymentAccountID(policy, card.AutopayAccountID) {
+						card.AutopayAccountID = ""
+					}
+					if policy.HasAssetRefFilter() {
+						if card.PrimaryHolderEntityRef != "" {
+							if ref, err := ParseAssetRef(card.PrimaryHolderEntityRef); err != nil || !policy.AllowsAssetRef(ref) {
+								card.PrimaryHolderEntityRef = ""
+							}
+						}
+						var allowedAuth []string
+						for _, rawRef := range bill.ResolvedCard.AuthorizedUserEntityRefs {
+							if ref, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(ref) {
+								allowedAuth = append(allowedAuth, rawRef)
+							}
+						}
+						card.AuthorizedUserEntityRefs = allowedAuth
+					} else {
+						card.AuthorizedUserEntityRefs = slices.Clone(bill.ResolvedCard.AuthorizedUserEntityRefs)
+					}
 					cp.ResolvedCard = &card
 				}
 				bills = append(bills, cp)
@@ -1156,23 +1393,49 @@ func projectContinuityProperties(
 			if costSummary.CategoryBreakdown == nil {
 				costSummary.CategoryBreakdown = []PropertyBillCategorySummary{}
 			}
-			plumbing.Accounts = slices.Clone(item.PaymentPlumbing.Accounts)
-			if plumbing.Accounts == nil {
-				plumbing.Accounts = []PropertyPaymentAccountRef{}
+			plumbing.Accounts = make([]PropertyPaymentAccountRef, 0, len(item.PaymentPlumbing.Accounts))
+			for _, acc := range item.PaymentPlumbing.Accounts {
+				if policyAllowsPaymentAccountID(policy, acc.AccountID) {
+					plumbing.Accounts = append(plumbing.Accounts, acc)
+				}
 			}
 			plumbing.Cards = make([]PropertyPaymentCardRef, 0, len(item.PaymentPlumbing.Cards))
 			for _, c := range item.PaymentPlumbing.Cards {
 				cp := c
-				cp.AuthorizedUserEntityRefs = slices.Clone(c.AuthorizedUserEntityRefs)
+				if cp.AutopayAccountID != "" && !policyAllowsPaymentAccountID(policy, cp.AutopayAccountID) {
+					cp.AutopayAccountID = ""
+				}
+				if policy.HasAssetRefFilter() {
+					if cp.PrimaryHolderEntityRef != "" {
+						if ref, err := ParseAssetRef(cp.PrimaryHolderEntityRef); err != nil || !policy.AllowsAssetRef(ref) {
+							cp.PrimaryHolderEntityRef = ""
+						}
+					}
+					var allowedAuth []string
+					for _, rawRef := range c.AuthorizedUserEntityRefs {
+						if ref, err := ParseAssetRef(rawRef); err == nil && policy.AllowsAssetRef(ref) {
+							allowedAuth = append(allowedAuth, rawRef)
+						}
+					}
+					cp.AuthorizedUserEntityRefs = allowedAuth
+				} else {
+					cp.AuthorizedUserEntityRefs = slices.Clone(c.AuthorizedUserEntityRefs)
+				}
 				plumbing.Cards = append(plumbing.Cards, cp)
 			}
 		}
 
 		gaps := make([]PropertyGap, 0)
 		for _, gap := range item.Completeness.Gaps {
-			if scopeAllowsPropertyGap(scope, gap.Code) {
-				gaps = append(gaps, gap)
+			if !policyAllowsPropertyGap(policy, gap.Code) {
+				continue
 			}
+			if policy.HasAssetRefFilter() && gap.SubjectRef != "" {
+				if ref, err := ParseAssetRef(gap.SubjectRef); err == nil && !policy.AllowsAssetRef(ref) {
+					continue
+				}
+			}
+			gaps = append(gaps, gap)
 		}
 
 		out = append(out, ContinuityPropertySection{
@@ -1195,20 +1458,23 @@ func projectContinuityProperties(
 	return out, linkedLoanIDs
 }
 
-func scopeAllowsPropertyGap(scope ViewScope, code PropertyGapCode) bool {
+func policyAllowsPropertyGap(policy *CompiledVisibilityPolicy, code PropertyGapCode) bool {
+	if policy == nil {
+		return false
+	}
 	switch code {
 	case PropertyGapMissingDeed, PropertyGapUnverifiedDeed:
-		return ScopeAllowsDocumentRef(scope, DocumentKindDeed, "")
+		return policy.AllowsDomain("document-ref") && policy.AllowsDocumentRef(DocumentKindDeed, "")
 	case PropertyGapMissingOwnershipEdge, PropertyGapUnverifiedTitle:
-		return ScopeAllowsHealthFlagCategory(scope, string(GraphFlagCategoryOwnership))
+		return policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership) && policy.AllowsDomain("ownership-edge")
 	case PropertyGapPendingTrustRetitling:
-		return ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeTrustFunding))
+		return policy.AllowsDomain("ownership-edge") && policy.AllowsGraphEdgeKind(GraphEdgeTrustFunding)
 	case PropertyGapMissingImprovementReceipts, PropertyGapUnverifiedImprovementReceipts:
-		return ScopeAllowsPropertyCostBasis(scope)
+		return policy.AllowsFieldGroup(VisibilityFieldPropertyCostBasis)
 	case PropertyGapMissingMortgageAutopay, PropertyGapUnconfiguredBillAutopay, PropertyGapMissingCardAutopay:
-		return ScopeAllowsPropertyUtilities(scope)
+		return policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
 	case PropertyGapArchivedLinkedLoan, PropertyGapLoanNotOpenAsOf:
-		return ScopeAllowsGraphNodeKind(scope, string(GraphNodeLoan))
+		return policy.AllowsGraphNodeKind(GraphNodeLoan) && policy.AllowsDomain("lender-loan")
 	default:
 		return false
 	}
@@ -1218,7 +1484,7 @@ func buildContinuityPoliciesTx(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	entities map[AssetRef]HouseholdEntity,
 	visibleNodeIDs map[string]struct{},
 	visibleDocIDs map[string]struct{},
@@ -1226,7 +1492,7 @@ func buildContinuityPoliciesTx(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodePolicy)) {
+	if !policy.AllowsGraphNodeKind(GraphNodePolicy) || !policy.AllowsDomain("insurance-policy") {
 		return []ContinuityInsurancePolicy{}, nil
 	}
 	policiesAsOf, _, _, err := loadRiskPoliciesAsOfTx(tx, asOf)
@@ -1234,9 +1500,21 @@ func buildContinuityPoliciesTx(
 		return nil, err
 	}
 
-	allowPolicyNum := ScopeAllowsInsurancePolicyNumber(scope)
-	allowBeneficiaries := ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary))
-	allowUtilities := ScopeAllowsPropertyUtilities(scope)
+	allowPolicyNum := policy.AllowsFieldGroup(VisibilityFieldInsurancePolicyNumber)
+	allowBeneficiaries := policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary)
+	allowUtilities := policy.AllowsFieldGroup(VisibilityFieldPropertyUtilities)
+	allowEntities := policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity")
+
+	allowEntityID := func(entityID string) bool {
+		if entityID == "" || !allowEntities {
+			return false
+		}
+		if !policy.HasAssetRefFilter() {
+			return true
+		}
+		ref, err := FormatAssetRef(AssetRefEntity, entityID)
+		return err == nil && policy.AllowsAssetRef(ref)
+	}
 
 	resolveEntityName := func(entityID string) string {
 		if ref, err := FormatAssetRef(AssetRefEntity, entityID); err == nil {
@@ -1249,9 +1527,27 @@ func buildContinuityPoliciesTx(
 
 	out := make([]ContinuityInsurancePolicy, 0, len(policiesAsOf))
 	for _, pol := range policiesAsOf {
+		if policy.HasAssetRefFilter() {
+			polRef, err := pol.Ref()
+			if err != nil || !policy.AllowsAssetRef(polRef) {
+				continue
+			}
+		}
 		status := "active"
 		if isInsurancePolicyExpired(pol, asOf) {
 			status = "expired"
+		}
+		insuredID := ""
+		insuredName := ""
+		if allowEntityID(pol.InsuredEntityID) {
+			insuredID = pol.InsuredEntityID
+			insuredName = resolveEntityName(pol.InsuredEntityID)
+		}
+		ownerID := ""
+		ownerName := ""
+		if allowEntityID(pol.OwnerEntityID) {
+			ownerID = pol.OwnerEntityID
+			ownerName = resolveEntityName(pol.OwnerEntityID)
 		}
 		row := ContinuityInsurancePolicy{
 			ID:                pol.ID,
@@ -1259,10 +1555,10 @@ func buildContinuityPoliciesTx(
 			Carrier:           pol.Carrier,
 			EmployerSponsored: pol.EmployerSponsored,
 			Status:            status,
-			InsuredEntityID:   pol.InsuredEntityID,
-			InsuredEntityName: resolveEntityName(pol.InsuredEntityID),
-			OwnerEntityID:     pol.OwnerEntityID,
-			OwnerEntityName:   resolveEntityName(pol.OwnerEntityID),
+			InsuredEntityID:   insuredID,
+			InsuredEntityName: insuredName,
+			OwnerEntityID:     ownerID,
+			OwnerEntityName:   ownerName,
 			CoverageAmountUSD: pol.CoverageAmount,
 			DeductibleUSD:     pol.Deductible,
 			AnnualPremiumUSD:  pol.AnnualPremium,
@@ -1287,6 +1583,11 @@ func buildContinuityPoliciesTx(
 		if allowBeneficiaries && pol.Beneficiaries != nil {
 			ben := &ContinuityPolicyBeneficiaries{}
 			for _, share := range pol.Beneficiaries.Primary {
+				if policy.HasAssetRefFilter() {
+					if ref, err := FormatAssetRef(AssetRefEntity, share.EntityID); err != nil || !policy.AllowsAssetRef(ref) {
+						continue
+					}
+				}
 				ben.Primary = append(ben.Primary, ContinuityBeneficiaryShare{
 					EntityID:    share.EntityID,
 					DisplayName: resolveEntityName(share.EntityID),
@@ -1297,6 +1598,11 @@ func buildContinuityPoliciesTx(
 				return strings.Compare(a.EntityID, b.EntityID)
 			})
 			for _, share := range pol.Beneficiaries.Contingent {
+				if policy.HasAssetRefFilter() {
+					if ref, err := FormatAssetRef(AssetRefEntity, share.EntityID); err != nil || !policy.AllowsAssetRef(ref) {
+						continue
+					}
+				}
 				ben.Contingent = append(ben.Contingent, ContinuityBeneficiaryShare{
 					EntityID:    share.EntityID,
 					DisplayName: resolveEntityName(share.EntityID),
@@ -1337,25 +1643,36 @@ func buildContinuityFiduciariesTx(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	entities map[AssetRef]HouseholdEntity,
+	visibleNodeIDs map[string]struct{},
 ) ([]ContinuityFiduciaryInstrument, error) {
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodeEstateInstrument)) {
+	if !policy.AllowsGraphNodeKind(GraphNodeEstateInstrument) || !policy.AllowsDomain("estate-instrument") {
 		return []ContinuityFiduciaryInstrument{}, nil
 	}
 	instruments, err := loadEstateInstrumentsAsOf(ctx, tx, asOf)
 	if err != nil {
 		return nil, err
 	}
-	allowAppointments := ScopeAllowsEstateAppointments(scope)
+	allowAppointments := policy.AllowsFieldGroup(VisibilityFieldEstateAppointments)
 
 	out := make([]ContinuityFiduciaryInstrument, 0, len(instruments))
 	for _, inst := range instruments {
-		if !ScopeAllowsEstateInstrument(scope, inst.Kind) {
+		if !policy.AllowsEstateInstrument(inst.Kind) {
+			continue
+		}
+		instNodeID, err := FormatGraphNodeID(GraphNodeEstateInstrument, inst.ID)
+		if err != nil {
+			return nil, err
+		}
+		if _, visible := visibleNodeIDs[instNodeID]; !visible {
 			continue
 		}
 		subjects := make([]ContinuityFiduciarySubject, 0, len(inst.SubjectRefs))
 		for _, subRef := range inst.SubjectRefs {
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(subRef) {
+				continue
+			}
 			subjects = append(subjects, ContinuityFiduciarySubject{
 				EntityRef:   subRef,
 				DisplayName: entities[subRef].DisplayName,
@@ -1368,15 +1685,25 @@ func buildContinuityFiduciariesTx(
 		appts := make([]ContinuityFiduciaryAppointment, 0)
 		if allowAppointments {
 			for _, appt := range inst.Appointments {
-				row := ContinuityFiduciaryAppointment{
-					Role:        appt.Role,
-					Priority:    appt.Priority,
-					EntityRef:   appt.EntityRef,
-					DisplayName: entities[appt.EntityRef].DisplayName,
-					WardRef:     appt.WardRef,
+				if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(appt.EntityRef) {
+					continue
 				}
-				if appt.WardRef != "" {
-					row.WardDisplayName = entities[appt.WardRef].DisplayName
+				wardRef := appt.WardRef
+				wardName := ""
+				if wardRef != "" {
+					if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(wardRef) {
+						wardRef = ""
+					} else {
+						wardName = entities[wardRef].DisplayName
+					}
+				}
+				row := ContinuityFiduciaryAppointment{
+					Role:            appt.Role,
+					Priority:        appt.Priority,
+					EntityRef:       appt.EntityRef,
+					DisplayName:     entities[appt.EntityRef].DisplayName,
+					WardRef:         wardRef,
+					WardDisplayName: wardName,
 				}
 				appts = append(appts, row)
 			}
@@ -1412,10 +1739,10 @@ func buildContinuityDocumentsTx(
 	tx household.Reader,
 	asOf string,
 	endOfAsOfDay time.Time,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleRefs map[AssetRef]struct{},
 ) ([]ContinuityDocumentEntry, map[string]struct{}, error) {
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodeDocument)) {
+	if !policy.AllowsGraphNodeKind(GraphNodeDocument) || !policy.AllowsDomain("document-ref") {
 		return []ContinuityDocumentEntry{}, map[string]struct{}{}, nil
 	}
 	eligibleDocs, err := loadEligibleCheckDocuments(ctx, tx, asOf, endOfAsOfDay)
@@ -1425,7 +1752,7 @@ func buildContinuityDocumentsTx(
 	out := make([]ContinuityDocumentEntry, 0, len(eligibleDocs))
 	visibleDocIDs := make(map[string]struct{}, len(eligibleDocs))
 	for _, entry := range eligibleDocs {
-		proj, ok := RedactDocumentRef(entry.doc, scope, visibleRefs)
+		proj, ok := RedactDocumentRefWithPolicy(entry.doc, policy, visibleRefs)
 		if !ok {
 			continue
 		}
@@ -1461,10 +1788,10 @@ func buildContinuityContactsTx(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleRefs map[AssetRef]struct{},
 ) ([]ProjectedAdvisorContact, error) {
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodeContact)) {
+	if !policy.AllowsGraphNodeKind(GraphNodeContact) || !policy.AllowsDomain("advisor-contact") {
 		return []ProjectedAdvisorContact{}, nil
 	}
 	contacts, err := loadAdvisorContactsAsOf(ctx, tx, asOf)
@@ -1473,7 +1800,7 @@ func buildContinuityContactsTx(
 	}
 	out := make([]ProjectedAdvisorContact, 0, len(contacts))
 	for _, contact := range contacts {
-		proj, ok := RedactAdvisorContact(contact, scope, visibleRefs)
+		proj, ok := RedactAdvisorContactWithPolicy(contact, policy, visibleRefs)
 		if !ok {
 			continue
 		}

@@ -4324,14 +4324,15 @@ type Exchange1031 struct {
 }
 
 type ExportPacketRequest struct {
-	Kind                   PacketKind     `json:"kind"`
-	AsOf                   string         `json:"asOf"`
-	Format                 PacketFormat   `json:"format,omitempty"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	TaxYear                int            `json:"taxYear,omitempty"`
-	Scenario               string         `json:"scenario,omitempty"`
-	FromDate               string         `json:"fromDate,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	Kind                   PacketKind        `json:"kind"`
+	AsOf                   string            `json:"asOf"`
+	Format                 PacketFormat      `json:"format,omitempty"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	TaxYear                int               `json:"taxYear,omitempty"`
+	Scenario               string            `json:"scenario,omitempty"`
+	FromDate               string            `json:"fromDate,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 type ExportPacketResult struct {

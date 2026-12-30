@@ -155,6 +155,7 @@ cli/packet_bundle.go
 cli/packet_bundle_test.go
 cli/packet_bundle_unix_test.go
 cli/packet_test.go
+cli/packet_visibility_policy_test.go
 cli/review_assets/digest.html
 cli/review_brief.go
 cli/review_html.go
@@ -1506,6 +1507,7 @@ planning/packet_spouse_cpa_visibility_policy_test.go
 planning/packet_spouse_test.go
 planning/packet_export.go
 planning/packet_export_test.go
+planning/packet_export_visibility_policy_test.go
 planning/household_goal.go
 planning/household_goal_test.go
 planning/household_goal_types.go

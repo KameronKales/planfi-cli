@@ -43,15 +43,16 @@ Packet kinds and default scopes:
   estate      Titling graph, trust-funding audit, deeds, and POAs (default scope: estate_attorney; formats: html, json, svg)
 
 Options:
-  --db TARGET            Household SQLite file or store URL (defaults to PLANFI_DB).
-  --as-of YYYY-MM-DD     Snapshot date (defaults to today).
-  --tax-year YYYY        Tax year to organize (cpa packet only; defaults to --as-of year).
-  --scope SCOPE          Override ViewScope: full, spouse, cpa, estate_attorney, insurance_broker, executor.
-  --format FORMAT        Output format: html (default), json, or svg (ownership and estate only).
-  --out FILE             Write payload atomically to FILE with 0600 permissions (stdout when omitted).
-  --force                Allow --out FILE to atomically overwrite an existing file.
-  --scenario ID          Active Invest scenario ID (spouse packet only).
-  --from-date YYYY-MM-DD Net worth bridge start date (spouse packet only).
+  --db TARGET               Household SQLite file or store URL (defaults to PLANFI_DB).
+  --as-of YYYY-MM-DD        Snapshot date (defaults to today).
+  --tax-year YYYY           Tax year to organize (cpa packet only; defaults to --as-of year).
+  --scope SCOPE             Override ViewScope: full, spouse, cpa, estate_attorney, insurance_broker, executor.
+  --visibility-policy FILE  Override visibility with a VisibilityPolicy/v1 JSON file (mutually exclusive with --scope; max 64 KiB).
+  --format FORMAT           Output format: html (default), json, or svg (ownership and estate only).
+  --out FILE                Write payload atomically to FILE with 0600 permissions (stdout when omitted).
+  --force                   Allow --out FILE to atomically overwrite an existing file.
+  --scenario ID             Active Invest scenario ID (spouse packet only).
+  --from-date YYYY-MM-DD    Net worth bridge start date (spouse packet only).
 
 Continuity bundle options (packet continuity --bundle and packet verify-bundle):
   --bundle NEWFILE          Export encrypted FamilyContinuityBundle/v1 to NEWFILE (fails if it exists).
@@ -106,6 +107,9 @@ func RenderExportPacketHTML(res *planning.ExportPacketResult) error {
 		return contractjson.At("kind", fmt.Errorf("unsupported packet kind %q", res.Kind))
 	}
 	if err != nil {
+		if res.ScopeMeta.ViewScope == planning.ViewScopeCustom {
+			return planning.SanitizeErrorForPolicy(nil, err)
+		}
 		return planning.SanitizeErrorForScope(res.ScopeMeta.ViewScope, err)
 	}
 	res.HTML = buf.String()
@@ -204,6 +208,7 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 	asOf := flags.String("as-of", "", "snapshot civil date YYYY-MM-DD")
 	taxYearRaw := flags.String("tax-year", "", "tax year YYYY (cpa packet only)")
 	scope := flags.String("scope", "", "ViewScope override")
+	visibilityPolicyPath := flags.String("visibility-policy", "", "VisibilityPolicy/v1 JSON file path")
 	format := flags.String("format", "", "output format: html, json, or svg")
 	outPath := flags.String("out", "", "atomic output file path (0600)")
 	force := flags.Bool("force", false, "overwrite existing --out file")
@@ -284,6 +289,10 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 		formatVal = parsedFormat
 	}
 
+	if seen["scope"] && seen["visibility-policy"] {
+		return parsedPacketCLI{}, false, contractjson.At("visibilityPolicy", errors.New("--visibility-policy cannot be specified together with --scope"))
+	}
+
 	var scopeVal planning.ViewScope
 	if seen["scope"] {
 		parsedScope, err := planning.ParseViewScope(*scope)
@@ -291,6 +300,18 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 			return parsedPacketCLI{}, false, err
 		}
 		scopeVal = parsedScope
+	}
+
+	var visibilityPolicyVal *planning.VisibilityPolicy
+	if seen["visibility-policy"] {
+		if strings.TrimSpace(*visibilityPolicyPath) == "" {
+			return parsedPacketCLI{}, false, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy file path must be non-empty"))
+		}
+		parsedPolicy, err := planning.ParseVisibilityPolicyFile(*visibilityPolicyPath)
+		if err != nil {
+			return parsedPacketCLI{}, false, contractjson.At("visibilityPolicy", err)
+		}
+		visibilityPolicyVal = &parsedPolicy
 	}
 
 	taxYearVal := 0
@@ -332,13 +353,14 @@ func parsePacketCLIArgs(o options, args []string) (parsedPacketCLI, bool, error)
 	}
 
 	req := planning.ExportPacketRequest{
-		Kind:      kind,
-		AsOf:      asOfVal,
-		Format:    formatVal,
-		ViewScope: scopeVal,
-		TaxYear:   taxYearVal,
-		Scenario:  scenarioVal,
-		FromDate:  fromDateVal,
+		Kind:             kind,
+		AsOf:             asOfVal,
+		Format:           formatVal,
+		ViewScope:        scopeVal,
+		VisibilityPolicy: visibilityPolicyVal,
+		TaxYear:          taxYearVal,
+		Scenario:         scenarioVal,
+		FromDate:         fromDateVal,
 	}
 	canonReq, err := req.Canonical()
 	if err != nil {

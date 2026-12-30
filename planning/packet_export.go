@@ -245,32 +245,38 @@ func (c *PacketCompleteness) UnmarshalJSON(raw []byte) error {
 }
 
 // ExportPacketRequest configures a unified read-only PacketExport/v1 export
-// across all five packet kinds (spouse, continuity, ownership, cpa, estate).
+// across all five packet kinds (spouse, continuity, ownership, cpa, estate)
+// under an optional ViewScope or composable VisibilityPolicy (mutually
+// exclusive; defaulting to each packet kind's least-privilege ViewScope when
+// both are omitted).
 type ExportPacketRequest struct {
-	Kind                   PacketKind     `json:"kind"`
-	AsOf                   string         `json:"asOf"`
-	Format                 PacketFormat   `json:"format,omitempty"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	TaxYear                int            `json:"taxYear,omitempty"`
-	Scenario               string         `json:"scenario,omitempty"`
-	FromDate               string         `json:"fromDate,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	Kind                   PacketKind        `json:"kind"`
+	AsOf                   string            `json:"asOf"`
+	Format                 PacketFormat      `json:"format,omitempty"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	TaxYear                int               `json:"taxYear,omitempty"`
+	Scenario               string            `json:"scenario,omitempty"`
+	FromDate               string            `json:"fromDate,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes an ExportPacketRequest JSON object, rejecting
 // unknown fields, duplicate keys, missing required kind/asOf, explicit null
-// values, blank/invalid optional enums or strings, cross-kind parameter
-// violations, and unsupported format combinations with RFC 6901 JSON Pointers.
+// values, blank/invalid optional enums or strings, simultaneous viewScope +
+// visibilityPolicy, cross-kind parameter violations, and unsupported format
+// combinations with RFC 6901 JSON Pointers.
 func (r *ExportPacketRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Kind                   PacketKind      `json:"kind"`
-		AsOf                   string          `json:"asOf"`
-		Format                 *PacketFormat   `json:"format,omitempty"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		TaxYear                *int            `json:"taxYear,omitempty"`
-		Scenario               *string         `json:"scenario,omitempty"`
-		FromDate               *string         `json:"fromDate,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		Kind                   PacketKind        `json:"kind"`
+		AsOf                   string            `json:"asOf"`
+		Format                 *PacketFormat     `json:"format,omitempty"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		TaxYear                *int              `json:"taxYear,omitempty"`
+		Scenario               *string           `json:"scenario,omitempty"`
+		FromDate               *string           `json:"fromDate,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -316,6 +322,7 @@ func (r *ExportPacketRequest) UnmarshalJSON(raw []byte) error {
 		AsOf:                   wire.AsOf,
 		Format:                 format,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		TaxYear:                taxYear,
 		Scenario:               scenario,
 		FromDate:               fromDate,
@@ -353,7 +360,8 @@ func (r ExportPacketRequest) Validate() error {
 	return err
 }
 
-// Canonical validates r and returns a defensive copy with cloned maps.
+// Canonical validates r and returns a defensive copy with cloned maps and
+// pointers.
 func (r ExportPacketRequest) Canonical() (ExportPacketRequest, error) {
 	if err := validatePacketKindValue(r.Kind); err != nil {
 		return ExportPacketRequest{}, contractjson.At("kind", err)
@@ -370,10 +378,12 @@ func (r ExportPacketRequest) Canonical() (ExportPacketRequest, error) {
 	if effectiveFormat == PacketFormatSVG && !r.Kind.SupportsSVG() {
 		return ExportPacketRequest{}, contractjson.At("format", fmt.Errorf("format %q is only supported for ownership and estate packets, not %q", PacketFormatSVG, r.Kind))
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return ExportPacketRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, r.Kind.DefaultViewScope())
+	if err != nil {
+		return ExportPacketRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return ExportPacketRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	if r.TaxYear != 0 {
 		if r.Kind != PacketKindCPA {
@@ -381,6 +391,15 @@ func (r ExportPacketRequest) Canonical() (ExportPacketRequest, error) {
 		}
 		if _, err := (CPAPacketRequest{AsOf: r.AsOf, TaxYear: r.TaxYear}).EffectiveTaxYear(); err != nil {
 			return ExportPacketRequest{}, err
+		}
+	}
+	if r.Kind == PacketKindCPA && policy.HasTaxYearFilter() {
+		effectiveTaxYear, err := (CPAPacketRequest{AsOf: r.AsOf, TaxYear: r.TaxYear}).EffectiveTaxYear()
+		if err != nil {
+			return ExportPacketRequest{}, err
+		}
+		if !policy.AllowsTaxYear(effectiveTaxYear) {
+			return ExportPacketRequest{}, contractjson.At("taxYear", fmt.Errorf("taxYear %d is not permitted by visibilityPolicy taxYears", effectiveTaxYear))
 		}
 	}
 	if r.Scenario != "" {
@@ -411,6 +430,7 @@ func (r ExportPacketRequest) Canonical() (ExportPacketRequest, error) {
 		AsOf:                   r.AsOf,
 		Format:                 r.Format,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		TaxYear:                r.TaxYear,
 		Scenario:               r.Scenario,
 		FromDate:               r.FromDate,
@@ -579,9 +599,10 @@ func ComputeExportPacketDigest(res ExportPacketResult) (string, error) {
 
 // ExportPacketFromReader dispatches to the requested C8 packet builder using an
 // active read-only household.Reader without opening a new transaction. It
-// canonicalizes req, enforces canonical least-privilege ViewScope defaults and
-// ViewScope error sanitization, populates SVG for ownership/estate when
-// format == svg, and computes the deterministic SHA-256 PacketDigest.
+// canonicalizes req, enforces canonical least-privilege ViewScope defaults or
+// custom VisibilityPolicy/v1 rules and policy error sanitization, populates SVG
+// for ownership/estate when format == svg, and computes the deterministic
+// SHA-256 PacketDigest.
 //
 // When req.Format == PacketFormatHTML, ExportPacketFromReader builds and
 // validates the structured packet payload with Format == html; callers render
@@ -599,19 +620,22 @@ func ExportPacketFromReader(
 	if err != nil {
 		return ExportPacketResult{}, err
 	}
-	scope := canon.EffectiveViewScope()
-	res, err := exportPacketTx(ctx, reader, canon, scope)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, canon.Kind.DefaultViewScope())
 	if err != nil {
-		return ExportPacketResult{}, SanitizeErrorForScope(scope, err)
+		return ExportPacketResult{}, err
+	}
+	res, err := exportPacketTx(ctx, reader, canon, policy)
+	if err != nil {
+		return ExportPacketResult{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
 
 // ExportPacket dispatches to the requested C8 packet builder inside one
 // read-only h.db.View snapshot, enforcing canonical least-privilege role
-// defaults, strict cross-kind/format validation, SVG population for
-// ownership/estate when format == svg, and deterministic SHA-256 PacketDigest
-// computation.
+// defaults or custom VisibilityPolicy/v1 rules, strict cross-kind/format
+// validation, SVG population for ownership/estate when format == svg, and
+// deterministic SHA-256 PacketDigest computation.
 //
 // When req.Format == PacketFormatHTML, ExportPacket builds and validates the
 // structured packet payload with Format == html; callers in package cli render
@@ -628,12 +652,15 @@ func (h *Household) ExportPacket(
 	if err != nil {
 		return ExportPacketResult{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, canon.Kind.DefaultViewScope())
+	if err != nil {
+		return ExportPacketResult{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (ExportPacketResult, error) {
-		return ExportPacketFromReader(ctx, tx, canon)
+		return exportPacketTx(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return ExportPacketResult{}, SanitizeErrorForScope(scope, err)
+		return ExportPacketResult{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -642,13 +669,16 @@ func exportPacketTx(
 	ctx context.Context,
 	tx household.Reader,
 	req ExportPacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (ExportPacketResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ExportPacketResult{}, err
 	}
 	if tx == nil {
 		return ExportPacketResult{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return ExportPacketResult{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
 	}
 	format := req.EffectiveFormat()
 	res := ExportPacketResult{
@@ -661,13 +691,14 @@ func exportPacketTx(
 
 	switch req.Kind {
 	case PacketKindSpouse:
-		pkt, err := buildSpousePacketTx(ctx, tx, SpousePacketRequest{
+		pkt, err := buildSpousePacketTxWithPolicy(ctx, tx, SpousePacketRequest{
 			AsOf:                   req.AsOf,
-			ViewScope:              scope,
+			ViewScope:              req.ViewScope,
+			VisibilityPolicy:       req.VisibilityPolicy,
 			Scenario:               req.Scenario,
 			FromDate:               req.FromDate,
 			RealEstateMarketValues: req.RealEstateMarketValues,
-		})
+		}, policy)
 		if err != nil {
 			return ExportPacketResult{}, err
 		}
@@ -676,11 +707,12 @@ func exportPacketTx(
 		res.Spouse = &pkt
 
 	case PacketKindContinuity:
-		pkt, err := buildContinuityPacketTx(ctx, tx, ContinuityPacketRequest{
+		pkt, err := buildContinuityPacketTxWithPolicy(ctx, tx, ContinuityPacketRequest{
 			AsOf:                   req.AsOf,
-			ViewScope:              scope,
+			ViewScope:              req.ViewScope,
+			VisibilityPolicy:       req.VisibilityPolicy,
 			RealEstateMarketValues: req.RealEstateMarketValues,
-		})
+		}, policy)
 		if err != nil {
 			return ExportPacketResult{}, err
 		}
@@ -689,11 +721,12 @@ func exportPacketTx(
 		res.Continuity = &pkt
 
 	case PacketKindOwnership:
-		pkt, err := buildOwnershipPacketTx(ctx, tx, OwnershipPacketRequest{
+		pkt, err := buildOwnershipPacketTxWithPolicy(ctx, tx, OwnershipPacketRequest{
 			AsOf:                   req.AsOf,
-			ViewScope:              scope,
+			ViewScope:              req.ViewScope,
+			VisibilityPolicy:       req.VisibilityPolicy,
 			RealEstateMarketValues: req.RealEstateMarketValues,
-		})
+		}, policy)
 		if err != nil {
 			return ExportPacketResult{}, err
 		}
@@ -705,11 +738,12 @@ func exportPacketTx(
 		}
 
 	case PacketKindCPA:
-		pkt, err := buildCPAPacketTx(ctx, tx, CPAPacketRequest{
-			AsOf:      req.AsOf,
-			TaxYear:   req.TaxYear,
-			ViewScope: scope,
-		})
+		pkt, err := buildCPAPacketTxWithPolicy(ctx, tx, CPAPacketRequest{
+			AsOf:             req.AsOf,
+			TaxYear:          req.TaxYear,
+			ViewScope:        req.ViewScope,
+			VisibilityPolicy: req.VisibilityPolicy,
+		}, policy)
 		if err != nil {
 			return ExportPacketResult{}, err
 		}
@@ -718,11 +752,12 @@ func exportPacketTx(
 		res.CPA = &pkt
 
 	case PacketKindEstate:
-		pkt, err := buildEstatePacketTx(ctx, tx, EstatePacketRequest{
+		pkt, err := buildEstatePacketTxWithPolicy(ctx, tx, EstatePacketRequest{
 			AsOf:                   req.AsOf,
-			ViewScope:              scope,
+			ViewScope:              req.ViewScope,
+			VisibilityPolicy:       req.VisibilityPolicy,
 			RealEstateMarketValues: req.RealEstateMarketValues,
-		})
+		}, policy)
 		if err != nil {
 			return ExportPacketResult{}, err
 		}
