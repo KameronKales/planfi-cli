@@ -504,8 +504,29 @@ func TestArchitectureMapGuide(t *testing.T) {
 	if strings.TrimSpace(doc.Markdown) == "" {
 		t.Fatal("Read(architecture-map, false) returned empty markdown")
 	}
-	if strings.Contains(doc.Markdown, "\r") {
-		t.Fatal("architecture-map.md must use LF endings without CR")
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("architecture-map.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"planning/continuity",
+		"internal/packethtml",
+		"001.sql`–`025.sql",
+		"20 domains, 245 typed operations",
+		"`evidence`",
+		"`goals`",
+		"`packets`",
+		"`tax`",
+		"ADR-0006",
+		"adr/0006-family-continuity-bundle.md",
+		"continuity-bundle.md",
+		"FamilyContinuityBundle/v1",
+		"private_publish_unavailable",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("architecture-map.md missing required token %q", tok)
+		}
 	}
 
 	hasTopic := func(items []GuideInfo, topic string) bool {
@@ -855,5 +876,91 @@ func TestFieldLevelEvidenceIntakeWalkthrough(t *testing.T) {
 	}
 	if decoded != doc {
 		t.Fatalf("ShowJSON(example field-level-evidence-intake) = %+v, want %+v", decoded, doc)
+	}
+}
+
+func TestContinuityBundleGuide(t *testing.T) {
+	doc, err := Read("continuity-bundle", false)
+	if err != nil {
+		t.Fatalf("Read(continuity-bundle, false) failed: %v", err)
+	}
+	wantTitle := "Encrypted Family Continuity Bundle"
+	if doc.Kind != "guide" || doc.Topic != "continuity-bundle" || doc.Title != wantTitle {
+		t.Fatalf("Read(continuity-bundle, false) metadata = %+v, want kind=guide topic=continuity-bundle title=%q", doc, wantTitle)
+	}
+	if strings.TrimSpace(doc.Markdown) == "" {
+		t.Fatal("Read(continuity-bundle, false) returned empty markdown")
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("continuity-bundle.md must use LF endings without BOM")
+	}
+
+	requiredTokens := []string{
+		"FamilyContinuityBundle/v1",
+		"BundleReceipt/v1",
+		"planfi guide continuity-bundle",
+		"planfi guide bundle-receipt-schema",
+		"packet continuity",
+		"--bundle",
+		"packet verify-bundle",
+		"--extract",
+		"data verify",
+		"data import",
+		"household-snapshot.json",
+		"household.sqlite",
+		"continuity.html",
+		"spouse.html",
+		"--embed-document",
+		"--document-root",
+		"reference_only",
+		"ViewScope",
+		"private_publish_unavailable",
+		"exFAT",
+		"NAS",
+		"iCloud",
+		"command-line unlock only (or embeddable Go library",
+		"planfi_nosqlite",
+		"PLFIBND1",
+		"planning/continuity",
+	}
+	for _, tok := range requiredTokens {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("continuity-bundle.md missing required token %q", tok)
+		}
+	}
+
+	matches, err := Search("private_publish_unavailable", false)
+	if err != nil {
+		t.Fatalf("Search(private_publish_unavailable, false) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "continuity-bundle" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(private_publish_unavailable, false) missing continuity-bundle: %+v", matches)
+	}
+
+	var plain bytes.Buffer
+	if err := Show([]string{"continuity-bundle"}, &plain); err != nil {
+		t.Fatalf("Show([continuity-bundle]) failed: %v", err)
+	}
+	if plain.String() != doc.Markdown {
+		t.Fatal("plain Show(continuity-bundle) differs from Read Markdown")
+	}
+
+	var rawJSON bytes.Buffer
+	if err := ShowJSON([]string{"continuity-bundle"}, &rawJSON); err != nil {
+		t.Fatalf("ShowJSON([continuity-bundle]) failed: %v", err)
+	}
+	var decoded GuideDocument
+	if err := json.Unmarshal(rawJSON.Bytes(), &decoded); err != nil {
+		t.Fatalf("unmarshal ShowJSON(continuity-bundle): %v", err)
+	}
+	if decoded != doc {
+		t.Fatalf("ShowJSON(continuity-bundle) = %+v, want %+v", decoded, doc)
 	}
 }
