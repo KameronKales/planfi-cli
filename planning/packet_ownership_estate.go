@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -18,22 +19,26 @@ import (
 const OwnershipEstatePacketSchemaVersion = 1
 
 // OwnershipPacketRequest configures a read-only single-snapshot OwnershipPacket
-// build as of civil date AsOf under an optional ViewScope (defaulting to
-// ViewScopeEstateAttorney when omitted).
+// build as of civil date AsOf under an optional ViewScope or composable
+// VisibilityPolicy (mutually exclusive; defaulting to ViewScopeEstateAttorney
+// when both are omitted).
 type OwnershipPacketRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes an OwnershipPacketRequest JSON object,
 // rejecting unknown fields, duplicate keys, missing required asOf, explicit
-// null values, and blank/invalid viewScope values with RFC 6901 pointers.
+// null values, blank/invalid viewScope values, and simultaneous viewScope +
+// visibilityPolicy with RFC 6901 pointers.
 func (r *OwnershipPacketRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                   string          `json:"asOf"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		AsOf                   string            `json:"asOf"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -49,6 +54,7 @@ func (r *OwnershipPacketRequest) UnmarshalJSON(raw []byte) error {
 	decoded := OwnershipPacketRequest{
 		AsOf:                   wire.AsOf,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		RealEstateMarketValues: marketValues,
 	}
 	canon, err := decoded.Canonical()
@@ -74,15 +80,18 @@ func (r OwnershipPacketRequest) Validate() error {
 	return err
 }
 
-// Canonical validates r and returns a defensive copy with cloned maps.
+// Canonical validates r and returns a defensive copy with cloned maps and
+// pointers.
 func (r OwnershipPacketRequest) Canonical() (OwnershipPacketRequest, error) {
 	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
 		return OwnershipPacketRequest{}, contractjson.At("asOf", err)
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return OwnershipPacketRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeEstateAttorney)
+	if err != nil {
+		return OwnershipPacketRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return OwnershipPacketRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	marketValues, err := validateRiskSlugUSDMap("realEstateMarketValues", r.RealEstateMarketValues)
 	if err != nil {
@@ -91,27 +100,32 @@ func (r OwnershipPacketRequest) Canonical() (OwnershipPacketRequest, error) {
 	return OwnershipPacketRequest{
 		AsOf:                   r.AsOf,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		RealEstateMarketValues: marketValues,
 	}, nil
 }
 
 // EstatePacketRequest configures a read-only single-snapshot EstatePacket build
-// as of civil date AsOf under an optional ViewScope (defaulting to
-// ViewScopeEstateAttorney when omitted).
+// as of civil date AsOf under an optional ViewScope or composable
+// VisibilityPolicy (mutually exclusive; defaulting to ViewScopeEstateAttorney
+// when both are omitted).
 type EstatePacketRequest struct {
-	AsOf                   string         `json:"asOf"`
-	ViewScope              ViewScope      `json:"viewScope,omitempty"`
-	RealEstateMarketValues map[string]USD `json:"realEstateMarketValues,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	ViewScope              ViewScope         `json:"viewScope,omitempty"`
+	VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+	RealEstateMarketValues map[string]USD    `json:"realEstateMarketValues,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes an EstatePacketRequest JSON object, rejecting
 // unknown fields, duplicate keys, missing required asOf, explicit null values,
-// and blank/invalid viewScope values with RFC 6901 pointers.
+// blank/invalid viewScope values, and simultaneous viewScope + visibilityPolicy
+// with RFC 6901 pointers.
 func (r *EstatePacketRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AsOf                   string          `json:"asOf"`
-		ViewScope              *ViewScope      `json:"viewScope,omitempty"`
-		RealEstateMarketValues json.RawMessage `json:"realEstateMarketValues,omitempty"`
+		AsOf                   string            `json:"asOf"`
+		ViewScope              *ViewScope        `json:"viewScope,omitempty"`
+		VisibilityPolicy       *VisibilityPolicy `json:"visibilityPolicy,omitempty"`
+		RealEstateMarketValues json.RawMessage   `json:"realEstateMarketValues,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -127,6 +141,7 @@ func (r *EstatePacketRequest) UnmarshalJSON(raw []byte) error {
 	decoded := EstatePacketRequest{
 		AsOf:                   wire.AsOf,
 		ViewScope:              scope,
+		VisibilityPolicy:       wire.VisibilityPolicy,
 		RealEstateMarketValues: marketValues,
 	}
 	canon, err := decoded.Canonical()
@@ -152,15 +167,18 @@ func (r EstatePacketRequest) Validate() error {
 	return err
 }
 
-// Canonical validates r and returns a defensive copy with cloned maps.
+// Canonical validates r and returns a defensive copy with cloned maps and
+// pointers.
 func (r EstatePacketRequest) Canonical() (EstatePacketRequest, error) {
 	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
 		return EstatePacketRequest{}, contractjson.At("asOf", err)
 	}
-	if r.ViewScope != "" {
-		if _, err := ParseViewScope(string(r.ViewScope)); err != nil {
-			return EstatePacketRequest{}, err
-		}
+	policy, err := ResolveRequestVisibilityPolicy(r.ViewScope, r.VisibilityPolicy, ViewScopeEstateAttorney)
+	if err != nil {
+		return EstatePacketRequest{}, err
+	}
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(r.AsOf) {
+		return EstatePacketRequest{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", r.AsOf))
 	}
 	marketValues, err := validateRiskSlugUSDMap("realEstateMarketValues", r.RealEstateMarketValues)
 	if err != nil {
@@ -169,6 +187,7 @@ func (r EstatePacketRequest) Canonical() (EstatePacketRequest, error) {
 	return EstatePacketRequest{
 		AsOf:                   r.AsOf,
 		ViewScope:              r.ViewScope,
+		VisibilityPolicy:       cloneVisibilityPolicyPtr(r.VisibilityPolicy),
 		RealEstateMarketValues: marketValues,
 	}, nil
 }
@@ -409,9 +428,10 @@ func (p *EstatePacket) UnmarshalJSON(raw []byte) error {
 	return contractjson.Object(raw, (*wire)(p))
 }
 
-// BuildOwnershipPacket constructs a deterministic, scope-enforced
+// BuildOwnershipPacket constructs a deterministic, policy-enforced
 // OwnershipPacket inside one read-only h.db.View snapshot, defaulting
-// ViewScope to ViewScopeEstateAttorney when omitted.
+// ViewScope to ViewScopeEstateAttorney when both ViewScope and VisibilityPolicy
+// are omitted.
 func (h *Household) BuildOwnershipPacket(
 	ctx context.Context,
 	req OwnershipPacketRequest,
@@ -420,12 +440,15 @@ func (h *Household) BuildOwnershipPacket(
 	if err != nil {
 		return OwnershipPacket{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeEstateAttorney)
+	if err != nil {
+		return OwnershipPacket{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (OwnershipPacket, error) {
-		return buildOwnershipPacketTx(ctx, tx, canon)
+		return buildOwnershipPacketTxWithPolicy(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return OwnershipPacket{}, SanitizeErrorForScope(scope, err)
+		return OwnershipPacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -448,20 +471,38 @@ func buildOwnershipPacketTx(
 	if err != nil {
 		return OwnershipPacket{}, err
 	}
-	scope, err := ResolveViewScope(canon.ViewScope, ViewScopeEstateAttorney)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeEstateAttorney)
 	if err != nil {
 		return OwnershipPacket{}, err
 	}
-	res, err := assembleOwnershipPacketTx(ctx, tx, canon, scope)
+	return buildOwnershipPacketTxWithPolicy(ctx, tx, canon, policy)
+}
+
+func buildOwnershipPacketTxWithPolicy(
+	ctx context.Context,
+	tx household.Reader,
+	req OwnershipPacketRequest,
+	policy *CompiledVisibilityPolicy,
+) (OwnershipPacket, error) {
+	if err := ctx.Err(); err != nil {
+		return OwnershipPacket{}, err
+	}
+	if tx == nil {
+		return OwnershipPacket{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return OwnershipPacket{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	res, err := assembleOwnershipPacketTx(ctx, tx, req, policy)
 	if err != nil {
-		return OwnershipPacket{}, SanitizeErrorForScope(scope, err)
+		return OwnershipPacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
 
-// BuildEstatePacket constructs a deterministic, scope-enforced EstatePacket
+// BuildEstatePacket constructs a deterministic, policy-enforced EstatePacket
 // inside one read-only h.db.View snapshot, defaulting ViewScope to
-// ViewScopeEstateAttorney when omitted.
+// ViewScopeEstateAttorney when both ViewScope and VisibilityPolicy are omitted.
 func (h *Household) BuildEstatePacket(
 	ctx context.Context,
 	req EstatePacketRequest,
@@ -470,12 +511,15 @@ func (h *Household) BuildEstatePacket(
 	if err != nil {
 		return EstatePacket{}, err
 	}
-	scope := canon.EffectiveViewScope()
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeEstateAttorney)
+	if err != nil {
+		return EstatePacket{}, err
+	}
 	res, err := transaction(ctx, h.db.View, func(tx household.Reader) (EstatePacket, error) {
-		return buildEstatePacketTx(ctx, tx, canon)
+		return buildEstatePacketTxWithPolicy(ctx, tx, canon, policy)
 	})
 	if err != nil {
-		return EstatePacket{}, SanitizeErrorForScope(scope, err)
+		return EstatePacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -498,13 +542,31 @@ func buildEstatePacketTx(
 	if err != nil {
 		return EstatePacket{}, err
 	}
-	scope, err := ResolveViewScope(canon.ViewScope, ViewScopeEstateAttorney)
+	policy, err := ResolveRequestVisibilityPolicy(canon.ViewScope, canon.VisibilityPolicy, ViewScopeEstateAttorney)
 	if err != nil {
 		return EstatePacket{}, err
 	}
-	res, err := assembleEstatePacketTx(ctx, tx, canon, scope)
+	return buildEstatePacketTxWithPolicy(ctx, tx, canon, policy)
+}
+
+func buildEstatePacketTxWithPolicy(
+	ctx context.Context,
+	tx household.Reader,
+	req EstatePacketRequest,
+	policy *CompiledVisibilityPolicy,
+) (EstatePacket, error) {
+	if err := ctx.Err(); err != nil {
+		return EstatePacket{}, err
+	}
+	if tx == nil {
+		return EstatePacket{}, contractjson.Invalid(errors.New("household reader is required"))
+	}
+	if policy == nil {
+		return EstatePacket{}, contractjson.At("visibilityPolicy", errors.New("visibilityPolicy must not be nil"))
+	}
+	res, err := assembleEstatePacketTx(ctx, tx, req, policy)
 	if err != nil {
-		return EstatePacket{}, SanitizeErrorForScope(scope, err)
+		return EstatePacket{}, SanitizeErrorForPolicy(policy, err)
 	}
 	return res, nil
 }
@@ -529,14 +591,16 @@ func assembleOwnershipEstateBaseTx(
 	ctx context.Context,
 	tx household.Reader,
 	asOf string,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	realEstateMarketValues map[string]USD,
 ) (ownershipEstateBase, error) {
-	graph, err := householdGraphTx(ctx, tx, HouseholdGraphRequest{
+	if policy.HasEffectiveRange() && !policy.AllowsCivilDate(asOf) {
+		return ownershipEstateBase{}, contractjson.At("asOf", fmt.Errorf("asOf %q is outside visibilityPolicy effectiveRange", asOf))
+	}
+	graph, err := householdGraphTxWithPolicy(ctx, tx, HouseholdGraphRequest{
 		AsOf:                   asOf,
-		ViewScope:              scope,
 		RealEstateMarketValues: realEstateMarketValues,
-	})
+	}, policy)
 	if err != nil {
 		return ownershipEstateBase{}, err
 	}
@@ -554,31 +618,40 @@ func assembleOwnershipEstateBaseTx(
 		}
 	}
 
-	entities, err := loadHouseholdEntitiesAsOf(ctx, tx, asOf)
-	if err != nil {
-		return ownershipEstateBase{}, err
+	entities := make(map[AssetRef]HouseholdEntity)
+	if policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity") {
+		allEntities, err := loadHouseholdEntitiesAsOf(ctx, tx, asOf)
+		if err != nil {
+			return ownershipEstateBase{}, err
+		}
+		for ref, ent := range allEntities {
+			if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
+				continue
+			}
+			entities[ref] = ent
+		}
 	}
 	entityRows := buildPacketEntityRows(entities)
 
 	var instrumentRows []PacketInstrumentRow
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodeEstateInstrument)) {
+	if policy.AllowsGraphNodeKind(GraphNodeEstateInstrument) && policy.AllowsDomain("estate-instrument") {
 		instruments, err := loadEstateInstrumentsAsOf(ctx, tx, asOf)
 		if err != nil {
 			return ownershipEstateBase{}, err
 		}
-		instrumentRows = buildPacketInstrumentRows(instruments, entities, scope)
+		instrumentRows = buildPacketInstrumentRows(instruments, entities, policy, visibleNodesByID)
 	} else {
 		instrumentRows = []PacketInstrumentRow{}
 	}
 
 	edgesByAssetRef := make(map[AssetRef]OwnershipEdge)
-	if scope != ViewScopeInsuranceBroker {
+	if policy.AllowsGraphEdgeKind(GraphEdgeOwnership) {
 		allEdges, err := loadOwnershipEdgesAsOf(ctx, tx, asOf)
 		if err != nil {
 			return ownershipEstateBase{}, err
 		}
 		for ref, edge := range allEdges {
-			if !scopeAllowsPacketOwnershipEdge(scope, ref, edge, visibleNodesByID) {
+			if !policyAllowsPacketOwnershipEdge(policy, ref, edge, visibleNodesByID) {
 				continue
 			}
 			edgesByAssetRef[ref] = edge
@@ -586,25 +659,34 @@ func assembleOwnershipEstateBaseTx(
 	}
 
 	var policiesAsOf []InsurancePolicy
-	if ScopeAllowsGraphNodeKind(scope, string(GraphNodePolicy)) {
-		policiesAsOf, _, _, err = loadRiskPoliciesAsOfTx(tx, asOf)
+	if policy.AllowsGraphNodeKind(GraphNodePolicy) && policy.AllowsDomain("insurance-policy") {
+		rawPolicies, _, _, err := loadRiskPoliciesAsOfTx(tx, asOf)
 		if err != nil {
 			return ownershipEstateBase{}, err
+		}
+		for _, pol := range rawPolicies {
+			if policy.HasAssetRefFilter() {
+				polRef, refErr := pol.Ref()
+				if refErr != nil || !policy.AllowsAssetRef(polRef) {
+					continue
+				}
+			}
+			policiesAsOf = append(policiesAsOf, pol)
 		}
 	}
 
 	ownershipAudit, findingsByRef, err := buildScopedOwnershipAuditTx(
-		ctx, tx, scope, visibleNodesByID, edgesByAssetRef,
+		ctx, tx, policy, visibleNodesByID, edgesByAssetRef,
 	)
 	if err != nil {
 		return ownershipEstateBase{}, err
 	}
 
 	assetTitlingRows := buildPacketAssetTitlingRows(
-		edgesByAssetRef, entities, visibleNodesByID, findingsByRef,
+		policy, edgesByAssetRef, entities, visibleNodesByID, findingsByRef,
 	)
 	beneficiaryRows := buildPacketBeneficiaryRows(
-		scope, edgesByAssetRef, policiesAsOf, entities, visibleNodesByID,
+		policy, edgesByAssetRef, policiesAsOf, entities, visibleNodesByID,
 	)
 
 	return ownershipEstateBase{
@@ -628,9 +710,9 @@ func assembleOwnershipPacketTx(
 	ctx context.Context,
 	tx household.Reader,
 	req OwnershipPacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (OwnershipPacket, error) {
-	base, err := assembleOwnershipEstateBaseTx(ctx, tx, req.AsOf, scope, req.RealEstateMarketValues)
+	base, err := assembleOwnershipEstateBaseTx(ctx, tx, req.AsOf, policy, req.RealEstateMarketValues)
 	if err != nil {
 		return OwnershipPacket{}, err
 	}
@@ -653,9 +735,9 @@ func assembleEstatePacketTx(
 	ctx context.Context,
 	tx household.Reader,
 	req EstatePacketRequest,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 ) (EstatePacket, error) {
-	base, err := assembleOwnershipEstateBaseTx(ctx, tx, req.AsOf, scope, req.RealEstateMarketValues)
+	base, err := assembleOwnershipEstateBaseTx(ctx, tx, req.AsOf, policy, req.RealEstateMarketValues)
 	if err != nil {
 		return EstatePacket{}, err
 	}
@@ -664,30 +746,38 @@ func assembleEstatePacketTx(
 		return EstatePacket{}, contractjson.At("asOf", err)
 	}
 
-	eligibleDocs, err := loadEligibleCheckDocuments(ctx, tx, req.AsOf, endOfAsOfDay)
-	if err != nil {
-		return EstatePacket{}, err
+	documentChecklist := []PacketDocumentRow{}
+	if policy.AllowsGraphNodeKind(GraphNodeDocument) && policy.AllowsDomain("document-ref") {
+		eligibleDocs, err := loadEligibleCheckDocuments(ctx, tx, req.AsOf, endOfAsOfDay)
+		if err != nil {
+			return EstatePacket{}, err
+		}
+		documentChecklist = buildEstateDocumentChecklist(eligibleDocs, policy, base.visibleRefs)
 	}
-	documentChecklist := buildEstateDocumentChecklist(eligibleDocs, scope, base.visibleRefs)
 
-	sq := storage.AsOfQuery{EffectiveDate: req.AsOf}
-	activeProperties, err := loadActiveRealEstatePropertiesAsOf(tx, sq, req.AsOf, req.RealEstateMarketValues)
-	if err != nil {
-		return EstatePacket{}, err
-	}
-	propertyDeeds, err := buildEstatePropertyDeedRows(
-		activeProperties,
-		req.RealEstateMarketValues,
-		base.edgesByAssetRef,
-		base.entities,
-		documentChecklist,
-	)
-	if err != nil {
-		return EstatePacket{}, err
+	propertyDeeds := []PacketPropertyDeedRow{}
+	if policy.AllowsGraphNodeKind(GraphNodeProperty) && policy.AllowsDomain("real-estate-property") {
+		sq := storage.AsOfQuery{EffectiveDate: req.AsOf}
+		activeProperties, err := loadActiveRealEstatePropertiesAsOf(tx, sq, req.AsOf, req.RealEstateMarketValues)
+		if err != nil {
+			return EstatePacket{}, err
+		}
+		propertyDeeds, err = buildEstatePropertyDeedRows(
+			policy,
+			activeProperties,
+			req.RealEstateMarketValues,
+			base.visibleNodesByID,
+			base.edgesByAssetRef,
+			base.entities,
+			documentChecklist,
+		)
+		if err != nil {
+			return EstatePacket{}, err
+		}
 	}
 
 	insurancePolicies, err := buildEstateInsuranceRows(
-		scope,
+		policy,
 		req.AsOf,
 		base.policiesAsOf,
 		base.entities,
@@ -697,11 +787,14 @@ func assembleEstatePacketTx(
 		return EstatePacket{}, err
 	}
 
-	contacts, err := loadAdvisorContactsAsOf(ctx, tx, req.AsOf)
-	if err != nil {
-		return EstatePacket{}, err
+	advisorContacts := []ProjectedAdvisorContact{}
+	if policy.AllowsGraphNodeKind(GraphNodeContact) && policy.AllowsDomain("advisor-contact") {
+		contacts, err := loadAdvisorContactsAsOf(ctx, tx, req.AsOf)
+		if err != nil {
+			return EstatePacket{}, err
+		}
+		advisorContacts = buildEstateAdvisorContacts(contacts, policy, base.visibleRefs)
 	}
-	advisorContacts := buildEstateAdvisorContacts(contacts, scope, base.visibleRefs)
 
 	return EstatePacket{
 		SchemaVersion:     OwnershipEstatePacketSchemaVersion,
@@ -739,15 +832,23 @@ func buildPacketEntityRows(entities map[AssetRef]HouseholdEntity) []PacketEntity
 func buildPacketInstrumentRows(
 	instruments []EstateInstrument,
 	entities map[AssetRef]HouseholdEntity,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
+	visibleNodesByID map[string]GraphNode,
 ) []PacketInstrumentRow {
 	rows := make([]PacketInstrumentRow, 0, len(instruments))
-	allowAppointments := ScopeAllowsEstateAppointments(scope)
+	allowAppointments := policy.AllowsFieldGroup(VisibilityFieldEstateAppointments)
 	for _, inst := range instruments {
-		if !ScopeAllowsEstateInstrument(scope, inst.Kind) {
+		if !policy.AllowsEstateInstrument(inst.Kind) {
 			continue
 		}
-		subjectRefs := slices.Clone(inst.SubjectRefs)
+		instNodeID, err := FormatGraphNodeID(GraphNodeEstateInstrument, inst.ID)
+		if err != nil {
+			continue
+		}
+		if _, visible := visibleNodesByID[instNodeID]; !visible {
+			continue
+		}
+		subjectRefs := filterAssetRefsByPolicy(inst.SubjectRefs, policy)
 		SortAssetRefs(subjectRefs)
 		subjectNames := make([]string, 0, len(subjectRefs))
 		for _, ref := range subjectRefs {
@@ -756,15 +857,25 @@ func buildPacketInstrumentRows(
 		appts := make([]PacketAppointmentRow, 0, len(inst.Appointments))
 		if allowAppointments {
 			for _, appt := range inst.Appointments {
+				if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(appt.EntityRef) {
+					continue
+				}
+				wardRef := appt.WardRef
+				wardName := ""
+				if wardRef != "" {
+					if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(wardRef) {
+						wardRef = ""
+					} else {
+						wardName = resolveEntityDisplayName(wardRef, entities)
+					}
+				}
 				row := PacketAppointmentRow{
 					Role:       appt.Role,
 					Priority:   appt.Priority,
 					EntityRef:  appt.EntityRef,
 					EntityName: resolveEntityDisplayName(appt.EntityRef, entities),
-					WardRef:    appt.WardRef,
-				}
-				if appt.WardRef != "" {
-					row.WardName = resolveEntityDisplayName(appt.WardRef, entities)
+					WardRef:    wardRef,
+					WardName:   wardName,
 				}
 				appts = append(appts, row)
 			}
@@ -811,16 +922,20 @@ func estateInstrumentSortRank(kind EstateInstrumentKind) int {
 	}
 }
 
-func scopeAllowsPacketOwnershipEdge(
-	scope ViewScope,
+func policyAllowsPacketOwnershipEdge(
+	policy *CompiledVisibilityPolicy,
 	ref AssetRef,
 	edge OwnershipEdge,
 	visibleNodesByID map[string]GraphNode,
 ) bool {
-	if scope == ViewScopeInsuranceBroker {
+	if !policy.AllowsGraphEdgeKind(GraphEdgeOwnership) {
 		return false
 	}
-	if scope == ViewScopeCPA && ref.Kind() != AssetRefProperty && !edge.CurrentTitling.IsTrust() {
+	if !policy.AllowsFieldGroup(VisibilityFieldOwnershipNonTaxTitle) &&
+		ref.Kind() != AssetRefProperty && !edge.CurrentTitling.IsTrust() {
+		return false
+	}
+	if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
 		return false
 	}
 	if _, ok := visibleNodesByID[ref.String()]; ok {
@@ -830,7 +945,30 @@ func scopeAllowsPacketOwnershipEdge(
 	if !ok {
 		return false
 	}
-	return ScopeAllowsGraphNodeKind(scope, string(nodeKind))
+	if !policy.AllowsGraphNodeKind(nodeKind) {
+		return false
+	}
+	if domain, hasDomain := graphNodeKindToVisibilityDomain(nodeKind); hasDomain && !policy.AllowsDomain(domain) {
+		return false
+	}
+	return true
+}
+
+func graphNodeKindToVisibilityDomain(kind GraphNodeKind) (string, bool) {
+	switch kind {
+	case GraphNodeAccount:
+		return "investment-account", true
+	case GraphNodeProperty:
+		return "real-estate-property", true
+	case GraphNodePolicy:
+		return "insurance-policy", true
+	case GraphNodeGrant:
+		return "equity-grant", true
+	case GraphNodeOtherAsset:
+		return "other-asset", true
+	default:
+		return "", false
+	}
 }
 
 func assetRefKindToGraphNodeKind(kind AssetRefKind) (GraphNodeKind, bool) {
@@ -853,12 +991,12 @@ func assetRefKindToGraphNodeKind(kind AssetRefKind) (GraphNodeKind, bool) {
 func buildScopedOwnershipAuditTx(
 	ctx context.Context,
 	tx household.Reader,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleNodesByID map[string]GraphNode,
 	edgesByAssetRef map[AssetRef]OwnershipEdge,
 ) (OwnershipAuditResult, map[AssetRef][]OwnershipAuditFindingCode, error) {
 	findingsByRef := make(map[AssetRef][]OwnershipAuditFindingCode)
-	if !ScopeAllowsHealthFlagCategory(scope, string(GraphFlagCategoryOwnership)) {
+	if !policy.AllowsHealthFlagCategory(GraphFlagCategoryOwnership) || !policy.AllowsDomain("ownership-edge") {
 		return OwnershipAuditResult{
 			Complete:       false,
 			AssetsReviewed: 0,
@@ -927,6 +1065,7 @@ func ownershipFindingMakesAuditIncomplete(code OwnershipAuditFindingCode) bool {
 }
 
 func buildPacketAssetTitlingRows(
+	policy *CompiledVisibilityPolicy,
 	edgesByAssetRef map[AssetRef]OwnershipEdge,
 	entities map[AssetRef]HouseholdEntity,
 	visibleNodesByID map[string]GraphNode,
@@ -954,10 +1093,10 @@ func buildPacketAssetTitlingRows(
 			AssetKind:                string(ref.Kind()),
 			AssetLabel:               label,
 			Valuation:                valPtr,
-			CurrentTitling:           buildPacketTitlingSummary(edge.CurrentTitling, entities),
-			TargetTitling:            buildPacketTitlingSummary(edge.TargetTitling, entities),
+			CurrentTitling:           buildPacketTitlingSummary(policy, edge.CurrentTitling, entities),
+			TargetTitling:            buildPacketTitlingSummary(policy, edge.TargetTitling, entities),
 			FundingStatus:            edge.FundingStatus,
-			Owners:                   buildPacketShareRowsFromOwnership(edge.Owners, entities),
+			Owners:                   buildPacketShareRowsFromOwnership(policy, edge.Owners, entities),
 			BeneficiaryApplicability: edge.Beneficiaries.EffectiveApplicability(),
 			TransferEvidence:         edge.EffectiveTransferEvidence(),
 			VerifiedAsOf:             edge.VerifiedAsOf,
@@ -971,42 +1110,44 @@ func buildPacketAssetTitlingRows(
 }
 
 func buildPacketBeneficiaryRows(
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	edgesByAssetRef map[AssetRef]OwnershipEdge,
 	policiesAsOf []InsurancePolicy,
 	entities map[AssetRef]HouseholdEntity,
 	visibleNodesByID map[string]GraphNode,
 ) []PacketBeneficiaryRow {
-	if !ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary)) {
+	if !policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary) {
 		return []PacketBeneficiaryRow{}
 	}
 	rows := make([]PacketBeneficiaryRow, 0)
 
-	for ref, edge := range edgesByAssetRef {
-		eff := edge.Beneficiaries.EffectiveApplicability()
-		if eff != BeneficiaryApplicabilityDesignated && len(edge.Beneficiaries.Primary) == 0 && len(edge.Beneficiaries.Contingent) == 0 {
-			continue
+	if policy.AllowsDomain("ownership-edge") {
+		for ref, edge := range edgesByAssetRef {
+			eff := edge.Beneficiaries.EffectiveApplicability()
+			if eff != BeneficiaryApplicabilityDesignated && len(edge.Beneficiaries.Primary) == 0 && len(edge.Beneficiaries.Contingent) == 0 {
+				continue
+			}
+			label := ref.String()
+			if node, ok := visibleNodesByID[ref.String()]; ok && node.Label != "" {
+				label = node.Label
+			}
+			rows = append(rows, PacketBeneficiaryRow{
+				AssetRef:      ref,
+				AssetKind:     string(ref.Kind()),
+				AssetLabel:    label,
+				Source:        "ownership_edge",
+				Applicability: eff,
+				Primary:       buildPacketShareRowsFromOwnership(policy, edge.Beneficiaries.Primary, entities),
+				Contingent:    buildPacketShareRowsFromOwnership(policy, edge.Beneficiaries.Contingent, entities),
+			})
 		}
-		label := ref.String()
-		if node, ok := visibleNodesByID[ref.String()]; ok && node.Label != "" {
-			label = node.Label
-		}
-		rows = append(rows, PacketBeneficiaryRow{
-			AssetRef:      ref,
-			AssetKind:     string(ref.Kind()),
-			AssetLabel:    label,
-			Source:        "ownership_edge",
-			Applicability: eff,
-			Primary:       buildPacketShareRowsFromOwnership(edge.Beneficiaries.Primary, entities),
-			Contingent:    buildPacketShareRowsFromOwnership(edge.Beneficiaries.Contingent, entities),
-		})
 	}
 
-	for _, policy := range policiesAsOf {
-		if policy.Beneficiaries == nil {
+	for _, pol := range policiesAsOf {
+		if pol.Beneficiaries == nil {
 			continue
 		}
-		ref, err := policy.Ref()
+		ref, err := pol.Ref()
 		if err != nil {
 			continue
 		}
@@ -1024,8 +1165,8 @@ func buildPacketBeneficiaryRows(
 			AssetLabel:    label,
 			Source:        "insurance_policy",
 			Applicability: BeneficiaryApplicabilityDesignated,
-			Primary:       buildPacketShareRowsFromPolicy(policy.Beneficiaries.Primary, entities),
-			Contingent:    buildPacketShareRowsFromPolicy(policy.Beneficiaries.Contingent, entities),
+			Primary:       buildPacketShareRowsFromPolicy(policy, pol.Beneficiaries.Primary, entities),
+			Contingent:    buildPacketShareRowsFromPolicy(policy, pol.Beneficiaries.Contingent, entities),
 		})
 	}
 
@@ -1053,7 +1194,7 @@ func isEstateChecklistDocumentKind(kind DocumentKind) bool {
 
 func buildEstateDocumentChecklist(
 	eligibleDocs []evaluatedCheckDocument,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleRefs map[AssetRef]struct{},
 ) []PacketDocumentRow {
 	rows := make([]PacketDocumentRow, 0)
@@ -1065,7 +1206,7 @@ func buildEstateDocumentChecklist(
 		if _, dup := seen[entry.doc.ID]; dup {
 			continue
 		}
-		proj, ok := RedactDocumentRef(entry.doc, scope, visibleRefs)
+		proj, ok := RedactDocumentRefWithPolicy(entry.doc, policy, visibleRefs)
 		if !ok {
 			continue
 		}
@@ -1085,8 +1226,10 @@ func buildEstateDocumentChecklist(
 }
 
 func buildEstatePropertyDeedRows(
+	policy *CompiledVisibilityPolicy,
 	activeProperties []RealEstateProperty,
 	marketValues map[string]USD,
+	visibleNodesByID map[string]GraphNode,
 	edgesByAssetRef map[AssetRef]OwnershipEdge,
 	entities map[AssetRef]HouseholdEntity,
 	checklist []PacketDocumentRow,
@@ -1108,6 +1251,9 @@ func buildEstatePropertyDeedRows(
 		propRef, err := FormatAssetRef(AssetRefProperty, prop.ID)
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := visibleNodesByID[propRef.String()]; !ok {
+			continue
 		}
 		var val Balance
 		if mv, ok := marketValues[prop.ID]; ok {
@@ -1139,8 +1285,8 @@ func buildEstatePropertyDeedRows(
 			HasActiveDeed: hasActiveDeed,
 		}
 		if edge, ok := edgesByAssetRef[propRef]; ok {
-			cur := buildPacketTitlingSummary(edge.CurrentTitling, entities)
-			tgt := buildPacketTitlingSummary(edge.TargetTitling, entities)
+			cur := buildPacketTitlingSummary(policy, edge.CurrentTitling, entities)
+			tgt := buildPacketTitlingSummary(policy, edge.TargetTitling, entities)
 			row.HasOwnershipEdge = true
 			row.CurrentTitling = &cur
 			row.TargetTitling = &tgt
@@ -1157,73 +1303,77 @@ func buildEstatePropertyDeedRows(
 }
 
 func buildEstateInsuranceRows(
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	asOf string,
 	policies []InsurancePolicy,
 	entities map[AssetRef]HouseholdEntity,
 	visibleNodesByID map[string]GraphNode,
 ) ([]PacketInsuranceRow, error) {
-	if !ScopeAllowsGraphNodeKind(scope, string(GraphNodePolicy)) {
+	if !policy.AllowsGraphNodeKind(GraphNodePolicy) || !policy.AllowsDomain("insurance-policy") {
 		return []PacketInsuranceRow{}, nil
 	}
-	allowPolicyNumber := ScopeAllowsInsurancePolicyNumber(scope)
-	allowBeneficiaries := ScopeAllowsGraphEdgeKind(scope, string(GraphEdgeBeneficiary))
+	allowPolicyNumber := policy.AllowsFieldGroup(VisibilityFieldInsurancePolicyNumber)
+	allowBeneficiaries := policy.AllowsGraphEdgeKind(GraphEdgeBeneficiary)
+	allowEntities := policy.AllowsGraphNodeKind(GraphNodeEntity) && policy.AllowsDomain("household-entity")
 
 	rows := make([]PacketInsuranceRow, 0, len(policies))
-	for _, policy := range policies {
-		policyRef, err := policy.Ref()
+	for _, pol := range policies {
+		policyRef, err := pol.Ref()
 		if err != nil {
 			return nil, err
 		}
 		if _, ok := visibleNodesByID[policyRef.String()]; !ok {
 			continue
 		}
-		insuredRef, err := FormatAssetRef(AssetRefEntity, policy.InsuredEntityID)
+		insuredRef, err := FormatAssetRef(AssetRefEntity, pol.InsuredEntityID)
 		if err != nil {
 			return nil, err
 		}
-		ownerRef, err := FormatAssetRef(AssetRefEntity, policy.OwnerEntityID)
+		ownerRef, err := FormatAssetRef(AssetRefEntity, pol.OwnerEntityID)
 		if err != nil {
 			return nil, err
+		}
+		if !allowEntities || (policy.HasAssetRefFilter() && (!policy.AllowsAssetRef(insuredRef) || !policy.AllowsAssetRef(ownerRef))) {
+			continue
 		}
 		status := "active"
-		if isInsurancePolicyExpired(policy, asOf) {
+		if isInsurancePolicyExpired(pol, asOf) {
 			status = "expired"
 		}
 		linkedAsset := ""
-		if policy.LinkedAssetRef != "" {
-			if _, ok := visibleNodesByID[policy.LinkedAssetRef]; ok {
-				linkedAsset = policy.LinkedAssetRef
+		if pol.LinkedAssetRef != "" {
+			if _, ok := visibleNodesByID[pol.LinkedAssetRef]; ok {
+				linkedAsset = pol.LinkedAssetRef
 			}
 		}
 		primary := []PacketShareRow{}
 		contingent := []PacketShareRow{}
-		if allowBeneficiaries && policy.Beneficiaries != nil {
-			primary = buildPacketShareRowsFromPolicy(policy.Beneficiaries.Primary, entities)
-			contingent = buildPacketShareRowsFromPolicy(policy.Beneficiaries.Contingent, entities)
+		if allowBeneficiaries && pol.Beneficiaries != nil {
+			primary = buildPacketShareRowsFromPolicy(policy, pol.Beneficiaries.Primary, entities)
+			contingent = buildPacketShareRowsFromPolicy(policy, pol.Beneficiaries.Contingent, entities)
 		}
 		row := PacketInsuranceRow{
-			PolicyID:                policy.ID,
+			PolicyID:                pol.ID,
 			PolicyRef:               policyRef,
-			Kind:                    policy.Kind,
-			Carrier:                 policy.Carrier,
-			EmployerSponsored:       policy.EmployerSponsored,
+			Kind:                    pol.Kind,
+			Carrier:                 pol.Carrier,
+			EmployerSponsored:       pol.EmployerSponsored,
 			InsuredEntityRef:        insuredRef,
 			InsuredEntityName:       resolveEntityDisplayName(insuredRef, entities),
 			OwnerEntityRef:          ownerRef,
 			OwnerEntityName:         resolveEntityDisplayName(ownerRef, entities),
 			LinkedAssetRef:          linkedAsset,
-			CoverageAmount:          policy.CoverageAmount,
-			Deductible:              policy.Deductible,
-			AnnualPremium:           policy.AnnualPremium,
-			RenewalDate:             policy.RenewalDate,
-			TermEndDate:             policy.TermEndDate,
+			CoverageAmount:          pol.CoverageAmount,
+			Deductible:              pol.Deductible,
+			AnnualPremium:           pol.AnnualPremium,
+			RenewalDate:             pol.RenewalDate,
+			TermEndDate:             pol.TermEndDate,
 			Status:                  status,
 			PrimaryBeneficiaries:    primary,
 			ContingentBeneficiaries: contingent,
 		}
 		if allowPolicyNumber {
-			row.PolicyNumber = policy.PolicyNumber
+			row.PolicyNumber = pol.PolicyNumber
 		}
 		rows = append(rows, row)
 	}
@@ -1238,7 +1388,7 @@ func buildEstateInsuranceRows(
 
 func buildEstateAdvisorContacts(
 	contacts []AdvisorContact,
-	scope ViewScope,
+	policy *CompiledVisibilityPolicy,
 	visibleRefs map[AssetRef]struct{},
 ) []ProjectedAdvisorContact {
 	rows := make([]ProjectedAdvisorContact, 0)
@@ -1246,7 +1396,7 @@ func buildEstateAdvisorContacts(
 		if contact.Role != AdvisorRoleEstateAttorney {
 			continue
 		}
-		proj, ok := RedactAdvisorContact(contact, scope, visibleRefs)
+		proj, ok := RedactAdvisorContactWithPolicy(contact, policy, visibleRefs)
 		if !ok {
 			continue
 		}
@@ -1259,11 +1409,12 @@ func buildEstateAdvisorContacts(
 }
 
 func buildPacketTitlingSummary(
+	policy *CompiledVisibilityPolicy,
 	title OwnershipTitle,
 	entities map[AssetRef]HouseholdEntity,
 ) PacketTitlingSummary {
 	canon := title.Canonical()
-	holderRefs := slices.Clone(canon.HolderRefs)
+	holderRefs := filterAssetRefsByPolicy(canon.HolderRefs, policy)
 	if holderRefs == nil {
 		holderRefs = []AssetRef{}
 	}
@@ -1271,24 +1422,32 @@ func buildPacketTitlingSummary(
 	for _, ref := range holderRefs {
 		holderNames = append(holderNames, resolveEntityDisplayName(ref, entities))
 	}
+	custodianRef := canon.CustodianRef
+	if custodianRef != "" && policy.HasAssetRefFilter() && !policy.AllowsAssetRef(custodianRef) {
+		custodianRef = ""
+	}
 	summary := PacketTitlingSummary{
 		Kind:         canon.Kind,
 		HolderRefs:   holderRefs,
 		HolderNames:  holderNames,
-		CustodianRef: canon.CustodianRef,
+		CustodianRef: custodianRef,
 	}
-	if canon.CustodianRef != "" {
-		summary.CustodianName = resolveEntityDisplayName(canon.CustodianRef, entities)
+	if custodianRef != "" {
+		summary.CustodianName = resolveEntityDisplayName(custodianRef, entities)
 	}
 	return summary
 }
 
 func buildPacketShareRowsFromOwnership(
+	policy *CompiledVisibilityPolicy,
 	shares []OwnershipShare,
 	entities map[AssetRef]HouseholdEntity,
 ) []PacketShareRow {
 	rows := make([]PacketShareRow, 0, len(shares))
 	for _, share := range shares {
+		if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(share.EntityRef) {
+			continue
+		}
 		var kind HouseholdEntityKind
 		if ent, ok := entities[share.EntityRef]; ok {
 			kind = ent.Kind
@@ -1308,6 +1467,7 @@ func buildPacketShareRowsFromOwnership(
 }
 
 func buildPacketShareRowsFromPolicy(
+	policy *CompiledVisibilityPolicy,
 	shares []PolicyBeneficiaryShare,
 	entities map[AssetRef]HouseholdEntity,
 ) []PacketShareRow {
@@ -1315,6 +1475,9 @@ func buildPacketShareRowsFromPolicy(
 	for _, share := range shares {
 		ref, err := FormatAssetRef(AssetRefEntity, share.EntityID)
 		if err != nil {
+			continue
+		}
+		if policy.HasAssetRefFilter() && !policy.AllowsAssetRef(ref) {
 			continue
 		}
 		var kind HouseholdEntityKind

@@ -283,6 +283,8 @@ footer.packet-footer{
       <p>{{.AuthorizationBoundaryNotice}}</p>
       {{if .PolicyOmittedDomains}}
       <p class="note">Statically omitted by <code>{{.Scope}}</code> policy: {{.PolicyOmittedDomainsSummary}}</p>
+      {{else if eq .Scope "custom"}}
+      <p class="note">Custom visibility policy active (no statically omitted domains).</p>
       {{else}}
       <p class="note">Unrestricted full household scope (no policy-omitted domains).</p>
       {{end}}

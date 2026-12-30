@@ -95,7 +95,7 @@ func detectPacketBundleMode(args []string) packetBundleMode {
 				if !hasEq && i+1 < len(args) {
 					i++
 				}
-			case "db", "as-of", "tax-year", "scope", "view-scope", "format", "out", "scenario", "from-date":
+			case "db", "as-of", "tax-year", "scope", "view-scope", "visibility-policy", "format", "out", "scenario", "from-date":
 				if !hasEq && i+1 < len(args) {
 					i++
 				}

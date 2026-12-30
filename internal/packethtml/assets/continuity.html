@@ -263,7 +263,7 @@ footer.packet-footer{
     <aside role="status" class="banner banner-scope" id="scope-privacy-banner">
       <p class="banner-title">Scope &amp; Privacy Notice — ViewScope: <code>{{.ViewScope}}</code></p>
       <p>{{.AuthorizationBoundaryNotice}}</p>
-      <p class="note"><strong>Policy-omitted domains:</strong> {{if .PolicyOmittedDomains}}{{range $i, $d := .PolicyOmittedDomains}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}{{else}}None (full household scope){{end}}</p>
+      <p class="note"><strong>Policy-omitted domains:</strong> {{if .PolicyOmittedDomains}}{{range $i, $d := .PolicyOmittedDomains}}{{if $i}}, {{end}}<code>{{$d}}</code>{{end}}{{else if eq .ViewScope "custom"}}None (custom visibility policy active){{else}}None (full household scope){{end}}</p>
     </aside>
 
     {{if not .Complete}}
