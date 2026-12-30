@@ -2,7 +2,10 @@ package cli_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -64,6 +67,41 @@ func runScenariosOperationContracts(h *contractHarness) {
 	noChanges := h.run("household-changes", object{"since": stateRes}).(object)
 	if noChanges["fullResyncRequired"] != false {
 		t.Fatalf("expected fullResyncRequired=false on repeat state, got %+v", noChanges)
+	}
+	// Pre-A3 (v26) polling token omitting closePolicy must validate against the published
+	// household-changes requestSchema and succeed without fullResyncRequired.
+	v26Token := object{}
+	for k, v := range stateRes {
+		if k == "closePolicy" {
+			continue
+		}
+		v26Token[k] = v
+	}
+	v26Hasher := sha256.New()
+	for _, dom := range []string{
+		"budget", "bank", "envelopes", "loans", "scenarios", "accounts", "quotes", "currency",
+		"reference", "reviews", "householdEntities", "estateInstruments", "ownershipEdges",
+		"documents", "advisors", "otherAssets", "insurancePolicies", "householdMandate",
+		"changeProposals", "decisionRecords", "exceptionStates", "monthlyCloses", "dataSources",
+		"syncCoverages", "sourceRecords", "householdGoals", "householdLifeEvents", "baselinePlans",
+		"taxYearPositions", "privateBusinessK1s", "evidenceRefs", "extractionIntakes",
+	} {
+		ds := stateRes[dom].(object)
+		fmt.Fprintf(v26Hasher, "%s=%s\n", dom, ds["digest"].(string))
+	}
+	v26Token["digest"] = hex.EncodeToString(v26Hasher.Sum(nil))
+	if err := h.validateRequest("household-changes", object{"since": v26Token}); err != nil {
+		t.Fatalf("household-changes requestSchema rejected pre-A3 v26 token omitting closePolicy: %v", err)
+	}
+	v26Changes := h.run("household-changes", object{"since": v26Token}).(object)
+	if v26Changes["fullResyncRequired"] != false {
+		t.Fatalf("expected fullResyncRequired=false on pre-A3 v26 token, got %+v", v26Changes)
+	}
+	if changed, ok := v26Changes["changedDomains"].([]any); !ok || len(changed) != 0 {
+		t.Fatalf("expected zero changedDomains on pre-A3 v26 token, got %+v", v26Changes["changedDomains"])
+	}
+	if freshState, ok := v26Changes["state"].(object); !ok || freshState["closePolicy"] == nil {
+		t.Fatalf("expected fresh household-changes result.state to still emit closePolicy, got %+v", v26Changes["state"])
 	}
 	if err := h.validateRequest("household-changes", object{"unknownField": true}); err == nil {
 		t.Fatal("household-changes schema accepted unknownField")

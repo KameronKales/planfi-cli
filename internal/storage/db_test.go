@@ -123,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE standing_auth_usage_revision; DROP TABLE standing_auth_usage; DROP TABLE standing_authorization_revision; DROP TABLE standing_authorization; DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE close_policy_revision; DROP TABLE close_policy; DROP TABLE standing_auth_usage_revision; DROP TABLE standing_auth_usage; DROP TABLE standing_authorization_revision; DROP TABLE standing_authorization; DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -5270,20 +5270,20 @@ func TestMigration26StandingAuthorizationUpgradeAndConstraints(t *testing.T) {
 	}
 	ctx := t.Context()
 
-	// 1. Fresh DB reaches user_version=26 and enforces STRICT + CHECK constraints on all 4 tables.
+	// 1. Fresh DB reaches the latest schema Version (>= 26) and enforces STRICT + CHECK constraints on all 4 v26 tables.
 	freshPath := filepath.Join(t.TempDir(), "fresh-v26.sqlite")
 	freshDB, err := Open(ctx, freshPath)
 	if err != nil {
-		t.Fatalf("Open fresh v26: %v", err)
+		t.Fatalf("Open fresh DB: %v", err)
 	}
 	var gotVersion int
 	if err := freshDB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&gotVersion); err != nil {
 		freshDB.Close()
 		t.Fatal(err)
 	}
-	if gotVersion != 26 || Version != 26 {
+	if gotVersion != Version || Version < 26 {
 		freshDB.Close()
-		t.Fatalf("fresh DB version = %d (storage.Version = %d), want 26", gotVersion, Version)
+		t.Fatalf("fresh DB version = %d (storage.Version = %d), want %d (>= 26)", gotVersion, Version, Version)
 	}
 	for _, tbl := range []string{"standing_authorization", "standing_auth_usage"} {
 		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('bad', 0, '{}')"); err == nil {

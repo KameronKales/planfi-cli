@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"time"
-	_ "time/tzdata"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -28,8 +27,8 @@ func resolveClosePolicyLocation(policy *ClosePolicy) (string, *time.Location, er
 
 // ResolveCloseInstant deterministically converts a non-zero instant into a
 // YYYY-MM-DD civil date using policy.ReportingTimezone (defaulting to "UTC"
-// when policy is nil) via embedded stdlib time/tzdata with zero wall-clock
-// reads.
+// when policy is nil) via PlanFi's pinned embedded IANA zoneinfo database
+// (internal/tzdb) with zero wall-clock reads.
 func ResolveCloseInstant(instant time.Time, policy *ClosePolicy) (ResolvedCloseDate, error) {
 	if instant.IsZero() {
 		return ResolvedCloseDate{}, contractjson.At("asOfInstant", errors.New("asOfInstant must not be zero"))
@@ -51,7 +50,8 @@ func ResolveCloseInstant(instant time.Time, policy *ClosePolicy) (ResolvedCloseD
 // ResolveCloseAsOfDate deterministically maps mutually exclusive civil date
 // asOf (YYYY-MM-DD) vs RFC 3339 timestamp asOfInstant using
 // policy.ReportingTimezone (defaulting to "UTC" when policy is nil) via
-// embedded stdlib time/tzdata with zero wall-clock reads.
+// PlanFi's pinned embedded IANA zoneinfo database (internal/tzdb) with zero
+// wall-clock reads.
 func ResolveCloseAsOfDate(asOf, asOfInstant string, policy *ClosePolicy) (ResolvedCloseDate, error) {
 	tz, loc, err := resolveClosePolicyLocation(policy)
 	if err != nil {
@@ -218,10 +218,25 @@ func readClosePolicyAsOfTx(tx household.Reader, asOf string) (*VersionedEnvelope
 	return &env, true, nil
 }
 
+func validateClosePolicyRecordedAt(recordedAt time.Time) (time.Time, error) {
+	if recordedAt.IsZero() {
+		return time.Time{}, contractjson.At("recordedAt", errors.New("recordedAt must be a non-zero host timestamp"))
+	}
+	utc := recordedAt.UTC()
+	if utc.Year() < 1 || utc.Year() > 9999 {
+		return time.Time{}, contractjson.At("recordedAt", errors.New("recordedAt year must be in [1, 9999]"))
+	}
+	return utc, nil
+}
+
 func saveClosePolicyTx(tx household.Writer, now time.Time, req SaveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
 	var zero VersionedEnvelope[ClosePolicy]
 	if tx == nil {
 		return zero, contractjson.Invalid(errors.New("household writer is required"))
+	}
+	utcNow, err := validateClosePolicyRecordedAt(now)
+	if err != nil {
+		return zero, err
 	}
 	canonReq, err := req.Canonical()
 	if err != nil {
@@ -302,13 +317,12 @@ func saveClosePolicyTx(tx household.Writer, now time.Time, req SaveClosePolicyRe
 		return zero, err
 	}
 
-	now = normalizeTxNow(now)
 	env := VersionedEnvelope[ClosePolicy]{
 		SchemaVersion: ClosePolicySchemaVersion,
 		Revision:      RevisionFromInt64(nextRev),
 		Status:        EnvelopeStatusActive,
 		EffectiveAt:   canonReq.EffectiveAt,
-		RecordedAt:    now.Format(time.RFC3339Nano),
+		RecordedAt:    utcNow.Format(time.RFC3339Nano),
 		ActorEntityID: canonReq.ActorEntityID,
 		SourceDocID:   canonReq.SourceDocID,
 		ProposalID:    canonReq.ProposalID,
@@ -326,7 +340,7 @@ func saveClosePolicyTx(tx household.Writer, now time.Time, req SaveClosePolicyRe
 		SchemaVersion:      ClosePolicySchemaVersion,
 		Revision:           nextRev,
 		EffectiveAt:        canonReq.EffectiveAt,
-		RecordedAt:         now,
+		RecordedAt:         utcNow,
 		ActorEntityID:      canonReq.ActorEntityID,
 		SourceDocID:        canonReq.SourceDocID,
 		ProposalID:         canonReq.ProposalID,
@@ -339,13 +353,19 @@ func saveClosePolicyTx(tx household.Writer, now time.Time, req SaveClosePolicyRe
 
 // SaveClosePolicy creates, replaces, or monotonically re-adopts the singleton
 // "default" ClosePolicy in one atomic transaction over v1/closepolicy and
-// append-only v1/closepolicyrev using C0 WriteDual.
-func (h *Household) SaveClosePolicy(ctx context.Context, req SaveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+// append-only v1/closepolicyrev using C0 WriteDual. Callers must supply a
+// non-zero host recording instant (recordedAt); planning never reads the wall
+// clock directly.
+func (h *Household) SaveClosePolicy(ctx context.Context, recordedAt time.Time, req SaveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	utcNow, err := validateClosePolicyRecordedAt(recordedAt)
+	if err != nil {
+		return VersionedEnvelope[ClosePolicy]{}, err
+	}
 	if _, err := req.Canonical(); err != nil {
 		return VersionedEnvelope[ClosePolicy]{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[ClosePolicy], error) {
-		return saveClosePolicyTx(tx, time.Time{}, req)
+		return saveClosePolicyTx(tx, utcNow, req)
 	})
 }
 
@@ -389,6 +409,10 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 	if tx == nil {
 		return zero, contractjson.Invalid(errors.New("household writer is required"))
 	}
+	utcNow, err := validateClosePolicyRecordedAt(now)
+	if err != nil {
+		return zero, err
+	}
 	if err := req.Validate(); err != nil {
 		return zero, err
 	}
@@ -409,7 +433,6 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 	if err != nil {
 		return zero, err
 	}
-	now = normalizeTxNow(now)
 	if err := storage.TombstoneDual(tx, storage.DualWriteRequest{
 		CurrentCollection:  closePolicyCurrentCollection,
 		RevisionCollection: closePolicyRevisionCollection,
@@ -417,7 +440,7 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 		SchemaVersion:      ClosePolicySchemaVersion,
 		Revision:           nextRev,
 		EffectiveAt:        req.EffectiveAt,
-		RecordedAt:         now,
+		RecordedAt:         utcNow,
 		ActorEntityID:      req.ActorEntityID,
 		SourceDocID:        req.SourceDocID,
 		ProposalID:         req.ProposalID,
@@ -430,7 +453,7 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 		Revision:      RevisionFromInt64(nextRev),
 		Status:        EnvelopeStatusTombstoned,
 		EffectiveAt:   req.EffectiveAt,
-		RecordedAt:    now.Format(time.RFC3339Nano),
+		RecordedAt:    utcNow.Format(time.RFC3339Nano),
 		ActorEntityID: req.ActorEntityID,
 		SourceDocID:   req.SourceDocID,
 		ProposalID:    req.ProposalID,
@@ -442,12 +465,18 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 // req.ExpectedRevision == N in one atomic transaction via storage.TombstoneDual,
 // appending tombstoned revision N+1 to v1/closepolicyrev and deleting the
 // active row from v1/closepolicy while preserving immutable revision history
-// for audit-log and bi-temporal AsOf replay.
-func (h *Household) ArchiveClosePolicy(ctx context.Context, req ArchiveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+// for audit-log and bi-temporal AsOf replay. Callers must supply a non-zero
+// host recording instant (recordedAt); planning never reads the wall clock
+// directly.
+func (h *Household) ArchiveClosePolicy(ctx context.Context, recordedAt time.Time, req ArchiveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	utcNow, err := validateClosePolicyRecordedAt(recordedAt)
+	if err != nil {
+		return VersionedEnvelope[ClosePolicy]{}, err
+	}
 	if err := req.Validate(); err != nil {
 		return VersionedEnvelope[ClosePolicy]{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[ClosePolicy], error) {
-		return archiveClosePolicyTx(tx, time.Time{}, req)
+		return archiveClosePolicyTx(tx, utcNow, req)
 	})
 }

@@ -229,6 +229,7 @@ func TestOperationTypescript(t *testing.T) {
 				`"estate_attorney"`,
 				`"insurance_broker"`,
 				`"change-proposal"`,
+				`"close-policy"`,
 				`"decision-record"`,
 				`"exception-state"`,
 				`"monthly-close"`,

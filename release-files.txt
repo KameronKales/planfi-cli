@@ -615,6 +615,9 @@ internal/storage/backfill.go
 internal/storage/backfill_test.go
 internal/storage/close_policy_verify.go
 internal/storage/close_policy_verify_test.go
+internal/tzdb/tzdb.go
+internal/tzdb/tzdb_test.go
+internal/tzdb/zoneinfo.zip
 internal/storage/scenario_dual_write_test.go
 internal/storage/db.go
 internal/storage/db_test.go

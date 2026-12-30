@@ -2,38 +2,52 @@ package planning_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/tzdb"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
 func TestClosePolicyZeroTimeNowCallsInSource(t *testing.T) {
-	for _, filename := range []string{"close_policy.go", "close_policy_types.go"} {
+	for _, filename := range []string{
+		"close_policy.go",
+		"close_policy_types.go",
+		filepath.Join("..", "internal", "storage", "close_policy_verify.go"),
+		filepath.Join("..", "internal", "tzdb", "tzdb.go"),
+	} {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, filename, nil, 0)
 		if err != nil {
 			t.Fatalf("parse %s: %v", filename, err)
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == "time" && sel.Sel.Name == "Now" {
-				pos := fset.Position(sel.Pos())
-				t.Errorf("%s:%d calls time.Now(); ClosePolicy and ResolveCloseAsOfDate must be zero-clock deterministic", filename, pos.Line)
+			switch node := n.(type) {
+			case *ast.SelectorExpr:
+				if ident, ok := node.X.(*ast.Ident); ok && ident.Name == "time" && (node.Sel.Name == "Now" || node.Sel.Name == "LoadLocation") {
+					pos := fset.Position(node.Pos())
+					t.Errorf("%s:%d calls time.%s(); ClosePolicy must use host-supplied timestamps and pinned internal/tzdb", filename, pos.Line, node.Sel.Name)
+				}
+			case *ast.Ident:
+				if node.Name == "normalizeTxNow" {
+					pos := fset.Position(node.Pos())
+					t.Errorf("%s:%d references normalizeTxNow (wall-clock fallback); ClosePolicy must require an explicit host timestamp", filename, pos.Line)
+				}
 			}
 			return true
 		})
@@ -105,6 +119,7 @@ func TestClosePolicyJSONDefaultsAndValidation(t *testing.T) {
 			{"tz_empty", `{"reportingTimezone":"","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
 			{"tz_local_rejected", `{"reportingTimezone":"Local","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
 			{"tz_local_lower_rejected", `{"reportingTimezone":"local","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
+			{"tz_localtime_rejected", `{"reportingTimezone":"localtime","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
 			{"tz_invalid_iana", `{"reportingTimezone":"Mars/Olympus","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
 			{"tz_path_traversal", `{"reportingTimezone":"../UTC","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
 			{"tz_whitespace", `{"reportingTimezone":" UTC ","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}`},
@@ -458,7 +473,20 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 				ExcludedCompletenessDomains:  []string{"payroll", "loans"},
 				ExcludedCompletenessTargets:  []planning.SourceTargetRef{"bank:checking-old"},
 			}
-			if _, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			edt := time.FixedZone("EDT", -4*3600)
+			tRev1 := time.Date(2026, 6, 1, 10, 15, 30, 123456000, edt) // 2026-06-01T14:15:30.123456Z
+			tRev2 := time.Date(2026, 6, 15, 11, 0, 0, 0, edt)          // 2026-06-15T15:00:00Z
+			tRev3 := time.Date(2026, 7, 1, 8, 5, 6, 789000000, edt)    // 2026-07-01T12:05:06.789Z
+			tRev4 := time.Date(2026, 7, 15, 9, 0, 0, 0, time.UTC)      // 2026-07-15T09:00:00Z
+
+			// Zero host recording instant fails closed with zero mutations.
+			if _, err := h.SaveClosePolicy(ctx, time.Time{}, planning.SaveClosePolicyRequest{
+				Payload:     polV1,
+				EffectiveAt: "2026-06-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("SaveClosePolicy(zero time) err = %v, want ErrInvalidInput", err)
+			}
+			if _, err := h.SaveClosePolicy(ctx, tRev1, planning.SaveClosePolicyRequest{
 				Payload:          polV1,
 				EffectiveAt:      "2026-06-01",
 				ExpectedRevision: planning.RevisionFromInt64(1),
@@ -466,8 +494,8 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 				t.Fatalf("create with expectedRevision err = %v, want ErrNotFound", err)
 			}
 
-			// 3. Create rev 1.
-			saved1, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			// 3. Create rev 1 with fixed host clock (assert exact UTC stored & returned timestamp).
+			saved1, err := h.SaveClosePolicy(ctx, tRev1, planning.SaveClosePolicyRequest{
 				Payload:       polV1,
 				EffectiveAt:   "2026-06-01",
 				ActorEntityID: "entity:alex",
@@ -478,18 +506,25 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 			if saved1.Revision != planning.RevisionFromInt64(1) || saved1.Status != planning.EnvelopeStatusActive {
 				t.Fatalf("unexpected rev1 envelope: %+v", saved1)
 			}
+			if want := tRev1.UTC().Format(time.RFC3339Nano); saved1.RecordedAt != want {
+				t.Fatalf("SaveClosePolicy(v1) RecordedAt = %q, want %q", saved1.RecordedAt, want)
+			}
+			gotAfterV1, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{})
+			if err != nil || gotAfterV1.RecordedAt != tRev1.UTC().Format(time.RFC3339Nano) {
+				t.Fatalf("stored v1 RecordedAt = (%q, %v), want %q", gotAfterV1.RecordedAt, err, tRev1.UTC().Format(time.RFC3339Nano))
+			}
 			if !reflect.DeepEqual(saved1.Payload.ExcludedCompletenessDomains, []string{"loans", "payroll"}) {
 				t.Fatalf("excludedCompletenessDomains not sorted: %v", saved1.Payload.ExcludedCompletenessDomains)
 			}
 
 			// Duplicate create without expectedRevision -> ErrAlreadyExists; wrong rev -> ErrRevisionConflict.
-			if _, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			if _, err := h.SaveClosePolicy(ctx, tRev1, planning.SaveClosePolicyRequest{
 				Payload:     polV1,
 				EffectiveAt: "2026-06-01",
 			}); !errors.Is(err, planning.ErrAlreadyExists) {
 				t.Fatalf("duplicate create err = %v, want ErrAlreadyExists", err)
 			}
-			if _, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			if _, err := h.SaveClosePolicy(ctx, tRev1, planning.SaveClosePolicyRequest{
 				Payload:          polV1,
 				EffectiveAt:      "2026-06-01",
 				ExpectedRevision: planning.RevisionFromInt64(9),
@@ -497,15 +532,15 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 				t.Fatalf("stale expectedRevision err = %v, want ErrRevisionConflict", err)
 			}
 
-			// Idempotent no-op with identical canonical payload & provenance returns rev 1 unchanged.
-			idem, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			// Idempotent no-op with identical canonical payload & provenance returns rev 1 unchanged (preserving original RecordedAt).
+			idem, err := h.SaveClosePolicy(ctx, tRev2, planning.SaveClosePolicyRequest{
 				Payload:          polV1,
 				EffectiveAt:      "2026-06-01",
 				ExpectedRevision: planning.RevisionFromInt64(1),
 				ActorEntityID:    "entity:alex",
 			})
 			if err != nil || idem.Revision != planning.RevisionFromInt64(1) || idem.RecordedAt != saved1.RecordedAt {
-				t.Fatalf("idempotent save = (%+v, %v), want rev 1 unchanged", idem, err)
+				t.Fatalf("idempotent save = (%+v, %v), want rev 1 unchanged with RecordedAt=%q", idem, err, saved1.RecordedAt)
 			}
 
 			// 4. Update to rev 2.
@@ -518,34 +553,41 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 				AllowAuthorizedExceptions:    false,
 				QuoteMaxAgeDays:              5,
 			}
-			saved2, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			saved2, err := h.SaveClosePolicy(ctx, tRev2, planning.SaveClosePolicyRequest{
 				Payload:          polV2,
 				EffectiveAt:      "2026-06-15",
 				ExpectedRevision: planning.RevisionFromInt64(1),
 				ActorEntityID:    "entity:alex",
 			})
-			if err != nil || saved2.Revision != planning.RevisionFromInt64(2) {
-				t.Fatalf("SaveClosePolicy(v2) = (%+v, %v), want rev 2", saved2, err)
+			if err != nil || saved2.Revision != planning.RevisionFromInt64(2) || saved2.RecordedAt != tRev2.UTC().Format(time.RFC3339Nano) {
+				t.Fatalf("SaveClosePolicy(v2) = (%+v, %v), want rev 2 with RecordedAt=%q", saved2, err, tRev2.UTC().Format(time.RFC3339Nano))
 			}
 
 			// Bi-temporal GetClosePolicy checks.
 			gotActive, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{})
-			if err != nil || gotActive.Revision != planning.RevisionFromInt64(2) || gotActive.Payload.ReportingTimezone != "America/Chicago" {
+			if err != nil || gotActive.Revision != planning.RevisionFromInt64(2) || gotActive.Payload.ReportingTimezone != "America/Chicago" || gotActive.RecordedAt != tRev2.UTC().Format(time.RFC3339Nano) {
 				t.Fatalf("GetClosePolicy(active) = (%+v, %v)", gotActive, err)
 			}
 			gotHist1, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{AsOf: "2026-06-10"})
-			if err != nil || gotHist1.Revision != planning.RevisionFromInt64(1) || gotHist1.Payload.ReportingTimezone != "America/New_York" {
+			if err != nil || gotHist1.Revision != planning.RevisionFromInt64(1) || gotHist1.Payload.ReportingTimezone != "America/New_York" || gotHist1.RecordedAt != tRev1.UTC().Format(time.RFC3339Nano) {
 				t.Fatalf("GetClosePolicy(2026-06-10) = (%+v, %v)", gotHist1, err)
 			}
 
-			// 5. Archive at rev 2 -> tombstoned rev 3.
-			archived, err := h.ArchiveClosePolicy(ctx, planning.ArchiveClosePolicyRequest{
+			// 5. Archive at rev 2 -> tombstoned rev 3 (zero time fails closed; fixed clock stored verbatim).
+			if _, err := h.ArchiveClosePolicy(ctx, time.Time{}, planning.ArchiveClosePolicyRequest{
+				EffectiveAt:      "2026-07-01",
+				ExpectedRevision: planning.RevisionFromInt64(2),
+				ActorEntityID:    "entity:alex",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("ArchiveClosePolicy(zero time) err = %v, want ErrInvalidInput", err)
+			}
+			archived, err := h.ArchiveClosePolicy(ctx, tRev3, planning.ArchiveClosePolicyRequest{
 				EffectiveAt:      "2026-07-01",
 				ExpectedRevision: planning.RevisionFromInt64(2),
 				ActorEntityID:    "entity:alex",
 			})
-			if err != nil || archived.Revision != planning.RevisionFromInt64(3) || archived.Status != planning.EnvelopeStatusTombstoned {
-				t.Fatalf("ArchiveClosePolicy = (%+v, %v)", archived, err)
+			if err != nil || archived.Revision != planning.RevisionFromInt64(3) || archived.Status != planning.EnvelopeStatusTombstoned || archived.RecordedAt != tRev3.UTC().Format(time.RFC3339Nano) {
+				t.Fatalf("ArchiveClosePolicy = (%+v, %v), want tombstoned rev 3 with RecordedAt=%q", archived, err, tRev3.UTC().Format(time.RFC3339Nano))
 			}
 			if _, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{}); !errors.Is(err, planning.ErrNotFound) {
 				t.Fatalf("GetClosePolicy(after archive) err = %v, want ErrNotFound", err)
@@ -559,13 +601,13 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 			}
 
 			// 6. Re-adopt monotonically -> rev 4.
-			readopted, err := h.SaveClosePolicy(ctx, planning.SaveClosePolicyRequest{
+			readopted, err := h.SaveClosePolicy(ctx, tRev4, planning.SaveClosePolicyRequest{
 				Payload:       polV1,
 				EffectiveAt:   "2026-07-15",
 				ActorEntityID: "entity:alex",
 			})
-			if err != nil || readopted.Revision != planning.RevisionFromInt64(4) || readopted.Status != planning.EnvelopeStatusActive {
-				t.Fatalf("re-adopt SaveClosePolicy = (%+v, %v), want active rev 4", readopted, err)
+			if err != nil || readopted.Revision != planning.RevisionFromInt64(4) || readopted.Status != planning.EnvelopeStatusActive || readopted.RecordedAt != tRev4.UTC().Format(time.RFC3339Nano) {
+				t.Fatalf("re-adopt SaveClosePolicy = (%+v, %v), want active rev 4 with RecordedAt=%q", readopted, err, tRev4.UTC().Format(time.RFC3339Nano))
 			}
 
 			// 7. HouseholdState isolation & incremental Changes from pre-A3 token.
@@ -604,6 +646,17 @@ func TestClosePolicyLifecycleAuditLogViewScopeHouseholdStateAndNoC7Drift(t *test
 			}
 			if len(fullAudit.Entries) != 4 {
 				t.Fatalf("AuditLog(full, close-policy) len = %d, want 4", len(fullAudit.Entries))
+			}
+			wantRecorded := []string{
+				tRev1.UTC().Format(time.RFC3339Nano),
+				tRev2.UTC().Format(time.RFC3339Nano),
+				tRev3.UTC().Format(time.RFC3339Nano),
+				tRev4.UTC().Format(time.RFC3339Nano),
+			}
+			for i, want := range wantRecorded {
+				if fullAudit.Entries[i].RecordedAt != want {
+					t.Fatalf("AuditLog entry %d RecordedAt = %q, want %q", i, fullAudit.Entries[i].RecordedAt, want)
+				}
 			}
 			for _, scope := range restrictedScopes {
 				postRes, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: scope})
@@ -697,4 +750,243 @@ func makePreA3ClosePolicyLegacyStateToken(t *testing.T, state planning.Household
 		t.Fatal(err)
 	}
 	return legacy
+}
+
+func TestResolveCloseAsOfDateConflictingHostZoneinfoInFreshProcess(t *testing.T) {
+	const childEnv = "PLANFI_CLOSE_POLICY_HOST_ZONEINFO_CHILD"
+	if os.Getenv(childEnv) == "1" {
+		// Confirm the conflicting host ZONEINFO actually poisons stdlib time.LoadLocation.
+		poisonedNY, err := time.LoadLocation("America/New_York")
+		if err != nil {
+			t.Fatalf("expected poisoned time.LoadLocation(America/New_York) to succeed: %v", err)
+		}
+		caseF1Before := time.Date(2026, 6, 2, 1, 30, 0, 0, time.UTC)
+		if got := caseF1Before.In(poisonedNY).Format(time.DateOnly); got != "2026-06-02" {
+			t.Fatalf("poisoned host ZONEINFO did not shift America/New_York to UTC: got %s, want 2026-06-02", got)
+		}
+		if _, err := time.LoadLocation("localtime"); err != nil {
+			t.Fatalf("expected poisoned time.LoadLocation(localtime) to succeed: %v", err)
+		}
+
+		// Case F1 must resolve identically from PlanFi's pinned embedded IANA zoneinfo.
+		nyPolicy := &planning.ClosePolicy{
+			ReportingTimezone:   "America/New_York",
+			EarliestEligibleDay: 2,
+			TargetCloseDay:      5,
+			EscalationDay:       10,
+		}
+		got1, err := planning.ResolveCloseAsOfDate("", "2026-06-02T01:30:00Z", nyPolicy)
+		if err != nil {
+			t.Fatalf("ResolveCloseAsOfDate(Case F1 before cutoff): %v", err)
+		}
+		if got1.AsOf != "2026-06-01" || got1.ReportingTimezone != "America/New_York" {
+			t.Fatalf("Case F1 before cutoff = %+v, want {2026-06-01 America/New_York}", got1)
+		}
+		got2, err := planning.ResolveCloseAsOfDate("", "2026-06-02T04:00:00Z", nyPolicy)
+		if err != nil {
+			t.Fatalf("ResolveCloseAsOfDate(Case F1 at cutoff): %v", err)
+		}
+		if got2.AsOf != "2026-06-02" || got2.ReportingTimezone != "America/New_York" {
+			t.Fatalf("Case F1 at cutoff = %+v, want {2026-06-02 America/New_York}", got2)
+		}
+		if _, err := planning.LoadClosePolicyLocation("localtime"); err == nil {
+			t.Fatal("LoadClosePolicyLocation(localtime) unexpectedly succeeded under poisoned host ZONEINFO")
+		}
+		return
+	}
+
+	utcBytes, err := tzdb.ReadTZData("UTC")
+	if err != nil {
+		t.Fatalf("tzdb.ReadTZData(UTC): %v", err)
+	}
+	poisonDir := t.TempDir()
+	nyPath := filepath.Join(poisonDir, "America", "New_York")
+	if err := os.MkdirAll(filepath.Dir(nyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nyPath, utcBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(poisonDir, "localtime"), utcBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestResolveCloseAsOfDateConflictingHostZoneinfoInFreshProcess$")
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if strings.EqualFold(key, "ZONEINFO") || key == childEnv {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = append(env, childEnv+"=1", "ZONEINFO="+poisonDir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fresh-process Case F1 host ZONEINFO isolation failed: %v\n%s", err, string(out))
+	}
+}
+
+type closePolicyNonClosingStore struct {
+	household.Store
+}
+
+func (closePolicyNonClosingStore) Close() error { return nil }
+
+func TestClosePolicyTombstoneValidationParityWithReadoption(t *testing.T) {
+	ctx := t.Context()
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+
+	validActiveEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":{"reportingTimezone":"UTC","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}}`
+	validActiveRow, err := json.Marshal(storage.RevisionRecord{Revision: 1, Envelope: validActiveEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	registerMem := func(t *testing.T, suffix string) (string, *memory.Store) {
+		t.Helper()
+		mem := memory.New()
+		raw := "memcp" + t.Name() + suffix
+		var clean []byte
+		for i := 0; i < len(raw); i++ {
+			c := raw[i]
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+				clean = append(clean, c)
+			} else if c >= 'A' && c <= 'Z' {
+				clean = append(clean, c+('a'-'A'))
+			}
+		}
+		s := string(clean)
+		if err := storage.Register(s, func(context.Context, string) (household.Store, error) {
+			return closePolicyNonClosingStore{mem}, nil
+		}); err != nil {
+			t.Fatalf("Register(%s): %v", s, err)
+		}
+		return s + "://db", mem
+	}
+
+	seedTombstone := func(t *testing.T, tombstoneEnv string) (string, *memory.Store) {
+		t.Helper()
+		target, mem := registerMem(t, "src")
+		tombRow, err := json.Marshal(storage.RevisionRecord{Revision: 2, Envelope: tombstoneEnv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mem.Update(ctx, func(w household.Writer) error {
+			if err := w.Put(storage.K("closepolicyrev", "default", storage.FormatRevisionKey(1)), validActiveRow); err != nil {
+				return err
+			}
+			return w.Put(storage.K("closepolicyrev", "default", storage.FormatRevisionKey(2)), tombRow)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return target, mem
+	}
+	_ = t1
+
+	validCases := []struct {
+		name string
+		env  string
+	}{
+		{"omitted_payload", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z"}`},
+		{"null_payload", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":null}`},
+		{"empty_object_payload", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{}}`},
+		{"whitespace_empty_object_payload", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{   }}`},
+		{"valid_full_payload", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{"reportingTimezone":"UTC","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}}`},
+	}
+
+	for _, tc := range validCases {
+		t.Run("valid_"+tc.name, func(t *testing.T) {
+			srcTarget, mem := seedTombstone(t, tc.env)
+			if _, err := storage.VerifyStore(ctx, srcTarget); err != nil {
+				t.Fatalf("VerifyStore(%s): %v", tc.name, err)
+			}
+			dstTarget, _ := registerMem(t, "copy")
+			if err := storage.Copy(ctx, srcTarget, dstTarget); err != nil {
+				t.Fatalf("Copy(%s): %v", tc.name, err)
+			}
+			var snapBuf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, srcTarget, &snapBuf); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", tc.name, err)
+			}
+			snapTarget, _ := registerMem(t, "snap")
+			if _, err := storage.ImportSnapshot(ctx, snapTarget, bytes.NewReader(snapBuf.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(%s): %v", tc.name, err)
+			}
+			h, err := planning.WithStore(mem)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotBefore, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{AsOf: "2026-06-15"}); err != nil || gotBefore.Revision != planning.RevisionFromInt64(1) {
+				t.Fatalf("GetClosePolicy(AsOf 2026-06-15, %s) = (%+v, %v), want rev 1", tc.name, gotBefore, err)
+			}
+			if _, err := h.GetClosePolicy(ctx, planning.GetClosePolicyRequest{AsOf: "2026-07-05"}); !errors.Is(err, planning.ErrNotFound) {
+				t.Fatalf("GetClosePolicy(AsOf 2026-07-05, %s) err = %v, want ErrNotFound", tc.name, err)
+			}
+			readopted, err := h.SaveClosePolicy(ctx, t3, planning.SaveClosePolicyRequest{
+				Payload: planning.ClosePolicy{
+					ReportingTimezone:            "America/New_York",
+					EarliestEligibleDay:          2,
+					TargetCloseDay:               5,
+					EscalationDay:                10,
+					RequireFinancialCompleteness: true,
+					AllowAuthorizedExceptions:    true,
+					QuoteMaxAgeDays:              7,
+				},
+				EffectiveAt: "2026-07-15",
+			})
+			if err != nil || readopted.Revision != planning.RevisionFromInt64(3) {
+				t.Fatalf("SaveClosePolicy re-adoption(%s) = (%+v, %v), want rev 3", tc.name, readopted, err)
+			}
+		})
+	}
+
+	invalidCases := []struct {
+		name string
+		env  string
+	}{
+		{"unexpected_field", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{"unexpectedField":true}}`},
+		{"materiality_limit_field", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{"reportingTimezone":"UTC","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7,"restatementSingleMaterialityLimit":{"currency":"USD","amount":"50.00"}}}`},
+		{"invalid_tz_localtime", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{"reportingTimezone":"localtime","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}}`},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run("invalid_"+tc.name, func(t *testing.T) {
+			srcTarget, mem := seedTombstone(t, tc.env)
+			if _, err := storage.VerifyStore(ctx, srcTarget); err == nil {
+				t.Fatalf("VerifyStore(%s) unexpectedly accepted corrupt nonempty tombstone", tc.name)
+			}
+			dstTarget, _ := registerMem(t, "copy")
+			if err := storage.Copy(ctx, srcTarget, dstTarget); err == nil {
+				t.Fatalf("Copy(%s) unexpectedly accepted corrupt nonempty tombstone", tc.name)
+			}
+			var snapBuf bytes.Buffer
+			if _, err := storage.ExportSnapshot(ctx, srcTarget, &snapBuf); err != nil {
+				t.Fatalf("ExportSnapshot(%s): %v", tc.name, err)
+			}
+			snapTarget, _ := registerMem(t, "snap")
+			if _, err := storage.ImportSnapshot(ctx, snapTarget, bytes.NewReader(snapBuf.Bytes())); err == nil {
+				t.Fatalf("ImportSnapshot(%s) unexpectedly accepted corrupt nonempty tombstone", tc.name)
+			}
+			h, err := planning.WithStore(mem)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveClosePolicy(ctx, t3, planning.SaveClosePolicyRequest{
+				Payload: planning.ClosePolicy{
+					ReportingTimezone:            "America/New_York",
+					EarliestEligibleDay:          2,
+					TargetCloseDay:               5,
+					EscalationDay:                10,
+					RequireFinancialCompleteness: true,
+					AllowAuthorizedExceptions:    true,
+					QuoteMaxAgeDays:              7,
+				},
+				EffectiveAt: "2026-07-15",
+			}); err == nil {
+				t.Fatalf("SaveClosePolicy re-adoption(%s) unexpectedly succeeded on corrupt nonempty tombstone", tc.name)
+			}
+		})
+	}
 }

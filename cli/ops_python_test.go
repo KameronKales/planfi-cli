@@ -376,6 +376,7 @@ func TestOperationPython(t *testing.T) {
 				"scopeMeta: NotRequired[ResultScopeProjectionMeta]",
 				"policyDigest: NotRequired[str]",
 				`"change-proposal"`,
+				`"close-policy"`,
 				`"decision-record"`,
 				`"exception-state"`,
 				`"baseline-plan"`,

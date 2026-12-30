@@ -740,6 +740,10 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 							if issues := grantPeriods.validateRevision(c.name, c.receipt, rec.Parts, revInfo); len(issues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %w", c.name, idx, formatIntegrityError(issues))
 							}
+						} else if c.name == "closepolicyrev" {
+							if issues := validateClosePolicyRevisionPayload(c.receipt, rec.Parts, revInfo); len(issues) > 0 {
+								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, issues[0].Message)
+							}
 						} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 							var revPayloadIssues []IntegrityIssue
 							switch c.name {
@@ -783,8 +787,6 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 								revPayloadIssues = validateEvidenceRefPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "extractionintakerev":
 								revPayloadIssues = validateExtractionIntakePayload(c.receipt, rec.Parts, revInfo.rawPayload)
-							case "closepolicyrev":
-								revPayloadIssues = validateClosePolicyPayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							}
 							if len(revPayloadIssues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, revPayloadIssues[0].Message)

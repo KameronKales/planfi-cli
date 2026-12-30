@@ -4,16 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
-	"time"
-	_ "time/tzdata"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/KameronKales/planfi-cli/internal/tzdb"
 )
 
 const (
 	closePolicyDefaultID          = "default"
-	closePolicyMaxTimezoneBytes   = 128
 	closePolicyMinDay             = 1
 	closePolicyMaxDay             = 28
 	closePolicyMinQuoteMaxAgeDays = 0
@@ -49,30 +45,41 @@ func isValidClosePolicyCompletenessDomain(domain string) bool {
 	}
 }
 
-// isValidClosePolicyTimezone validates tz offline against the embedded Go
-// stdlib IANA tzdata database, rejecting blank strings, "Local" (which would
-// depend on host OS settings), control characters, surrounding whitespace,
-// path traversal tokens, and embedded credentials.
+// isValidClosePolicyTimezone validates tz strictly against PlanFi's embedded
+// pinned IANA zoneinfo archive (internal/tzdb), rejecting blank strings,
+// "Local", "localtime", control characters, surrounding whitespace, path
+// traversal tokens, embedded credentials, and any host-only timezone aliases.
 func isValidClosePolicyTimezone(tz string) bool {
-	if tz == "" || len(tz) > closePolicyMaxTimezoneBytes || !utf8.ValidString(tz) {
-		return false
-	}
-	if strings.TrimSpace(tz) != tz || strings.IndexFunc(tz, unicode.IsControl) >= 0 {
-		return false
-	}
-	if strings.EqualFold(tz, "local") || strings.HasPrefix(tz, "/") || strings.Contains(tz, "..") || strings.ContainsRune(tz, '\\') {
-		return false
-	}
-	for i := 0; i < len(tz); i++ {
-		if tz[i] < 0x21 || tz[i] > 0x7e {
-			return false
-		}
-	}
 	if _, bad := DetectStoredCredentialMaterial(tz); bad {
 		return false
 	}
-	loc, err := time.LoadLocation(tz)
-	return err == nil && loc != nil
+	return tzdb.IsValid(tz)
+}
+
+func validateClosePolicyRevisionPayload(receipt string, parts []string, revInfo validatedRevision) []IntegrityIssue {
+	if revInfo.schemaVersion > 1 {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "envelope_json",
+			Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
+		}}
+	}
+	if revInfo.schemaVersion != 1 {
+		return nil
+	}
+	switch revInfo.status {
+	case EnvelopeStatusActive:
+		return validateClosePolicyPayload(receipt, parts, revInfo.rawPayload)
+	case EnvelopeStatusTombstoned:
+		if isEmptyTombstonePayload(len(revInfo.rawPayload) > 0, revInfo.rawPayload) {
+			return nil
+		}
+		return validateClosePolicyPayload(receipt, parts, revInfo.rawPayload)
+	default:
+		return nil
+	}
 }
 
 func validClosePolicyKey(name string, parts []string, expectedParts int) bool {

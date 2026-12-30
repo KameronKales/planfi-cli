@@ -8,12 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	_ "time/tzdata"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/tzdb"
 )
 
 const (
@@ -46,7 +44,6 @@ const (
 	closePolicyCurrentCollection  = "v1/closepolicy"
 	closePolicyRevisionCollection = "v1/closepolicyrev"
 
-	closePolicyMaxTimezoneBytes   = 128
 	closePolicyMaxExcludedEntries = completenessMaxFilterEntries
 )
 
@@ -63,37 +60,18 @@ func validateClosePolicyNoSecret(text string) error {
 	return nil
 }
 
-// LoadClosePolicyLocation validates tz offline against the embedded Go stdlib
-// IANA tzdata database and returns its *time.Location. Empty strings, "Local"
-// (which would depend on host OS settings), control characters, surrounding
-// whitespace, path-traversal tokens, and secret material are rejected.
+// LoadClosePolicyLocation validates tz strictly against PlanFi's embedded
+// pinned IANA zoneinfo archive (internal/tzdb) and returns its *time.Location.
+// It never consults $ZONEINFO or host OS timezone files, so host-specific
+// names like "Local" or "localtime" and conflicting system zone files cannot
+// affect validation or civil-date conversion.
 func LoadClosePolicyLocation(tz string) (*time.Location, error) {
-	if tz == "" || !utf8.ValidString(tz) {
-		return nil, contractjson.Invalid(errors.New("reportingTimezone must be a nonempty valid IANA timezone identifier"))
-	}
-	if len(tz) > closePolicyMaxTimezoneBytes {
-		return nil, contractjson.Invalid(fmt.Errorf("reportingTimezone must be at most %d bytes", closePolicyMaxTimezoneBytes))
-	}
 	if err := validateClosePolicyNoSecret(tz); err != nil {
 		return nil, contractjson.Invalid(err)
 	}
-	if strings.TrimSpace(tz) != tz || strings.IndexFunc(tz, unicode.IsControl) >= 0 {
-		return nil, contractjson.Invalid(errors.New("reportingTimezone must not contain surrounding whitespace or control characters"))
-	}
-	if strings.EqualFold(tz, "local") {
-		return nil, contractjson.Invalid(errors.New("reportingTimezone must be an explicit IANA timezone (\"Local\" is not permitted)"))
-	}
-	if strings.HasPrefix(tz, "/") || strings.Contains(tz, "..") || strings.ContainsRune(tz, '\\') {
-		return nil, contractjson.Invalid(errors.New("reportingTimezone must be a valid IANA timezone identifier"))
-	}
-	for i := 0; i < len(tz); i++ {
-		if tz[i] < 0x21 || tz[i] > 0x7e {
-			return nil, contractjson.Invalid(errors.New("reportingTimezone must contain only printable ASCII characters"))
-		}
-	}
-	loc, err := time.LoadLocation(tz)
-	if err != nil || loc == nil {
-		return nil, contractjson.Invalid(fmt.Errorf("unknown IANA timezone %q", tz))
+	loc, err := tzdb.LoadLocation(tz)
+	if err != nil {
+		return nil, contractjson.Invalid(fmt.Errorf("reportingTimezone: %w", err))
 	}
 	return loc, nil
 }

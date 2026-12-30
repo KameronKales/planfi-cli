@@ -619,17 +619,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 						case "standingauthorizationrev", "standingauthusagerev":
 							issues = append(issues, grantPeriods.validateRevision(name, receipt, parts, revInfo)...)
 						case "closepolicyrev":
-							if revInfo.schemaVersion > 1 {
-								issues = append(issues, IntegrityIssue{
-									Code:       "invalid_json",
-									Collection: receipt,
-									Key:        parts,
-									Field:      "envelope_json",
-									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
-								})
-							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
-								issues = append(issues, validateClosePolicyPayload(receipt, parts, revInfo.rawPayload)...)
-							}
+							issues = append(issues, validateClosePolicyRevisionPayload(receipt, parts, revInfo)...)
 						}
 					}
 				}

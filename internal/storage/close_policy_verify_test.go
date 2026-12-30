@@ -269,6 +269,7 @@ func TestClosePolicyVerifyCopySnapshotRejectCorruptRecords(t *testing.T) {
 		{"unknown_materiality_limit", `{"reportingTimezone":"UTC","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7,"restatementSingleMaterialityLimit":{"currency":"USD","amount":"50.00"}}`},
 		{"unknown_cutoff_time", `{"reportingTimezone":"UTC","cutoffTime":"23:59","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
 		{"invalid_tz_local", `{"reportingTimezone":"Local","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
+		{"invalid_tz_localtime", `{"reportingTimezone":"localtime","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
 		{"invalid_tz_unknown", `{"reportingTimezone":"Mars/Olympus","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
 		{"invalid_tz_empty", `{"reportingTimezone":"","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
 		{"day_zero", `{"reportingTimezone":"UTC","earliestEligibleDay":0,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7}`},
@@ -378,6 +379,76 @@ func TestClosePolicyVerifyCopySnapshotRejectCorruptRecords(t *testing.T) {
 		dstTarget, _ := registerMemoryStore(t)
 		if _, err := ImportSnapshot(ctx, dstTarget, bytes.NewReader(badSnapBytes)); err == nil {
 			t.Fatal("expected ImportSnapshot to reject closepolicy missing companion closepolicyrev")
+		}
+	})
+
+	t.Run("tombstone_nonempty_corrupt_rejected_and_empty_preserved", func(t *testing.T) {
+		validEnv := `{"schemaVersion":1,"revision":"1","status":"active","effectiveAt":"2026-06-01","recordedAt":"2026-06-01T12:00:00Z","payload":` + testValidClosePolicyPayload("UTC") + `}`
+		validRow := makeC1RowBytes(t, 1, validEnv)
+
+		// Corrupt nonempty tombstone must be rejected by Verify, Copy, and ImportSnapshot.
+		corruptTomb := `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{"unexpectedField":true}}`
+		corruptRow := makeC1RowBytes(t, 2, corruptTomb)
+		badTarget, badMem := registerMemoryStore(t)
+		if err := badMem.Update(ctx, func(w Writer) error {
+			if err := w.Put(K("closepolicyrev", "default", FormatRevisionKey(1)), validRow); err != nil {
+				return err
+			}
+			return w.Put(K("closepolicyrev", "default", FormatRevisionKey(2)), corruptRow)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := VerifyStore(ctx, badTarget); err == nil {
+			t.Fatal("expected VerifyStore to reject corrupt nonempty close_policy tombstone")
+		}
+		badCopyDst, _ := registerMemoryStore(t)
+		if err := Copy(ctx, badTarget, badCopyDst); err == nil {
+			t.Fatal("expected Copy to reject corrupt nonempty close_policy tombstone")
+		}
+		var badSnap bytes.Buffer
+		if _, err := ExportSnapshot(ctx, badTarget, &badSnap); err != nil {
+			t.Fatalf("ExportSnapshot(corrupt tombstone): %v", err)
+		}
+		badSnapDst, _ := registerMemoryStore(t)
+		if _, err := ImportSnapshot(ctx, badSnapDst, bytes.NewReader(badSnap.Bytes())); err == nil {
+			t.Fatal("expected ImportSnapshot to reject corrupt nonempty close_policy tombstone")
+		}
+
+		// Generic C0 empty tombstones (omitted payload, null, {}, { }) must pass Verify, Copy, and ImportSnapshot.
+		for _, tc := range []struct {
+			name string
+			env  string
+		}{
+			{"omitted", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z"}`},
+			{"null", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":null}`},
+			{"empty_obj", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{}}`},
+			{"space_obj", `{"schemaVersion":1,"revision":"2","status":"tombstoned","effectiveAt":"2026-07-01","recordedAt":"2026-07-01T12:00:00Z","payload":{   }}`},
+		} {
+			okTarget, okMem := registerMemoryStore(t)
+			tombRow := makeC1RowBytes(t, 2, tc.env)
+			if err := okMem.Update(ctx, func(w Writer) error {
+				if err := w.Put(K("closepolicyrev", "default", FormatRevisionKey(1)), validRow); err != nil {
+					return err
+				}
+				return w.Put(K("closepolicyrev", "default", FormatRevisionKey(2)), tombRow)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := VerifyStore(ctx, okTarget); err != nil {
+				t.Fatalf("VerifyStore(empty tombstone %s): %v", tc.name, err)
+			}
+			okCopyDst, _ := registerMemoryStore(t)
+			if err := Copy(ctx, okTarget, okCopyDst); err != nil {
+				t.Fatalf("Copy(empty tombstone %s): %v", tc.name, err)
+			}
+			var okSnap bytes.Buffer
+			if _, err := ExportSnapshot(ctx, okTarget, &okSnap); err != nil {
+				t.Fatalf("ExportSnapshot(empty tombstone %s): %v", tc.name, err)
+			}
+			okSnapDst, _ := registerMemoryStore(t)
+			if _, err := ImportSnapshot(ctx, okSnapDst, bytes.NewReader(okSnap.Bytes())); err != nil {
+				t.Fatalf("ImportSnapshot(empty tombstone %s): %v", tc.name, err)
+			}
 		}
 	})
 
