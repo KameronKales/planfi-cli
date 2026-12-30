@@ -2367,6 +2367,14 @@ async function main(): Promise<void> {
       packetsDts.includes("export type ScopeProjectionMeta ="),
       "TypeScript packets declarations missing shared ScopeProjectionMeta",
     );
+    assert(
+      packetsDts.includes("export type VisibilityPolicy ="),
+      "TypeScript packets declarations missing shared VisibilityPolicy",
+    );
+    assert(
+      packetsDts.includes("export type VisibilityEffectiveRange ="),
+      "TypeScript packets declarations missing shared VisibilityEffectiveRange",
+    );
 
     await c8.call("save-household-entity", {
       effectiveAt: "2026-05-01",
