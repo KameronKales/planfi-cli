@@ -424,6 +424,10 @@ func documentsContractSchema(root schema, name string, request bool) {
 				"items": checkDocumentRowSchema(),
 			}
 		case "audit-log":
+			root["$defs"] = schema{
+				"ViewScope":           packetsViewScopeSchema(),
+				"ScopeProjectionMeta": packetsScopeProjectionMetaSchema(),
+			}
 			fields := root["properties"].(schema)
 			fields["entries"] = schema{
 				"type":  "array",
@@ -437,6 +441,7 @@ func documentsContractSchema(root schema, name string, request bool) {
 				},
 			}
 			fields["nextCursor"] = documentCursorSchema()
+			fields["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		}
 		return
 	}
@@ -470,9 +475,7 @@ func documentsContractSchema(root schema, name string, request bool) {
 			"items":       checkDocumentRequirementSchema(),
 		}
 	case "audit-log":
-		root["$defs"] = schema{
-			"ViewScope": packetsViewScopeSchema(),
-		}
+		root["$defs"] = packetsVisibilityPolicyRequestDefs()
 		fields["targetRef"] = auditLogTargetRefSchema()
 		fields["actorEntityId"] = documentIDSchema()
 		fields["sourceDocId"] = documentIDSchema()
@@ -486,5 +489,7 @@ func documentsContractSchema(root schema, name string, request bool) {
 		}
 		fields["after"] = documentCursorSchema()
 		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
+		fields["visibilityPolicy"] = schema{"$ref": "#/$defs/VisibilityPolicy"}
+		applyViewScopeVisibilityPolicyExclusivity(root)
 	}
 }

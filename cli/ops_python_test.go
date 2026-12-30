@@ -367,7 +367,13 @@ func TestOperationPython(t *testing.T) {
 			for _, want := range []string{
 				"proposalId: NotRequired[str]",
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
+				"class ResultScopeProjectionMeta(TypedDict):",
 				"viewScope: NotRequired[RequestViewScope]",
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"scopeMeta: NotRequired[ResultScopeProjectionMeta]",
+				"policyDigest: NotRequired[str]",
 				`"change-proposal"`,
 				`"decision-record"`,
 				`"exception-state"`,
@@ -583,7 +589,12 @@ func TestOperationPython(t *testing.T) {
 		case "household-graph":
 			for _, want := range []string{
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
 				`class ResultScopeProjectionMeta(TypedDict):`,
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"policyDigest: NotRequired[str]",
+				`ResultViewScope | Literal["custom"]`,
 				"graphDigest: str",
 				"scopeMeta: ResultScopeProjectionMeta",
 			} {
@@ -594,7 +605,12 @@ func TestOperationPython(t *testing.T) {
 		case "export-packet":
 			for _, want := range []string{
 				`RequestViewScope: TypeAlias = Literal["full", "spouse", "cpa", "estate_attorney", "insurance_broker", "executor"]`,
+				`RequestVisibilityEffectiveRange = TypedDict("RequestVisibilityEffectiveRange", {`,
+				"class RequestVisibilityPolicy(TypedDict):",
 				`class ResultScopeProjectionMeta(TypedDict):`,
+				"visibilityPolicy: NotRequired[RequestVisibilityPolicy]",
+				"policyDigest: NotRequired[str]",
+				`ResultViewScope | Literal["custom"]`,
 				"packetDigest: str",
 				`kind: Literal["spouse"]`,
 				`kind: Literal["cpa"]`,

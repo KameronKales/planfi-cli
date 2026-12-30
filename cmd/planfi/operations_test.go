@@ -498,6 +498,60 @@ func TestTypedOperationsWire(t *testing.T) {
 	if err := json.Unmarshal(call("list-hsa-receipts", `{"hsaAccountId":"wire-hsa","includeArchived":true}`), &allRx); err != nil || len(allRx) != 2 || !allRx[1].Receipt.Archived {
 		t.Fatalf("expected both receipts with includeArchived, got %+v (%v)", allRx, err)
 	}
+
+	// AC-8 / INV-1030-07: write operations strictly reject visibilityPolicy and viewScope fail-closed with invalid_input.
+	docSHA := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name string
+		op   string
+		body string
+	}{
+		{
+			"save-household-entity rejects visibilityPolicy",
+			"save-household-entity",
+			`{"effectiveAt":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"full"},"payload":{"id":"ent-blocked-pol","kind":"person","displayName":"Blocked Entity"}}`,
+		},
+		{
+			"save-household-entity rejects viewScope",
+			"save-household-entity",
+			`{"effectiveAt":"2026-06-15","viewScope":"full","payload":{"id":"ent-blocked-scope","kind":"person","displayName":"Blocked Entity"}}`,
+		},
+		{
+			"save-document-ref rejects visibilityPolicy",
+			"save-document-ref",
+			`{"effectiveAt":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"full"},"payload":{"id":"doc-blocked-pol","kind":"deed","title":"Blocked Deed","uri":"file:///demo/blocked.pdf","sha256":"` + docSHA + `","effectiveDate":"2026-06-15","linkedRefs":[]}}`,
+		},
+		{
+			"save-document-ref rejects viewScope",
+			"save-document-ref",
+			`{"effectiveAt":"2026-06-15","viewScope":"cpa","payload":{"id":"doc-blocked-scope","kind":"deed","title":"Blocked Deed","uri":"file:///demo/blocked.pdf","sha256":"` + docSHA + `","effectiveDate":"2026-06-15","linkedRefs":[]}}`,
+		},
+		{
+			"stage-change-proposal rejects visibilityPolicy",
+			"stage-change-proposal",
+			`{"effectiveAt":"2026-06-15","visibilityPolicy":{"schemaVersion":1,"baseScope":"full"},"payload":{"id":"prop-blocked-pol","summary":"Blocked","rationale":"Blocked","targetOp":"save-household-entity","targetRequest":{"effectiveAt":"2026-06-15","payload":{"id":"ent-staged-pol","kind":"person","displayName":"Staged"}}}}`,
+		},
+		{
+			"stage-change-proposal rejects viewScope",
+			"stage-change-proposal",
+			`{"effectiveAt":"2026-06-15","viewScope":"full","payload":{"id":"prop-blocked-scope","summary":"Blocked","rationale":"Blocked","targetOp":"save-household-entity","targetRequest":{"effectiveAt":"2026-06-15","payload":{"id":"ent-staged-scope","kind":"person","displayName":"Staged"}}}}`,
+		},
+	} {
+		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || len(env.Result) != 0 {
+			t.Fatalf("%s: expected invalid_input rejection, got err=%v out=%s", tc.name, err, out)
+		}
+	}
+	if entities := string(call("list-household-entities", `{}`)); entities != "[]" {
+		t.Fatalf("blocked write leaked household entity: %s", entities)
+	}
+	if docs := string(call("list-document-refs", `{}`)); docs != "[]" {
+		t.Fatalf("blocked write leaked document ref: %s", docs)
+	}
+	if props := string(call("list-change-proposals", `{}`)); props != "[]" {
+		t.Fatalf("blocked write leaked change proposal: %s", props)
+	}
 }
 
 func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {

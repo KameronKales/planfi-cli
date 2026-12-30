@@ -61,7 +61,7 @@ func runDocumentsOperationContracts(h *contractHarness) {
 		t.Fatalf("unexpected check-documents row: %+v", row0)
 	}
 
-	// AuditLog using published sample.
+	// AuditLog using published sample (preset-only; scopeMeta omitted for C8 preset parity).
 	auditRes := h.run("audit-log", h.examples["audit-log"]).(object)
 	entries := auditRes["entries"].([]any)
 	if len(entries) != 1 {
@@ -70,6 +70,57 @@ func runDocumentsOperationContracts(h *contractHarness) {
 	covered := auditRes["coveredDomains"].([]any)
 	if len(covered) != 28 {
 		t.Fatalf("expected 28 coveredDomains, got %+v", covered)
+	}
+	if _, hasScopeMeta := auditRes["scopeMeta"]; hasScopeMeta {
+		t.Fatalf("preset audit-log should omit scopeMeta, got %+v", auditRes["scopeMeta"])
+	}
+
+	// AuditLog with custom VisibilityPolicy/v1 (validates request + ScopeProjectionMeta result against Draft 2020-12 and sdk/go round-trip).
+	customAuditRes := h.run("audit-log", object{
+		"limit": 10,
+		"visibilityPolicy": object{
+			"schemaVersion":  1,
+			"baseScope":      "cpa",
+			"allowDomains":   []any{"evidence-ref"},
+			"allowAssetRefs": []any{"property:home"},
+			"effectiveRange": object{"from": "2026-01-01T00:00:00Z"},
+		},
+	}).(object)
+	if sm, ok := customAuditRes["scopeMeta"].(object); !ok || sm["viewScope"] != "custom" {
+		t.Fatalf("unexpected custom audit-log scopeMeta: %+v", customAuditRes["scopeMeta"])
+	} else if digest, ok := sm["policyDigest"].(string); !ok || len(digest) != 64 {
+		t.Fatalf("unexpected custom audit-log policyDigest: %+v", sm["policyDigest"])
+	}
+
+	// Negative audit-log VisibilityPolicy/v1 and ScopeProjectionMeta/v1 fixtures.
+	for _, tc := range []struct {
+		name string
+		body object
+	}{
+		{"audit-log custom viewScope input", object{"viewScope": "custom"}},
+		{"audit-log simultaneous viewScope+visibilityPolicy", object{"viewScope": "cpa", "visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa"}}},
+		{"audit-log unknown policy property", object{"visibilityPolicy": object{"schemaVersion": 1, "extra": true}}},
+		{"audit-log custom baseScope", object{"visibilityPolicy": object{"schemaVersion": 1, "baseScope": "custom"}}},
+	} {
+		if err := h.validateRequest("audit-log", tc.body); err == nil {
+			t.Errorf("%s: audit-log request schema unexpectedly accepted %+v", tc.name, tc.body)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		meta object
+	}{
+		{"audit-log custom missing policyDigest", object{"viewScope": "custom", "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+		{"audit-log preset with policyDigest", object{"viewScope": "cpa", "policyDigest": strings.Repeat("a", 64), "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}},
+	} {
+		badResult := object{
+			"entries":        []any{},
+			"coveredDomains": []any{},
+			"scopeMeta":      tc.meta,
+		}
+		if err := h.validateResult("audit-log", badResult); err == nil {
+			t.Errorf("%s: audit-log result schema unexpectedly accepted %+v", tc.name, badResult)
+		}
 	}
 
 	// Archive advisor contact and document ref using published samples.
@@ -149,7 +200,7 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 	listDocsReq, _ := loadSchema("list-document-refs")
 	saveAdvReq, _ := loadSchema("save-advisor-contact")
 	checkDocsReq, checkDocsRes := loadSchema("check-documents")
-	auditLogReq, _ := loadSchema("audit-log")
+	auditLogReq, auditLogRes := loadSchema("audit-log")
 	archiveDocReq, _ := loadSchema("archive-document-ref")
 
 	validSHA := strings.Repeat("a", 64)
@@ -204,6 +255,14 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"audit-log limit 201", auditLogReq, object{"limit": 201}},
 		{"audit-log bad recordedFrom", auditLogReq, object{"recordedFrom": "2026-06-01"}},
 		{"audit-log blank proposalId", auditLogReq, object{"proposalId": "   "}},
+		{"audit-log custom viewScope input", auditLogReq, object{"viewScope": "custom"}},
+		{"audit-log simultaneous viewScope+visibilityPolicy", auditLogReq, object{"viewScope": "cpa", "visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa"}}},
+		{"audit-log visibilityPolicy unknown key", auditLogReq, object{"visibilityPolicy": object{"schemaVersion": 1, "extra": true}}},
+		{"audit-log visibilityPolicy custom baseScope", auditLogReq, object{"visibilityPolicy": object{"schemaVersion": 1, "baseScope": "custom"}}},
+		{"audit-log visibilityPolicy empty taxYears", auditLogReq, object{"visibilityPolicy": object{"schemaVersion": 1, "taxYears": []any{}}}},
+		{"audit-log visibilityPolicy empty effectiveRange", auditLogReq, object{"visibilityPolicy": object{"schemaVersion": 1, "effectiveRange": object{}}}},
+		{"audit-log result custom missing policyDigest", auditLogRes, object{"entries": []any{}, "coveredDomains": []any{}, "scopeMeta": object{"viewScope": "custom", "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}}},
+		{"audit-log result preset with policyDigest", auditLogRes, object{"entries": []any{}, "coveredDomains": []any{}, "scopeMeta": object{"viewScope": "cpa", "policyDigest": validSHA, "policyOmittedDomains": []any{}, "authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice}}},
 	}
 	for _, tc := range invalidByOp {
 		if err := tc.schema.Validate(tc.body); err == nil {
@@ -247,10 +306,23 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"targetRef": object{"domain": "tax-year-position", "keyParts": []any{"2026"}}},
 		{"targetRef": object{"domain": "evidence-ref", "keyParts": []any{"ev-pol-1"}}},
 		{"targetRef": object{"domain": "extraction-intake", "keyParts": []any{"intake-pol-1"}}},
+		{"visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa", "allowDomains": []any{"evidence-ref"}, "taxYears": []any{2026}, "effectiveRange": object{"from": "2026-01-01", "until": "2026-12-31T23:59:59Z"}}},
 	} {
 		if err := auditLogReq.Validate(validAudit); err != nil {
 			t.Errorf("audit-log schema rejected valid request %+v: %v", validAudit, err)
 		}
+	}
+	if err := auditLogRes.Validate(object{
+		"entries":        []any{},
+		"coveredDomains": []any{"document-ref"},
+		"scopeMeta": object{
+			"viewScope":                   "custom",
+			"policyDigest":                validSHA,
+			"policyOmittedDomains":        []any{"asset-ref-subset"},
+			"authorizationBoundaryNotice": planning.ViewScopeAuthorizationBoundaryNotice,
+		},
+	}); err != nil {
+		t.Errorf("audit-log result schema rejected valid custom scopeMeta: %v", err)
 	}
 
 	// Read-only DB isolation: calling all 6 read ops on a nonexistent DB must not create the file.

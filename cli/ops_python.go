@@ -466,7 +466,7 @@ func (e *pyEmitter) emitNamed(s *tsSchema, prefix, targetName string) error {
 }
 
 func (e *pyEmitter) asStandaloneObject(s *tsSchema) (*tsSchema, bool) {
-	if s.Bool != nil || s.Ref != "" || s.Const != nil || s.Enum != nil || s.Not != nil {
+	if s.Bool != nil || s.Ref != "" || s.Const != nil || s.Enum != nil || (s.Not != nil && !s.isObjectRequiredExclusion()) {
 		return nil, false
 	}
 	if len(s.OneOf) > 0 || len(s.AnyOf) > 0 {
@@ -514,7 +514,9 @@ func (e *pyEmitter) typeExpr(s *tsSchema, prefix, hint string) (string, error) {
 		if s.Not.Pattern != "" {
 			return "str", nil
 		}
-		return "", fmt.Errorf("unsupported Python schema exclusion")
+		if !s.isObjectRequiredExclusion() {
+			return "", fmt.Errorf("unsupported Python schema exclusion")
+		}
 	}
 
 	if len(s.AllOf) > 0 {
