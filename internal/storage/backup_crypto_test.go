@@ -239,7 +239,8 @@ func TestEncryptedBackupAndRestoreStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO quote(symbol, price_usd) VALUES('VTI', 281.45)"); err != nil {
+	const sentinelSymbol = "PLANFI-BACKUP-CRYPTO-SENTINEL-2026"
+	if _, err := db.ExecContext(ctx, "INSERT INTO quote(symbol, price_usd) VALUES(?, 281.45)", sentinelSymbol); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}
@@ -287,7 +288,7 @@ func TestEncryptedBackupAndRestoreStorage(t *testing.T) {
 	if !bytes.HasPrefix(encBytes, []byte("PLFIENC")) {
 		t.Fatal("missing PLFIENC header")
 	}
-	if bytes.Contains(encBytes, []byte("SQLite format 3")) || bytes.Contains(encBytes, []byte("VTI")) {
+	if bytes.Contains(encBytes, []byte("SQLite format 3")) || bytes.Contains(encBytes, []byte(sentinelSymbol)) {
 		t.Fatal("encrypted backup leaked plaintext SQLite header or symbol")
 	}
 
