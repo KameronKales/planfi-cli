@@ -2,10 +2,10 @@
   "snapshotId": "v0.1.0-schema13",
   "capturedAtVersion": "0.1.0-rc.28",
   "initialSchemaVersion": 13,
-  "expectedUpgradedSchemaVersion": 25,
+  "expectedUpgradedSchemaVersion": 26,
   "expectedVerify": {
     "valid": true,
-    "schemaVersion": 25,
+    "schemaVersion": 26,
     "records": {
       "account_transfer": 0,
       "advisor_contact": 0,
@@ -74,6 +74,10 @@
       "scenario_revision": 5,
       "source_record": 0,
       "source_record_revision": 0,
+      "standing_auth_usage": 0,
+      "standing_auth_usage_revision": 0,
+      "standing_authorization": 0,
+      "standing_authorization_revision": 0,
       "sync_coverage": 0,
       "sync_coverage_revision": 0,
       "tax_year_position": 0,

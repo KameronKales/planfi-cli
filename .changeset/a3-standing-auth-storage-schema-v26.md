@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add strictly additive SQLite migration `026.sql` (`storage.Version = 26`) creating `STRICT` C0 dual tables for A3 `StandingAuthorization/v1` (`standing_authorization` / `standing_authorization_revision`; logical collections `v1/standingauthorization` and `v1/standingauthorizationrev`) and `StandingAuthorizationUsage/v1` (`standing_auth_usage` / `standing_auth_usage_revision`; logical collections `v1/standingauthusage` and `v1/standingauthusagerev`), advancing total logical collections from 71 to 75. Enforce full 4-way parity across SQLite, PostgreSQL, Memory, `storage.Copy`, `HouseholdSnapshot/v1` (importing pre-v26 `<= 25` snapshots cleanly as empty while failing closed on missing companion revision collections), `VerifyReader` / `VerifyStore` (closed 8-class `limits` map validation, 12 permanent prohibited probes, strict unknown/duplicate JSON key rejection, `schemaVersion <= 1` fail-closed `ErrUnsupportedSchemaVersion`, and offline secret/credential hygiene with zero echo), `ProposalStagingStore` write-denial with atomic rollback, and frozen upgrade-corpus 0-cent replay parity (slice `#1173` of capability `#930`).
+
+Calculation impact: None. Migration `026.sql` is strictly additive with zero existing table alterations, zero historical row rewrites, and exact 0-cent replay delta across all frozen upgrade-corpus databases; all existing planning calculations, decision conformance cases, negative controls, and peer benchmarks remain unchanged.

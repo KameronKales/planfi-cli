@@ -72,7 +72,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE standing_auth_usage_revision; DROP TABLE standing_auth_usage; DROP TABLE standing_authorization_revision; DROP TABLE standing_authorization; DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -123,7 +123,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE standing_auth_usage_revision; DROP TABLE standing_auth_usage; DROP TABLE standing_authorization_revision; DROP TABLE standing_authorization; DROP TABLE extraction_intake_revision; DROP TABLE extraction_intake; DROP TABLE evidence_ref_revision; DROP TABLE evidence_ref; DROP TABLE private_business_k1_revision; DROP TABLE private_business_k1; DROP TABLE tax_year_position_revision; DROP TABLE tax_year_position; DROP TABLE baseline_plan_revision; DROP TABLE baseline_plan; DROP TABLE household_life_event_revision; DROP TABLE household_life_event; DROP TABLE household_goal_revision; DROP TABLE household_goal; DROP TABLE source_record_revision; DROP TABLE source_record; DROP TABLE sync_coverage_revision; DROP TABLE sync_coverage; DROP TABLE data_source_revision; DROP TABLE data_source; DROP TABLE monthly_close_revision; DROP TABLE monthly_close; DROP TABLE exception_state_revision; DROP TABLE exception_state; DROP TABLE decision_record_revision; DROP TABLE decision_record; DROP TABLE change_proposal_revision; DROP TABLE change_proposal; DROP TABLE household_mandate_revision; DROP TABLE household_mandate; DROP TABLE insurance_policy_revision; DROP TABLE insurance_policy; DROP TABLE other_asset_revision; DROP TABLE other_asset; DROP TABLE advisor_contact_revision; DROP TABLE advisor_contact; DROP TABLE document_ref_revision; DROP TABLE document_ref; DROP TABLE ownership_edge_revision; DROP TABLE ownership_edge; DROP TABLE estate_instrument_revision; DROP TABLE estate_instrument; DROP TABLE household_entity_revision; DROP TABLE household_entity; DROP TABLE household_currency_revision; DROP TABLE hsa_receipt_revision; DROP TABLE real_estate_property_revision; DROP TABLE equity_grant_revision; DROP TABLE scenario_revision; DROP TABLE quote_observation; DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -728,8 +728,8 @@ func TestUpgradeV12ToV13BackfillsAndValidatesRevisionTables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if receipt.SchemaVersion != Version || len(receipt.Records) != 71 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
+	if receipt.SchemaVersion != Version || len(receipt.Records) != 75 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", receipt.SchemaVersion, len(receipt.Records), Version)
 	}
 	for col, want := range map[string]int64{
 		"quote_observation":             2,
@@ -1271,9 +1271,9 @@ func TestUpgradeV13ToV14OwnershipTablesAndConstraints(t *testing.T) {
 		db.Close()
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
 		db.Close()
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"household_entity", "household_entity_revision",
@@ -1691,8 +1691,8 @@ func TestMigration15C2DocumentRefAndAdvisorContactTablesAndConstraints(t *testin
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{
 		"document_ref", "document_ref_revision",
@@ -2017,8 +2017,8 @@ func TestMigration16C3OtherAssetTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"other_asset", "other_asset_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2277,8 +2277,8 @@ func TestMigration17C4InsurancePolicyTablesAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post-upgrade Verify: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	for _, col := range []string{"insurance_policy", "insurance_policy_revision"} {
 		if postVerify.Records[col] != 0 {
@@ -2563,8 +2563,8 @@ func TestUpgradeV17ToV18HouseholdMandateDualTablesAndCheckConstraints(t *testing
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"household_mandate", "household_mandate_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -2838,8 +2838,8 @@ func TestUpgradeV18ToV19C6GovernanceDualTablesAndCheckConstraints(t *testing.T) 
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"change_proposal", "change_proposal_revision",
@@ -3266,8 +3266,8 @@ func TestUpgradeV19ToV20C7MonthlyCloseDualTablesAndCheckConstraints(t *testing.T
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"monthly_close", "monthly_close_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -3576,8 +3576,8 @@ func TestUpgradeV20ToV21A1DualTablesAndCheckConstraints(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"data_source", "data_source_revision",
@@ -3940,8 +3940,8 @@ func TestUpgradeV21ToV22C10DualTablesAndCheckConstraints(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{
 				"household_goal", "household_goal_revision",
@@ -4326,8 +4326,8 @@ func TestMigration23TaxYearPosition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"tax_year_position", "tax_year_position_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -4776,8 +4776,8 @@ func TestMigration24PrivateBusinessK1(t *testing.T) {
 			if err != nil {
 				t.Fatalf("post-upgrade Verify: %v", err)
 			}
-			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 			}
 			for _, col := range []string{"private_business_k1", "private_business_k1_revision"} {
 				if postVerify.Records[col] != 0 {
@@ -5162,9 +5162,9 @@ func TestUpgradeV24ToV25C11EvidenceAndIntake(t *testing.T) {
 		freshDB.Close()
 		t.Fatal(err)
 	}
-	if gotVersion != 25 || Version != 25 {
+	if gotVersion != Version {
 		freshDB.Close()
-		t.Fatalf("fresh DB version = %d (storage.Version = %d), want 25", gotVersion, Version)
+		t.Fatalf("fresh DB version = %d, want %d", gotVersion, Version)
 	}
 	for _, tbl := range []string{"evidence_ref", "extraction_intake"} {
 		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('bad', 0, '{}')"); err == nil {
@@ -5255,11 +5255,134 @@ func TestUpgradeV24ToV25C11EvidenceAndIntake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify upgraded v25: %v", err)
 	}
-	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 71 {
-		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 71 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+	if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+		t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
 	}
 	if postVerify.Records["plan"] != 1 || postVerify.Records["evidence_ref"] != 1 || postVerify.Records["evidence_ref_revision"] != 1 ||
 		postVerify.Records["extraction_intake"] != 1 || postVerify.Records["extraction_intake_revision"] != 1 {
 		t.Fatalf("unexpected post-upgrade counts: %+v", postVerify.Records)
+	}
+}
+
+func TestMigration26StandingAuthorizationUpgradeAndConstraints(t *testing.T) {
+	if !sqliteEnabled {
+		t.Skip("SQLite disabled")
+	}
+	ctx := t.Context()
+
+	// 1. Fresh DB reaches user_version=26 and enforces STRICT + CHECK constraints on all 4 tables.
+	freshPath := filepath.Join(t.TempDir(), "fresh-v26.sqlite")
+	freshDB, err := Open(ctx, freshPath)
+	if err != nil {
+		t.Fatalf("Open fresh v26: %v", err)
+	}
+	var gotVersion int
+	if err := freshDB.QueryRowContext(ctx, "PRAGMA user_version").Scan(&gotVersion); err != nil {
+		freshDB.Close()
+		t.Fatal(err)
+	}
+	if gotVersion != 26 || Version != 26 {
+		freshDB.Close()
+		t.Fatalf("fresh DB version = %d (storage.Version = %d), want 26", gotVersion, Version)
+	}
+	for _, tbl := range []string{"standing_authorization", "standing_auth_usage"} {
+		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('bad', 0, '{}')"); err == nil {
+			freshDB.Close()
+			t.Fatalf("%s accepted revision=0", tbl)
+		}
+		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"(id, revision, envelope_json) VALUES('bad', 1, 'not-json')"); err == nil {
+			freshDB.Close()
+			t.Fatalf("%s accepted invalid JSON", tbl)
+		}
+		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"_revision(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 0, '{}')"); err == nil {
+			freshDB.Close()
+			t.Fatalf("%s_revision accepted revision=0", tbl)
+		}
+		if _, err := freshDB.ExecContext(ctx, "INSERT INTO "+tbl+"_revision(id, revision_key, revision, envelope_json) VALUES('bad', '00000000000000000001', 1, 'not-json')"); err == nil {
+			freshDB.Close()
+			t.Fatalf("%s_revision accepted invalid JSON", tbl)
+		}
+	}
+	if err := freshDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Synthetic databases at user_version=1, 5, and 25 upgrade cleanly to v26 with 0 altered rows.
+	t1 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	grantJSON := string(mustMarshalStandingAuth(t, testValidStandingAuthMap("grant-v26-1")))
+	usageJSON := string(mustMarshalStandingAuth(t, testValidStandingAuthUsageMap("usage-v26-1")))
+
+	for _, startVer := range []int{1, 5, 25} {
+		t.Run(fmt.Sprintf("upgrade_v%d_to_v26", startVer), func(t *testing.T) {
+			upgradePath := filepath.Join(t.TempDir(), fmt.Sprintf("v%d-to-v26.sqlite", startVer))
+			oldDB, err := sql.Open("sqlite", upgradePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < startVer; i++ {
+				if _, err := oldDB.ExecContext(ctx, migrations[i]); err != nil {
+					oldDB.Close()
+					t.Fatalf("apply migration %d: %v", i+1, err)
+				}
+			}
+			if _, err := oldDB.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=%d", applicationID, startVer)); err != nil {
+				oldDB.Close()
+				t.Fatal(err)
+			}
+			if _, err := oldDB.ExecContext(ctx, `INSERT INTO plan(id, revision, payload) VALUES('@cash', 'rev-pre-v26', '{"cash_cents":543210,"as_of":"2026-06-01"}')`); err != nil {
+				oldDB.Close()
+				t.Fatal(err)
+			}
+			if err := oldDB.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Read-only inspection of pre-v26 DB must not upgrade it and must scan all 4 new collections as empty.
+			if err := InspectRecords(ctx, upgradePath, func(r Reader, v int) error {
+				if v != startVer {
+					return fmt.Errorf("InspectRecords version = %d, want %d", v, startVer)
+				}
+				for _, col := range []string{"v1/standingauthorization", "v1/standingauthorizationrev", "v1/standingauthusage", "v1/standingauthusagerev"} {
+					rows, err := r.Scan(col, ScanOptions{})
+					if err != nil || len(rows) != 0 {
+						return fmt.Errorf("Scan(%s) on v%d = (%d, %v), want (0, nil)", col, startVer, len(rows), err)
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Upgrade to v26 via OpenStore and write active StandingAuthorization + StandingAuthorizationUsage records.
+			upgradedStore, err := OpenStore(ctx, upgradePath)
+			if err != nil {
+				t.Fatalf("OpenStore upgrade v%d->v26: %v", startVer, err)
+			}
+			if err := upgradedStore.Update(ctx, func(w Writer) error {
+				if err := writeC1Dual(t, w, "v1/standingauthorization", "v1/standingauthorizationrev", "grant-v26-1", 1, "2026-06-01", t1, grantJSON); err != nil {
+					return err
+				}
+				return writeC1Dual(t, w, "v1/standingauthusage", "v1/standingauthusagerev", "usage-v26-1", 1, "2026-06-01", t1, usageJSON)
+			}); err != nil {
+				upgradedStore.Close()
+				t.Fatal(err)
+			}
+			if err := upgradedStore.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			postVerify, err := Verify(ctx, upgradePath)
+			if err != nil {
+				t.Fatalf("Verify upgraded v%d->v26: %v", startVer, err)
+			}
+			if postVerify.SchemaVersion != Version || len(postVerify.Records) != 75 {
+				t.Fatalf("post-upgrade Verify = (v%d, %d cols), want (v%d, 75 cols)", postVerify.SchemaVersion, len(postVerify.Records), Version)
+			}
+			if postVerify.Records["plan"] != 1 ||
+				postVerify.Records["standing_authorization"] != 1 || postVerify.Records["standing_authorization_revision"] != 1 ||
+				postVerify.Records["standing_auth_usage"] != 1 || postVerify.Records["standing_auth_usage_revision"] != 1 {
+				t.Fatalf("unexpected post-upgrade counts: %+v", postVerify.Records)
+			}
+		})
 	}
 }

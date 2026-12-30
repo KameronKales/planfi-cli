@@ -3154,6 +3154,8 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"private_business_k1", "private_business_k1_revision",
 		"evidence_ref", "evidence_ref_revision",
 		"extraction_intake", "extraction_intake_revision",
+		"standing_authorization", "standing_authorization_revision",
+		"standing_auth_usage", "standing_auth_usage_revision",
 	}
 
 	readExample := func(name string) string {
@@ -3992,10 +3994,56 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/extractionintake", "v1/extractionintakerev", "intake-trust-2025", 1, "2025-12-31", ts1, c11IntakeOld); err != nil {
 					return err
 				}
-				return storage.TombstoneDual(w, storage.DualWriteRequest{
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
 					CurrentCollection:  "v1/extractionintake",
 					RevisionCollection: "v1/extractionintakerev",
 					EntityParts:        []string{"intake-trust-2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				// Seed A3 StandingAuthorization and StandingAuthorizationUsage collections (migration 26): active (v1 -> v2) and tombstoned (v1 -> tombstone v2).
+				a3Prohibited := `["external_money_movement","institution_beneficiary_change","legal_arrangement_change","mutate_beneficiaries","mutate_close_policy","mutate_estate_instrument","mutate_household_entity","mutate_household_mandate","mutate_ownership_edge","mutate_standing_authorization","mutate_strategic_plan","securities_trade_execution"]`
+				a3GrantActiveV1 := `{"id":"grant-bookkeeper-2026","title":"Monthly Bookkeeping Grant","limits":{"merchant_rule_application":{},"statement_ingestion":{"single":{"currency":"USD","amount":"15000.00"},"cumulative":{"currency":"USD","amount":"50000.00"}}},"authorizedActors":["agent:bookkeeper","agent:closer"],"permittedDomains":["bank","brokerage"],"permittedAccounts":["bank:checking-main"],"requiredEvidence":{"requireCompletenessCloseReady":true,"minAuthorityRank":20,"requiredSourceDomains":["balances","transactions"]},"cumulativePeriod":"monthly","effectiveFrom":"2026-01-01","expiresAt":"2026-12-31","prohibitedActions":` + a3Prohibited + `,"approvedBy":["alex"],"snapshotDigest":"` + c11ShaA + `"}`
+				a3GrantActiveV2 := `{"id":"grant-bookkeeper-2026","title":"Monthly Bookkeeping Grant Narrowed","limits":{"statement_ingestion":{"single":{"currency":"USD","amount":"10000.00"},"cumulative":{"currency":"USD","amount":"40000.00"}}},"authorizedActors":["agent:bookkeeper"],"permittedDomains":["bank"],"permittedAccounts":["bank:checking-main"],"requiredEvidence":{"requireCompletenessCloseReady":true,"minAuthorityRank":10,"requiredSourceDomains":["balances","transactions"]},"cumulativePeriod":"monthly","effectiveFrom":"2026-02-01","expiresAt":"2026-11-30","prohibitedActions":` + a3Prohibited + `,"approvedBy":["alex"],"snapshotDigest":"` + c11ShaB + `"}`
+				a3GrantOld := `{"id":"grant-legacy-2025","title":"Legacy 2025 Grant","limits":{"monthly_close":{}},"authorizedActors":["agent:closer"],"requiredEvidence":{},"cumulativePeriod":"quarterly","effectiveFrom":"2025-01-01","expiresAt":"2025-12-31","revokedAt":"2025-12-15T18:00:00Z","revokedBy":"alex","revocationReason":"Year-end rotation","prohibitedActions":` + a3Prohibited + `,"approvedBy":["alex"]}`
+				if err := writeC1("v1/standingauthorization", "v1/standingauthorizationrev", "grant-bookkeeper-2026", 1, "2026-01-01", ts1, a3GrantActiveV1); err != nil {
+					return err
+				}
+				if err := writeC1("v1/standingauthorization", "v1/standingauthorizationrev", "grant-bookkeeper-2026", 2, "2026-02-01", ts2, a3GrantActiveV2); err != nil {
+					return err
+				}
+				if err := writeC1("v1/standingauthorization", "v1/standingauthorizationrev", "grant-legacy-2025", 1, "2025-01-01", ts1, a3GrantOld); err != nil {
+					return err
+				}
+				if err := storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/standingauthorization",
+					RevisionCollection: "v1/standingauthorizationrev",
+					EntityParts:        []string{"grant-legacy-2025"},
+					SchemaVersion:      1,
+					Revision:           2,
+					EffectiveAt:        "2026-02-02",
+					RecordedAt:         ts2,
+				}); err != nil {
+					return err
+				}
+
+				a3UsageActive := `{"id":"usage-grant-bookkeeper-2026-2026-03-stmt-001","grantId":"grant-bookkeeper-2026","grantRevision":"2","periodKey":"2026-03","actorId":"agent:bookkeeper","operationClass":"statement_ingestion","operationName":"import-bank-statement","idempotencyKey":"stmt-2026-03-checking-main","absImpact":{"currency":"USD","amount":"4215.67"},"evidenceDigest":"` + c11ShaA + `","targetRefs":["bank:checking-main"],"recordedAsOf":"2026-03-15"}`
+				a3UsageOld := `{"id":"usage-grant-legacy-2025-2025-Q4-close-001","grantId":"grant-legacy-2025","grantRevision":"1","periodKey":"2025-Q4","actorId":"agent:closer","operationClass":"monthly_close","operationName":"close-month","idempotencyKey":"close-2025-11","absImpact":{"currency":"USD","amount":"0.00"},"evidenceDigest":"` + c11ShaB + `","targetRefs":["month:2025-11"],"recordedAsOf":"2025-12-05"}`
+				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-bookkeeper-2026-2026-03-stmt-001", 1, "2026-03-15", ts1, a3UsageActive); err != nil {
+					return err
+				}
+				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", ts1, a3UsageOld); err != nil {
+					return err
+				}
+				return storage.TombstoneDual(w, storage.DualWriteRequest{
+					CurrentCollection:  "v1/standingauthusage",
+					RevisionCollection: "v1/standingauthusagerev",
+					EntityParts:        []string{"usage-grant-legacy-2025-2025-Q4-close-001"},
 					SchemaVersion:      1,
 					Revision:           2,
 					EffectiveAt:        "2026-02-02",
@@ -4009,7 +4057,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 71 logical collections are populated (count > 0).
+			// Confirm ALL 75 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)
