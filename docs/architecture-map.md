@@ -27,8 +27,6 @@ Persistence & Provider Contracts
   internal/storage · quotes/
 ```
 
-**Isolated non-runtime tooling:** `cmd/factory-control` and `internal/factorycontrol` stay strictly outside `cmd/planfi`'s runtime dependency graph (verified across all release targets by `scripts/package-release.py --check-sources` per [Releases](releases.md)).
-
 ### Explicit Forbidden Couplings
 
 - **`cli/` never implements financial math:** Command handlers and `cli/ops_*.go` dispatchers decode typed requests, invoke `planning/`, and encode results—never re-implementing tax rules, balances, or projection math.
@@ -68,11 +66,10 @@ Every registered `ops` domain (16 domains, 205 typed operations) and core non-`o
 | Persistence & Backups | `household/`, `household/{memory,postgres,storetest}`, `internal/storage/` | `cli/run.go` (`data` subcommands) | Transactional `household.Store` v1 contract, SQLite migrations (`internal/storage/001.sql`–`023.sql`), `HouseholdSnapshot/v1`, and `PLFIENC` encrypted backups |
 | Offline Docs & Guides | `docs/` | `cli/guide.go` | Embeds top-level `docs/*.md` and `docs/walkthroughs/*.md` via `//go:embed`; `docs/adr/*.md` is intentionally non-embedded |
 | Market Data Providers | `quotes/`, `internal/marketdata/` | `cli/run.go`, `cli/exchange_rates.go` | Interchangeable `quotes.Provider` adapters and bundled historical/rental reference datasets for offline replay |
-| Factory Control Plane | `cmd/factory-control/`, `internal/factorycontrol/` | None (standalone dev CLI) | Repo-local deterministic validators (`validate-decomposition`, `validate-completeness`, `brief`, `drill`); never linked into `cmd/planfi` |
 
 ## 3. Consolidated Trust Boundaries (PlanFi Enforces vs. Host/Operator Owns)
 
-PlanFi is a local-first planning engine, not a hosted identity provider or multi-tenant authorization service. Downstream applications, MCP hosts, and operators must respect five code-verified trust boundaries:
+PlanFi is a local-first planning engine, not a hosted identity provider or multi-tenant authorization service. Downstream applications, MCP hosts, and operators must respect four code-verified trust boundaries:
 
 | Trust Boundary | Code Reference | What PlanFi Enforces | What the Host / Operator Owns |
 | --- | --- | --- | --- |
@@ -80,7 +77,6 @@ PlanFi is a local-first planning engine, not a hosted identity provider or multi
 | **2. MCP Stdio Server (`planfi mcp`)** | `cli/mcp.go`, `internal/mcp/` | Defaults to read-only mode (`mode=ro` for SQLite reads) governed by one fail-closed `evaluateMCPAccessPolicy` seam: rejects canonical write operations and mutating `action-dependent` calls (non-`status` `use-budget-cash`, non-`dryRun` or non-boolean `ingest-normalized-batch`) unless `--allow-writes` is explicitly passed; permits read-only `action-dependent` calls (`use-budget-cash` `status`, strict boolean `ingest-normalized-batch` `dryRun: true`) via `mode=ro` and `stage-change-proposal` strictly through the proposal-staging fence (mutating only staging collections with zero canonical table writes); reserves stdout exclusively for newline-delimited JSON-RPC 2.0 frames. | OS process isolation, stdio transport security, deciding whether to grant `--allow-writes`, and human/application review before committing staged proposals. |
 | **3. Local Persistence & Encrypted Backups** | `household/store.go`, `internal/storage/`, [Storage and backups](storage.md) | Transactional all-or-nothing `View`/`Update` execution with rollback on error/panic; key and scan NUL-byte validation (`ValidateKey`/`ValidateScan`); ordered transactional SQLite migrations (`internal/storage/001.sql`–`023.sql`); `HouseholdSnapshot/v1` SHA-256 verification and 64 MiB import cap; `PLFIENC` v1 streaming authenticated encrypted backups (Argon2id + chunked AES-256-GCM with bounded KDF/chunk limits, non-argv passphrase channels, key zeroing, and private `0700`/`0600` staging). | OS filesystem permissions, disk encryption, PostgreSQL network TLS and role/grant isolation, separating households into isolated stores/tenants, and offline backup passphrase custody (no recovery backdoor exists). |
 | **4. External Inputs, Feeds & Offline Determinism** | `internal/contractjson/`, `internal/validation/`, `quotes/`, [Data sources](data-sources.md) | Strict Draft 2020-12 JSON Schema validation with RFC 6901 `error.pointer` diagnostics (`contractjson.At`); unknown-field rejection on strict objects; bounded statement/feed parsers; exact-cent integer money (`planning.USD`, `planning.CurrencyAmount`); explicit `Observation[T]` unknown vs. known-zero completeness; deterministic offline forecast/review replay from saved observations. | Treating imported CSV/OFX/XML statements, JSON requests, and external quote HTTP feeds as untrusted inputs; securing vendor API keys outside PlanFi repositories and receipts. |
-| **5. Public Repo & Factory Control Plane** | `AGENTS.md`, `internal/factorycontrol/` | Ignores untrusted actors and fork PRs for `## Human decision` parsing, JSON control markers, contention locks, and PR approvals (`TestPublicRepoUntrustedActorsAndForkPRsIgnored`); blocks private IP/hostname/credential/home-path leakage in `AGENTS.md` files (`TestNestedAgentsContextBudgetAndPrivacy`); holds irreversible actions behind explicit `needs-human` approval gates. | Live controller scheduling, concurrency limits, secrets, and cluster execution in the separate controller repository (`KameronKales/home-assistant-k3s/factory`). |
 
 ## 4. System Boundaries
 

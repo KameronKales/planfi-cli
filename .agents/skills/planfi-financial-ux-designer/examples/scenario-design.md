@@ -1,6 +1,6 @@
 # Compare saved assumptions
 
-**Implementation handoff for SC-1.** An app developer wants to show a retiree which saved input differs between two scenarios. Success is identifying the edited assumption, its direction and the revisions in one read. The [product PRD](../../planfi-product-manager/examples/scenario-spec.md) defines the proposed read-only interface. The display below is a reference for an integrator consuming that interface.
+**Implementation handoff for SC-1.** An app developer wants to show a retiree which saved input differs between two scenarios. Success is identifying the edited assumption, its direction and the revisions in one read. The product PRD defines the proposed read-only interface. The display below is a reference for an integrator consuming that interface.
 
 ## Primary interaction
 

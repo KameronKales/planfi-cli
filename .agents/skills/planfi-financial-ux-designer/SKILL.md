@@ -5,7 +5,7 @@ description: Turn a PlanFi product PRD into financial UX designs an implementati
 
 # Design the financial decision
 
-Take a [product manager PRD](../planfi-product-manager/SKILL.md) as a file, issue or pasted text. Return a standalone Markdown design in the response or at the requested path. A fresh agent should be able to build from the design and its linked PRD. If the PRD is missing, ask for it. If the PRD leaves a material financial decision open, design the unaffected flow and mark the affected state pending.
+Take a product manager PRD as a file, issue or pasted text. Return a standalone Markdown design in the response or at the requested path. A fresh agent should be able to build from the design and its linked PRD. If the PRD is missing, ask for it. If the PRD leaves a material financial decision open, design the unaffected flow and mark the affected state pending.
 
 Read the actor, decision, scope, public contracts, financial cases, numbered acceptance criteria and unresolved elections. Inspect the target surface and its nearest existing patterns. On PlanFi integrations, check the [operation discovery and completeness walkthrough](../../../docs/integration.md) and the relevant request/result schema. Identify proposed operations explicitly. Reuse the product's terminology, components and formatting where they fit.
 
