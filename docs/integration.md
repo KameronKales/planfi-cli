@@ -201,6 +201,36 @@ Point `--db` (or `PLANFI_DB`) at a temporary or explicitly authorized household 
 
 To enable write operations (including `commit-change-proposal`), append `"--allow-writes"` to `args` (or run `planfi --db "$book" mcp --allow-writes`). See the [governance offline walkthrough](walkthroughs/governance-proposals-decisions.md) (`planfi guide example governance-proposals-decisions`) for a complete read-only staging and `--allow-writes` commit session.
 
+### Host-pinned MCP visibility ceilings (`--visibility-policy` / `--max-view-scope`)
+
+When exposing `planfi mcp` to an untrusted or prompt-injectable LLM agent, pin a monotonic visibility ceiling at process startup using one of two mutually exclusive host flags:
+
+- `--visibility-policy FILE`: loads a strict `VisibilityPolicy/v1` JSON file once at startup (`MaxVisibilityPolicyFileBytes = 64 KiB`, `additionalProperties: false`, RFC 6901 pointers). Missing, directory, malformed, or oversized files fail startup immediately before serving any JSON-RPC frame and never fall back to `full`.
+- `--max-view-scope SCOPE`: pins one of the 6 canonical `ViewScope` presets (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`).
+
+```json
+{
+  "mcpServers": {
+    "planfi-cpa-2026": {
+      "command": "planfi",
+      "args": [
+        "--db", "/path/to/household.sqlite",
+        "mcp",
+        "--visibility-policy", "/etc/planfi/cpa-2026-policy.json"
+      ]
+    }
+  }
+}
+```
+
+Whenever a non-`full` ceiling `C` is active, `evaluateMCPAccessPolicy` enforces five fail-closed rules:
+
+1. **Startup `--allow-writes` rejection:** Combining a non-`full` ceiling with `--allow-writes` fails closed at startup before serving stdin/stdout JSON-RPC frames.
+2. **Pre-DB monotonic ceiling enforcement (`scope_widening_denied`):** Only the three policy-enforced read ops (`household-graph`, `audit-log`, `export-packet`) read the household store. Omitting both `viewScope` and `visibilityPolicy` injects `C` directly on `household-graph`/`audit-log` (or `Intersect(C, kind.DefaultViewScope())` on `export-packet`)—never defaulting to `full`. Valid narrowing (`effective ⊆ C`) succeeds; any widening attempt (such as `viewScope: "full"`, extra domains/field groups/asset refs, or out-of-window `taxYear`/`asOf`/`recordedFrom`/`recordedUntil`) is rejected **before opening the database** with `code: "scope_widening_denied"`.
+3. **Hard-blocked unscoped household reads (`policy_enforced_op_required`):** `planfi_household_review`, `planfi_opportunity_brief`, raw `list-*`/`get-*` ops, and read-only `action-dependent` ops (`use-budget-cash` `status`, `ingest-normalized-batch` `dryRun: true`) fail closed with `code: "policy_enforced_op_required"` and `permitted: false`.
+4. **Hard-blocked writes and staging (`write_not_permitted`):** All write operations—including `stage-change-proposal`—fail closed with `code: "write_not_permitted"` and `permitted: false`.
+5. **Permitted stateless ops and 1:1 discovery parity:** Stateless `householdAccess: "none"` ops (`forecast`, `calculate`, `validate-forecast`) and `planfi_guide` remain permitted. `planfi_ops_catalog` emits `visibilityCeilingActive: true` (and `false` when no non-`full` ceiling is active), and `planfi_ops_catalog`, `planfi_ops_schema`, and `planfi_ops_sample` report identical `permitted` flags matching runtime enforcement 1:1.
+
 ### Curated MCP tool surface
 
 | Tool | Purpose | Key arguments | Read-only mode |
@@ -230,25 +260,27 @@ Keep provider credentials strictly in your external adapter's secret manager—n
 
 ## `ViewScope` redaction and offline advisor packets
 
-Applications embedding PlanFi can project one household store through six deterministic, fail-closed, read-only least-privilege `ViewScope` roles (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) via `ops household-graph`, `ops export-packet`, scoped `ops audit-log`, and the top-level `planfi packet <spouse|continuity|ownership|cpa|estate>` command:
+Applications embedding PlanFi can project one household store through six deterministic, fail-closed, read-only least-privilege `ViewScope` presets (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) or composable `VisibilityPolicy/v1` allowlist/denylist rules (per-account/per-entity `allowAssetRefs`/`denyAssetRefs`, 32 domains, 21 field groups, typed kind filters, `taxYears`, and `effectiveRange`) via `ops household-graph`, `ops export-packet`, scoped `ops audit-log`, and the top-level `planfi packet <spouse|continuity|ownership|cpa|estate> [--scope SCOPE | --visibility-policy FILE]` command:
 
 ```sh
 planfi --db "$book" --json ops household-graph <<< '{"asOf":"2026-06-15","viewScope":"cpa"}'
 planfi --db "$book" --json ops export-packet <<< '{"kind":"spouse","asOf":"2026-06-15","format":"json"}'
 planfi --db "$book" packet ownership --as-of 2026-06-15 --format svg --out ownership.svg
+planfi --db "$book" packet cpa --as-of 2026-06-15 --tax-year 2026 --visibility-policy cpa-2026-policy.json --out cpa-2026.html
 ```
 
-- **Secondary output surface coverage (7 surfaces):** `ViewScope` enforces fail-closed allowlist construction across (1) `household-graph` nodes/edges/health flags and post-redaction `graphDigest`, (2) all five HTML/SVG/JSON packets (`spouse`, `continuity`, `ownership`, `cpa`, `estate`), (3) `DocumentRef` and `AdvisorContact` provenance (`DocumentRef.uri` stripped for every scope except `full`; advisor `notes` stripped for restricted scopes), (4) `planning.RedactForecastReceipt` (clearing replayable `integrityDigest` so redacted receipts cannot be replayed), (5) scoped `audit-log` (payload filtering, `sourceDocId`/`proposalId` scrubbing, and scope-bound `after` cursors), (6) `planning.SanitizeErrorForScope` (stripping raw storage/record details while retaining safe RFC 6901 error pointers), and (7) calculated outputs & completeness (preserving known `$0.00` vs. `Unavailable`, emitting static DB-independent `scopeMeta.policyOmittedDomains`, and never exposing redacted record counts or unscoped raw digests).
-- **Redaction vs. authorization boundary:** Treat `ViewScope` strictly as an **output redaction projection**, never as caller authentication, household database isolation, or write authorization:
+- **Secondary output surface coverage (7 surfaces):** `CompiledVisibilityPolicy` enforces fail-closed allowlist construction across (1) `household-graph` nodes/edges/health flags (strict referential closure with zero stub nodes, qualitative `umbrella_coverage_gap` when net worth is restricted) and post-redaction `PolicyDigest`-bound `graphDigest`, (2) all five HTML/SVG/JSON packets (`spouse`, `continuity`, `ownership`, `cpa`, `estate`), (3) `DocumentRef` and `AdvisorContact` provenance (`RedactDocumentRefWithPolicy` stripping `uri` unless `document_uri` is allowed and filtering `linkedRefs`; `RedactAdvisorContactWithPolicy` stripping `notes` unless `advisor_notes` is allowed), (4) `planning.RedactForecastReceiptWithPolicy` (clearing replayable `integrityDigest` on every non-`full` policy so redacted receipts cannot be replayed), (5) scoped `audit-log` (payload filtering, `sourceDocId`/`proposalId` scrubbing, explicit `evidence-ref` allowlist opt-in, and `PolicyDigest`-bound `after` cursors), (6) `planning.SanitizeErrorForPolicy` (stripping raw storage/record details while retaining safe RFC 6901 error pointers and `ErrScopeWideningDenied`), and (7) calculated outputs & completeness (preserving known `$0.00` vs. `Unavailable`, setting subsetted balance-sheet top-level totals to `unknown`, emitting static DB-independent `scopeMeta.policyOmittedDomains` with `"asset-ref-subset"`/`"tax-year-window"`/`"effective-date-window"` never echoing raw `denyAssetRefs` IDs, and emitting output-only `scopeMeta.viewScope: "custom"` + 64-hex `scopeMeta.policyDigest` for custom policies while keeping pure 6-preset outputs bit-for-bit identical).
+- **Redaction vs. authorization boundary and explicit v1 non-goals:** Treat `ViewScope` and `VisibilityPolicy/v1` strictly as **output redaction projections**, never as caller authentication, household database isolation, or write authorization. Write controls remain strictly orthogonal (`planfi mcp` `mode=ro` / `--allow-writes`, C6 `ProposalStagingStore`, A3 `StandingAuthorization`, and A5 external execution gating). PlanFi guarantees consistent visible-only rollups within a single policy, **not** differential privacy, k-anonymity, or immunity against cross-query difference attacks if an embedding app issues conflicting overlapping policies to the same untrusted principal; v1 is stateless (zero storage migrations, no persisted named policy profiles) and performs no implicit multi-hop `OwnershipEdge` traversal:
 
 | Security concern | Responsible layer | Enforcement mechanism |
 | --- | --- | --- |
-| Read-only field & domain minimization | PlanFi `ViewScope` (`planning`) | Fail-closed allowlist projection inside `OpenReadOnly` / `h.db.View` snapshots; rejected on write ops |
+| Read-only field, domain, asset-ref & time-window minimization | PlanFi `ViewScope` & `VisibilityPolicy/v1` (`planning`) | Fail-closed `CompiledVisibilityPolicy` projection inside `OpenReadOnly` / `h.db.View` snapshots; `viewScope` + `visibilityPolicy` mutually exclusive at `/visibilityPolicy`; rejected on write ops |
+| Untrusted MCP agent visibility ceiling | Host operator + `planfi mcp` (`cli/mcp.go`) | Host-pinned `--visibility-policy FILE` / `--max-view-scope SCOPE` enforcing pre-DB `scope_widening_denied`, hard-blocked unscoped reads (`policy_enforced_op_required`), and hard-blocked writes (`write_not_permitted`) |
 | Read-only vs. write process gating | Local OS / `planfi mcp` / C6 staging | Default read-only SQLite `mode=ro`, `ProposalStagingStore` fence, and explicit `--allow-writes` |
-| Autonomous write policy & approvals | A3 `StandingAuthorization` (separate capability) | Policy-bound write authorization checks outside `ViewScope` |
-| Caller authentication, actor identity, household isolation, & permitted-scope binding | Embedding application | Authenticate callers, select the authorized household DB, and enforce the caller's permitted `ViewScope` before invoking PlanFi |
+| Autonomous write policy & external execution gating | A3 `StandingAuthorization` & A5 execution gates (orthogonal capabilities) | Policy-bound write/action authorization strictly outside `ViewScope` / `VisibilityPolicy/v1` |
+| Caller authentication, actor identity, household isolation, policy binding, & cross-query policy hygiene | Embedding application / host | Authenticate callers, select the authorized household DB, pin each caller's effective policy, and avoid issuing conflicting overlapping policies to untrusted principals |
 
-See the [packets operation reference](operations.md#packets) for the complete 6-role policy matrix and run `planfi guide example view-scope-graph-packets` for a complete offline walkthrough.
+See the [packets operation reference](operations.md#packets) for the complete 6-role policy matrix and `VisibilityPolicy/v1` specification, and run `planfi guide example view-scope-graph-packets` for a complete offline walkthrough.
 
 ## Generate an offline HTML family digest (`planfi review --html`)
 

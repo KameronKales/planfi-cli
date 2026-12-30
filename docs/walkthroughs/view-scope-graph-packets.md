@@ -1,6 +1,6 @@
 # Export role-scoped household graphs and offline spouse/advisor packets
 
-This walkthrough creates a temporary synthetic SQLite household offline and exercises the complete C8 workflow: projecting least-privilege `HouseholdGraph/v1` snapshots across `ViewScope` roles (`ops household-graph`), generating all five self-contained CSP-hardened offline packets (`spouse`, `continuity`, `ownership`, `cpa`, `estate`) via both `ops export-packet` and the top-level `planfi packet` CLI (including atomic `0600` `--out` writes and standalone `--format svg` diagrams), querying `ops audit-log` under a restricted `viewScope`, and enforcing the read-only redaction-vs-authorization boundary in `planfi mcp`.
+This walkthrough creates a temporary synthetic SQLite household offline and exercises the complete C8 + `VisibilityPolicy/v1` workflow: projecting least-privilege `HouseholdGraph/v1` snapshots across `ViewScope` presets and composable `VisibilityPolicy/v1` rules (`ops household-graph`), generating all five self-contained CSP-hardened offline packets (`spouse`, `continuity`, `ownership`, `cpa`, `estate`) via both `ops export-packet` and the top-level `planfi packet` CLI (including `--visibility-policy FILE`, atomic `0600` `--out` writes, and standalone `--format svg` diagrams), querying `ops audit-log` under restricted presets and custom policies, and enforcing both default read-only mode and host-pinned `--visibility-policy` / `--max-view-scope` ceilings in `planfi mcp`.
 
 ```sh
 set -eu
@@ -179,10 +179,85 @@ JSON
 ./planfi --db "$db" packet spouse --as-of 2026-06-15 --out "$work/spouse.html" --force
 ```
 
-Finally, verify `planfi mcp` in default read-only mode: `packets` ops and scoped `audit-log` execute read-only, while canonical writes remain rejected (`write_not_permitted`) even when a caller supplies `"viewScope": "full"`:
+Next, compose a stateless `VisibilityPolicy/v1` document (per-account/per-entity `allowAssetRefs`, explicit `denyDomains`, `taxYears`, and `effectiveRange`) and exercise it across `ops household-graph`, `ops audit-log`, `ops export-packet`, and `planfi packet --visibility-policy`. Custom projections emit output-only `scopeMeta.viewScope: "custom"`, a canonical 64-hex `scopeMeta.policyDigest`, and static database-independent `policyOmittedDomains` tokens (`"asset-ref-subset"`, `"tax-year-window"`, `"effective-date-window"`) without ever echoing raw `denyAssetRefs` IDs:
 
 ```sh
-# 4. Default read-only MCP permits household-graph, export-packet, and scoped audit-log,
+# 4. Compose a custom VisibilityPolicy/v1 file (max 64 KiB; additionalProperties: false)
+#    restricting a tax reviewer to Alex + taxable brokerage + home for 2026 with HSA omitted.
+cat > "$work/cpa-2026-policy.json" <<'JSON'
+{
+  "schemaVersion": 1,
+  "baseScope": "cpa",
+  "allowAssetRefs": ["entity:alex", "account:acct-taxable", "property:home"],
+  "denyAssetRefs": ["account:acct-hsa"],
+  "denyDomains": ["hsa-receipt"],
+  "taxYears": [2026],
+  "effectiveRange": {"from": "2026-01-01", "until": "2026-12-31"}
+}
+JSON
+
+# Project HouseholdGraph/v1, AuditLog/v1, and ExportPacket/v1 with custom VisibilityPolicy/v1.
+./planfi --db "$db" --json ops household-graph <<'JSON'
+{
+  "asOf": "2026-06-15",
+  "visibilityPolicy": {
+    "schemaVersion": 1,
+    "baseScope": "cpa",
+    "allowAssetRefs": ["entity:alex", "account:acct-taxable", "property:home"],
+    "denyAssetRefs": ["account:acct-hsa"],
+    "denyDomains": ["hsa-receipt"],
+    "taxYears": [2026],
+    "effectiveRange": {"from": "2026-01-01", "until": "2026-12-31"}
+  }
+}
+JSON
+./planfi --db "$db" --json ops audit-log <<'JSON'
+{
+  "limit": 50,
+  "visibilityPolicy": {
+    "schemaVersion": 1,
+    "baseScope": "cpa",
+    "allowAssetRefs": ["entity:alex", "account:acct-taxable", "property:home"],
+    "denyDomains": ["hsa-receipt"],
+    "taxYears": [2026],
+    "effectiveRange": {"from": "2026-01-01", "until": "2026-12-31"}
+  }
+}
+JSON
+./planfi --db "$db" --json ops export-packet <<'JSON'
+{
+  "kind": "cpa",
+  "asOf": "2026-06-15",
+  "taxYear": 2026,
+  "format": "json",
+  "visibilityPolicy": {
+    "schemaVersion": 1,
+    "baseScope": "cpa",
+    "allowAssetRefs": ["entity:alex", "account:acct-taxable", "property:home"],
+    "denyDomains": ["hsa-receipt"],
+    "taxYears": [2026],
+    "effectiveRange": {"from": "2026-01-01", "until": "2026-12-31"}
+  }
+}
+JSON
+
+# Export a scoped HTML packet with --visibility-policy FILE.
+./planfi --db "$db" packet cpa --as-of 2026-06-15 --tax-year 2026 \
+  --visibility-policy "$work/cpa-2026-policy.json" --out "$work/cpa-scoped.html"
+
+# Supplying both viewScope and visibilityPolicy (or --scope and --visibility-policy)
+# fails closed with invalid_input at /visibilityPolicy.
+./planfi --db "$db" --json ops household-graph <<'JSON' || true
+{"asOf":"2026-06-15","viewScope":"cpa","visibilityPolicy":{"schemaVersion":1,"baseScope":"cpa"}}
+JSON
+./planfi --db "$db" packet cpa --as-of 2026-06-15 --scope cpa \
+  --visibility-policy "$work/cpa-2026-policy.json" --out "$work/cpa-conflict.html" || true
+```
+
+Finally, verify `planfi mcp` in both default read-only mode and under host-pinned visibility ceilings (`--visibility-policy FILE` and `--max-view-scope SCOPE`): default mode permits `packets` ops and scoped `audit-log` while blocking canonical writes (`write_not_permitted`) even with `"viewScope": "full"`, while a non-`full` host ceiling automatically narrows omitted scopes (never defaulting to `full`), rejects caller widening before opening SQLite (`scope_widening_denied`), hard-blocks unscoped household reads (`policy_enforced_op_required`), hard-blocks all writes including `stage-change-proposal` (`write_not_permitted`), and fails startup when combined with `--allow-writes`:
+
+```sh
+# 5. Default read-only MCP permits household-graph, export-packet, and scoped audit-log,
 #    and proves ViewScope is redaction only (never write authorization).
 ./planfi --db "$db" mcp <<'JSONL'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}
@@ -193,6 +268,32 @@ Finally, verify `planfi mcp` in default read-only mode: `packets` ops and scoped
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"audit-log","request":{"viewScope":"cpa","limit":50}}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"save-household-entity","request":{"viewScope":"full","effectiveAt":"2026-06-15","payload":{"id":"blocked","kind":"person","displayName":"Blocked"}}}}}
 JSONL
+
+# 6. Host-pinned MCP visibility ceiling (--visibility-policy FILE):
+#    - planfi_ops_catalog emits visibilityCeilingActive: true
+#    - omitted scope on household-graph inherits the pinned ceiling (never full)
+#    - widening to viewScope: "full" fails closed (scope_widening_denied)
+#    - unscoped reads (planfi_household_review, list-investment-accounts) fail closed (policy_enforced_op_required)
+#    - stage-change-proposal and writes fail closed (write_not_permitted)
+./planfi --db "$db" mcp --visibility-policy "$work/cpa-2026-policy.json" <<'JSONL'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"includeWriteOps":true}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15"}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15","viewScope":"full"}}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"list-investment-accounts","request":{}}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"stage-change-proposal","request":{"id":"prop-1","title":"Blocked","proposedBy":"agent","effectiveAt":"2026-06-15","operations":[]}}}}
+JSONL
+
+# Preset host ceiling (--max-view-scope) works identically; combining a non-full ceiling
+# with --allow-writes fails closed at startup before serving any JSON-RPC frame.
+./planfi --db "$db" mcp --max-view-scope cpa <<'JSONL'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"household-graph","request":{"asOf":"2026-06-15"}}}}
+JSONL
+./planfi --db "$db" mcp --visibility-policy "$work/cpa-2026-policy.json" --allow-writes </dev/null || true
 ```
 
 The `ops export-packet` CPA response for this synthetic household reports exact-cent realized lot totals (`$27,990.00` net proceeds after the `$10.00` commission, `$25,000.00` allocated basis, `+$2,990.00` long-term gain, annotated `"before wash-sale adjustments"`), `$412.55` qualified dividends, `$850.25` unreimbursed HSA QME carryforward, and the mandatory `authorizationBoundaryNotice`:
@@ -232,4 +333,4 @@ The `ops export-packet` CPA response for this synthetic household reports exact-
 }
 ```
 
-**Redaction vs. authorization boundary and offline limits:** `ViewScope` (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) is a deterministic, fail-closed, read-only **output redaction projection**—never caller authentication, actor identity, household database isolation, or write authorization. Embedding applications authenticate callers, select the authorized household database, and bind the caller's permitted `ViewScope`; process-level read-only vs. `--allow-writes` gating (`planfi mcp`), C6 `ProposalStagingStore` fences, and future policy-bound write authorization (`StandingAuthorization`) govern writes separately. All five HTML/SVG packets render 100% offline with strict `script-src 'none'` Content Security Policy and zero external URLs.
+**Redaction vs. authorization boundary, host ceilings, and explicit v1 non-goals:** Both `ViewScope` presets (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) and composable `VisibilityPolicy/v1` rules are deterministic, fail-closed, read-only **output redaction projections**—never caller authentication, actor identity, household database isolation, or write authorization. Embedding applications authenticate callers, select the authorized household database, and bind or pin the caller's effective policy (using `planfi mcp --visibility-policy FILE` or `--max-view-scope SCOPE` for untrusted MCP callers). Write authorization remains strictly orthogonal and governed separately by default read-only SQLite `mode=ro` vs. `--allow-writes`, C6 `ProposalStagingStore`, A3 `StandingAuthorization`, and A5 external execution gating. Explicit v1 non-goals: PlanFi enforces visible-only rollups and zero-existence-oracle `ScopeProjectionMeta/v1` within a single policy, not differential privacy, k-anonymity, or immunity against cross-query difference attacks if a host grants conflicting overlapping policies to the same untrusted principal; `VisibilityPolicy/v1` is stateless with zero SQLite/PostgreSQL migrations (no persisted household-named policy profiles in v1); and `allowAssetRefs` performs no implicit multi-hop `OwnershipEdge` traversal in v1. All five HTML/SVG packets render 100% offline with strict `script-src 'none'` Content Security Policy and zero external URLs.

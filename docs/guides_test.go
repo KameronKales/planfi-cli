@@ -519,6 +519,14 @@ func TestArchitectureMapGuide(t *testing.T) {
 		"`tax`",
 		"ADR-0006",
 		"adr/0006-family-continuity-bundle.md",
+		"ADR-0008",
+		"adr/0008-composable-household-visibility-policies.md",
+		"VisibilityPolicy/v1",
+		"ScopeProjectionMeta/v1",
+		"--visibility-policy",
+		"--max-view-scope",
+		"scope_widening_denied",
+		"policy_enforced_op_required",
 		"continuity-bundle.md",
 		"FamilyContinuityBundle/v1",
 		"private_publish_unavailable",
@@ -962,5 +970,103 @@ func TestContinuityBundleGuide(t *testing.T) {
 	}
 	if decoded != doc {
 		t.Fatalf("ShowJSON(continuity-bundle) = %+v, want %+v", decoded, doc)
+	}
+}
+
+func TestGuideVisibilityPolicyDocumentation(t *testing.T) {
+	checks := []struct {
+		topic   string
+		example bool
+		tokens  []string
+	}{
+		{
+			topic:   "view-scope-graph-packets",
+			example: true,
+			tokens: []string{
+				"VisibilityPolicy/v1",
+				"policyDigest",
+				"--visibility-policy",
+				"--max-view-scope",
+				"scope_widening_denied",
+				"policy_enforced_op_required",
+				"write_not_permitted",
+				"visibilityCeilingActive",
+				"difference attacks",
+				"multi-hop",
+			},
+		},
+		{
+			topic:   "operations",
+			example: false,
+			tokens: []string{
+				"VisibilityPolicy/v1",
+				"ScopeProjectionMeta/v1",
+				"policyDigest",
+				"--visibility-policy",
+				"scope_widening_denied",
+				"policy_enforced_op_required",
+				"asset-ref-subset",
+				"tax-year-window",
+				"effective-date-window",
+				"difference attacks",
+			},
+		},
+		{
+			topic:   "integration",
+			example: false,
+			tokens: []string{
+				"VisibilityPolicy/v1",
+				"--visibility-policy",
+				"--max-view-scope",
+				"scope_widening_denied",
+				"policy_enforced_op_required",
+				"visibilityCeilingActive",
+				"difference attacks",
+				"multi-hop",
+			},
+		},
+		{
+			topic:   "architecture-map",
+			example: false,
+			tokens: []string{
+				"ADR-0008",
+				"VisibilityPolicy/v1",
+				"ScopeProjectionMeta/v1",
+				"--visibility-policy",
+				"--max-view-scope",
+				"scope_widening_denied",
+				"policy_enforced_op_required",
+				"difference attacks",
+			},
+		},
+	}
+
+	for _, tc := range checks {
+		doc, err := Read(tc.topic, tc.example)
+		if err != nil {
+			t.Fatalf("Read(%q, %v) failed: %v", tc.topic, tc.example, err)
+		}
+		if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+			t.Fatalf("%s must use LF endings without BOM", tc.topic)
+		}
+		for _, tok := range tc.tokens {
+			if !strings.Contains(doc.Markdown, tok) {
+				t.Fatalf("embedded guide %q (example=%v) missing required token %q", tc.topic, tc.example, tok)
+			}
+		}
+	}
+
+	matches, err := Search("scope_widening_denied", false)
+	if err != nil {
+		t.Fatalf("Search(scope_widening_denied, false) failed: %v", err)
+	}
+	seen := make(map[string]bool, len(matches))
+	for _, g := range matches {
+		seen[g.Topic] = true
+	}
+	for _, want := range []string{"architecture-map", "integration", "operations"} {
+		if !seen[want] {
+			t.Fatalf("Search(scope_widening_denied, false) missing %q: %+v", want, matches)
+		}
 	}
 }
