@@ -1472,6 +1472,10 @@ planning/ingest_portfolio_test.go
 planning/adapter_conformance.go
 planning/adapter_conformance_test.go
 planning/evidence_types.go
+planning/evidence_ref_types.go
+planning/evidence_intake_types.go
+planning/evidence_conflict_types.go
+planning/evidence_discovery_types.go
 planning/evidence_types_test.go
 planning/evidence_ref.go
 planning/evidence_ref_test.go
