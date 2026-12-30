@@ -2,12 +2,16 @@ package cli_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/docs"
 )
 
 func TestOpsCatalogFilters(t *testing.T) {
@@ -199,5 +203,66 @@ func TestOpsCatalogFilters(t *testing.T) {
 	if err == nil || r.Error == nil || r.Error.Code != "invalid_input" ||
 		!strings.Contains(r.Error.Message, "[-domain DOMAIN] [-access ACCESS] [-search TEXT] [-exclude-deprecated]") {
 		t.Fatalf("extra arg: unexpected error r=%+v err=%v", r, err)
+	}
+}
+
+func TestArchitectureMapReflectsOpsCatalog(t *testing.T) {
+	raw := mustCommand(t, cli.Config{}, "", "", "ops", "catalog")
+	var entries []struct {
+		Name   string `json:"name"`
+		Domain string `json:"domain"`
+	}
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) == 0 {
+		t.Fatalf("ops catalog unmarshal: err=%v len=%d", err, len(entries))
+	}
+
+	domainSet := make(map[string]struct{})
+	for _, e := range entries {
+		domainSet[e.Domain] = struct{}{}
+	}
+	wantDomains := make([]string, 0, len(domainSet))
+	for d := range domainSet {
+		wantDomains = append(wantDomains, d)
+	}
+	sort.Strings(wantDomains)
+
+	doc, err := docs.Read("architecture-map", false)
+	if err != nil {
+		t.Fatalf("docs.Read(architecture-map): %v", err)
+	}
+
+	wantDomainSummary := fmt.Sprintf("(%d domains;", len(wantDomains))
+	if !strings.Contains(doc.Markdown, wantDomainSummary) {
+		t.Fatalf("docs/architecture-map.md missing live catalog domain count %q", wantDomainSummary)
+	}
+
+	const tableHeading = "### Registered `ops` Domains"
+	idx := strings.Index(doc.Markdown, tableHeading)
+	if idx < 0 {
+		t.Fatalf("docs/architecture-map.md missing heading %q", tableHeading)
+	}
+	section := doc.Markdown[idx+len(tableHeading):]
+	if next := strings.Index(section, "\n### "); next >= 0 {
+		section = section[:next]
+	}
+
+	var gotDomains []string
+	for _, line := range strings.Split(section, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "| `") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		if len(cells) < 3 {
+			continue
+		}
+		cell := strings.TrimSpace(cells[1])
+		if strings.HasPrefix(cell, "`") && strings.HasSuffix(cell, "`") && len(cell) > 2 {
+			gotDomains = append(gotDomains, cell[1:len(cell)-1])
+		}
+	}
+
+	if !reflect.DeepEqual(gotDomains, wantDomains) {
+		t.Fatalf("docs/architecture-map.md registered ops domains = %v, want live catalog domains %v", gotDomains, wantDomains)
 	}
 }

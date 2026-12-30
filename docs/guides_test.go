@@ -512,7 +512,7 @@ func TestArchitectureMapGuide(t *testing.T) {
 		"planning/continuity",
 		"internal/packethtml",
 		"001.sql`–`025.sql",
-		"20 domains, 245 typed operations",
+		"planfi --json ops catalog",
 		"`evidence`",
 		"`goals`",
 		"`packets`",

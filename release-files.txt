@@ -180,6 +180,7 @@ cmd/planfi/backtest_ops_test.go
 cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
+cmd/planfi/continuity_bundle_test.go
 cmd/planfi/data_test.go
 cmd/planfi/documents_test.go
 cmd/planfi/other_assets_property_summary_test.go
@@ -1569,4 +1570,3 @@ planning/continuity/verify_test.go
 planning/continuity/verify_unix_test.go
 planning/continuity/sqlite_enabled_test.go
 planning/continuity/sqlite_disabled_test.go
-cmd/planfi/continuity_bundle_test.go

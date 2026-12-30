@@ -37,7 +37,7 @@ Persistence & Provider Contracts
 
 ## 2. Canonical Domain Ownership Map
 
-Every registered `ops` domain (20 domains, 245 typed operations) and core non-`ops` subsystem has a single canonical package owner. Check this table before proposing a new domain, operation, or storage collection.
+Every registered `ops` domain (20 domains; run `planfi --json ops catalog` for the live operation list) and core non-`ops` subsystem has a single canonical package owner. Check this table before proposing a new domain, operation, or storage collection.
 
 ### Registered `ops` Domains
 
