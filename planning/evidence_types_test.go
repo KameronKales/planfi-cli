@@ -3,6 +3,7 @@ package planning
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"math"
@@ -717,11 +718,33 @@ func TestEvidenceTypes(t *testing.T) {
 		t.Fatalf("SortMissingEvidenceItems order incorrect: %+v", items)
 	}
 
-	// Verify ZERO OCR, PDF/image, LLM, or net/http imports exist in planning/evidence_types.go.
+	// Verify ZERO OCR, PDF/image, LLM, or net/http imports exist across all five
+	// decomposed planning/evidence*_types.go files.
+	evidenceTypeFiles := []string{
+		"evidence_types.go",
+		"evidence_ref_types.go",
+		"evidence_intake_types.go",
+		"evidence_conflict_types.go",
+		"evidence_discovery_types.go",
+	}
+	for _, filename := range evidenceTypeFiles {
+		if err := checkEvidenceFileImports(filename, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkEvidenceFileImports("evidence_nonexistent_types.go", nil); err == nil {
+		t.Fatal("expected checkEvidenceFileImports to fail on missing file")
+	}
+	if err := checkEvidenceFileImports("synthetic_forbidden.go", "package planning\nimport _ \"net/http\"\n"); err == nil {
+		t.Fatal("expected checkEvidenceFileImports to fail on forbidden import")
+	}
+}
+
+func checkEvidenceFileImports(filename string, src any) error {
 	fset := token.NewFileSet()
-	astFile, err := parser.ParseFile(fset, "evidence_types.go", nil, parser.ImportsOnly)
+	astFile, err := parser.ParseFile(fset, filename, src, parser.ImportsOnly)
 	if err != nil {
-		t.Fatalf("parse evidence_types.go imports: %v", err)
+		return fmt.Errorf("parse %s imports: %w", filename, err)
 	}
 	forbiddenSubstrings := []string{"net/http", "ocr", "tesseract", "pdf", "image", "openai", "anthropic", "genai", "llm"}
 	for _, imp := range astFile.Imports {
@@ -729,10 +752,11 @@ func TestEvidenceTypes(t *testing.T) {
 		lower := strings.ToLower(path)
 		for _, bad := range forbiddenSubstrings {
 			if strings.Contains(lower, bad) {
-				t.Fatalf("forbidden import %q found in planning/evidence_types.go (matched %q)", path, bad)
+				return fmt.Errorf("forbidden import %q found in planning/%s (matched %q)", path, filename, bad)
 			}
 		}
 	}
+	return nil
 }
 
 func TestExtractionIntakeTypes(t *testing.T) {
