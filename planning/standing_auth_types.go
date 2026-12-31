@@ -666,6 +666,42 @@ func decodeStrictStringSliceField(raw json.RawMessage, required bool) ([]string,
 	return out, nil
 }
 
+func decodeStandingAuthOptionalString(field string, raw json.RawMessage) (string, error) {
+	if len(raw) == 0 {
+		return "", nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("null")) {
+		return "", contractjson.At(field, fmt.Errorf("%s cannot be null", field))
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", contractjson.At(field, err)
+	}
+	if strings.TrimSpace(s) == "" {
+		return "", contractjson.At(field, fmt.Errorf("%s must be nonblank when supplied", field))
+	}
+	return s, nil
+}
+
+func decodeStandingAuthOptionalRevision(field string, raw json.RawMessage) (Revision, error) {
+	if len(raw) == 0 {
+		return "", nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("null")) {
+		return "", contractjson.At(field, fmt.Errorf("%s cannot be null", field))
+	}
+	var rev Revision
+	if err := json.Unmarshal(trimmed, &rev); err != nil {
+		return "", contractjson.At(field, err)
+	}
+	if rev.IsEmpty() {
+		return "", contractjson.At(field, fmt.Errorf("%s must be nonblank when supplied", field))
+	}
+	return rev, nil
+}
+
 // UnmarshalJSON strictly decodes a StandingAuthorization JSON object.
 func (g *StandingAuthorization) UnmarshalJSON(raw []byte) error {
 	var wire struct {
@@ -679,12 +715,12 @@ func (g *StandingAuthorization) UnmarshalJSON(raw []byte) error {
 		CumulativePeriod  string          `json:"cumulativePeriod"`
 		EffectiveFrom     string          `json:"effectiveFrom"`
 		ExpiresAt         string          `json:"expiresAt"`
-		RevokedAt         *string         `json:"revokedAt,omitempty"`
-		RevokedBy         *string         `json:"revokedBy,omitempty"`
-		RevocationReason  *string         `json:"revocationReason,omitempty"`
+		RevokedAt         json.RawMessage `json:"revokedAt,omitempty"`
+		RevokedBy         json.RawMessage `json:"revokedBy,omitempty"`
+		RevocationReason  json.RawMessage `json:"revocationReason,omitempty"`
 		ProhibitedActions json.RawMessage `json:"prohibitedActions"`
 		ApprovedBy        json.RawMessage `json:"approvedBy"`
-		SnapshotDigest    *string         `json:"snapshotDigest,omitempty"`
+		SnapshotDigest    json.RawMessage `json:"snapshotDigest,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -721,15 +757,15 @@ func (g *StandingAuthorization) UnmarshalJSON(raw []byte) error {
 			return contractjson.At("requiredEvidence", err)
 		}
 	}
-	revokedAt, err := decodeOtherAssetOptionalString("revokedAt", wire.RevokedAt)
+	revokedAt, err := decodeStandingAuthOptionalString("revokedAt", wire.RevokedAt)
 	if err != nil {
 		return err
 	}
-	revokedBy, err := decodeOtherAssetOptionalString("revokedBy", wire.RevokedBy)
+	revokedBy, err := decodeStandingAuthOptionalString("revokedBy", wire.RevokedBy)
 	if err != nil {
 		return err
 	}
-	revocationReason, err := decodeOtherAssetOptionalString("revocationReason", wire.RevocationReason)
+	revocationReason, err := decodeStandingAuthOptionalString("revocationReason", wire.RevocationReason)
 	if err != nil {
 		return err
 	}
@@ -741,7 +777,7 @@ func (g *StandingAuthorization) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return contractjson.At("approvedBy", err)
 	}
-	snapshotDigest, err := decodeOtherAssetOptionalString("snapshotDigest", wire.SnapshotDigest)
+	snapshotDigest, err := decodeStandingAuthOptionalString("snapshotDigest", wire.SnapshotDigest)
 	if err != nil {
 		return err
 	}
@@ -1016,7 +1052,7 @@ type StandingAuthorizationUsage struct {
 // UnmarshalJSON strictly decodes a StandingAuthorizationUsage JSON object.
 func (u *StandingAuthorizationUsage) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID             string                     `json:"id"`
+		ID             json.RawMessage            `json:"id"`
 		GrantID        string                     `json:"grantId"`
 		GrantRevision  Revision                   `json:"grantRevision"`
 		PeriodKey      string                     `json:"periodKey"`
@@ -1030,6 +1066,10 @@ func (u *StandingAuthorizationUsage) UnmarshalJSON(raw []byte) error {
 		RecordedAsOf   string                     `json:"recordedAsOf"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	usageID, err := decodeStandingAuthOptionalString("id", wire.ID)
+	if err != nil {
 		return err
 	}
 	if len(wire.AbsImpact) == 0 {
@@ -1047,7 +1087,7 @@ func (u *StandingAuthorizationUsage) UnmarshalJSON(raw []byte) error {
 		return contractjson.At("targetRefs", err)
 	}
 	decoded := StandingAuthorizationUsage{
-		ID:             wire.ID,
+		ID:             usageID,
 		GrantID:        wire.GrantID,
 		GrantRevision:  wire.GrantRevision,
 		PeriodKey:      wire.PeriodKey,
@@ -1204,27 +1244,27 @@ func (r *SaveStandingAuthorizationRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Payload          StandingAuthorization `json:"payload"`
 		EffectiveAt      string                `json:"effectiveAt"`
-		ExpectedRevision *Revision             `json:"expectedRevision,omitempty"`
-		ActorEntityID    *string               `json:"actorEntityId,omitempty"`
-		SourceDocID      *string               `json:"sourceDocId,omitempty"`
-		ProposalID       *string               `json:"proposalId,omitempty"`
+		ExpectedRevision json.RawMessage       `json:"expectedRevision,omitempty"`
+		ActorEntityID    json.RawMessage       `json:"actorEntityId,omitempty"`
+		SourceDocID      json.RawMessage       `json:"sourceDocId,omitempty"`
+		ProposalID       json.RawMessage       `json:"proposalId,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	expectedRev, err := decodeOtherAssetOptionalRevision("expectedRevision", wire.ExpectedRevision)
+	expectedRev, err := decodeStandingAuthOptionalRevision("expectedRevision", wire.ExpectedRevision)
 	if err != nil {
 		return err
 	}
-	actorID, err := decodeOtherAssetOptionalString("actorEntityId", wire.ActorEntityID)
+	actorID, err := decodeStandingAuthOptionalString("actorEntityId", wire.ActorEntityID)
 	if err != nil {
 		return err
 	}
-	sourceDocID, err := decodeOtherAssetOptionalString("sourceDocId", wire.SourceDocID)
+	sourceDocID, err := decodeStandingAuthOptionalString("sourceDocId", wire.SourceDocID)
 	if err != nil {
 		return err
 	}
-	proposalID, err := decodeOtherAssetOptionalString("proposalId", wire.ProposalID)
+	proposalID, err := decodeStandingAuthOptionalString("proposalId", wire.ProposalID)
 	if err != nil {
 		return err
 	}
@@ -1291,13 +1331,13 @@ type GetStandingAuthorizationRequest struct {
 // UnmarshalJSON strictly decodes GetStandingAuthorizationRequest.
 func (r *GetStandingAuthorizationRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID   string  `json:"id"`
-		AsOf *string `json:"asOf,omitempty"`
+		ID   string          `json:"id"`
+		AsOf json.RawMessage `json:"asOf,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	asOf, err := decodeOtherAssetOptionalString("asOf", wire.AsOf)
+	asOf, err := decodeStandingAuthOptionalString("asOf", wire.AsOf)
 	if err != nil {
 		return err
 	}
@@ -1334,25 +1374,23 @@ type ListStandingAuthorizationsRequest struct {
 // UnmarshalJSON strictly decodes ListStandingAuthorizationsRequest.
 func (r *ListStandingAuthorizationsRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ActorID        *string                     `json:"actorId,omitempty"`
-		OperationClass *StandingAuthorizationClass `json:"operationClass,omitempty"`
-		IncludeRevoked json.RawMessage             `json:"includeRevoked,omitempty"`
-		AsOf           *string                     `json:"asOf,omitempty"`
+		ActorID        json.RawMessage `json:"actorId,omitempty"`
+		OperationClass json.RawMessage `json:"operationClass,omitempty"`
+		IncludeRevoked json.RawMessage `json:"includeRevoked,omitempty"`
+		AsOf           json.RawMessage `json:"asOf,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	actorID, err := decodeOtherAssetOptionalString("actorId", wire.ActorID)
+	actorID, err := decodeStandingAuthOptionalString("actorId", wire.ActorID)
 	if err != nil {
 		return err
 	}
-	var opClass StandingAuthorizationClass
-	if wire.OperationClass != nil {
-		if *wire.OperationClass == "" {
-			return contractjson.At("operationClass", errors.New("operationClass must not be empty when specified"))
-		}
-		opClass = *wire.OperationClass
+	opClassStr, err := decodeStandingAuthOptionalString("operationClass", wire.OperationClass)
+	if err != nil {
+		return err
 	}
+	opClass := StandingAuthorizationClass(opClassStr)
 	var includeRevoked bool
 	if len(wire.IncludeRevoked) > 0 {
 		if bytes.Equal(bytes.TrimSpace(wire.IncludeRevoked), []byte("null")) {
@@ -1362,7 +1400,7 @@ func (r *ListStandingAuthorizationsRequest) UnmarshalJSON(raw []byte) error {
 			return contractjson.At("includeRevoked", err)
 		}
 	}
-	asOf, err := decodeOtherAssetOptionalString("asOf", wire.AsOf)
+	asOf, err := decodeStandingAuthOptionalString("asOf", wire.AsOf)
 	if err != nil {
 		return err
 	}
@@ -1415,36 +1453,36 @@ type RevokeStandingAuthorizationRequest struct {
 // UnmarshalJSON strictly decodes RevokeStandingAuthorizationRequest.
 func (r *RevokeStandingAuthorizationRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID               string   `json:"id"`
-		ExpectedRevision Revision `json:"expectedRevision"`
-		RevokedAt        string   `json:"revokedAt"`
-		RevokedBy        string   `json:"revokedBy"`
-		RevocationReason *string  `json:"revocationReason,omitempty"`
-		EffectiveAt      *string  `json:"effectiveAt,omitempty"`
-		ActorEntityID    *string  `json:"actorEntityId,omitempty"`
-		SourceDocID      *string  `json:"sourceDocId,omitempty"`
-		ProposalID       *string  `json:"proposalId,omitempty"`
+		ID               string          `json:"id"`
+		ExpectedRevision Revision        `json:"expectedRevision"`
+		RevokedAt        string          `json:"revokedAt"`
+		RevokedBy        string          `json:"revokedBy"`
+		RevocationReason json.RawMessage `json:"revocationReason,omitempty"`
+		EffectiveAt      json.RawMessage `json:"effectiveAt,omitempty"`
+		ActorEntityID    json.RawMessage `json:"actorEntityId,omitempty"`
+		SourceDocID      json.RawMessage `json:"sourceDocId,omitempty"`
+		ProposalID       json.RawMessage `json:"proposalId,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	revocationReason, err := decodeOtherAssetOptionalString("revocationReason", wire.RevocationReason)
+	revocationReason, err := decodeStandingAuthOptionalString("revocationReason", wire.RevocationReason)
 	if err != nil {
 		return err
 	}
-	effectiveAt, err := decodeOtherAssetOptionalString("effectiveAt", wire.EffectiveAt)
+	effectiveAt, err := decodeStandingAuthOptionalString("effectiveAt", wire.EffectiveAt)
 	if err != nil {
 		return err
 	}
-	actorID, err := decodeOtherAssetOptionalString("actorEntityId", wire.ActorEntityID)
+	actorID, err := decodeStandingAuthOptionalString("actorEntityId", wire.ActorEntityID)
 	if err != nil {
 		return err
 	}
-	sourceDocID, err := decodeOtherAssetOptionalString("sourceDocId", wire.SourceDocID)
+	sourceDocID, err := decodeStandingAuthOptionalString("sourceDocId", wire.SourceDocID)
 	if err != nil {
 		return err
 	}
-	proposalID, err := decodeOtherAssetOptionalString("proposalId", wire.ProposalID)
+	proposalID, err := decodeStandingAuthOptionalString("proposalId", wire.ProposalID)
 	if err != nil {
 		return err
 	}

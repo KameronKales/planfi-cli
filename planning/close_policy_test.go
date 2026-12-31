@@ -740,6 +740,8 @@ func makePreA3ClosePolicyLegacyStateToken(t *testing.T, state planning.Household
 		t.Fatal(err)
 	}
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = c11EvidenceOverallDigest(state)
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {

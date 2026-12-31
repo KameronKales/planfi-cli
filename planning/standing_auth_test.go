@@ -266,6 +266,24 @@ func TestStandingAuthLimitsAndProhibitedActions(t *testing.T) {
 			}(),
 		},
 		{
+			name: "null_snapshot_digest_rejected",
+			rawJSON: func() string {
+				g := sampleStandingAuthPayload("grant-null-digest")
+				g.SnapshotDigest = ""
+				b, _ := json.Marshal(g)
+				return strings.TrimSuffix(string(b), "}") + `,"snapshotDigest":null}`
+			}(),
+			wantPtr: "/snapshotDigest",
+		},
+		{
+			name: "null_revoked_at_rejected",
+			rawJSON: func() string {
+				b, _ := json.Marshal(sampleStandingAuthPayload("grant-null-revoked"))
+				return strings.TrimSuffix(string(b), "}") + `,"revokedAt":null}`
+			}(),
+			wantPtr: "/revokedAt",
+		},
+		{
 			name:    "expires_before_effective",
 			mutate:  func(g *StandingAuthorization) { g.EffectiveFrom = "2026-06-01"; g.ExpiresAt = "2026-05-31" },
 			wantPtr: "/expiresAt",
@@ -730,6 +748,10 @@ func TestStandingAuthUsageDeterministicIDAndImmutability(t *testing.T) {
 	if err := badUsage.Validate(); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("ungated non-zero absImpact: err=%v, want ErrInvalidInput", err)
 	}
+	var nullIDUsage StandingAuthorizationUsage
+	if err := json.Unmarshal([]byte(`{"id":null,"grantId":"grant-1","grantRevision":"1","periodKey":"2026-06","actorId":"agent:closer","operationClass":"monthly_close","operationName":"close-month","idempotencyKey":"close-2026-05","absImpact":{"usd":"0.00"},"evidenceDigest":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","recordedAsOf":"2026-06-02"}`), &nullIDUsage); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("null usage id: err=%v, want ErrInvalidInput", err)
+	}
 
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
@@ -848,20 +870,29 @@ func TestStandingAuthStateAuditViewScopeAndMonthlyCloseNonPollution(t *testing.T
 				t.Fatalf("CloseMonth(2026-05): %v", err)
 			}
 
-			// Capture pre-A3 HouseholdState token (32 domains, standingAuthorizations & standingAuthUsages absent).
+			// Capture pre-A3 HouseholdState tokens (32-domain omitting all A3 domains, and 33-domain omitting standing auth domains).
 			stateBefore, err := h.StateSummary(ctx)
 			if err != nil {
 				t.Fatalf("StateSummary before: %v", err)
 			}
-			preA3Token := makePreA3TokenInternal(t, stateBefore)
+			preA3Token32 := makePreA3TokenInternal(t, stateBefore, true)
+			preA3Token := makePreA3TokenInternal(t, stateBefore, false)
 
-			// Pre-A3 token with empty standing auth domains MUST emit zero false diffs.
-			emptyDiff, err := h.StateChanges(ctx, HouseholdChangesRequest{Since: &preA3Token})
-			if err != nil {
-				t.Fatalf("StateChanges(pre-A3 empty): %v", err)
-			}
-			if emptyDiff.FullResyncRequired || len(emptyDiff.ChangedDomains) != 0 {
-				t.Fatalf("pre-A3 token when empty = (resync=%v, domains=%v), want (false, [])", emptyDiff.FullResyncRequired, emptyDiff.ChangedDomains)
+			// Both pre-A3 tokens with empty standing auth domains MUST emit zero false diffs.
+			for _, tok := range []struct {
+				label string
+				state HouseholdState
+			}{
+				{"pre-A3 32-domain", preA3Token32},
+				{"pre-A3 33-domain", preA3Token},
+			} {
+				emptyDiff, err := h.StateChanges(ctx, HouseholdChangesRequest{Since: &tok.state})
+				if err != nil {
+					t.Fatalf("StateChanges(%s empty): %v", tok.label, err)
+				}
+				if emptyDiff.FullResyncRequired || len(emptyDiff.ChangedDomains) != 0 {
+					t.Fatalf("%s token when empty = (resync=%v, domains=%v), want (false, [])", tok.label, emptyDiff.FullResyncRequired, emptyDiff.ChangedDomains)
+				}
 			}
 
 			// Capture restricted ViewScope AuditLog baselines BEFORE seeding grant/usage (zero-existence-oracle).
@@ -1056,7 +1087,7 @@ func TestStandingAuthStateAuditViewScopeAndMonthlyCloseNonPollution(t *testing.T
 	}
 }
 
-func makePreA3TokenInternal(t *testing.T, state HouseholdState) HouseholdState {
+func makePreA3TokenInternal(t *testing.T, state HouseholdState, omitClosePolicy bool) HouseholdState {
 	t.Helper()
 	raw, err := json.Marshal(state)
 	if err != nil {
@@ -1065,6 +1096,9 @@ func makePreA3TokenInternal(t *testing.T, state HouseholdState) HouseholdState {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
+	}
+	if omitClosePolicy {
+		delete(m, "closePolicy")
 	}
 	delete(m, "standingAuthorizations")
 	delete(m, "standingAuthUsages")
@@ -1076,11 +1110,11 @@ func makePreA3TokenInternal(t *testing.T, state HouseholdState) HouseholdState {
 	if err := json.Unmarshal(cleanedRaw, &pre); err != nil {
 		t.Fatal(err)
 	}
-	// Compute canonical pre-A3 digest over the 32 domains present before A3.
+	// Compute canonical pre-A3 digest over the domains present in this legacy token.
 	pre.Digest = ""
 	var digestBuf strings.Builder
 	for _, d := range householdStateDomains {
-		if d.name == "standingAuthorizations" || d.name == "standingAuthUsages" {
+		if d.name == "standingAuthorizations" || d.name == "standingAuthUsages" || (omitClosePolicy && d.name == "closePolicy") {
 			continue
 		}
 		digestBuf.WriteString(d.name)

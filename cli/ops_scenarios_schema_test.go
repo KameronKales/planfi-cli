@@ -68,11 +68,13 @@ func runScenariosOperationContracts(h *contractHarness) {
 	if noChanges["fullResyncRequired"] != false {
 		t.Fatalf("expected fullResyncRequired=false on repeat state, got %+v", noChanges)
 	}
-	// Pre-A3 (v26) polling token omitting closePolicy must validate against the published
-	// household-changes requestSchema and succeed without fullResyncRequired.
+	// Pre-A3 (v26) polling token omitting closePolicy, standingAuthorizations, and
+	// standingAuthUsages must validate against the published household-changes
+	// requestSchema and succeed without fullResyncRequired.
 	v26Token := object{}
 	for k, v := range stateRes {
-		if k == "closePolicy" {
+		switch k {
+		case "closePolicy", "standingAuthorizations", "standingAuthUsages":
 			continue
 		}
 		v26Token[k] = v
@@ -91,7 +93,7 @@ func runScenariosOperationContracts(h *contractHarness) {
 	}
 	v26Token["digest"] = hex.EncodeToString(v26Hasher.Sum(nil))
 	if err := h.validateRequest("household-changes", object{"since": v26Token}); err != nil {
-		t.Fatalf("household-changes requestSchema rejected pre-A3 v26 token omitting closePolicy: %v", err)
+		t.Fatalf("household-changes requestSchema rejected pre-A3 v26 token omitting A3 domains: %v", err)
 	}
 	v26Changes := h.run("household-changes", object{"since": v26Token}).(object)
 	if v26Changes["fullResyncRequired"] != false {
@@ -100,8 +102,8 @@ func runScenariosOperationContracts(h *contractHarness) {
 	if changed, ok := v26Changes["changedDomains"].([]any); !ok || len(changed) != 0 {
 		t.Fatalf("expected zero changedDomains on pre-A3 v26 token, got %+v", v26Changes["changedDomains"])
 	}
-	if freshState, ok := v26Changes["state"].(object); !ok || freshState["closePolicy"] == nil {
-		t.Fatalf("expected fresh household-changes result.state to still emit closePolicy, got %+v", v26Changes["state"])
+	if freshState, ok := v26Changes["state"].(object); !ok || freshState["closePolicy"] == nil || freshState["standingAuthorizations"] == nil || freshState["standingAuthUsages"] == nil {
+		t.Fatalf("expected fresh household-changes result.state to emit closePolicy, standingAuthorizations, and standingAuthUsages, got %+v", v26Changes["state"])
 	}
 	if err := h.validateRequest("household-changes", object{"unknownField": true}); err == nil {
 		t.Fatal("household-changes schema accepted unknownField")

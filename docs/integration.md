@@ -260,7 +260,7 @@ Keep provider credentials strictly in your external adapter's secret manager—n
 
 ## `ViewScope` redaction and offline advisor packets
 
-Applications embedding PlanFi can project one household store through six deterministic, fail-closed, read-only least-privilege `ViewScope` presets (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) or composable `VisibilityPolicy/v1` allowlist/denylist rules (per-account/per-entity `allowAssetRefs`/`denyAssetRefs`, 34 domains, 21 field groups, typed kind filters, `taxYears`, and `effectiveRange`) via `ops household-graph`, `ops export-packet`, scoped `ops audit-log`, and the top-level `planfi packet <spouse|continuity|ownership|cpa|estate> [--scope SCOPE | --visibility-policy FILE]` command:
+Applications embedding PlanFi can project one household store through six deterministic, fail-closed, read-only least-privilege `ViewScope` presets (`full`, `spouse`, `cpa`, `estate_attorney`, `insurance_broker`, `executor`) or composable `VisibilityPolicy/v1` allowlist/denylist rules (per-account/per-entity `allowAssetRefs`/`denyAssetRefs`, 35 domains, 21 field groups, typed kind filters, `taxYears`, and `effectiveRange`) via `ops household-graph`, `ops export-packet`, scoped `ops audit-log`, and the top-level `planfi packet <spouse|continuity|ownership|cpa|estate> [--scope SCOPE | --visibility-policy FILE]` command:
 
 ```sh
 planfi --db "$book" --json ops household-graph <<< '{"asOf":"2026-06-15","viewScope":"cpa"}'
