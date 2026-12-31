@@ -1,0 +1,9 @@
+---
+"planfi-cli": minor
+---
+
+Add the modular cross-domain strategy composition conformance group (`examples/financial-cases/groups/cross-domain-strategy-composition.json`), offline CLI walkthrough (`docs/walkthroughs/cross-domain-strategy-composition.md`), `docs/operations.md` documentation, embedded guide test coverage, and release manifest entries for the three core read-only strategy operations in the `scenarios` domain (`extract-candidate-actions`, `evaluate-composite-strategies`, and `check-strategy-staleness`; `#1207`, slice of `#943` / `ADR-0009`).
+
+Verifies Worked Cases 1–6 and negative controls against the real CLI binary: 1-cent single-dollar cash and `HouseholdMandate` reserve-floor conservation (`INV-0009-02`), 2026 statutory contribution caps with observed and declared employee+employer YTD (IRA age-52, family HSA, 401(k) §402(g) age-61 super catch-up, §415(c) `$72,000.00`), 2026 MFJ non-additive federal ordinary tax stacking with `+$200.00` interaction delta, `$5,700.00` cash-tax feedback rejection, downward crossing, and zero-floor clamping (`INV-0009-03`), exact integer cross-multiplied `maxSingleStockBps` (`$17,647.05` vs `$17,647.06`) and action DAG rejection, cryptographic `StrategyEvaluationReceipt/v1` tamper rejection (`receipt_integrity_mismatch`) and `fresh`/`stale`/`invalidated` transitions (`INV-0009-04`), opt-in C6 `DecisionRecord` `save-decision-record` verbatim round-trip with strict non-authorization boundaries (`INV-0009-06`), `kind`-invariance and custom time-bounded advisor caps (`INV-0009-01`), fail-closed `missingInputs`/`unsupportedElections`/`excludedTaxRegimes`, and default read-only `planfi mcp` (`mode=ro`) verification (`INV-0009-05`).
+
+Calculation impact: None (0-cent delta on all existing calculators, forecasts, and conformance groups; strictly additive conformance coverage, offline walkthrough, documentation, and release manifest registration).

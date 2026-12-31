@@ -1,0 +1,2413 @@
+{
+  "groups": [
+    {
+      "id": "cross-domain-strategy-case-1-cash-floor",
+      "kind": "household_policy",
+      "edition": "PlanFi A4 cross-domain strategy composition: single-dollar cash conservation, reserve-floor 1-cent boundary, and single-snapshot extraction (v1)",
+      "scope": "Verify ops extract-candidate-actions and evaluate-composite-strategies across Worked Case 1: $25,000.00 cash minus $2,000.00 scheduled bill = $23,000.00 trough minus $15,000.00 mandate cashReserveFloor = $8,000.00 deployableCash; exact $8,000.00 bundle S1 is feasible with below-target warning, $8,000.01 bundle S1+1c fails closed by $0.01 on both resource_overallocated and mandate_cash_reserve_breach, $9,500.00 bundle S2 fails closed by $1,500.00, rankingBasis is explicit with zero recommended label, and default includeDecisionDrafts omits decisionRecordDraft.",
+      "authority": [
+        "PlanFi capability #943 AC-1, AC-2, AC-3, AC-5 (Worked Case 1) and slice #1207",
+        "docs/adr/0009-cross-domain-strategy-composition.md (INV-0009-02, INV-0009-05, INV-0009-06)",
+        "docs/operations.md#scenarios-and-reviews"
+      ],
+      "assumptions": "Synthetic household asOf 2026-06-15 with opening cash $25,000.00, one-time scheduled June bill $2,000.00 on 2026-06-25, active HouseholdMandate (cashReserveFloor $15,000.00, cashReserveTarget $20,000.00, maxSingleStockBps 1500), and active essential HouseholdGoal goal-edu ($50,000.00 nominal target by 2032-09-01).",
+      "units": "Exact integer cents formatted as decimal USD strings and canonical SHA-256 digests.",
+      "derivation": "Baseline troughCash = $25,000.00 - $2,000.00 = $23,000.00; deployableCash = $23,000.00 - $15,000.00 = $8,000.00. S1 ($5,000.00 + $3,000.00 = $8,000.00) yields post-strategy trough $15,000.00 == floor (feasible: true, remaining deployable $0.00, warning mandate_cash_reserve_below_target $5,000.00). S1-plus-1c ($5,000.00 + $3,000.01 = $8,000.01) yields trough $14,999.99 (feasible: false, resource_overallocated $0.01 + mandate_cash_reserve_breach $0.01). S2 ($5,000.00 + $4,500.00 = $9,500.00) yields trough $13,500.00 (feasible: false, deficit $1,500.00).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-15",
+            "amount": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "june-bill",
+              "name": "Scheduled June Bill",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-25",
+              "amount": {"currency": "USD", "amount": "2000.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "15000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "20000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1500,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "high_interest_debt", "hsa", "529"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        },
+        {
+          "operation": "save-household-goal",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "goal-edu",
+              "name": "College 529 Target",
+              "category": "education",
+              "priority": "essential",
+              "priorityRank": 1,
+              "status": "active",
+              "cadence": "one_time",
+              "targetDate": "2032-09-01",
+              "targetAmountBasis": "nominal",
+              "targetAmount": {"status": "known", "value": {"currency": "USD", "amount": "50000.00"}},
+              "flexibility": {"amountFlexibility": "fixed", "timingFlexibility": "fixed"},
+              "fundingSources": []
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-composite-strategies"],
+      "input": {
+        "asOf": "2026-06-15",
+        "cashHorizonThroughMonth": "2026-07",
+        "actions": [
+          {
+            "id": "act-debt",
+            "kind": "debt_extra_payment",
+            "sourceOp": "compare-debt-payoff",
+            "title": "Pay down high-APR balance",
+            "summary": "Deploy $5,000.00 upfront cash toward synthetic debt principal.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "5000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "850.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-529",
+            "kind": "education_529_contribution",
+            "sourceOp": "compare-529-funding",
+            "title": "Fund 529 education goal",
+            "summary": "Deploy $3,000.00 upfront cash toward college 529 goal.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+            "goalIds": ["goal-edu"],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-529-plus-1c",
+            "kind": "education_529_contribution",
+            "sourceOp": "compare-529-funding",
+            "title": "Fund 529 education goal (+1 cent)",
+            "summary": "Deploy $3,000.01 upfront cash breaching reserve floor by $0.01.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "3000.01"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+            "goalIds": ["goal-edu"],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-hsa",
+            "kind": "hsa_contribution",
+            "sourceOp": "compare-hsa-strategy",
+            "title": "Fund family HSA",
+            "summary": "Deploy $4,500.00 upfront cash toward HSA.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "4500.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          }
+        ],
+        "strategies": [
+          {"id": "S1", "name": "Debt + 529 (exact floor)", "actionIds": ["act-debt", "act-529"]},
+          {"id": "S1-plus-1c", "name": "Debt + 529 (+1 cent breach)", "actionIds": ["act-debt", "act-529-plus-1c"]},
+          {"id": "S2", "name": "Debt + HSA (over-allocated)", "actionIds": ["act-debt", "act-hsa"]}
+        ]
+      },
+      "cases": [
+        {
+          "id": "extract-candidate-actions-snapshot",
+          "command": ["ops", "extract-candidate-actions"],
+          "input": {
+            "asOf": "2026-06-15",
+            "cashHorizonThroughMonth": "2026-07"
+          },
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/sourceSections/0/section": "cash_calendar",
+            "/sourceSections/12/section": "goal_feasibility",
+            "/sourceSections/13/section": "tax_year_position"
+          },
+          "not_contains": {
+            "": ["standingAuthorizationEligible"]
+          }
+        },
+        {
+          "id": "case1-cash-floor-exact-plus1c-and-overdraft",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/taxRulesVersion": "2026.7",
+            "/rankingBasis": [
+              "feasible_desc",
+              "blocking_violations_asc",
+              "goal_shortfall_reduction_desc",
+              "net_worth_impact_desc",
+              "strategy_id_asc"
+            ],
+            "/baseline/observedLiquidCash/value/amount": "25000.00",
+            "/baseline/troughCash/value/amount": "23000.00",
+            "/baseline/reserveFloor/value/amount": "15000.00",
+            "/baseline/reserveTarget/value/amount": "20000.00",
+            "/baseline/deployableCash/value/amount": "8000.00",
+            "/evaluations/0/strategyId": "S1",
+            "/evaluations/0/rank": 1,
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/completeness": "complete",
+            "/evaluations/0/violations": [],
+            "/evaluations/0/warnings/0/code": "mandate_cash_reserve_below_target",
+            "/evaluations/0/warnings/0/severity": "warning",
+            "/evaluations/0/warnings/0/excessAmount/amount": "5000.00",
+            "/evaluations/0/resourceAllocations/0/resourceRef": "household-cash",
+            "/evaluations/0/resourceAllocations/0/available/value/amount": "8000.00",
+            "/evaluations/0/resourceAllocations/0/netAllocated/amount": "8000.00",
+            "/evaluations/0/resourceAllocations/0/remaining/value/amount": "0.00",
+            "/evaluations/0/resourceAllocations/0/overallocated": false,
+            "/evaluations/0/mandateCompliance/status": "warn",
+            "/evaluations/0/mandateCompliance/breachesCashFloor": false,
+            "/evaluations/0/mandateCompliance/belowCashTarget": true,
+            "/evaluations/0/mandateCompliance/projectedTroughCash/value/amount": "15000.00",
+            "/evaluations/0/goalImpacts/0/goalId": "goal-edu",
+            "/evaluations/0/goalImpacts/0/shortfallReduction/value/amount": "3000.00",
+            "/evaluations/1/strategyId": "S1-plus-1c",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/mandateCompliance/status": "breach",
+            "/evaluations/1/mandateCompliance/breachesCashFloor": true,
+            "/evaluations/1/mandateCompliance/projectedTroughCash/value/amount": "14999.99",
+            "/evaluations/1/violations/0/code": "mandate_cash_reserve_breach",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/1/violations/1/code": "resource_overallocated",
+            "/evaluations/1/violations/1/excessAmount/amount": "0.01",
+            "/evaluations/2/strategyId": "S2",
+            "/evaluations/2/feasible": false,
+            "/evaluations/2/mandateCompliance/projectedTroughCash/value/amount": "13500.00",
+            "/evaluations/2/violations/0/code": "mandate_cash_reserve_breach",
+            "/evaluations/2/violations/0/excessAmount/amount": "1500.00",
+            "/evaluations/2/violations/1/code": "resource_overallocated",
+            "/evaluations/2/violations/1/excessAmount/amount": "1500.00",
+            "/receipt/receiptVersion": 1,
+            "/receipt/evaluatedStrategyIds": ["S1", "S1-plus-1c", "S2"],
+            "/receipt/feasibleStrategyIds": ["S1"]
+          },
+          "absent": [
+            "/evaluations/0/recommended",
+            "/evaluations/0/decisionRecordDraft",
+            "/evaluations/1/decisionRecordDraft"
+          ],
+          "not_contains": {
+            "": ["standingAuthorizationEligible", "\"recommended\""]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-2-statutory-caps",
+      "kind": "statute",
+      "edition": "PlanFi A4 2026 statutory contribution caps: IRA age 52, HSA employee+employer YTD, 401(k) age 61 super catch-up, and 415(c) $72,000 annual additions (v1)",
+      "scope": "Verify evaluate-composite-strategies across Worked Case 2a (2026 IRA $8,600.00 age-52 cap with observed $3,600.00 InvestmentFlow YTD), Case 2b (2026 family HSA $8,750.00 cap with employeeYtd $3,000.00 + employerYtd $2,500.00 and nil employerYtd fail-closed), and Case 2c (2026 401(k) §402(g) age-61 super catch-up $35,750.00 never stacking with $8,000.00, plus §415(c) $72,000.00 cap and missing employer_401k_ytd fail-closed).",
+      "authority": [
+        "IRS Notice 2025-67 (2026 IRA $7,500 + $1,100 age-50 catch-up; 401(k) $24,500 + $8,000 / $11,250 age 60-63 super catch-up; §415(c) $72,000)",
+        "IRS Rev. Proc. 2025-19 & IRC §223(b)(3) (2026 HSA $4,400 self-only / $8,750 family + $1,000 age-55 catch-up)",
+        "PlanFi capability #943 Worked Case 2 and ADR-0009 (INV-0009-03)"
+      ],
+      "assumptions": "Synthetic household asOf 2026-07-01 with Traditional IRA trad-ira-pat holding an observed $3,600.00 external deposit InvestmentFlow on 2026-03-15, and bundled tax-rules-2026.json (rulesVersion 2026.7).",
+      "units": "Exact integer cents formatted as decimal USD strings.",
+      "derivation": "Case 2a: Pat (age 52) IRA cap = $7,500 + $1,100 = $8,600.00; observed YTD = $3,600.00 -> headroom = $5,000.00 ($3,000 + $2,000 passes; $3,000 + $2,000.01 fails by $0.01). Case 2b: Pat (age 42) family HSA cap = $8,750.00; $3,000 employee + $2,500 employer = $5,500 YTD -> headroom = $3,250.00 ($3,250.00 passes; $3,250.01 fails by $0.01; omitted employerYtd fails closed with missingInputs hsa_employer_ytd:pat). Case 2c: Sam (age 61) 401(k) cap = $24,500 + $11,250 = $35,750.00 ($20,000 YTD + $15,750 passes; +$15,750.01 fails by $0.01); Alex §415(c) cap = $72,000.00 ($55,000 employee + $12,000 employer = $67,000 YTD -> $4,500 + $500 passes; +$500.01 fails by $0.01; omitted employerYtd fails closed with employer_401k_ytd:alex).",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "trad-ira-pat",
+              "name": "Pat Traditional IRA",
+              "owners": ["pat"],
+              "institution": "Example Custody",
+              "kind": "traditional-ira",
+              "asOf": "2026-07-01",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "50000.00"}}
+            }
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "flow-ira-pat-2026-q1",
+            "date": "2026-03-15",
+            "toAccount": "trad-ira-pat",
+            "amount": {"currency": "USD", "amount": "3600.00"}
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-composite-strategies"],
+      "input": {
+        "asOf": "2026-07-01",
+        "taxpayerBirthDates": {"pat": "1974-03-10"},
+        "actions": [
+          {
+            "id": "act-trad-1",
+            "kind": "ira_contribution",
+            "sourceOp": "caller_supplied",
+            "title": "Nondeductible Trad IRA tranche 1",
+            "summary": "Contribute $3,000.00 to Pat IRA.",
+            "affectedAccounts": ["trad-ira-pat"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [
+              {
+                "bucketRef": "ira:2026:pat",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "effectiveDate": "2026-07-01",
+                "statutoryRuleId": "ira_contribution_limit",
+                "subjectEntityId": "pat"
+              }
+            ],
+            "taxEffects": {
+              "taxYear": 2026,
+              "eligibilityFlags": ["traditional_ira_nondeductible_contribution"]
+            },
+            "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "asOf": "2026-07-01",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-trad-2-exact",
+            "kind": "ira_contribution",
+            "sourceOp": "caller_supplied",
+            "title": "Nondeductible Trad IRA tranche 2 (exact)",
+            "summary": "Contribute $2,000.00 to Pat IRA reaching exact $8,600.00 cap.",
+            "affectedAccounts": ["trad-ira-pat"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [
+              {
+                "bucketRef": "ira:2026:pat",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "2000.00"},
+                "effectiveDate": "2026-07-01",
+                "statutoryRuleId": "ira_contribution_limit",
+                "subjectEntityId": "pat"
+              }
+            ],
+            "taxEffects": {
+              "taxYear": 2026,
+              "eligibilityFlags": ["traditional_ira_nondeductible_contribution"]
+            },
+            "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "asOf": "2026-07-01",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-trad-2-over",
+            "kind": "ira_contribution",
+            "sourceOp": "caller_supplied",
+            "title": "Nondeductible Trad IRA tranche 2 (+1 cent)",
+            "summary": "Contribute $2,000.01 exceeding age-52 $8,600.00 cap by $0.01.",
+            "affectedAccounts": ["trad-ira-pat"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [
+              {
+                "bucketRef": "ira:2026:pat",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "2000.01"},
+                "effectiveDate": "2026-07-01",
+                "statutoryRuleId": "ira_contribution_limit",
+                "subjectEntityId": "pat"
+              }
+            ],
+            "taxEffects": {
+              "taxYear": 2026,
+              "eligibilityFlags": ["traditional_ira_nondeductible_contribution"]
+            },
+            "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "asOf": "2026-07-01",
+              "caveats": []
+            }
+          }
+        ],
+        "strategies": [
+          {"id": "S-ira-exact", "name": "IRA Exact $8,600.00", "actionIds": ["act-trad-1", "act-trad-2-exact"]},
+          {"id": "S-ira-over", "name": "IRA Over $8,600.01", "actionIds": ["act-trad-1", "act-trad-2-over"]}
+        ]
+      },
+      "cases": [
+        {
+          "id": "case2a-ira-age52-exact-vs-plus1c",
+          "changes": {},
+          "expected": {
+            "/evaluations/0/strategyId": "S-ira-exact",
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/completeness": "complete",
+            "/evaluations/0/violations": [],
+            "/evaluations/0/bucketLedgers/0/statutoryRuleId": "ira_contribution_limit",
+            "/evaluations/0/bucketLedgers/0/limit/value/amount": "8600.00",
+            "/evaluations/0/bucketLedgers/0/ytdUsed/value/amount": "3600.00",
+            "/evaluations/0/bucketLedgers/0/strategyAdded/amount": "5000.00",
+            "/evaluations/0/bucketLedgers/0/projectedTotal/value/amount": "8600.00",
+            "/evaluations/0/bucketLedgers/0/remainingHeadroom/value/amount": "0.00",
+            "/evaluations/0/bucketLedgers/0/exceeded": false,
+            "/evaluations/1/strategyId": "S-ira-over",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/violations/0/code": "contribution_limit_exceeded",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/1/bucketLedgers/0/exceeded": true
+          }
+        },
+        {
+          "id": "case2b-hsa-family-employee-plus-employer-ytd",
+          "input": {
+            "asOf": "2026-07-01",
+            "taxpayerBirthDates": {"pat": "1984-06-01"},
+            "hsaCoverageTier": {"pat": "family"},
+            "ytdBuckets": [
+              {
+                "bucketRef": "hsa:2026:pat",
+                "taxYear": 2026,
+                "statutoryRuleId": "hsa_contribution_limit",
+                "subjectEntityId": "pat",
+                "employeeYtd": {"currency": "USD", "amount": "3000.00"},
+                "employerYtd": {"currency": "USD", "amount": "2500.00"}
+              }
+            ],
+            "actions": [
+              {
+                "id": "act-hsa-ok",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "HSA exact remaining $3,250.00",
+                "summary": "Fill remaining 2026 family HSA headroom.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "hsa:2026:pat",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "3250.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "hsa_contribution_limit",
+                    "subjectEntityId": "pat"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-hsa-over",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "HSA over cap $3,250.01",
+                "summary": "Exceed 2026 family HSA cap by $0.01.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "hsa:2026:pat",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "3250.01"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "hsa_contribution_limit",
+                    "subjectEntityId": "pat"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-hsa-ok", "name": "HSA Exact", "actionIds": ["act-hsa-ok"]},
+              {"id": "S-hsa-over", "name": "HSA Over 1c", "actionIds": ["act-hsa-over"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/completeness": "complete",
+            "/evaluations/0/bucketLedgers/0/limit/value/amount": "8750.00",
+            "/evaluations/0/bucketLedgers/0/ytdUsed/value/amount": "5500.00",
+            "/evaluations/0/bucketLedgers/0/projectedTotal/value/amount": "8750.00",
+            "/evaluations/0/bucketLedgers/0/remainingHeadroom/value/amount": "0.00",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/violations/0/code": "contribution_limit_exceeded",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01"
+          }
+        },
+        {
+          "id": "case2b-hsa-missing-employer-ytd-fail-closed",
+          "input": {
+            "asOf": "2026-07-01",
+            "taxpayerBirthDates": {"pat": "1984-06-01"},
+            "hsaCoverageTier": {"pat": "family"},
+            "ytdBuckets": [
+              {
+                "bucketRef": "hsa:2026:pat",
+                "taxYear": 2026,
+                "statutoryRuleId": "hsa_contribution_limit",
+                "subjectEntityId": "pat",
+                "employeeYtd": {"currency": "USD", "amount": "3000.00"}
+              }
+            ],
+            "actions": [
+              {
+                "id": "act-hsa-ok",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "HSA without employerYtd",
+                "summary": "Evaluate HSA contribution when employerYtd is omitted.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "hsa:2026:pat",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "3250.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "hsa_contribution_limit",
+                    "subjectEntityId": "pat"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-hsa-missing-emp", "name": "HSA Missing Employer YTD", "actionIds": ["act-hsa-ok"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/completeness": "partial",
+            "/evaluations/0/missingInputs": ["hsa_employer_ytd:pat"],
+            "/evaluations/0/bucketLedgers/0/completeness": "incomplete",
+            "/evaluations/0/bucketLedgers/0/ytdUsed/status": "unknown"
+          }
+        },
+        {
+          "id": "case2c-401k-super-catchup-age61-and-415c-72000",
+          "input": {
+            "asOf": "2026-07-01",
+            "taxpayerBirthDates": {"sam": "1965-04-10"},
+            "ytdBuckets": [
+              {
+                "bucketRef": "401k:2026:sam",
+                "taxYear": 2026,
+                "statutoryRuleId": "elective_deferral_401k",
+                "subjectEntityId": "sam",
+                "employeeYtd": {"currency": "USD", "amount": "12000.00"},
+                "priorEmployerYtd": {"currency": "USD", "amount": "8000.00"}
+              },
+              {
+                "bucketRef": "415c:2026:alex",
+                "taxYear": 2026,
+                "statutoryRuleId": "defined_contribution_annual_additions",
+                "subjectEntityId": "alex",
+                "employeeYtd": {"currency": "USD", "amount": "55000.00"},
+                "employerYtd": {"currency": "USD", "amount": "12000.00"}
+              }
+            ],
+            "actions": [
+              {
+                "id": "act-401k-61-ok",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "Age 61 super catch-up exact",
+                "summary": "Add $15,750.00 reaching $35,750.00 super catch-up limit.",
+                "affectedAccounts": [],
+                "affectedEntities": ["sam"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "401k:2026:sam",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "15750.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "elective_deferral_401k",
+                    "subjectEntityId": "sam"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-401k-61-over",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "Age 61 super catch-up (+1 cent)",
+                "summary": "Add $15,750.01 exceeding $35,750.00 super catch-up limit by $0.01.",
+                "affectedAccounts": [],
+                "affectedEntities": ["sam"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "401k:2026:sam",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "15750.01"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "elective_deferral_401k",
+                    "subjectEntityId": "sam"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-415c-elective",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "415(c) remaining elective",
+                "summary": "Add $4,500.00 elective deferral toward §415(c) cap.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "415c:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "4500.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "defined_contribution_annual_additions",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-415c-aftertax-ok",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "415(c) after-tax exact",
+                "summary": "Add $500.00 after-tax reaching exact $72,000.00 §415(c) cap.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "415c:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "500.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "defined_contribution_annual_additions",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-415c-aftertax-over",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "415(c) after-tax (+1 cent)",
+                "summary": "Add $500.01 after-tax exceeding $72,000.00 §415(c) cap by $0.01.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "415c:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "500.01"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "defined_contribution_annual_additions",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-401k-61-ok", "name": "Age 61 Super Catch-Up Exact", "actionIds": ["act-401k-61-ok"]},
+              {"id": "S-401k-61-over", "name": "Age 61 Super Catch-Up Over 1c", "actionIds": ["act-401k-61-over"]},
+              {"id": "S-415c-ok", "name": "415(c) Exact $72,000", "actionIds": ["act-415c-elective", "act-415c-aftertax-ok"]},
+              {"id": "S-415c-over", "name": "415(c) Over 1c", "actionIds": ["act-415c-elective", "act-415c-aftertax-over"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/bucketLedgers/0/limit/value/amount": "35750.00",
+            "/evaluations/0/bucketLedgers/0/remainingHeadroom/value/amount": "0.00",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/violations/0/code": "contribution_limit_exceeded",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/2/feasible": true,
+            "/evaluations/2/bucketLedgers/0/limit/value/amount": "72000.00",
+            "/evaluations/2/bucketLedgers/0/projectedTotal/value/amount": "72000.00",
+            "/evaluations/2/bucketLedgers/0/remainingHeadroom/value/amount": "0.00",
+            "/evaluations/3/feasible": false,
+            "/evaluations/3/violations/0/code": "contribution_limit_exceeded",
+            "/evaluations/3/violations/0/excessAmount/amount": "0.01"
+          }
+        },
+        {
+          "id": "case2c-415c-missing-employer-ytd-fail-closed",
+          "input": {
+            "asOf": "2026-07-01",
+            "actions": [
+              {
+                "id": "act-415c-missing",
+                "kind": "retirement_401k_contribution",
+                "sourceOp": "check-paycheck-pace",
+                "title": "415(c) without employerYtd",
+                "summary": "Evaluate §415(c) annual additions when employerYtd is omitted.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "415c:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "1000.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "defined_contribution_annual_additions",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-415c-missing", "name": "415(c) Missing Employer YTD", "actionIds": ["act-415c-missing"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/completeness": "partial",
+            "/evaluations/0/missingInputs": ["employer_401k_ytd:alex"],
+            "/evaluations/0/bucketLedgers/0/completeness": "incomplete"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-3-tax-stacking",
+      "kind": "statute",
+      "edition": "PlanFi A4 2026 MFJ non-additive federal ordinary tax stacking, cash-tax feedback rejection, downward crossing, and zero floor (v1)",
+      "scope": "Verify evaluate-composite-strategies across Worked Case 3: 2026 MFJ non-additive tax stacking (+$200.00 interaction delta pushing joint tax from naive $5,600.00 to $5,800.00 and rejecting $5,700.00 deployable cash by $100.00), Case 3b downward bracket crossing ($215,000.00 - $4,400.00 = -$1,040.00 tax), Case 3c zero-floor clamp ($2,000.00 - $4,400.00 = -$200.00 with taxable_ordinary_income_floored_at_zero caveat), and unconditional excludedTaxRegimes.",
+      "authority": [
+        "IRS Rev. Proc. 2025-32 (2026 MFJ ordinary income brackets: 10% <= $24,800; 12% <= $100,800; 22% <= $211,400; 24% <= $403,550)",
+        "PlanFi capability #943 Worked Case 3 and ADR-0009 (INV-0009-02, INV-0009-03)"
+      ],
+      "assumptions": "Synthetic MFJ household asOf 2026-09-15 with active 2026 TaxYearPosition (married_joint) and $5,700.00 liquid cash (no mandate floor) so deployableCash = $5,700.00.",
+      "units": "Exact integer cents formatted as decimal USD strings; ordinary tax delegated to internal/specialist half-away-from-zero.",
+      "derivation": "Case 3: Base $201,400.00 -> tax $33,732.00 ($10,000.00 remaining in 22% bracket). act-roth (+$10,000) standalone = $2,200.00; act-nso (+$15,000) standalone = $2,200.00 + $1,200.00 = $3,400.00; naive sum = $5,600.00. Joint (+$25,000 -> $226,400.00) -> post tax $39,532.00, jointIncrementalTax = $5,800.00, taxInteractionDelta = +$200.00. Cash-tax debit $5,800.00 exceeds $5,700.00 deployable cash by $100.00 -> feasible: false (resource_overallocated $100.00). Case 3b: Base $215,000.00 ($36,796.00) - $4,400.00 -> $210,600.00 ($35,756.00), delta -$1,040.00. Case 3c: Base $2,000.00 ($200.00) - $4,400.00 -> floored $0.00 ($0.00), delta -$200.00 with caveat taxable_ordinary_income_floored_at_zero.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-09-15",
+            "amount": {"currency": "USD", "amount": "5700.00"}
+          }
+        },
+        {
+          "operation": "save-tax-year-position",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "taxYear": 2026,
+              "filingStatus": "married_joint"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-composite-strategies"],
+      "input": {
+        "asOf": "2026-09-15",
+        "cashHorizonThroughMonth": "2026-09",
+        "baselineTaxableOrdinaryIncome": {"currency": "USD", "amount": "201400.00"},
+        "actions": [
+          {
+            "id": "act-roth",
+            "kind": "roth_conversion",
+            "sourceOp": "compare-roth-conversions",
+            "title": "Roth conversion $10,000",
+            "summary": "Convert $10,000.00 ordinary income with tax paid from household-cash.",
+            "affectedAccounts": [],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [],
+            "taxEffects": {
+              "taxYear": 2026,
+              "ordinaryIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+              "taxPaidFromResourceRef": "household-cash"
+            },
+            "horizon": {"startDate": "2026-09-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "asOf": "2026-09-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-nso",
+            "kind": "custom_action",
+            "sourceOp": "project-equity-comp",
+            "title": "NSO exercise $15,000",
+            "summary": "Realize $15,000.00 ordinary income with tax paid from household-cash.",
+            "affectedAccounts": [],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [],
+            "taxEffects": {
+              "taxYear": 2026,
+              "ordinaryIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "15000.00"}},
+              "taxPaidFromResourceRef": "household-cash"
+            },
+            "horizon": {"startDate": "2026-09-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "asOf": "2026-09-15",
+              "caveats": []
+            }
+          }
+        ],
+        "strategies": [
+          {"id": "S-stack", "name": "Roth + NSO Stacked", "actionIds": ["act-roth", "act-nso"]}
+        ]
+      },
+      "cases": [
+        {
+          "id": "case3-mfj-non-additive-stacking-and-cash-tax-rejection",
+          "changes": {},
+          "expected": {
+            "/evaluations/0/strategyId": "S-stack",
+            "/evaluations/0/feasible": false,
+            "/evaluations/0/completeness": "complete",
+            "/evaluations/0/taxSummary/filingStatus": "married_joint",
+            "/evaluations/0/taxSummary/filingStatusSource": "tax_year_position",
+            "/evaluations/0/taxSummary/baselineFederalOrdinaryTax/value/amount": "33732.00",
+            "/evaluations/0/taxSummary/postStrategyFederalOrdinaryTax/value/amount": "39532.00",
+            "/evaluations/0/taxSummary/standaloneTaxSum/value/amount": "5600.00",
+            "/evaluations/0/taxSummary/jointIncrementalTax/value/amount": "5800.00",
+            "/evaluations/0/taxSummary/taxInteractionDelta/value/amount": "200.00",
+            "/evaluations/0/taxSummary/cashTaxDebitsByResource/household-cash/amount": "5800.00",
+            "/evaluations/0/taxSummary/excludedTaxRegimes": [
+              "amt_excluded",
+              "irmaa_surcharge_excluded",
+              "niit_excluded",
+              "state_and_local_tax_excluded"
+            ],
+            "/evaluations/0/violations/0/code": "resource_overallocated",
+            "/evaluations/0/violations/0/excessAmount/amount": "100.00"
+          }
+        },
+        {
+          "id": "case3b-downward-bracket-crossing",
+          "input": {
+            "asOf": "2026-09-15",
+            "cashHorizonThroughMonth": "2026-09",
+            "baselineTaxableOrdinaryIncome": {"currency": "USD", "amount": "215000.00"},
+            "actions": [
+              {
+                "id": "act-hsa-ded",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "Pre-tax HSA deduction $4,400",
+                "summary": "Reduce taxable ordinary income by $4,400.00 across 24%/22% threshold.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "ordinaryIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "-4400.00"}}
+                },
+                "horizon": {"startDate": "2026-09-15", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "asOf": "2026-09-15",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-3b", "name": "Downward Crossing", "actionIds": ["act-hsa-ded"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/taxSummary/baselineFederalOrdinaryTax/value/amount": "36796.00",
+            "/evaluations/0/taxSummary/postStrategyFederalOrdinaryTax/value/amount": "35756.00",
+            "/evaluations/0/taxSummary/jointIncrementalTax/value/amount": "-1040.00",
+            "/evaluations/0/taxSummary/taxInteractionDelta/value/amount": "0.00",
+            "/evaluations/0/taxSummary/excludedTaxRegimes": [
+              "amt_excluded",
+              "irmaa_surcharge_excluded",
+              "niit_excluded",
+              "state_and_local_tax_excluded"
+            ]
+          }
+        },
+        {
+          "id": "case3c-zero-floor-caveat",
+          "input": {
+            "asOf": "2026-09-15",
+            "cashHorizonThroughMonth": "2026-09",
+            "baselineTaxableOrdinaryIncome": {"currency": "USD", "amount": "2000.00"},
+            "actions": [
+              {
+                "id": "act-hsa-ded",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "Pre-tax HSA deduction exceeding base income",
+                "summary": "Reduce $2,000.00 taxable ordinary income by $4,400.00 (floored at $0.00).",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "ordinaryIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "-4400.00"}}
+                },
+                "horizon": {"startDate": "2026-09-15", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "asOf": "2026-09-15",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-3c", "name": "Zero Floor", "actionIds": ["act-hsa-ded"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/taxSummary/postStrategyTaxableOrdinaryIncome/value/amount": "0.00",
+            "/evaluations/0/taxSummary/baselineFederalOrdinaryTax/value/amount": "200.00",
+            "/evaluations/0/taxSummary/postStrategyFederalOrdinaryTax/value/amount": "0.00",
+            "/evaluations/0/taxSummary/jointIncrementalTax/value/amount": "-200.00",
+            "/evaluations/0/taxSummary/caveats": ["taxable_ordinary_income_floored_at_zero"],
+            "/evaluations/0/taxSummary/excludedTaxRegimes": [
+              "amt_excluded",
+              "irmaa_surcharge_excluded",
+              "niit_excluded",
+              "state_and_local_tax_excluded"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-4-concentration-and-dag",
+      "kind": "household_policy",
+      "edition": "PlanFi A4 exact integer cross-multiplication MaxSingleStockBps boundary ($17,647.05 vs $17,647.06) and action DAG rejection (v1)",
+      "scope": "Verify evaluate-composite-strategies across Worked Case 4: $200,000.00 portfolio with $15,000.00 ACME and maxSingleStockBps 1500 accepts $17,647.05 and rejects $17,647.06 by $0.01 (mandate_single_stock_breach); action DAG rejects mutually_exclusive_actions, missing_action_dependency, and action_dependency_cycle.",
+      "authority": [
+        "PlanFi capability #943 Worked Case 4 and ADR-0009 (INV-0009-02)"
+      ],
+      "assumptions": "Synthetic household asOf 2026-06-15 with $30,000.00 liquid cash, active HouseholdMandate (maxSingleStockBps 1500, cashReserveFloor $0.00, allocationTargets us_equity 6000±2000, bonds 4000±2000), and brokerage account taxable-1 ($200,000.00 total: $105,000.00 US Stock Index, $15,000.00 ACME, $80,000.00 Bonds).",
+      "units": "Exact integer cents and integer basis-point cross-multiplication with zero float64 drift.",
+      "derivation": "Invariant: (1,500,000 + X) * 10,000 <= 1,500 * (20,000,000 + X) <=> 8,500 * X <= 15,000,000,000 <=> X <= 1,764,705.8823... cents. At X = $17,647.05: 32,647,050,000 <= 32,647,057,500 (feasible: true). At X = $17,647.06: 32,647,060,000 > 32,647,059,000 (feasible: false, mandate_single_stock_breach, excess $0.01).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-15",
+            "amount": {"currency": "USD", "amount": "30000.00"}
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "0.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "0.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 2000},
+                {"assetClass": "bonds", "targetBps": 4000, "bandBps": 2000}
+              ],
+              "maxSingleStockBps": 1500,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "taxable_brokerage"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+              "familyPriorities": ["Cap single-stock exposure at 15%"]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-1",
+              "name": "Taxable Brokerage",
+              "owners": ["Pat"],
+              "institution": "Example Custody",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "200000.00"}},
+              "holdings": [
+                {"name": "Total US Stock Index", "value": {"currency": "USD", "amount": "105000.00"}, "assetClass": "us_equity"},
+                {"name": "ACME Corp", "symbol": "ACME", "value": {"currency": "USD", "amount": "15000.00"}, "assetClass": "us_equity"},
+                {"name": "Total Bond Index", "value": {"currency": "USD", "amount": "80000.00"}, "assetClass": "bonds"}
+              ]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-composite-strategies"],
+      "input": {
+        "asOf": "2026-06-15",
+        "cashHorizonThroughMonth": "2026-07",
+        "actions": [
+          {
+            "id": "act-buy-exact",
+            "kind": "taxable_investment",
+            "sourceOp": "rebalance-with-accounts",
+            "title": "Buy ACME $17,647.05 (exact max)",
+            "summary": "Buy $17,647.05 of ACME within 1500 bps cap.",
+            "affectedAccounts": ["taxable-1"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "17647.05"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "portfolioEffects": [
+              {"accountId": "taxable-1", "assetClass": "us_equity", "symbol": "ACME", "amountDelta": {"currency": "USD", "amount": "17647.05"}}
+            ],
+            "horizon": {"startDate": "2026-06-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-buy-breach",
+            "kind": "taxable_investment",
+            "sourceOp": "rebalance-with-accounts",
+            "title": "Buy ACME $17,647.06 (+1 cent breach)",
+            "summary": "Buy $17,647.06 of ACME breaching 1500 bps cap by $0.01.",
+            "affectedAccounts": ["taxable-1"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "17647.06"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "portfolioEffects": [
+              {"accountId": "taxable-1", "assetClass": "us_equity", "symbol": "ACME", "amountDelta": {"currency": "USD", "amount": "17647.06"}}
+            ],
+            "horizon": {"startDate": "2026-06-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-refi-15yr",
+            "kind": "mortgage_refinance",
+            "sourceOp": "compare-mortgage-refinance",
+            "title": "15-year refinance",
+            "summary": "Refinance to 15-year fixed mortgage.",
+            "affectedAccounts": [],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "horizonMonths": 180},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": ["act-refi-30yr"],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-refi-30yr",
+            "kind": "mortgage_refinance",
+            "sourceOp": "compare-mortgage-refinance",
+            "title": "30-year refinance",
+            "summary": "Refinance to 30-year fixed mortgage.",
+            "affectedAccounts": [],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "horizonMonths": 360},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-backdoor-roth-convert",
+            "kind": "roth_conversion",
+            "sourceOp": "compare-roth-conversions",
+            "title": "Backdoor Roth conversion",
+            "summary": "Convert nondeductible IRA contribution (requires prerequisite).",
+            "affectedAccounts": [],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": ["act-nondeductible-ira"],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          }
+        ],
+        "strategies": [
+          {"id": "S-acme-ok", "name": "ACME $17,647.05 Exact", "actionIds": ["act-buy-exact"]},
+          {"id": "S-acme-breach", "name": "ACME $17,647.06 Breach", "actionIds": ["act-buy-breach"]},
+          {"id": "S-mutex", "name": "Conflicting Refis", "actionIds": ["act-refi-15yr", "act-refi-30yr"]},
+          {"id": "S-missing-dep", "name": "Missing Dependency", "actionIds": ["act-backdoor-roth-convert"]}
+        ]
+      },
+      "cases": [
+        {
+          "id": "case4-concentration-boundary-and-dag-rejection",
+          "changes": {},
+          "expected": {
+            "/evaluations/0/strategyId": "S-acme-ok",
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/violations": [],
+            "/evaluations/0/mandateCompliance/breachesSingleStock": false,
+            "/evaluations/1/strategyId": "S-acme-breach",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/mandateCompliance/breachesSingleStock": true,
+            "/evaluations/1/mandateCompliance/breachedSymbols": ["ACME"],
+            "/evaluations/1/violations/0/code": "mandate_single_stock_breach",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/2/strategyId": "S-mutex",
+            "/evaluations/2/feasible": false,
+            "/evaluations/2/violations/0/code": "mutually_exclusive_actions",
+            "/evaluations/3/strategyId": "S-missing-dep",
+            "/evaluations/3/feasible": false,
+            "/evaluations/3/violations/0/code": "missing_action_dependency"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-5-receipt-staleness-c6-draft",
+      "kind": "household_policy",
+      "edition": "PlanFi A4 cryptographic StrategyEvaluationReceipt/v1 tamper rejection, fresh/stale/invalidated transitions, and opt-in C6 DecisionRecord round-trip (v1)",
+      "scope": "Verify check-strategy-staleness and save-decision-record across Worked Case 5: fresh on unchanged store, fail-closed receipt_integrity_mismatch on tampered integrityDigest or altered supplied actions, stale after +$100.00 inflow keeping S1 feasible, invalidated after -$1,000.00 outflow making S1 infeasible, and verbatim SaveDecisionRecord round-trip of opt-in includeDecisionDrafts=true draft.",
+      "authority": [
+        "PlanFi capability #943 AC-5 (Worked Case 5) and ADR-0009 (INV-0009-04, INV-0009-06)"
+      ],
+      "assumptions": "Synthetic household from Worked Case 1 ($25,000.00 cash, $2,000.00 June bill, mandate floor $15,000.00, target $20,000.00 -> $8,000.00 deployable) evaluated with includeDecisionDrafts: true to capture a live StrategyEvaluationReceipt/v1 and proposed C6 DecisionRecord draft.",
+      "units": "Exact integer cents formatted as decimal USD strings and canonical SHA-256 digests.",
+      "derivation": "Unchanged DB -> status fresh, reasons []. Tampered integrityDigest or altered action amount ($2,999.99 vs $3,000.00) -> invalid_input containing receipt_integrity_mismatch. Adding $100.00 income changes household digest and cash balance while S1 ($8,000.00 <= $8,100.00) stays feasible -> status stale (cash_balance_changed, household_state_changed). Adding $1,000.00 expense drops deployable cash to $7,000.00 < $8,000.00 -> status invalidated (cash_balance_changed, household_state_changed, strategy_now_infeasible). Opt-in decisionRecordDraft has status proposed, empty approvedBy, exact 64-hex snapshotDigest and sha256 receiptId, and persists verbatim through ops save-decision-record.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-15",
+            "amount": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "june-bill",
+              "name": "Scheduled June Bill",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-25",
+              "amount": {"currency": "USD", "amount": "2000.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "15000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "20000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1500,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "high_interest_debt", "hsa", "529"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        },
+        {
+          "operation": "evaluate-composite-strategies",
+          "saveAs": "eval",
+          "input": {
+            "asOf": "2026-06-15",
+            "cashHorizonThroughMonth": "2026-07",
+            "includeDecisionDrafts": true,
+            "actions": [
+              {
+                "id": "act-debt",
+                "kind": "debt_extra_payment",
+                "sourceOp": "compare-debt-payoff",
+                "title": "Pay down high-APR balance",
+                "summary": "Deploy $5,000.00 upfront cash toward debt.",
+                "affectedAccounts": ["checking"],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [
+                  {
+                    "resourceRef": "household-cash",
+                    "amount": {"currency": "USD", "amount": "5000.00"},
+                    "timing": "upfront",
+                    "direction": "debit",
+                    "effectiveDate": "2026-06-15"
+                  }
+                ],
+                "bucketEffects": [],
+                "horizon": {"startDate": "2026-06-15", "endDate": "2026-07-15", "horizonMonths": 12},
+                "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "850.00"}},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                  "asOf": "2026-06-15",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-529",
+                "kind": "education_529_contribution",
+                "sourceOp": "compare-529-funding",
+                "title": "Fund 529 education goal",
+                "summary": "Deploy $3,000.00 upfront cash toward 529.",
+                "affectedAccounts": ["checking"],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [
+                  {
+                    "resourceRef": "household-cash",
+                    "amount": {"currency": "USD", "amount": "3000.00"},
+                    "timing": "upfront",
+                    "direction": "debit",
+                    "effectiveDate": "2026-06-15"
+                  }
+                ],
+                "bucketEffects": [],
+                "horizon": {"startDate": "2026-06-15", "endDate": "2026-07-15", "horizonMonths": 12},
+                "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                  "asOf": "2026-06-15",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-hsa",
+                "kind": "hsa_contribution",
+                "sourceOp": "compare-hsa-strategy",
+                "title": "Fund family HSA",
+                "summary": "Deploy $4,500.00 upfront cash toward HSA.",
+                "affectedAccounts": ["checking"],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [
+                  {
+                    "resourceRef": "household-cash",
+                    "amount": {"currency": "USD", "amount": "4500.00"},
+                    "timing": "upfront",
+                    "direction": "debit",
+                    "effectiveDate": "2026-06-15"
+                  }
+                ],
+                "bucketEffects": [],
+                "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+                "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                  "asOf": "2026-06-15",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S1", "name": "Debt + 529 (exact floor)", "actionIds": ["act-debt", "act-529"]},
+              {"id": "S2", "name": "Debt + HSA (over-budget)", "actionIds": ["act-debt", "act-hsa"]}
+            ]
+          }
+        }
+      ],
+      "command": ["ops", "check-strategy-staleness"],
+      "input": {
+        "asOf": "2026-06-15",
+        "strategyId": "S1",
+        "reevaluateFeasibility": true,
+        "actions": [
+          {
+            "id": "act-debt",
+            "kind": "debt_extra_payment",
+            "sourceOp": "compare-debt-payoff",
+            "title": "Pay down high-APR balance",
+            "summary": "Deploy $5,000.00 upfront cash toward debt.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "5000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-07-15", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "850.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-529",
+            "kind": "education_529_contribution",
+            "sourceOp": "compare-529-funding",
+            "title": "Fund 529 education goal",
+            "summary": "Deploy $3,000.00 upfront cash toward 529.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-07-15", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-hsa",
+            "kind": "hsa_contribution",
+            "sourceOp": "compare-hsa-strategy",
+            "title": "Fund family HSA",
+            "summary": "Deploy $4,500.00 upfront cash toward HSA.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "4500.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          }
+        ],
+        "strategy": {"id": "S1", "name": "Debt + 529 (exact floor)", "actionIds": ["act-debt", "act-529"]}
+      },
+      "cases": [
+        {
+          "id": "case5-staleness-fresh",
+          "changes": {},
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
+          },
+          "expected": {
+            "/status": "fresh",
+            "/reasons": [],
+            "/householdStateDigestChanged": false,
+            "/changedBoundRevisions": [],
+            "/reevaluated": true,
+            "/reevaluatedStrategyId": "S1",
+            "/reevaluatedEvaluation/feasible": true
+          }
+        },
+        {
+          "id": "case5-tampered-integrity-digest-rejected",
+          "input": {
+            "asOf": "2026-06-15",
+            "reevaluateFeasibility": false,
+            "receipt": {
+              "receiptVersion": 1,
+              "engineVersion": "dev",
+              "taxRulesVersion": "2026.7",
+              "asOf": "2026-06-15",
+              "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "boundRevisions": [],
+              "actionCatalogDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "strategyDigests": {
+                "S1": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+              },
+              "evaluationContext": {
+                "cashHorizonThroughMonth": "2026-07",
+                "allocationBandBreachSeverity": "blocking_on_worsen",
+                "actionSource": "caller_supplied",
+                "filingStatusSource": "unspecified",
+                "baselineTaxableOrdinaryIncomeSource": "unspecified"
+              },
+              "evaluatedStrategyIds": ["S1"],
+              "feasibleStrategyIds": ["S1"],
+              "integrityDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/receipt/integrityDigest"
+          },
+          "contains": {
+            "/message": ["receipt_integrity_mismatch"]
+          }
+        },
+        {
+          "id": "case5-altered-supplied-action-rejected",
+          "changes": {
+            "/actions/1/resourceEffects/0/amount/amount": "2999.99"
+          },
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
+          },
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/strategy"
+          },
+          "contains": {
+            "/message": ["receipt_integrity_mismatch"]
+          }
+        },
+        {
+          "id": "case5-stale-after-cash-inflow",
+          "setup": [
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "rebate-inflow",
+                  "name": "Synthetic Rebate",
+                  "kind": "income",
+                  "frequency": "once",
+                  "startDate": "2026-06-16",
+                  "amount": {"currency": "USD", "amount": "100.00"}
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
+          },
+          "expected": {
+            "/status": "stale",
+            "/householdStateDigestChanged": true,
+            "/reasons": ["cash_balance_changed", "household_state_changed"],
+            "/reevaluated": true,
+            "/reevaluatedEvaluation/feasible": true
+          }
+        },
+        {
+          "id": "case5-invalidated-after-cash-outflow",
+          "setup": [
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "urgent-repair",
+                  "name": "Synthetic Urgent Repair",
+                  "kind": "expense",
+                  "frequency": "once",
+                  "startDate": "2026-06-16",
+                  "amount": {"currency": "USD", "amount": "1000.00"}
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
+          },
+          "expected": {
+            "/status": "invalidated",
+            "/householdStateDigestChanged": true,
+            "/reasons": [
+              "cash_balance_changed",
+              "household_state_changed",
+              "strategy_now_infeasible"
+            ],
+            "/reevaluated": true,
+            "/reevaluatedEvaluation/feasible": false
+          }
+        },
+        {
+          "id": "case5-opt-in-c6-decision-draft-save-roundtrip",
+          "command": ["ops", "save-decision-record"],
+          "input": {
+            "effectiveAt": "2026-06-15"
+          },
+          "changes": {},
+          "fromSaved": {
+            "payload": ["eval", "/evaluations/0/decisionRecordDraft"]
+          },
+          "expected": {
+            "/revision": "1",
+            "/status": "active",
+            "/payload/status": "proposed",
+            "/payload/approvedBy": []
+          },
+          "absent": [
+            "/payload/decidedAt",
+            "/payload/verifiedAt"
+          ],
+          "equals_saved": {
+            "eval": {
+              "/payload/snapshotDigest": "/householdStateDigest",
+              "/payload/receiptId": "/receipt/integrityDigest"
+            }
+          },
+          "not_contains": {
+            "": ["standingAuthorizationEligible"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-6-generic-gaps-and-mcp",
+      "kind": "household_policy",
+      "edition": "PlanFi A4 kind-invariance, custom time-bounded advisor caps, fail-closed statutory/tax gaps, non-authorization boundary, and default read-only MCP mode=ro (v1)",
+      "scope": "Verify Worked Case 6a (kind-invariance across hsa_contribution vs advisor_custom_allocation and time-bounded Q3 bucketLimits), Case 6b (fail-closed Roth IRA MAGI phase-out, deductible Trad IRA phase-out, and unlabeled IRA subtype), Case 6c/6d (fail-closed LTCG stacking, missing baselineTaxableOrdinaryIncome/filingStatus, requiredTaxTreatments, and unconditional excludedTaxRegimes), forbidden standingAuthorizationEligible wire rejection, and default read-only planfi mcp (mode=ro) execution with exact 7 curated tools.",
+      "authority": [
+        "PlanFi capability #943 Worked Case 6 and ADR-0009 (INV-0009-01, INV-0009-03, INV-0009-05, INV-0009-06)"
+      ],
+      "assumptions": "Narrow-scope synthetic household (entity pat only; zero budget cash, zero mandate, zero baseline plan) for Case 6a-6e and a seeded $10,000.00 synthetic household for default read-only MCP mode=ro verification.",
+      "units": "Exact integer cents formatted as decimal USD strings and machine-readable missingInputs/unsupportedElections tokens.",
+      "derivation": "Case 6a: $3,000.00 debit against Q3 [2026-07-01..2026-09-30] cap $2,999.99 yields identical bucket_limit_exceeded ($0.01) regardless of action.kind; moving effectiveDate to 2026-10-01 flips to feasible: true. Cases 6b-6d fail closed into completeness: partial without fabricating MAGI/LTCG/taxable-income values. Default read-only planfi mcp exposes exact 7 curated tools, lists all 3 strategy ops with householdAccess: read, executes extract-candidate-actions and evaluate-composite-strategies, and executes check-strategy-staleness fail-closed integrity validation without --allow-writes.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "pat",
+              "kind": "person",
+              "displayName": "Pat"
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-composite-strategies"],
+      "input": {
+        "asOf": "2026-08-15",
+        "resourceLimits": [
+          {
+            "resourceRef": "account:ira-42",
+            "maxDebit": {"currency": "USD", "amount": "5000.00"},
+            "timing": "upfront",
+            "description": "IRA-42 liquid cap"
+          }
+        ],
+        "bucketLimits": [
+          {
+            "bucketRef": "q3-cap",
+            "taxYear": 2026,
+            "maxTotal": {"currency": "USD", "amount": "2999.99"},
+            "startDate": "2026-07-01",
+            "endDate": "2026-09-30",
+            "description": "Q3 advisor cap"
+          }
+        ],
+        "actions": [
+          {
+            "id": "act-hsa-kind",
+            "kind": "hsa_contribution",
+            "sourceOp": "caller_supplied",
+            "title": "Q3 allocation (hsa_contribution label)",
+            "summary": "Deploy $3,000.00 on 2026-08-15 against q3-cap.",
+            "affectedAccounts": ["account:ira-42"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "account:ira-42",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-08-15"
+              }
+            ],
+            "bucketEffects": [
+              {
+                "bucketRef": "q3-cap",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "effectiveDate": "2026-08-15"
+              }
+            ],
+            "horizon": {"startDate": "2026-08-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "asOf": "2026-08-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-custom-kind",
+            "kind": "advisor_custom_allocation",
+            "sourceOp": "caller_supplied",
+            "title": "Q3 allocation (advisor_custom_allocation label)",
+            "summary": "Deploy $3,000.00 on 2026-08-15 against q3-cap with different descriptive kind.",
+            "affectedAccounts": ["account:ira-42"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "account:ira-42",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-08-15"
+              }
+            ],
+            "bucketEffects": [
+              {
+                "bucketRef": "q3-cap",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "effectiveDate": "2026-08-15"
+              }
+            ],
+            "horizon": {"startDate": "2026-08-15", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "asOf": "2026-08-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-q4-oct",
+            "kind": "advisor_custom_allocation",
+            "sourceOp": "caller_supplied",
+            "title": "Q4 allocation (2026-10-01 outside Q3 window)",
+            "summary": "Deploy $3,000.00 on 2026-10-01 outside Q3 window.",
+            "affectedAccounts": ["account:ira-42"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "account:ira-42",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-10-01"
+              }
+            ],
+            "bucketEffects": [
+              {
+                "bucketRef": "q3-cap",
+                "taxYear": 2026,
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "effectiveDate": "2026-10-01"
+              }
+            ],
+            "horizon": {"startDate": "2026-10-01", "horizonMonths": 12},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "asOf": "2026-08-15",
+              "caveats": []
+            }
+          }
+        ],
+        "strategies": [
+          {"id": "S-hsa-kind", "name": "Q3 HSA Kind", "actionIds": ["act-hsa-kind"]},
+          {"id": "S-custom-kind", "name": "Q3 Custom Kind", "actionIds": ["act-custom-kind"]},
+          {"id": "S-q4", "name": "Q4 Outside Window", "actionIds": ["act-q4-oct"]}
+        ]
+      },
+      "cases": [
+        {
+          "id": "case6a-kind-invariance-and-time-bounded-caps",
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": false,
+            "/evaluations/0/completeness": "complete",
+            "/evaluations/0/missingInputs": [],
+            "/evaluations/0/violations/0/code": "bucket_limit_exceeded",
+            "/evaluations/0/violations/0/bucketRef": "q3-cap",
+            "/evaluations/0/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/completeness": "complete",
+            "/evaluations/1/missingInputs": [],
+            "/evaluations/1/violations/0/code": "bucket_limit_exceeded",
+            "/evaluations/1/violations/0/bucketRef": "q3-cap",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/2/feasible": true,
+            "/evaluations/2/completeness": "complete",
+            "/evaluations/2/missingInputs": [],
+            "/evaluations/2/violations": []
+          }
+        },
+        {
+          "id": "case6b-ira-subtype-fail-closed",
+          "input": {
+            "asOf": "2026-07-01",
+            "taxpayerBirthDates": {"alex": "1990-01-01"},
+            "actions": [
+              {
+                "id": "act-roth-ok",
+                "kind": "ira_contribution",
+                "sourceOp": "caller_supplied",
+                "title": "Roth IRA $5,000",
+                "summary": "Roth IRA within $7,500 dollar cap.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "ira:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "5000.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "ira_contribution_limit",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "eligibilityFlags": ["roth_ira_contribution"]
+                },
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-roth-over",
+                "kind": "ira_contribution",
+                "sourceOp": "caller_supplied",
+                "title": "Roth IRA $7,500.01",
+                "summary": "Roth IRA breaching $7,500.00 dollar cap by $0.01.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "ira:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "7500.01"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "ira_contribution_limit",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "eligibilityFlags": ["roth_ira_contribution"]
+                },
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-trad-ded",
+                "kind": "ira_contribution",
+                "sourceOp": "caller_supplied",
+                "title": "Deductible Traditional IRA $5,000",
+                "summary": "Deductible Traditional IRA fails closed on deductibility phase-out.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "ira:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "5000.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "ira_contribution_limit",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "eligibilityFlags": ["traditional_ira_deductible_contribution"]
+                },
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-ira-unlabeled",
+                "kind": "ira_contribution",
+                "sourceOp": "caller_supplied",
+                "title": "Unlabeled IRA $5,000",
+                "summary": "IRA contribution missing subtype eligibilityFlag.",
+                "affectedAccounts": [],
+                "affectedEntities": ["alex"],
+                "resourceEffects": [],
+                "bucketEffects": [
+                  {
+                    "bucketRef": "ira:2026:alex",
+                    "taxYear": 2026,
+                    "amount": {"currency": "USD", "amount": "5000.00"},
+                    "effectiveDate": "2026-07-01",
+                    "statutoryRuleId": "ira_contribution_limit",
+                    "subjectEntityId": "alex"
+                  }
+                ],
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-roth-ok", "name": "Roth IRA Under Cap", "actionIds": ["act-roth-ok"]},
+              {"id": "S-roth-over", "name": "Roth IRA Over Cap", "actionIds": ["act-roth-over"]},
+              {"id": "S-trad-ded", "name": "Deductible Trad IRA", "actionIds": ["act-trad-ded"]},
+              {"id": "S-unlabeled", "name": "Unlabeled IRA", "actionIds": ["act-ira-unlabeled"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/completeness": "partial",
+            "/evaluations/0/unsupportedElections": ["roth_ira_magi_phaseout_unsupported"],
+            "/evaluations/1/feasible": false,
+            "/evaluations/1/completeness": "partial",
+            "/evaluations/1/violations/0/code": "contribution_limit_exceeded",
+            "/evaluations/1/violations/0/excessAmount/amount": "0.01",
+            "/evaluations/1/unsupportedElections": ["roth_ira_magi_phaseout_unsupported"],
+            "/evaluations/2/feasible": true,
+            "/evaluations/2/completeness": "partial",
+            "/evaluations/2/unsupportedElections": ["traditional_ira_deductibility_phaseout_unsupported"],
+            "/evaluations/3/completeness": "partial",
+            "/evaluations/3/missingInputs": ["ira_contribution_subtype:act-ira-unlabeled"]
+          }
+        },
+        {
+          "id": "case6c-ltcg-and-6d-missing-baseline-and-excluded-regimes",
+          "input": {
+            "asOf": "2026-07-01",
+            "requiredTaxTreatments": ["state_tax", "irmaa"],
+            "actions": [
+              {
+                "id": "act-ltcg",
+                "kind": "taxable_investment",
+                "sourceOp": "rebalance-with-accounts",
+                "title": "Realize $10,000 LTCG",
+                "summary": "Realize $10,000.00 long-term capital gain with cash tax.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "ltcgDelta": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+                  "taxPaidFromResourceRef": "household-cash"
+                },
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              },
+              {
+                "id": "act-ord-missing-base",
+                "kind": "roth_conversion",
+                "sourceOp": "compare-roth-conversions",
+                "title": "Roth conversion without baseline income",
+                "summary": "Convert $10,000.00 without baselineTaxableOrdinaryIncome or filingStatus.",
+                "affectedAccounts": [],
+                "affectedEntities": ["pat"],
+                "resourceEffects": [],
+                "bucketEffects": [],
+                "taxEffects": {
+                  "taxYear": 2026,
+                  "ordinaryIncomeDelta": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}},
+                  "taxPaidFromResourceRef": "household-cash"
+                },
+                "horizon": {"startDate": "2026-07-01", "horizonMonths": 12},
+                "goalIds": [],
+                "evidenceRefs": [],
+                "dependsOn": [],
+                "incompatibleWith": [],
+                "authorization": {"requirement": "explicit_human_approval"},
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-07-01",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-ltcg", "name": "LTCG Sale", "actionIds": ["act-ltcg"]},
+              {"id": "S-missing-base", "name": "Missing Baseline Income", "actionIds": ["act-ord-missing-base"]}
+            ]
+          },
+          "changes": {},
+          "expected": {
+            "/evaluations/0/completeness": "partial",
+            "/evaluations/0/taxSummary/completeness": "incomplete",
+            "/evaluations/0/taxSummary/ltcgDeltaTotal/value/amount": "10000.00",
+            "/evaluations/0/cashFlowSummary/cashTaxOutflow/status": "unknown",
+            "/evaluations/0/unsupportedElections": [
+              "federal_ltcg_stacking_unsupported",
+              "required_tax_treatment_unsupported:irmaa",
+              "required_tax_treatment_unsupported:state_tax"
+            ],
+            "/evaluations/0/taxSummary/excludedTaxRegimes": [
+              "amt_excluded",
+              "irmaa_surcharge_excluded",
+              "niit_excluded",
+              "state_and_local_tax_excluded"
+            ],
+            "/evaluations/1/completeness": "partial",
+            "/evaluations/1/missingInputs": ["baseline_taxable_ordinary_income", "tax_filing_status"],
+            "/evaluations/1/taxSummary/completeness": "incomplete",
+            "/evaluations/1/taxSummary/baselineFederalOrdinaryTax/status": "unknown",
+            "/evaluations/1/cashFlowSummary/cashTaxOutflow/status": "unknown"
+          }
+        },
+        {
+          "id": "case6e-reject-standing-authorization-wire-field",
+          "input": {
+            "asOf": "2026-06-15",
+            "actions": [
+              {
+                "id": "act-bad-auth",
+                "sourceOp": "compare-debt-payoff",
+                "title": "Forbidden standing authorization wire field",
+                "summary": "Attempt to pass standingAuthorizationEligible on CandidateFinancialAction/v1.",
+                "horizon": {"startDate": "2026-06-15", "horizonMonths": 12},
+                "authorization": {
+                  "requirement": "explicit_human_approval",
+                  "standingAuthorizationEligible": true
+                },
+                "provenance": {
+                  "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "asOf": "2026-06-15",
+                  "caveats": []
+                }
+              }
+            ],
+            "strategies": [
+              {"id": "S-bad", "name": "Bad Auth", "actionIds": ["act-bad-auth"]}
+            ]
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/actions/0/authorization/standingAuthorizationEligible"
+          }
+        },
+        {
+          "id": "case6f-mcp-readonly-mode-ro",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-06-15",
+                "amount": {"currency": "USD", "amount": "10000.00"}
+              }
+            }
+          ],
+          "command": ["mcp"],
+          "input": [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {"name": "planfi_ops_catalog", "arguments": {"domain": "scenarios"}}
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "extract-candidate-actions",
+                  "request": {"asOf": "2026-06-15"}
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 5,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "evaluate-composite-strategies",
+                  "request": {
+                    "asOf": "2026-06-15",
+                    "cashHorizonThroughMonth": "2026-06",
+                    "actions": [
+                      {
+                        "id": "act-mcp",
+                        "kind": "debt_extra_payment",
+                        "sourceOp": "compare-debt-payoff",
+                        "title": "MCP read-only strategy action",
+                        "summary": "Deploy $2,500.00 upfront cash under mode=ro.",
+                        "affectedAccounts": ["checking"],
+                        "affectedEntities": ["pat"],
+                        "resourceEffects": [
+                          {
+                            "resourceRef": "household-cash",
+                            "amount": {"currency": "USD", "amount": "2500.00"},
+                            "timing": "upfront",
+                            "direction": "debit",
+                            "effectiveDate": "2026-06-15"
+                          }
+                        ],
+                        "bucketEffects": [],
+                        "horizon": {"startDate": "2026-06-15", "horizonMonths": 12},
+                        "goalIds": [],
+                        "evidenceRefs": [],
+                        "dependsOn": [],
+                        "incompatibleWith": [],
+                        "authorization": {"requirement": "explicit_human_approval"},
+                        "provenance": {
+                          "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                          "asOf": "2026-06-15",
+                          "caveats": []
+                        }
+                      }
+                    ],
+                    "strategies": [
+                      {"id": "S-mcp", "name": "MCP Feasible", "actionIds": ["act-mcp"]}
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 6,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "check-strategy-staleness",
+                  "request": {
+                    "asOf": "2026-06-15",
+                    "reevaluateFeasibility": false,
+                    "receipt": {
+                      "receiptVersion": 1,
+                      "engineVersion": "dev",
+                      "taxRulesVersion": "2026.7",
+                      "asOf": "2026-06-15",
+                      "householdStateDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                      "boundRevisions": [],
+                      "actionCatalogDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                      "strategyDigests": {
+                        "S-mcp": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+                      },
+                      "evaluationContext": {
+                        "cashHorizonThroughMonth": "2026-06",
+                        "allocationBandBreachSeverity": "blocking_on_worsen",
+                        "actionSource": "caller_supplied",
+                        "filingStatusSource": "unspecified",
+                        "baselineTaxableOrdinaryIncomeSource": "unspecified"
+                      },
+                      "evaluatedStrategyIds": ["S-mcp"],
+                      "feasibleStrategyIds": ["S-mcp"],
+                      "integrityDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/tools/0/name": "planfi_household_review",
+            "/1/result/tools/1/name": "planfi_opportunity_brief",
+            "/1/result/tools/2/name": "planfi_ops_catalog",
+            "/1/result/tools/3/name": "planfi_ops_schema",
+            "/1/result/tools/4/name": "planfi_ops_sample",
+            "/1/result/tools/5/name": "planfi_run_op",
+            "/1/result/tools/6/name": "planfi_guide",
+            "/3/result/structuredContent/operation": "extract-candidate-actions",
+            "/3/result/structuredContent/result/asOf": "2026-06-15",
+            "/4/result/structuredContent/operation": "evaluate-composite-strategies",
+            "/4/result/structuredContent/result/evaluations/0/strategyId": "S-mcp",
+            "/4/result/structuredContent/result/evaluations/0/feasible": true,
+            "/4/result/structuredContent/result/evaluations/0/resourceAllocations/0/remaining/value/amount": "7500.00",
+            "/5/result/isError": true
+          },
+          "absent": [
+            "/1/result/tools/7"
+          ],
+          "contains": {
+            "/2/result/structuredContent/operations": [
+              "extract-candidate-actions",
+              "evaluate-composite-strategies",
+              "check-strategy-staleness"
+            ],
+            "/5/result/content/0/text": ["receipt_integrity_mismatch"]
+          },
+          "not_contains": {
+            "/5/result/content/0/text": ["write_not_permitted"]
+          }
+        }
+      ]
+    }
+  ]
+}

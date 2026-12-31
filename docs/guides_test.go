@@ -1070,3 +1070,71 @@ func TestGuideVisibilityPolicyDocumentation(t *testing.T) {
 		}
 	}
 }
+
+func TestCrossDomainStrategyCompositionDocs(t *testing.T) {
+	doc, err := Read("cross-domain-strategy-composition", true)
+	if err != nil {
+		t.Fatalf("Read(cross-domain-strategy-composition, true) failed: %v", err)
+	}
+	wantTitle := "Compose and verify cross-domain financial strategies offline"
+	if doc.Kind != "example" || doc.Topic != "cross-domain-strategy-composition" || doc.Title != wantTitle {
+		t.Fatalf("Read(cross-domain-strategy-composition, true) metadata = %+v, want kind=example topic=cross-domain-strategy-composition title=%q", doc, wantTitle)
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("cross-domain-strategy-composition.md must use LF endings without BOM")
+	}
+	for _, tok := range []string{
+		"extract-candidate-actions",
+		"evaluate-composite-strategies",
+		"check-strategy-staleness",
+		"save-decision-record",
+		"includeDecisionDrafts",
+		"receipt_integrity_mismatch",
+		"bucket_limit_exceeded",
+		"taxInteractionDelta",
+		"excludedTaxRegimes",
+		"mode=ro",
+	} {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("cross-domain-strategy-composition.md missing required token %q", tok)
+		}
+	}
+
+	opsDoc, err := Read("operations", false)
+	if err != nil {
+		t.Fatalf("Read(operations, false) failed: %v", err)
+	}
+	if strings.Contains(opsDoc.Markdown, "\r") || strings.HasPrefix(opsDoc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("operations.md must use LF endings without BOM")
+	}
+	for _, tok := range []string{
+		"extract-candidate-actions",
+		"evaluate-composite-strategies",
+		"check-strategy-staleness",
+		"walkthroughs/cross-domain-strategy-composition.md",
+		"StrategyEvaluationReceipt/v1",
+		"receipt_integrity_mismatch",
+		"rankingBasis",
+		"includeDecisionDrafts",
+		"standingAuthorizationEligible",
+	} {
+		if !strings.Contains(opsDoc.Markdown, tok) {
+			t.Fatalf("operations.md missing required strategy token %q", tok)
+		}
+	}
+
+	matches, err := Search("evaluate-composite-strategies", true)
+	if err != nil {
+		t.Fatalf("Search(evaluate-composite-strategies, true) failed: %v", err)
+	}
+	found := false
+	for _, g := range matches {
+		if g.Topic == "cross-domain-strategy-composition" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Search(evaluate-composite-strategies, true) missing cross-domain-strategy-composition: %+v", matches)
+	}
+}
