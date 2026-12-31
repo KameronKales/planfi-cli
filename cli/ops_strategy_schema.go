@@ -776,7 +776,7 @@ func strategyBoundRevisionDiffSchema() schema {
 		"domain":           strategyTextSchema(planning.StrategyMaxIDBytes),
 		"id":               strategyTextSchema(planning.StrategyMaxRefBytes),
 		"expectedRevision": strategyTextSchema(planning.StrategyMaxRefBytes),
-		"currentRevision":  strategyTextSchema(planning.StrategyMaxRefBytes),
+		"revision":         strategyTextSchema(planning.StrategyMaxRefBytes),
 		"status": schema{
 			"type": "string",
 			"enum": []string{"changed", "archived", "missing"},

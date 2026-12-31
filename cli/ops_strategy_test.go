@@ -192,6 +192,33 @@ func runStrategyOperationContracts(h *contractHarness) {
 			staleRes["status"], staleRes["reevaluated"], staleRes["reasons"])
 	}
 
+	// Mutate household trough cash and re-run check-strategy-staleness so a
+	// populated changedBoundRevisions entry (status="changed", uniform string
+	// "revision") is live-validated against the Draft 2020-12 result schema.
+	h.run("save-entry", object{
+		"entry": object{
+			"id":        "small-expense",
+			"name":      "Synthetic Utility Bill",
+			"kind":      "expense",
+			"frequency": "once",
+			"startDate": "2026-06-16",
+			"amount":    object{"currency": "USD", "amount": "100.00"},
+		},
+	})
+	staleDriftedRes := h.run("check-strategy-staleness", staleReq).(object)
+	if staleDriftedRes["status"] != "stale" {
+		t.Fatalf("expected stale after cash mutation, got status=%v reasons=%v",
+			staleDriftedRes["status"], staleDriftedRes["reasons"])
+	}
+	diffs, _ := staleDriftedRes["changedBoundRevisions"].([]any)
+	if len(diffs) == 0 {
+		t.Fatalf("expected non-empty changedBoundRevisions after cash mutation")
+	}
+	firstDiff, _ := diffs[0].(object)
+	if rev, ok := firstDiff["revision"].(string); !ok || rev == "" {
+		t.Fatalf("expected non-empty string revision on changedBoundRevisions[0], got %+v", firstDiff)
+	}
+
 	// 4. Negative-input RFC 6901 error.pointer fixtures across all 3 operations.
 	for _, tc := range []struct {
 		name        string

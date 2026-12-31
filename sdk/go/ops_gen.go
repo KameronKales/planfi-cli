@@ -11534,7 +11534,7 @@ type StrategyBoundRevisionDiff struct {
 	Domain           string   `json:"domain"`
 	ID               string   `json:"id"`
 	ExpectedRevision Revision `json:"expectedRevision"`
-	CurrentRevision  Revision `json:"currentRevision,omitempty"`
+	Revision         Revision `json:"revision,omitempty"`
 	Status           string   `json:"status"`
 }
 
