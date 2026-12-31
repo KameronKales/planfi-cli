@@ -1563,6 +1563,9 @@ planning/strategy_tax_bucket_eval.go
 planning/strategy_tax_bucket_eval_test.go
 planning/strategy_evaluate.go
 planning/strategy_evaluate_test.go
+planning/strategy_receipt.go
+planning/strategy_staleness.go
+planning/strategy_receipt_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json

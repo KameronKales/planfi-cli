@@ -199,15 +199,52 @@ func evaluateCompositeStrategiesTx(
 
 	assignStrategyRanks(evaluations, goalShortfallReductions)
 
+	rankingBasis := DefaultStrategyRankingBasis()
+
+	// (e) Emit tamper-evident StrategyEvaluationReceipt/v1 cryptographically
+	// binding actionCatalogDigest, per-strategy strategyDigests, full
+	// evaluationContext, boundRevisions, householdStateDigest, and
+	// integrityDigest (INV-0009-04).
+	receipt, err := buildStrategyEvaluationReceipt(
+		canon,
+		effectiveThroughMonth,
+		state.Digest,
+		resSnap,
+		taxSnap,
+		mergedActions,
+		actionByID,
+		evaluations,
+	)
+	if err != nil {
+		return EvaluateCompositeStrategiesResult{}, err
+	}
+
+	// (f) Opt-in (default false) C6 DecisionRecord draft construction for
+	// feasible strategies. Drafts are strictly Status == "proposed" with empty
+	// ApprovedBy and confer zero execution or standing authorization (INV-0009-06).
+	if canon.IncludeDecisionDrafts {
+		for i := range evaluations {
+			if !evaluations[i].Feasible {
+				continue
+			}
+			draft, err := buildStrategyDecisionRecordDraft(evaluations[i], evaluations, receipt, rankingBasis)
+			if err != nil {
+				return EvaluateCompositeStrategiesResult{}, err
+			}
+			evaluations[i].DecisionRecordDraft = draft
+		}
+	}
+
 	return EvaluateCompositeStrategiesResult{
 		AsOf:                 canon.AsOf,
 		HouseholdStateDigest: state.Digest,
 		TaxRulesVersion:      taxSnap.taxRulesVersion,
 		MandateRevision:      resSnap.mandateRevision,
 		BaselinePlanRevision: resSnap.baselinePlanRevision,
-		RankingBasis:         DefaultStrategyRankingBasis(),
+		RankingBasis:         rankingBasis,
 		Baseline:             baseline,
 		Evaluations:          evaluations,
+		Receipt:              receipt,
 	}, nil
 }
 
