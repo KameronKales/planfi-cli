@@ -133,6 +133,8 @@ var snapshotEmbeddedJSONFields = map[string][]snapshotEmbeddedJSON{
 	"standingauthorizationrev": {{field: "envelope_json"}},
 	"standingauthusage":        {{field: "envelope_json"}},
 	"standingauthusagerev":     {{field: "envelope_json"}},
+	"closepolicy":              {{field: "envelope_json"}},
+	"closepolicyrev":           {{field: "envelope_json"}},
 }
 
 func snapshotChecksum(format string, schemaVersion int, cols []SnapshotCollection) (string, error) {
@@ -573,6 +575,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"extractionintake":      {},
 		"standingauthorization": {},
 		"standingauthusage":     {},
+		"closepolicy":           {},
 	}
 	c1Current := map[string]map[string]c1CurrentState{
 		"householdentity":       {},
@@ -599,6 +602,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		"extractionintake":      {},
 		"standingauthorization": {},
 		"standingauthusage":     {},
+		"closepolicy":           {},
 	}
 	activeHouseholdEntities := map[string]struct{}{}
 	grantPeriods := make(standingAuthGrantPeriods)
@@ -617,7 +621,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						return nil, fmt.Errorf("malformed %s: %s", c.name, revIssues[0].Message)
 					}
 				} else if _, parentPresent := byName[revSpec.parentName]; parentPresent &&
-					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev" || c.name == "standingauthorizationrev" || c.name == "standingauthusagerev") {
+					(c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" || c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" || c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev" || c.name == "standingauthorizationrev" || c.name == "standingauthusagerev" || c.name == "closepolicyrev") {
 					return nil, fmt.Errorf("malformed %s: snapshot contains %s without companion %s", c.name, revSpec.parentName, c.name)
 				}
 			}
@@ -636,6 +640,9 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 		for idx, rec := range recs {
 			if !validStandingAuthKey(c.name, rec.Parts, len(rel.keys)) {
 				return nil, fmt.Errorf("malformed %s record %d: invalid standing authorization record key", c.name, idx)
+			}
+			if !validClosePolicyKey(c.name, rec.Parts, len(rel.keys)) {
+				return nil, fmt.Errorf("malformed %s record %d: invalid close policy record key", c.name, idx)
 			}
 			if len(rec.Parts) != len(rel.keys) {
 				return nil, fmt.Errorf("malformed %s record %d: got %d key parts, want %d", c.name, idx, len(rec.Parts), len(rel.keys))
@@ -726,12 +733,16 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 						if (c.name == "insurancepolicyrev" || c.name == "householdmandaterev" ||
 							c.name == "changeproposalrev" || c.name == "decisionrecordrev" || c.name == "exceptionstaterev" || c.name == "monthlycloserev" ||
 							c.name == "datasourcerev" || c.name == "synccoveragerev" || c.name == "sourcerecordrev" ||
-							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev") && revInfo.schemaVersion > 1 {
+							c.name == "householdgoalrev" || c.name == "householdlifeeventrev" || c.name == "baselineplanrev" || c.name == "taxyearpositionrev" || c.name == "privatebusinessk1rev" || c.name == "evidencerefrev" || c.name == "extractionintakerev" || c.name == "closepolicyrev") && revInfo.schemaVersion > 1 {
 							return nil, fmt.Errorf("malformed %s record %d: %w: schemaVersion %d (max supported 1)", c.name, idx, ErrUnsupportedSchemaVersion, revInfo.schemaVersion)
 						}
 						if c.name == "standingauthorizationrev" || c.name == "standingauthusagerev" {
 							if issues := grantPeriods.validateRevision(c.name, c.receipt, rec.Parts, revInfo); len(issues) > 0 {
 								return nil, fmt.Errorf("malformed %s record %d: %w", c.name, idx, formatIntegrityError(issues))
+							}
+						} else if c.name == "closepolicyrev" {
+							if issues := validateClosePolicyRevisionPayload(c.receipt, rec.Parts, revInfo); len(issues) > 0 {
+								return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, issues[0].Message)
 							}
 						} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
 							var revPayloadIssues []IntegrityIssue
@@ -796,14 +807,14 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 				inventories[rec.Parts[0]] = struct{}{}
 			case "quote", "equitygrant", "realestate", "hsareceipt", "currency":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
-			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage":
+			case "householdentity", "estateinstrument", "ownershipedge", "documentref", "advisorcontact", "otherasset", "insurancepolicy", "householdmandate", "changeproposal", "decisionrecord", "exceptionstate", "monthlyclose", "datasource", "synccoverage", "sourcerecord", "householdgoal", "householdlifeevent", "baselineplan", "taxyearposition", "privatebusinessk1", "evidenceref", "extractionintake", "standingauthorization", "standingauthusage", "closepolicy":
 				currentEntities[c.name][entityKeyID(rec.Parts)] = struct{}{}
 				curState, curIssues := validateC1CurrentRow(c.name, c.receipt, rec.Parts, fields, len(rel.keys), false, activeHouseholdEntities)
 				if len(curIssues) > 0 {
 					if (c.name == "insurancepolicy" || c.name == "householdmandate" ||
 						c.name == "changeproposal" || c.name == "decisionrecord" || c.name == "exceptionstate" || c.name == "monthlyclose" ||
 						c.name == "datasource" || c.name == "synccoverage" || c.name == "sourcerecord" ||
-						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1" || c.name == "evidenceref" || c.name == "extractionintake" || c.name == "standingauthorization" || c.name == "standingauthusage") && curState.schemaVersion > 1 {
+						c.name == "householdgoal" || c.name == "householdlifeevent" || c.name == "baselineplan" || c.name == "taxyearposition" || c.name == "privatebusinessk1" || c.name == "evidenceref" || c.name == "extractionintake" || c.name == "standingauthorization" || c.name == "standingauthusage" || c.name == "closepolicy") && curState.schemaVersion > 1 {
 						return nil, fmt.Errorf("malformed %s record %d: %w: %s", c.name, idx, ErrUnsupportedSchemaVersion, curIssues[0].Message)
 					}
 					return nil, fmt.Errorf("malformed %s record %d: %s", c.name, idx, curIssues[0].Message)

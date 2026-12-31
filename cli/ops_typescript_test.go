@@ -209,6 +209,7 @@ func TestOperationTypescript(t *testing.T) {
 				`"privateBusinessK1s":`,
 				`"evidenceRefs":`,
 				`"extractionIntakes":`,
+				`"closePolicy":`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q\n%s", want, text)
@@ -228,6 +229,7 @@ func TestOperationTypescript(t *testing.T) {
 				`"estate_attorney"`,
 				`"insurance_broker"`,
 				`"change-proposal"`,
+				`"close-policy"`,
 				`"decision-record"`,
 				`"exception-state"`,
 				`"monthly-close"`,

@@ -30,6 +30,33 @@ func init() {
 	registerOperation(operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("scenarios", "use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"))
 	registerOperationDispatcher(dispatchScenarioOp)
 	registerOperationSchema("use-budget-cash", useBudgetCashContractSchema)
+	registerOperationSchema("household-changes", householdChangesContractSchema)
+}
+
+func householdChangesContractSchema(root schema, request bool) {
+	if !request {
+		return
+	}
+	props, ok := root["properties"].(schema)
+	if !ok {
+		return
+	}
+	since, ok := props["since"].(schema)
+	if !ok {
+		return
+	}
+	reqFields, ok := since["required"].([]string)
+	if !ok {
+		return
+	}
+	filtered := make([]string, 0, len(reqFields))
+	for _, field := range reqFields {
+		if field == "closePolicy" {
+			continue
+		}
+		filtered = append(filtered, field)
+	}
+	since["required"] = filtered
 }
 
 func useBudgetCashContractSchema(root schema, request bool) {

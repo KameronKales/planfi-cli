@@ -3156,6 +3156,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 		"extraction_intake", "extraction_intake_revision",
 		"standing_authorization", "standing_authorization_revision",
 		"standing_auth_usage", "standing_auth_usage_revision",
+		"close_policy", "close_policy_revision",
 	}
 
 	readExample := func(name string) string {
@@ -4037,7 +4038,16 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-bookkeeper-2026-2026-03-stmt-001", 1, "2026-03-15", ts1, a3UsageActive); err != nil {
 					return err
 				}
-				return writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", ts1, a3UsageOld)
+				if err := writeC1("v1/standingauthusage", "v1/standingauthusagerev", "usage-grant-legacy-2025-2025-Q4-close-001", 1, "2025-12-05", ts1, a3UsageOld); err != nil {
+					return err
+				}
+
+				a3ClosePolicyV1 := `{"reportingTimezone":"America/New_York","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":true,"quoteMaxAgeDays":7,"excludedCompletenessDomains":["payroll"],"excludedCompletenessTargets":["bank:checking-archive"]}`
+				a3ClosePolicyV2 := `{"reportingTimezone":"America/Chicago","earliestEligibleDay":3,"targetCloseDay":6,"escalationDay":12,"requireFinancialCompleteness":true,"allowAuthorizedExceptions":false,"quoteMaxAgeDays":5}`
+				if err := writeC1("v1/closepolicy", "v1/closepolicyrev", "default", 1, "2026-01-01", ts1, a3ClosePolicyV1); err != nil {
+					return err
+				}
+				return writeC1("v1/closepolicy", "v1/closepolicyrev", "default", 2, "2026-02-01", ts2, a3ClosePolicyV2)
 			}); err != nil {
 				bfStore.Close()
 				t.Fatal(err)
@@ -4046,7 +4056,7 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Confirm ALL 75 logical collections are populated (count > 0).
+			// Confirm ALL 77 logical collections are populated (count > 0).
 			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
 			if err != nil {
 				t.Fatal(err)

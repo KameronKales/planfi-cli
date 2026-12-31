@@ -971,7 +971,7 @@ func TestAuditLogViewScopeC10PlanningDomainsAndZeroExistenceOracle(t *testing.T)
 				scope          planning.ViewScope
 				wantCoveredLen int
 			}{
-				{planning.ViewScopeFull, 28},
+				{planning.ViewScopeFull, 29},
 				{planning.ViewScopeSpouse, 22},
 			} {
 				res, err := h.AuditLog(ctx, planning.AuditLogRequest{ViewScope: tc.scope, Limit: 200})
@@ -1074,7 +1074,7 @@ func TestAuditLogViewScopeC11TaxDomainsAndZeroExistenceOracle(t *testing.T) {
 		scope          planning.ViewScope
 		wantCoveredLen int
 	}{
-		{planning.ViewScopeFull, 28},
+		{planning.ViewScopeFull, 29},
 		{planning.ViewScopeSpouse, 22},
 		{planning.ViewScopeCPA, 11},
 	}
@@ -1413,8 +1413,8 @@ func TestAuditLogViewScopeC11EvidenceDomainsAndZeroExistenceOracle(t *testing.T)
 			if err != nil {
 				t.Fatalf("AuditLog(full): %v", err)
 			}
-			if len(fullRes.CoveredDomains) != 28 {
-				t.Fatalf("full CoveredDomains len = %d, want 28: %v", len(fullRes.CoveredDomains), fullRes.CoveredDomains)
+			if len(fullRes.CoveredDomains) != 29 {
+				t.Fatalf("full CoveredDomains len = %d, want 29: %v", len(fullRes.CoveredDomains), fullRes.CoveredDomains)
 			}
 			seenC11 := map[string]int{}
 			for _, e := range fullRes.Entries {

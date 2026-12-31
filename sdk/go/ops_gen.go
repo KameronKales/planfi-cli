@@ -5846,6 +5846,7 @@ type HouseholdState struct {
 	PrivateBusinessK1s  DomainState         `json:"privateBusinessK1s"`
 	EvidenceRefs        DomainState         `json:"evidenceRefs"`
 	ExtractionIntakes   DomainState         `json:"extractionIntakes"`
+	ClosePolicy         DomainState         `json:"closePolicy"`
 }
 
 type HouseholdVerification struct {

@@ -64,6 +64,7 @@ type HouseholdState struct {
 	PrivateBusinessK1s  DomainState         `json:"privateBusinessK1s"`
 	EvidenceRefs        DomainState         `json:"evidenceRefs"`
 	ExtractionIntakes   DomainState         `json:"extractionIntakes"`
+	ClosePolicy         DomainState         `json:"closePolicy"`
 }
 
 var emptyDomainState = newDomainHasher().finish()
@@ -74,7 +75,7 @@ type householdStateDomainSpec struct {
 	get      func(HouseholdState) DomainState
 }
 
-// householdStateDomains is the single canonical ordered registry of all 32
+// householdStateDomains is the single canonical ordered registry of all 33
 // HouseholdState domains. Both overall digest computation and incremental
 // change / legacy-token compatibility derive from this table so adding a
 // post-base domain requires one entry with optional: true rather than a
@@ -98,7 +99,7 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "advisors", optional: false, get: func(s HouseholdState) DomainState { return s.Advisors }},
 	{name: "otherAssets", optional: false, get: func(s HouseholdState) DomainState { return s.OtherAssets }},
 	{name: "insurancePolicies", optional: false, get: func(s HouseholdState) DomainState { return s.InsurancePolicies }},
-	// 15 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
+	// 16 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
 	{name: "householdMandate", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdMandate }},
 	{name: "changeProposals", optional: true, get: func(s HouseholdState) DomainState { return s.ChangeProposals }},
 	{name: "decisionRecords", optional: true, get: func(s HouseholdState) DomainState { return s.DecisionRecords }},
@@ -114,6 +115,7 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "privateBusinessK1s", optional: true, get: func(s HouseholdState) DomainState { return s.PrivateBusinessK1s }},
 	{name: "evidenceRefs", optional: true, get: func(s HouseholdState) DomainState { return s.EvidenceRefs }},
 	{name: "extractionIntakes", optional: true, get: func(s HouseholdState) DomainState { return s.ExtractionIntakes }},
+	{name: "closePolicy", optional: true, get: func(s HouseholdState) DomainState { return s.ClosePolicy }},
 }
 
 func computeHouseholdOverallDigest(state HouseholdState) string {
@@ -425,6 +427,9 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		return HouseholdState{}, err
 	}
 	if state.ExtractionIntakes, err = hashDomain(tx, strings.TrimPrefix(extractionIntakeCollection, "v1/")); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.ClosePolicy, err = hashDomain(tx, closePolicyCollection); err != nil {
 		return HouseholdState{}, err
 	}
 

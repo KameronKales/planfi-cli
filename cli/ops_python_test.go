@@ -328,6 +328,7 @@ func TestOperationPython(t *testing.T) {
 				"privateBusinessK1s: ",
 				"evidenceRefs: ",
 				"extractionIntakes: ",
+				"closePolicy: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
@@ -375,6 +376,7 @@ func TestOperationPython(t *testing.T) {
 				"scopeMeta: NotRequired[ResultScopeProjectionMeta]",
 				"policyDigest: NotRequired[str]",
 				`"change-proposal"`,
+				`"close-policy"`,
 				`"decision-record"`,
 				`"exception-state"`,
 				`"baseline-plan"`,

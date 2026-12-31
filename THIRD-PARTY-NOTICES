@@ -52,3 +52,9 @@ Rental example
 Sample Harbor is fictional. PlanFi authored its illustrative nightly rate and
 occupancy for this release and distributes the example under the MIT license.
 User-supplied observations retain the terms of their respective providers.
+
+IANA Time Zone Database
+
+internal/tzdb/zoneinfo.zip contains compiled time zone files copied from Go's
+bundled $GOROOT/lib/time/zoneinfo.zip, derived from the IANA Time Zone Database
+(https://www.iana.org/time-zones), which IANA asserts is in the public domain.

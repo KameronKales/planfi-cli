@@ -525,8 +525,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 75 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 75 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 77 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 77 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC1Collections(t, ctx, srcMem)
 
@@ -536,8 +536,8 @@ func TestC1OwnershipCopyAndSnapshotRoundTripAndPreV14Compat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 75 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 77 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -780,8 +780,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("VerifyStore(src): %v", err)
 	}
-	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 75 {
-		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 75 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
+	if srcVerify.SchemaVersion != Version || len(srcVerify.Records) != 77 {
+		t.Fatalf("VerifyStore(src) = (v%d, %d cols), want (v%d, 77 cols)", srcVerify.SchemaVersion, len(srcVerify.Records), Version)
 	}
 	srcDump := dumpC2Collections(t, ctx, srcMem)
 
@@ -791,8 +791,8 @@ func TestC2DocumentRefAndAdvisorContactCopySnapshotAndLegacyImportParity(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 {
-		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 75 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 {
+		t.Fatalf("ExportSnapshot receipt = (v%d, %d cols), want (v%d, 77 cols)", expReceipt.SchemaVersion, len(expReceipt.Records), Version)
 	}
 
 	memSnapDst, memSnapStore := registerMemoryStore(t)
@@ -1421,7 +1421,7 @@ func TestSnapshotAndCopyC5HouseholdMandateRoundTripAndLegacyPreV18Import(t *test
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["household_mandate"] != 1 || expReceipt.Records["household_mandate_revision"] != 2 {
 		t.Fatalf("unexpected C5 export receipt: %+v", expReceipt)
 	}
@@ -1755,7 +1755,7 @@ func TestSnapshotAndCopyC6GovernanceRoundTripAndLegacyPreV19Import(t *testing.T)
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["change_proposal"] != 1 || expReceipt.Records["change_proposal_revision"] != 4 ||
 		expReceipt.Records["decision_record"] != 1 || expReceipt.Records["decision_record_revision"] != 4 ||
 		expReceipt.Records["exception_state"] != 1 || expReceipt.Records["exception_state_revision"] != 4 {
@@ -2054,7 +2054,7 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["monthly_close"] != 1 || expReceipt.Records["monthly_close_revision"] != 4 {
 		t.Fatalf("unexpected C7 export receipt: %+v", expReceipt)
 	}
@@ -2407,7 +2407,7 @@ func TestSnapshotA1RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["data_source"] != 1 || expReceipt.Records["data_source_revision"] != 4 ||
 		expReceipt.Records["sync_coverage"] != 1 || expReceipt.Records["sync_coverage_revision"] != 4 ||
 		expReceipt.Records["source_record"] != 1 || expReceipt.Records["source_record_revision"] != 4 {
@@ -2741,7 +2741,7 @@ func TestSnapshotC10RoundTripAndLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["household_goal"] != 1 || expReceipt.Records["household_goal_revision"] != 4 ||
 		expReceipt.Records["household_life_event"] != 1 || expReceipt.Records["household_life_event_revision"] != 4 ||
 		expReceipt.Records["baseline_plan"] != 1 || expReceipt.Records["baseline_plan_revision"] != 4 {
@@ -3034,7 +3034,7 @@ func TestCopySnapshotVerifyTaxYearPosition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["tax_year_position"] != 1 || expReceipt.Records["tax_year_position_revision"] != 4 ||
 		expReceipt.Records["document_ref"] != 2 || expReceipt.Records["document_ref_revision"] != 2 {
 		t.Fatalf("unexpected TaxYearPosition export receipt: %+v", expReceipt)
@@ -3326,7 +3326,7 @@ func TestCopySnapshotVerifyPrivateBusinessK1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["private_business_k1"] != 1 || expReceipt.Records["private_business_k1_revision"] != 4 {
 		t.Fatalf("unexpected PrivateBusinessK1 export receipt: %+v", expReceipt)
 	}
@@ -3611,7 +3611,7 @@ func TestSnapshotC11EvidenceAndIntakeRoundTripAndLegacyCompatibility(t *testing.
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["evidence_ref"] != 1 || expReceipt.Records["evidence_ref_revision"] != 4 ||
 		expReceipt.Records["extraction_intake"] != 1 || expReceipt.Records["extraction_intake_revision"] != 4 {
 		t.Fatalf("unexpected C11 export receipt: %+v", expReceipt)
@@ -4205,7 +4205,7 @@ func TestSnapshotStandingAuthorizationRoundTripAndLegacyCompatibility(t *testing
 	if err != nil {
 		t.Fatalf("ExportSnapshot: %v", err)
 	}
-	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 75 ||
+	if expReceipt.SchemaVersion != Version || len(expReceipt.Records) != 77 ||
 		expReceipt.Records["standing_authorization"] != 1 || expReceipt.Records["standing_authorization_revision"] != 4 ||
 		expReceipt.Records["standing_auth_usage"] != 2 || expReceipt.Records["standing_auth_usage_revision"] != 2 {
 		t.Fatalf("unexpected A3 export receipt: %+v", expReceipt)
