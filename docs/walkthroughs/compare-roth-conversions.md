@@ -259,10 +259,68 @@ Saved or inline 2026 scenarios containing conversion-independent federal `househ
 
 ## 6. Opt in to 2026 Florida or Massachusetts state income tax (`us-state-income-2026.1`)
 
-Run the bundled synthetic 2026 Massachusetts fixture offline without opening a household database:
+Run the synthetic 2026 Massachusetts scenario offline (also saved at `examples/compare-roth-conversions-ma-2026.json`) without opening a household database:
 
 ```sh
-./planfi --json ops compare-roth-conversions examples/compare-roth-conversions-ma-2026.json
+./planfi --json ops compare-roth-conversions - <<'JSON'
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {"currency": "USD", "amount": "55000.00"},
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {"currency": "USD", "amount": "0.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {"currency": "USD", "amount": "10000.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {"currency": "USD", "amount": "55000.00"},
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {"currency": "USD", "amount": "100000.00"},
+          "openingNondeductibleBasis": {"currency": "USD", "amount": "0.00"}
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {"currency": "USD", "amount": "0.00"},
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {"taxpayerBirthDates": ["1961-01-02"]},
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {"currency": "USD", "amount": "0.00"}
+      }
+    }
+  },
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1,
+  "amounts": [{"currency": "USD", "amount": "100.00"}],
+  "stateCode": "MA",
+  "stateTaxElection": "full_year_ma_ordinary_fully_taxable",
+  "stateBaselineTaxableIncome": {"currency": "USD", "amount": "50000.00"},
+  "requiredTaxTreatments": ["state_tax"]
+}
+JSON
 ```
 
 With `$50,000.00` baseline MA taxable income (`stateTaxElection: "full_year_ma_ordinary_fully_taxable"`), baseline MA tax is `$2,500.00` (`deltaStateIncomeTax: "0.00"`). Converting `$100.00` in January adds `$12.00` federal tax and `$5.00` MA tax (`stateIncomeTax: "2505.00"`, `deltaStateIncomeTax: "5.00"`), reducing December cash from `$6,546.00` to `$6,529.00` and removing `"state_tax"` from `exclusions[]`. Passing `stateCode: "FL"` and `stateTaxElection: "full_year_fl"` (omitting `stateBaselineTaxableIncome`) emits explicit `$0.00` state tax lines and `$6,534.00` December cash.
