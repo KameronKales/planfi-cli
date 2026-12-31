@@ -350,7 +350,10 @@ func evaluateSingleCompositeStrategy(
 		return StrategyEvaluation{}, Balance{}, Balance{}, Balance{}, err
 	}
 
-	effectiveMonthlyCashDelta = computeEffectiveMonthlyCashFlowDelta(cashFlow)
+	effectiveMonthlyCashDelta, err = computeEffectiveMonthlyCashFlowDelta(strategy.ActionIDs, cashFlow, resOut.ResourceAllocations)
+	if err != nil {
+		return StrategyEvaluation{}, Balance{}, Balance{}, Balance{}, err
+	}
 	effectiveJointTax = computeEffectiveJointTaxDelta(taxOut.TaxSummary)
 
 	assumptions := collectStrategyAssumptions(
@@ -486,14 +489,38 @@ func computeStrategyGoalShortfallReduction(impacts []GoalImpactSummary) (Balance
 	return KnownBalance(USDFromCents(sumCents)), nil
 }
 
-func computeEffectiveMonthlyCashFlowDelta(cf StrategyCashFlowSummary) Balance {
+func computeEffectiveMonthlyCashFlowDelta(
+	actionIDs []string,
+	cf StrategyCashFlowSummary,
+	resourceAllocations []ResourceAllocationEntry,
+) (Balance, error) {
+	if len(actionIDs) == 0 {
+		return KnownBalance(USDFromCents(0)), nil
+	}
 	if md, ok := cf.MonthlyDelta.Value(); ok {
-		return KnownBalance(md)
+		return KnownBalance(md), nil
 	}
-	if cf.MonthlyOutflow.Cents() != 0 {
-		return KnownBalance(USDFromCents(-cf.MonthlyOutflow.Cents()))
+	if hasMonthlySavingsResourceEvents(resourceAllocations) {
+		deltaCents, err := checkedSub64(0, cf.MonthlyOutflow.Cents())
+		if err != nil {
+			return Balance{}, err
+		}
+		return KnownBalance(USDFromCents(deltaCents)), nil
 	}
-	return KnownBalance(USDFromCents(0))
+	return Balance{}, nil
+}
+
+func hasMonthlySavingsResourceEvents(allocations []ResourceAllocationEntry) bool {
+	for _, entry := range allocations {
+		if entry.ResourceRef == StrategyResourceMonthlySavingsCapacity &&
+			entry.Timing == StrategyTimingMonthly &&
+			entry.WindowStart == "" &&
+			entry.WindowEnd == "" &&
+			len(entry.Allocations) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func computeEffectiveJointTaxDelta(ts TaxInteractionSummary) Balance {
@@ -573,8 +600,11 @@ func computeStrategyBaselineTradeoff(
 		NetWorthDelta:               netWorthImpact,
 		TotalGoalShortfallReduction: goalShortfallReduction,
 		JointIncrementalTaxDelta:    jointTax,
-		BlockingViolationDelta:      blockingViolations,
-		WarningDelta:                warnings,
+		// The do-nothing baseline applies zero actions and therefore carries 0
+		// strategy-introduced blocking violations and 0 strategy-introduced warnings,
+		// so the delta vs baseline equals the strategy's own counts.
+		BlockingViolationDelta: blockingViolations,
+		WarningDelta:           warnings,
 	}
 	delta.Summary = formatStrategyTradeoffSummary("vs baseline", delta)
 	return delta, nil

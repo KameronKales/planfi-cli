@@ -235,6 +235,9 @@ func TestEvaluateCompositeStrategies(t *testing.T) {
 		if s1.TradeoffsVsBaseline.UpfrontCashDelta.Cents() != -800_000 {
 			t.Fatalf("S1 baseline upfrontCashDelta = %s, want -$8,000.00", s1.TradeoffsVsBaseline.UpfrontCashDelta)
 		}
+		if md, ok := s1.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); ok {
+			t.Fatalf("S1 baseline monthlyCashFlowDelta = (%v, %v), want unknown when no monthly delta or monthly-savings debit is supplied", md, ok)
+		}
 		if nw, ok := s1.TradeoffsVsBaseline.NetWorthDelta.Value(); !ok || nw.Cents() != 130_000 {
 			t.Fatalf("S1 baseline netWorthDelta = (%v, %v), want $1,300.00", nw, ok)
 		}
@@ -251,6 +254,12 @@ func TestEvaluateCompositeStrategies(t *testing.T) {
 		if s1VsS2.FeasibilityDiff != strategyFeasibilityFeasibleVsInfeasible ||
 			s2VsS1.FeasibilityDiff != strategyFeasibilityInfeasibleVsFeasible {
 			t.Fatalf("feasibilityDiff = (%q, %q)", s1VsS2.FeasibilityDiff, s2VsS1.FeasibilityDiff)
+		}
+		if md12, ok := s1VsS2.Delta.MonthlyCashFlowDelta.Value(); ok {
+			t.Fatalf("S1 vs S2 monthlyCashFlowDelta = (%v, %v), want unknown", md12, ok)
+		}
+		if md21, ok := s2VsS1.Delta.MonthlyCashFlowDelta.Value(); ok {
+			t.Fatalf("S2 vs S1 monthlyCashFlowDelta = (%v, %v), want unknown", md21, ok)
 		}
 		// S1 spends $8,000 vs S2 spends $9,500 -> S1 leaves +$1,500.00 more upfront cash.
 		if s1VsS2.Delta.UpfrontCashDelta.Cents() != 150_000 || s2VsS1.Delta.UpfrontCashDelta.Cents() != -150_000 {
@@ -615,6 +624,154 @@ func TestEvaluateCompositeStrategies(t *testing.T) {
 		if _, ok := ev.CashFlowSummary.CashTaxOutflow.Value(); ok {
 			t.Fatalf("expected CashTaxOutflow to be unknown when cash-tax sufficiency is incomplete")
 		}
+	})
+
+	t.Run("MonthlyCashFlowDeltaUnknownVsKnownAndPairwiseAntisymmetry", func(t *testing.T) {
+		ctx := t.Context()
+		h := openTestHousehold(t, memory.New())
+
+		if _, err := h.SetOpeningCash(ctx, "2026-06-15", USDFromCents(2_000_000), ""); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		monthlyCapUSD := USDFromCents(100_000) // $1,000.00/mo
+		if _, err := h.SaveBaselinePlan(ctx, SaveBaselinePlanRequest{
+			EffectiveAt: "2026-01-01",
+			Payload: BaselineFinancialPlan{
+				ID:     BaselinePlanDefaultID,
+				Name:   "Default Baseline",
+				Status: BaselinePlanStatusActive,
+				Bindings: BaselineObservationBindings{
+					BudgetCashMode: BaselineBudgetCashModeNone,
+					IncomeSource:   BaselineCashFlowSourceAssumptionOnly,
+					ExpenseSource:  BaselineCashFlowSourceAssumptionOnly,
+				},
+				Assumptions: BaselinePlanAssumptions{
+					HorizonMonths:                 120,
+					AssumedMonthlySavingsCapacity: &monthlyCapUSD,
+					AssumptionsReviewedAt:         "2026-06-01",
+				},
+			},
+		}); err != nil {
+			t.Fatalf("SaveBaselinePlan: %v", err)
+		}
+
+		// Unknown monthly delta and no monthly-savings resource effect: must stay unknown (never $0.00).
+		actUnknown := testStrategyAction("act-monthly-unknown", "taxable_investment", []ActionResourceEffect{
+			{ResourceRef: StrategyResourceHouseholdCash, Amount: USDFromCents(100_000), Timing: StrategyTimingUpfront, Direction: StrategyDirectionDebit, EffectiveDate: "2026-06-15"},
+		}, nil, nil, nil, nil)
+
+		// Explicit known $0.00 monthly delta: must stay distinct from unknown.
+		actKnownZero := testStrategyAction("act-monthly-known-zero", "taxable_investment", []ActionResourceEffect{
+			{ResourceRef: StrategyResourceHouseholdCash, Amount: USDFromCents(100_000), Timing: StrategyTimingUpfront, Direction: StrategyDirectionDebit, EffectiveDate: "2026-06-15"},
+		}, nil, nil, nil, nil)
+		actKnownZero.CashFlowImpact.MonthlyDelta = KnownBalance(USDFromCents(0))
+
+		// Explicit known +$250.00/mo monthly delta.
+		actKnownPos := testStrategyAction("act-monthly-known-pos", "mortgage_refinance", nil, nil, nil, nil, nil)
+		actKnownPos.CashFlowImpact.MonthlyDelta = KnownBalance(USDFromCents(25_000))
+
+		// Unknown CashFlowImpact.MonthlyDelta, but real monthly-savings debit of $400.00/mo -> derived -$400.00/mo.
+		actDerivedOutflow := testStrategyAction("act-monthly-derived-debit", "goal_funding", []ActionResourceEffect{
+			{ResourceRef: StrategyResourceMonthlySavingsCapacity, Amount: USDFromCents(40_000), Timing: StrategyTimingMonthly, Direction: StrategyDirectionDebit, EffectiveDate: "2026-06-15"},
+		}, nil, nil, nil, nil)
+
+		// Unknown CashFlowImpact.MonthlyDelta, with offsetting monthly-savings debit & credit -> derived known $0.00/mo.
+		actNetZeroDebit := testStrategyAction("act-monthly-net-debit", "goal_funding", []ActionResourceEffect{
+			{ResourceRef: StrategyResourceMonthlySavingsCapacity, Amount: USDFromCents(30_000), Timing: StrategyTimingMonthly, Direction: StrategyDirectionDebit, EffectiveDate: "2026-06-15"},
+		}, nil, nil, nil, nil)
+		actNetZeroCredit := testStrategyAction("act-monthly-net-credit", "expense_reduction", []ActionResourceEffect{
+			{ResourceRef: StrategyResourceMonthlySavingsCapacity, Amount: USDFromCents(30_000), Timing: StrategyTimingMonthly, Direction: StrategyDirectionCredit, EffectiveDate: "2026-06-15"},
+		}, nil, nil, nil, nil)
+
+		res, err := h.EvaluateCompositeStrategies(ctx, EvaluateCompositeStrategiesRequest{
+			AsOf:                    "2026-06-15",
+			CashHorizonThroughMonth: "2026-07",
+			// Include an un-triggered caller ResourceLimit on monthly-savings-capacity to
+			// prove an empty limit entry does not fabricate a known $0.00 monthly delta.
+			ResourceLimits: []StrategyResourceLimit{
+				{ResourceRef: StrategyResourceMonthlySavingsCapacity, MaxDebit: USDFromCents(80_000), Timing: StrategyTimingMonthly},
+			},
+			Actions: []CandidateFinancialAction{
+				actUnknown, actKnownZero, actKnownPos, actDerivedOutflow, actNetZeroDebit, actNetZeroCredit,
+			},
+			Strategies: []CompositeStrategy{
+				{ID: "S-unknown", Name: "Unknown Monthly", ActionIDs: []string{"act-monthly-unknown"}},
+				{ID: "S-known-zero", Name: "Known Zero Monthly", ActionIDs: []string{"act-monthly-known-zero"}},
+				{ID: "S-known-pos", Name: "Known Positive Monthly", ActionIDs: []string{"act-monthly-known-pos"}},
+				{ID: "S-derived-outflow", Name: "Derived Monthly Outflow", ActionIDs: []string{"act-monthly-derived-debit"}},
+				{ID: "S-net-zero", Name: "Derived Net-Zero Monthly", ActionIDs: []string{"act-monthly-net-debit", "act-monthly-net-credit"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateCompositeStrategies(monthly cash flow): %v", err)
+		}
+
+		sUnknown := findEvalByStrategyID(t, res.Evaluations, "S-unknown")
+		sKnownZero := findEvalByStrategyID(t, res.Evaluations, "S-known-zero")
+		sKnownPos := findEvalByStrategyID(t, res.Evaluations, "S-known-pos")
+		sDerived := findEvalByStrategyID(t, res.Evaluations, "S-derived-outflow")
+		sNetZero := findEvalByStrategyID(t, res.Evaluations, "S-net-zero")
+
+		// 1. S-unknown: baseline and every pairwise monthlyCashFlowDelta (both directions) must stay unknown.
+		if md, ok := sUnknown.CashFlowSummary.MonthlyDelta.Value(); ok {
+			t.Fatalf("S-unknown cashFlowSummary.monthlyDelta = (%v, %v), want unknown", md, ok)
+		}
+		if md, ok := sUnknown.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); ok {
+			t.Fatalf("S-unknown tradeoffsVsBaseline.monthlyCashFlowDelta = (%v, %v), want unknown", md, ok)
+		}
+		for _, otherID := range []string{"S-known-zero", "S-known-pos", "S-derived-outflow", "S-net-zero"} {
+			pForward := findPairwiseTradeoff(t, sUnknown, otherID)
+			if md, ok := pForward.Delta.MonthlyCashFlowDelta.Value(); ok {
+				t.Fatalf("S-unknown vs %s monthlyCashFlowDelta = (%v, %v), want unknown", otherID, md, ok)
+			}
+			other := findEvalByStrategyID(t, res.Evaluations, otherID)
+			pReverse := findPairwiseTradeoff(t, other, "S-unknown")
+			if md, ok := pReverse.Delta.MonthlyCashFlowDelta.Value(); ok {
+				t.Fatalf("%s vs S-unknown monthlyCashFlowDelta = (%v, %v), want unknown", otherID, md, ok)
+			}
+		}
+
+		// 2. Known zero, explicit known positive, derived debit outflow, and derived net-zero.
+		if md, ok := sKnownZero.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); !ok || md.Cents() != 0 {
+			t.Fatalf("S-known-zero baseline monthlyCashFlowDelta = (%v, %v), want known $0.00", md, ok)
+		}
+		if md, ok := sKnownPos.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); !ok || md.Cents() != 25_000 {
+			t.Fatalf("S-known-pos baseline monthlyCashFlowDelta = (%v, %v), want known +$250.00", md, ok)
+		}
+		if md, ok := sDerived.CashFlowSummary.MonthlyDelta.Value(); ok {
+			t.Fatalf("S-derived-outflow cashFlowSummary.monthlyDelta = (%v, %v), want unknown", md, ok)
+		}
+		if sDerived.CashFlowSummary.MonthlyOutflow.Cents() != 40_000 {
+			t.Fatalf("S-derived-outflow monthlyOutflow = %s, want $400.00", sDerived.CashFlowSummary.MonthlyOutflow)
+		}
+		if md, ok := sDerived.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); !ok || md.Cents() != -40_000 {
+			t.Fatalf("S-derived-outflow baseline monthlyCashFlowDelta = (%v, %v), want known -$400.00", md, ok)
+		}
+		if !strings.Contains(sDerived.TradeoffsVsBaseline.Summary, "monthlyCashFlow -$400.00") {
+			t.Fatalf("S-derived-outflow summary = %q, want monthlyCashFlow -$400.00", sDerived.TradeoffsVsBaseline.Summary)
+		}
+		if md, ok := sNetZero.TradeoffsVsBaseline.MonthlyCashFlowDelta.Value(); !ok || md.Cents() != 0 {
+			t.Fatalf("S-net-zero baseline monthlyCashFlowDelta = (%v, %v), want known $0.00", md, ok)
+		}
+
+		// 3. Pairwise antisymmetry when both sides are known.
+		assertPairwiseMonthly := func(a, b StrategyEvaluation, wantAB int64) {
+			t.Helper()
+			ab := findPairwiseTradeoff(t, a, b.StrategyID)
+			ba := findPairwiseTradeoff(t, b, a.StrategyID)
+			vAB, okAB := ab.Delta.MonthlyCashFlowDelta.Value()
+			vBA, okBA := ba.Delta.MonthlyCashFlowDelta.Value()
+			if !okAB || vAB.Cents() != wantAB {
+				t.Fatalf("%s vs %s monthlyCashFlowDelta = (%v, %v), want %s", a.StrategyID, b.StrategyID, vAB, okAB, USDFromCents(wantAB))
+			}
+			if !okBA || vBA.Cents() != -wantAB {
+				t.Fatalf("%s vs %s monthlyCashFlowDelta = (%v, %v), want %s (antisymmetric)", b.StrategyID, a.StrategyID, vBA, okBA, USDFromCents(-wantAB))
+			}
+		}
+		assertPairwiseMonthly(sKnownPos, sDerived, 65_000)   // +$250 - (-$400) = +$650
+		assertPairwiseMonthly(sKnownZero, sDerived, 40_000)  // $0 - (-$400) = +$400
+		assertPairwiseMonthly(sKnownPos, sKnownZero, 25_000) // +$250 - $0 = +$250
+		assertPairwiseMonthly(sNetZero, sDerived, 40_000)    // $0 - (-$400) = +$400
 	})
 }
 
