@@ -618,8 +618,10 @@ def main() -> None:
         src_audit = doc_client.call("audit-log", {"sourceDocId": "home-deed-2026"})
         assert len(src_audit["entries"]) == 1
         assert src_audit["entries"][0]["targetRef"] == {"domain": "advisor-contact", "keyParts": ["cpa-pat"]}
-        assert len(src_audit["coveredDomains"]) == 29
+        assert len(src_audit["coveredDomains"]) == 31
         assert "close-policy" in src_audit["coveredDomains"]
+        assert "standing-authorization" in src_audit["coveredDomains"]
+        assert "standing-authorization-usage" in src_audit["coveredDomains"]
         audit_json = json.dumps(src_audit)
         assert "file:///" not in audit_json and "pat@example.invalid" not in audit_json
 

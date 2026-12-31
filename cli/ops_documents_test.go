@@ -68,8 +68,8 @@ func runDocumentsOperationContracts(h *contractHarness) {
 		t.Fatalf("expected 1 audit-log entry, got %+v", entries)
 	}
 	covered := auditRes["coveredDomains"].([]any)
-	if len(covered) != 29 {
-		t.Fatalf("expected 29 coveredDomains, got %+v", covered)
+	if len(covered) != 31 {
+		t.Fatalf("expected 31 coveredDomains, got %+v", covered)
 	}
 	if _, hasScopeMeta := auditRes["scopeMeta"]; hasScopeMeta {
 		t.Fatalf("preset audit-log should omit scopeMeta, got %+v", auditRes["scopeMeta"])
@@ -306,6 +306,8 @@ func TestDocumentsOperationsCatalogSchemaAndErrors(t *testing.T) {
 		{"targetRef": object{"domain": "tax-year-position", "keyParts": []any{"2026"}}},
 		{"targetRef": object{"domain": "evidence-ref", "keyParts": []any{"ev-pol-1"}}},
 		{"targetRef": object{"domain": "extraction-intake", "keyParts": []any{"intake-pol-1"}}},
+		{"targetRef": object{"domain": "standing-authorization", "keyParts": []any{"grant-1"}}},
+		{"targetRef": object{"domain": "standing-authorization-usage", "keyParts": []any{"sau-0123456789abcdef0123456789abcdef"}}},
 		{"visibilityPolicy": object{"schemaVersion": 1, "baseScope": "cpa", "allowDomains": []any{"evidence-ref"}, "taxYears": []any{2026}, "effectiveRange": object{"from": "2026-01-01", "until": "2026-12-31T23:59:59Z"}}},
 	} {
 		if err := auditLogReq.Validate(validAudit); err != nil {

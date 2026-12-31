@@ -51,7 +51,8 @@ func householdChangesContractSchema(root schema, request bool) {
 	}
 	filtered := make([]string, 0, len(reqFields))
 	for _, field := range reqFields {
-		if field == "closePolicy" {
+		switch field {
+		case "closePolicy", "standingAuthorizations", "standingAuthUsages":
 			continue
 		}
 		filtered = append(filtered, field)
