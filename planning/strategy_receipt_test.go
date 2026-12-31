@@ -349,6 +349,18 @@ func TestStrategyReceiptAndStaleness(t *testing.T) {
 		if !staleRes.Reevaluated || staleRes.ReevaluatedEvaluation == nil || !staleRes.ReevaluatedEvaluation.Feasible {
 			t.Fatalf("expected S1 to remain feasible on +$100 inflow, got %+v", staleRes.ReevaluatedEvaluation)
 		}
+		foundCashChanged := false
+		for _, diff := range staleRes.ChangedBoundRevisions {
+			if diff.Domain == strategyBoundDomainBudgetCash && diff.Status == strategyBoundStatusChanged {
+				if diff.ExpectedRevision.IsEmpty() || diff.Revision.IsEmpty() || diff.Revision == diff.ExpectedRevision {
+					t.Fatalf("expected distinct expectedRevision and revision on changed budget_cash diff, got %+v", diff)
+				}
+				foundCashChanged = true
+			}
+		}
+		if !foundCashChanged {
+			t.Fatalf("expected budget_cash changed diff in ChangedBoundRevisions, got %+v", staleRes.ChangedBoundRevisions)
+		}
 
 		// 7. Invalidated on -$1,100 outflow (net -$1,000 from original $25,000 -> $24,000;
 		// trough $22,000; deployable $7,000 < $8,000 -> S1 now infeasible).
@@ -404,6 +416,9 @@ func TestStrategyReceiptAndStaleness(t *testing.T) {
 		foundGoalArchived := false
 		for _, diff := range archRes.ChangedBoundRevisions {
 			if diff.Domain == strategyBoundDomainHouseholdGoal && diff.ID == "goal-edu" && diff.Status == strategyBoundStatusArchived {
+				if !diff.Revision.IsEmpty() {
+					t.Fatalf("expected empty Revision on archived diff, got %+v", diff)
+				}
 				foundGoalArchived = true
 			}
 		}

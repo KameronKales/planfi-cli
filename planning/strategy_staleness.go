@@ -131,11 +131,13 @@ func (r CheckStrategyStalenessRequest) Validate() error {
 
 // StrategyBoundRevisionDiff reports a bound household record whose revision
 // changed or whose record was archived/removed since receipt generation.
+// Revision holds the current observed revision when status is "changed" and is
+// omitted when status is "archived" or "missing".
 type StrategyBoundRevisionDiff struct {
 	Domain           string   `json:"domain"`
 	ID               string   `json:"id"`
 	ExpectedRevision Revision `json:"expectedRevision"`
-	CurrentRevision  Revision `json:"currentRevision,omitempty"`
+	Revision         Revision `json:"revision,omitempty"`
 	Status           string   `json:"status"`
 }
 
@@ -689,7 +691,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  mandateEnv.Revision,
+					Revision:         mandateEnv.Revision,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged, StrategyReasonMandateRevisionChanged)
@@ -717,7 +719,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  env.Revision,
+					Revision:         env.Revision,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged, StrategyReasonBaselinePlanChanged)
@@ -739,7 +741,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  Revision(loan.Revision),
+					Revision:         Revision(loan.Revision),
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged)
@@ -777,7 +779,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  d.Revision,
+					Revision:         d.Revision,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged)
@@ -804,7 +806,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  env.Revision,
+					Revision:         env.Revision,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged)
@@ -826,7 +828,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  pos.Revision,
+					Revision:         pos.Revision,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonBoundRevisionChanged)
@@ -842,7 +844,7 @@ func checkStrategyBoundRevisionsTx(
 					Domain:           rev.Domain,
 					ID:               rev.ID,
 					ExpectedRevision: rev.Revision,
-					CurrentRevision:  curRev,
+					Revision:         curRev,
 					Status:           strategyBoundStatusChanged,
 				})
 				reasons = append(reasons, StrategyReasonCashBalanceChanged)

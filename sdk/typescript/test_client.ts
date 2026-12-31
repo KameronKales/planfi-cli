@@ -1686,7 +1686,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 245, `expected 245 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 248, `expected 248 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -1984,7 +1984,7 @@ async function main(): Promise<void> {
     const closeDb = path.join(work, "c7-close.sqlite");
     const c7 = new PlanFiClient({ binary, db: closeDb });
     const fullCatalogForParity = await c7.catalog();
-    assert.equal(fullCatalogForParity.length, 252, `expected 252 registered ops (245 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
+    assert.equal(fullCatalogForParity.length, 255, `expected 255 registered ops (248 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
     const closeCatalog = await c7.catalog({ domain: "close" });
     assert.deepEqual(
       closeCatalog.map((op) => [op.name, op.householdAccess]),

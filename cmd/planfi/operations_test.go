@@ -552,6 +552,46 @@ func TestTypedOperationsWire(t *testing.T) {
 	if props := string(call("list-change-proposals", `{}`)); props != "[]" {
 		t.Fatalf("blocked write leaked change proposal: %s", props)
 	}
+
+	// Verify A4 read-only strategy ops wire contract (extract, evaluate, staleness) and zero writes.
+	stateBeforeStrat := call("household-state", `{}`)
+	stratDigest := field[string](t, stateBeforeStrat, "digest")
+	extWire := call("extract-candidate-actions", `{"asOf":"2026-06-15"}`)
+	if field[string](t, extWire, "householdStateDigest") != stratDigest {
+		t.Fatalf("extract-candidate-actions digest mismatch: %s", extWire)
+	}
+	stratEvalReq := `{"asOf":"2026-06-15","cashHorizonThroughMonth":"2026-06","actions":[{"id":"wire-act","kind":"debt_prepayment","sourceOp":"compare-debt-payoff","title":"Wire action","summary":"Deploy $100.07 upfront cash.","affectedAccounts":["checking"],"affectedEntities":["alex"],"resourceEffects":[{"resourceRef":"household-cash","amount":{"currency":"USD","amount":"100.07"},"timing":"upfront","direction":"debit","effectiveDate":"2026-06-20"}],"bucketEffects":[],"cashFlowImpact":{"monthlyDelta":{"status":"unknown"},"oneTimeDelta":{"status":"known","value":{"currency":"USD","amount":"-100.07"}}},"horizon":{"startDate":"2026-06-15","endDate":"2026-12-31","horizonMonths":12},"expectedNetWorthDelta":{"status":"known","value":{"currency":"USD","amount":"12.34"}},"goalIds":[],"evidenceRefs":[],"dependsOn":[],"incompatibleWith":[],"authorization":{"requirement":"explicit_human_approval"},"provenance":{"householdStateDigest":"` + stratDigest + `","asOf":"2026-06-15","caveats":[]}}],"strategies":[{"id":"wire-strat","name":"Wire Strategy","actionIds":["wire-act"]}],"includeDecisionDrafts":true}`
+	evalWire := call("evaluate-composite-strategies", stratEvalReq)
+	var evalWireRes planning.EvaluateCompositeStrategiesResult
+	if err := json.Unmarshal(evalWire, &evalWireRes); err != nil || len(evalWireRes.Evaluations) != 1 || !evalWireRes.Evaluations[0].Feasible || evalWireRes.Evaluations[0].DecisionRecordDraft == nil || evalWireRes.Receipt.IntegrityDigest == "" {
+		t.Fatalf("unexpected evaluate-composite-strategies wire result: %s (%v)", evalWire, err)
+	}
+	staleWireBody, err := json.Marshal(map[string]any{
+		"asOf":                  "2026-06-15",
+		"receipt":               evalWireRes.Receipt,
+		"strategyId":            "wire-strat",
+		"reevaluateFeasibility": false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleWire := call("check-strategy-staleness", string(staleWireBody))
+	if field[string](t, staleWire, "status") != "fresh" {
+		t.Fatalf("expected fresh check-strategy-staleness wire result, got %s", staleWire)
+	}
+	// Reject forbidden standingAuthorizationEligible with exact RFC 6901 pointer.
+	badStratBody := strings.Replace(stratEvalReq, `"requirement":"explicit_human_approval"`, `"requirement":"explicit_human_approval","standingAuthorizationEligible":true`, 1)
+	if out, err := c.call(badStratBody, "--json", "--db", db, "ops", "evaluate-composite-strategies"); err == nil {
+		t.Fatalf("expected invalid_input for standingAuthorizationEligible, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/actions/0/authorization/standingAuthorizationEligible" {
+			t.Fatalf("expected invalid_input at /actions/0/authorization/standingAuthorizationEligible, got %s", out)
+		}
+	}
+	if string(call("household-state", `{}`)) != string(stateBeforeStrat) {
+		t.Fatal("read-only strategy ops mutated household-state")
+	}
 }
 
 func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {
