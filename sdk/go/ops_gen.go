@@ -4797,6 +4797,48 @@ type GainHarvesting struct {
 	FutureLTCGRate    *float64               `json:"futureLtcgRate,omitempty"`
 }
 
+type GenerateCandidateStrategiesRequest struct {
+	AsOf                          string                               `json:"asOf"`
+	Scenario                      string                               `json:"scenario,omitempty"`
+	BaselinePlanID                string                               `json:"baselinePlanId,omitempty"`
+	CashHorizonThroughMonth       string                               `json:"cashHorizonThroughMonth,omitempty"`
+	AlertMaterialityUSD           *USD                                 `json:"alertMaterialityUsd,omitempty"`
+	AllocationBandBreachSeverity  StrategyAllocationBandBreachSeverity `json:"allocationBandBreachSeverity,omitempty"`
+	FilingStatus                  string                               `json:"filingStatus,omitempty"`
+	BaselineTaxableOrdinaryIncome *USD                                 `json:"baselineTaxableOrdinaryIncome,omitempty"`
+	TaxpayerBirthDates            map[string]string                    `json:"taxpayerBirthDates,omitempty"`
+	PriorYearEmployerFICAWages    map[string]USD                       `json:"priorYearEmployerFICAWages,omitempty"`
+	HSACoverageTier               map[string]string                    `json:"hsaCoverageTier,omitempty"`
+	YTDBuckets                    []StrategyYTDBucketInput             `json:"ytdBuckets,omitempty"`
+	ResourceLimits                []StrategyResourceLimit              `json:"resourceLimits,omitempty"`
+	BucketLimits                  []StrategyBucketLimit                `json:"bucketLimits,omitempty"`
+	RequiredTaxTreatments         []string                             `json:"requiredTaxTreatments,omitempty"`
+	IncludeExtractedActions       *bool                                `json:"includeExtractedActions,omitempty"`
+	CustomActions                 []CandidateFinancialAction           `json:"customActions,omitempty"`
+	CustomStrategies              []CompositeStrategy                  `json:"customStrategies,omitempty"`
+	IncludeDecisionDrafts         bool                                 `json:"includeDecisionDrafts,omitempty"`
+	MaxCandidateActions           int                                  `json:"maxCandidateActions,omitempty"`
+	MaxActionsPerStrategy         int                                  `json:"maxActionsPerStrategy,omitempty"`
+	MaxGeneratedStrategies        int                                  `json:"maxGeneratedStrategies,omitempty"`
+	MaxEvaluatedCombinations      int                                  `json:"maxEvaluatedCombinations,omitempty"`
+}
+
+type GenerateCandidateStrategiesResult struct {
+	AsOf                 string                     `json:"asOf"`
+	HouseholdStateDigest string                     `json:"householdStateDigest"`
+	TaxRulesVersion      string                     `json:"taxRulesVersion"`
+	MandateRevision      Revision                   `json:"mandateRevision,omitempty"`
+	BaselinePlanRevision Revision                   `json:"baselinePlanRevision,omitempty"`
+	OptimalityClaim      string                     `json:"optimalityClaim"`
+	RankingBasis         []string                   `json:"rankingBasis"`
+	SearchSpaceSummary   StrategySearchSpaceSummary `json:"searchSpaceSummary"`
+	Baseline             StrategyBaselineSummary    `json:"baseline"`
+	CandidateActions     []CandidateFinancialAction `json:"candidateActions"`
+	GeneratedStrategies  []CompositeStrategy        `json:"generatedStrategies"`
+	Evaluations          []StrategyEvaluation       `json:"evaluations"`
+	Receipt              *StrategyEvaluationReceipt `json:"receipt,omitempty"`
+}
+
 type GetAdvisorContactRequest struct {
 	ID string `json:"id"`
 }
@@ -11638,6 +11680,14 @@ type StrategyResourceLimit struct {
 	Description string               `json:"description,omitempty"`
 }
 
+type StrategySearchSpaceSummary struct {
+	CandidatePoolCount    int  `json:"candidatePoolCount"`
+	TotalPossibleSubsets  int  `json:"totalPossibleSubsets"`
+	CombinationsEvaluated int  `json:"combinationsEvaluated"`
+	PrunedInfeasibleCount int  `json:"prunedInfeasibleCount"`
+	TruncatedByBounds     bool `json:"truncatedByBounds"`
+}
+
 type StrategyStalenessStatus string
 
 type StrategySubCompleteness string
@@ -13161,6 +13211,13 @@ func (c *Client) ForecastWithAccounts(ctx context.Context, req InventoryForecast
 func (c *Client) ForkScenario(ctx context.Context, req ForkScenarioRequest) (ScenarioInfo, error) {
 	var res ScenarioInfo
 	err := c.Call(ctx, "fork-scenario", req, &res)
+	return res, err
+}
+
+// GenerateCandidateStrategies calls the "generate-candidate-strategies" operation.
+func (c *Client) GenerateCandidateStrategies(ctx context.Context, req GenerateCandidateStrategiesRequest) (GenerateCandidateStrategiesResult, error) {
+	var res GenerateCandidateStrategiesResult
+	err := c.Call(ctx, "generate-candidate-strategies", req, &res)
 	return res, err
 }
 

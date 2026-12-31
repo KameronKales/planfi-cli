@@ -17,6 +17,7 @@ func init() {
 		"extract-candidate-actions",
 		"evaluate-composite-strategies",
 		"check-strategy-staleness",
+		"generate-candidate-strategies",
 	} {
 		opName := name
 		registerOperationSchema(opName, func(root schema, request bool) {
@@ -1108,5 +1109,111 @@ func strategyContractSchema(root schema, name string, request bool) {
 		fields["reevaluatedStrategyId"] = strategyIDSchema()
 		fields["reevaluatedEvaluation"] = strategyEvaluationSchema()
 		fields["reevaluatedReceipt"] = strategyEvaluationReceiptSchema()
+
+	case "generate-candidate-strategies":
+		if request {
+			root["$defs"] = schema{
+				"StrategyUSD":              planwire.USDSchema(),
+				"StrategyNonNegativeUSD":   nonNegativeUSDSchema(),
+				"StrategyPositiveUSD":      positiveUSDSchema(),
+				"StrategyNonZeroUSD":       strategyNonZeroUSDSchema(),
+				"StrategyBalance":          strategyBalanceDefSchema(),
+				"CandidateFinancialAction": strategyCandidateActionSchema(),
+				"CompositeStrategy":        strategyCompositeStrategySchema(),
+				"StrategyResourceLimit":    strategyResourceLimitSchema(),
+				"StrategyBucketLimit":      strategyBucketLimitSchema(),
+				"StrategyYTDBucketInput":   strategyYTDBucketInputSchema(),
+			}
+			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+			fields["baselinePlanId"] = goalsCanonicalIDSchema()
+			fields["cashHorizonThroughMonth"] = strategyYearMonthSchema()
+			fields["alertMaterialityUsd"] = schema{"$ref": "#/$defs/StrategyNonNegativeUSD"}
+			fields["allocationBandBreachSeverity"] = strategyAllocationBreachSeveritySchema()
+			fields["filingStatus"] = strategyFilingStatusSchema()
+			fields["baselineTaxableOrdinaryIncome"] = schema{"$ref": "#/$defs/StrategyNonNegativeUSD"}
+			fields["taxpayerBirthDates"] = schema{
+				"type":                 "object",
+				"propertyNames":        strategyIDSchema(),
+				"additionalProperties": otherAssetCivilDateSchema(),
+			}
+			fields["priorYearEmployerFICAWages"] = schema{
+				"type":                 "object",
+				"propertyNames":        strategyIDSchema(),
+				"additionalProperties": schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
+			}
+			fields["hsaCoverageTier"] = schema{
+				"type":                 "object",
+				"propertyNames":        strategyIDSchema(),
+				"additionalProperties": strategyHSACoverageTierSchema(),
+			}
+			fields["ytdBuckets"] = schema{"type": "array", "items": schema{"$ref": "#/$defs/StrategyYTDBucketInput"}}
+			fields["resourceLimits"] = schema{"type": "array", "items": schema{"$ref": "#/$defs/StrategyResourceLimit"}}
+			fields["bucketLimits"] = schema{"type": "array", "items": schema{"$ref": "#/$defs/StrategyBucketLimit"}}
+			fields["requiredTaxTreatments"] = schema{
+				"type":        "array",
+				"uniqueItems": true,
+				"items":       strategyRequiredTaxTreatmentSchema(),
+			}
+			fields["customActions"] = schema{
+				"type":     "array",
+				"maxItems": planning.StrategyMaxActionsPerRequest,
+				"items":    schema{"$ref": "#/$defs/CandidateFinancialAction"},
+			}
+			fields["customStrategies"] = schema{
+				"type":     "array",
+				"maxItems": planning.StrategyMaxStrategiesPerRequest,
+				"items":    schema{"$ref": "#/$defs/CompositeStrategy"},
+			}
+			fields["maxCandidateActions"] = schema{
+				"type":    "integer",
+				"minimum": 1,
+				"maximum": planning.StrategyGenerateMaxCandidateActions,
+			}
+			fields["maxActionsPerStrategy"] = schema{
+				"type":    "integer",
+				"minimum": 1,
+				"maximum": planning.StrategyGenerateMaxActionsPerStrategy,
+			}
+			fields["maxGeneratedStrategies"] = schema{
+				"type":    "integer",
+				"minimum": 1,
+				"maximum": planning.StrategyGenerateMaxGeneratedStrategies,
+			}
+			fields["maxEvaluatedCombinations"] = schema{
+				"type":    "integer",
+				"minimum": 1,
+				"maximum": planning.StrategyGenerateMaxEvaluatedCombinations,
+			}
+			root["required"] = []string{"asOf"}
+			return
+		}
+
+		defs := strategyResultCommonDefs()
+		defs["StrategyNonZeroUSD"] = strategyNonZeroUSDSchema()
+		root["$defs"] = defs
+
+		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["householdStateDigest"] = documentSHA256Schema()
+		fields["taxRulesVersion"] = strategyTextSchema(planning.StrategyMaxIDBytes)
+		fields["mandateRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
+		fields["baselinePlanRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
+		fields["optimalityClaim"] = schema{
+			"type":  "string",
+			"const": planning.StrategyGenerateOptimalityClaim,
+		}
+		fields["rankingBasis"] = schema{"type": "array", "minItems": 1, "items": closeNonBlankStringSchema()}
+		fields["searchSpaceSummary"] = objectSchema(schema{
+			"candidatePoolCount":    schema{"type": "integer", "minimum": 0, "maximum": planning.StrategyGenerateMaxCandidateActions},
+			"totalPossibleSubsets":  schema{"type": "integer", "minimum": 0},
+			"combinationsEvaluated": schema{"type": "integer", "minimum": 0, "maximum": planning.StrategyGenerateMaxEvaluatedCombinations},
+			"prunedInfeasibleCount": schema{"type": "integer", "minimum": 0},
+			"truncatedByBounds":     schema{"type": "boolean"},
+		}, "candidatePoolCount", "totalPossibleSubsets", "combinationsEvaluated", "prunedInfeasibleCount", "truncatedByBounds")
+		fields["baseline"] = strategyBaselineSummarySchema()
+		fields["candidateActions"] = schema{"type": "array", "items": strategyCandidateActionSchema()}
+		fields["generatedStrategies"] = schema{"type": "array", "items": strategyCompositeStrategySchema()}
+		fields["evaluations"] = schema{"type": "array", "items": strategyEvaluationSchema()}
+		fields["receipt"] = strategyEvaluationReceiptSchema()
 	}
 }

@@ -3505,5 +3505,155 @@
       ],
       "integrityDigest": "sha256:f850c4a9bbd535e309d0e78124260a9491291678192e88328e7b785718c461eb"
     }
+  },
+  "generate-candidate-strategies": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "allocationBandBreachSeverity": "blocking_on_worsen",
+    "filingStatus": "married_joint",
+    "baselineTaxableOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "maxCandidateActions": 8,
+    "maxActionsPerStrategy": 4,
+    "maxGeneratedStrategies": 12,
+    "maxEvaluatedCombinations": 256,
+    "customActions": [
+      {
+        "id": "act-prepay-loan",
+        "kind": "debt_prepayment",
+        "sourceOp": "compare-debt-payoff",
+        "title": "Extra principal payment on synthetic auto loan",
+        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "household-cash",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-2500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "185.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      },
+      {
+        "id": "act-fund-529",
+        "kind": "education_529_contribution",
+        "sourceOp": "compare-529-funding",
+        "title": "Contribute to synthetic 529 plan",
+        "summary": "Deploy $1,500.00 upfront cash toward synthetic education savings.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "household-cash",
+            "amount": {
+              "currency": "USD",
+              "amount": "1500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-1500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "120.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      }
+    ],
+    "customStrategies": [
+      {
+        "id": "strat-custom-loan",
+        "name": "Custom loan-only baseline",
+        "actionIds": [
+          "act-prepay-loan"
+        ]
+      }
+    ],
+    "includeDecisionDrafts": false
   }
 }

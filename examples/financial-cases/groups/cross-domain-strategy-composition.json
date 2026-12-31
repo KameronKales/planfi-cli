@@ -2560,12 +2560,298 @@
             "/2/result/structuredContent/operations": [
               "extract-candidate-actions",
               "evaluate-composite-strategies",
-              "check-strategy-staleness"
+              "check-strategy-staleness",
+              "generate-candidate-strategies"
             ],
             "/5/result/content/0/text": ["receipt_integrity_mismatch"]
           },
           "not_contains": {
             "/5/result/content/0/text": ["write_not_permitted"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cross-domain-strategy-case-7-bounded-generator",
+      "kind": "household_policy",
+      "edition": "PlanFi A4 bounded deterministic GenerateCandidateStrategies: 256-combination hard ceiling, transparent pruning, customStrategies parity, tight-bound truncation, and RFC 6901 over-limit rejection (v1)",
+      "scope": "Verify ops generate-candidate-strategies inside one read-only snapshot: deterministic bitmask/lexicographic subset enumeration with immediate pruning on incompatibleWith, dependsOn, and single-dollar upfront household-cash sum, verbatim evaluation via evaluateCompositeStrategiesTx alongside caller customStrategies, unconditional optimalityClaim bounded_enumerated_candidates_only, explicit rankingBasis without recommended, exact searchSpaceSummary, tight-bound truncation, and RFC 6901 error.pointer rejection when maxEvaluatedCombinations exceeds 256.",
+      "authority": [
+        "PlanFi capability #943 and final slice #1208",
+        "docs/adr/0009-cross-domain-strategy-composition.md (INV-0009-05, INV-0009-06, INV-0009-07)",
+        "docs/operations.md#scenarios-and-reviews"
+      ],
+      "assumptions": "Synthetic household asOf 2026-06-15 with opening cash $25,000.00, one-time scheduled June bill $2,000.00 on 2026-06-25 ($23,000.00 trough), and active HouseholdMandate ($15,000.00 cashReserveFloor, $20,000.00 cashReserveTarget -> $8,000.00 deployableCash). Four caller actions: act-a ($5,000.00, +$850.00 NW), act-b ($3,000.00, +$450.00 NW), act-c ($4,500.00, +$950.00 NW, incompatibleWith [act-b]), act-d ($1,000.00, +$200.00 NW, dependsOn [act-a]).",
+      "units": "Exact integer cents formatted as decimal USD strings and canonical SHA-256 digests.",
+      "derivation": "Case 7a: 4 actions yield 2^4 - 1 = 15 subsets. Immediate pruning removes 10 infeasible subsets ([d] missing dep, [a,c] $9,500>$8,000, [b,c] incompatible, [b,d]/[c,d] missing dep, [a,b,c]/[b,c,d]/[a,b,c,d] incompatible, [a,b,d] $9,000>$8,000, [a,c,d] $10,500>$8,000), leaving 5 evaluated bundles ([a], [b], [c], [a,b], [a,d]) with truncatedByBounds=false. Plus 1 caller custom strategy custom-over-budget ([a,c], $9,500) yields 6 total evaluations: rank #1 is feasible [act-a, act-b] (+$1,300.00 NW, $15,000.00 trough at exact floor), rank #2 is feasible [act-a, act-d] (+$1,050.00 NW), and rank #6 is infeasible custom-over-budget ($1,500.00 deficit on mandate_cash_reserve_breach and resource_overallocated). Case 7b: Tight bounds maxCandidateActions=3, maxActionsPerStrategy=2, maxEvaluatedCombinations=2, maxGeneratedStrategies=2 truncate the pool to [act-a, act-b, act-c] (totalPossibleSubsets=7), stop after evaluating 2 cardinality-1 subsets ([act-a], [act-b]) with prunedInfeasibleCount=0 and truncatedByBounds=true. Case 7c: maxEvaluatedCombinations=257 fails closed with invalid_input at /maxEvaluatedCombinations.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-15",
+            "amount": {"currency": "USD", "amount": "25000.00"}
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "june-bill",
+              "name": "Scheduled June Bill",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-25",
+              "amount": {"currency": "USD", "amount": "2000.00"}
+            }
+          }
+        },
+        {
+          "operation": "save-household-mandate",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "cashReserveFloor": {"currency": "USD", "amount": "15000.00"},
+              "cashReserveTarget": {"currency": "USD", "amount": "20000.00"},
+              "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+              "allocationTargets": [
+                {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500}
+              ],
+              "maxSingleStockBps": 1500,
+              "minUmbrellaCoverageRatioBps": 10000,
+              "taxPriorityOrder": ["emergency_cash", "high_interest_debt", "hsa", "529"],
+              "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+              "familyPriorities": ["Maintain liquid cash reserve floor"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "generate-candidate-strategies"],
+      "input": {
+        "asOf": "2026-06-15",
+        "cashHorizonThroughMonth": "2026-07",
+        "maxCandidateActions": 8,
+        "maxActionsPerStrategy": 4,
+        "maxGeneratedStrategies": 12,
+        "maxEvaluatedCombinations": 256,
+        "customActions": [
+          {
+            "id": "act-a",
+            "kind": "debt_extra_payment",
+            "sourceOp": "compare-debt-payoff",
+            "title": "Pay down high-APR balance",
+            "summary": "Deploy $5,000.00 upfront cash toward debt principal.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "5000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "850.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-b",
+            "kind": "education_529_contribution",
+            "sourceOp": "compare-529-funding",
+            "title": "Fund 529 education goal",
+            "summary": "Deploy $3,000.00 upfront cash toward 529.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "3000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-c",
+            "kind": "hsa_contribution",
+            "sourceOp": "compare-hsa-strategy",
+            "title": "Fund family HSA",
+            "summary": "Deploy $4,500.00 upfront cash toward HSA (incompatible with act-b).",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "4500.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": [],
+            "incompatibleWith": ["act-b"],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          },
+          {
+            "id": "act-d",
+            "kind": "custom_allocation",
+            "sourceOp": "caller_supplied",
+            "title": "Follow-on bond ladder tranche",
+            "summary": "Deploy $1,000.00 upfront cash dependent on act-a.",
+            "affectedAccounts": ["checking"],
+            "affectedEntities": ["pat"],
+            "resourceEffects": [
+              {
+                "resourceRef": "household-cash",
+                "amount": {"currency": "USD", "amount": "1000.00"},
+                "timing": "upfront",
+                "direction": "debit",
+                "effectiveDate": "2026-06-15"
+              }
+            ],
+            "bucketEffects": [],
+            "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+            "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "200.00"}},
+            "goalIds": [],
+            "evidenceRefs": [],
+            "dependsOn": ["act-a"],
+            "incompatibleWith": [],
+            "authorization": {"requirement": "explicit_human_approval"},
+            "provenance": {
+              "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "asOf": "2026-06-15",
+              "caveats": []
+            }
+          }
+        ],
+        "customStrategies": [
+          {
+            "id": "custom-over-budget",
+            "name": "Caller over-budget debt plus HSA",
+            "actionIds": ["act-a", "act-c"]
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "case7a-bounded-generator-pruning-ranking-and-custom-strategy",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-06-15",
+            "/optimalityClaim": "bounded_enumerated_candidates_only",
+            "/rankingBasis": [
+              "feasible_desc",
+              "blocking_violations_asc",
+              "goal_shortfall_reduction_desc",
+              "net_worth_impact_desc",
+              "strategy_id_asc"
+            ],
+            "/searchSpaceSummary/candidatePoolCount": 4,
+            "/searchSpaceSummary/totalPossibleSubsets": 15,
+            "/searchSpaceSummary/combinationsEvaluated": 5,
+            "/searchSpaceSummary/prunedInfeasibleCount": 10,
+            "/searchSpaceSummary/truncatedByBounds": false,
+            "/baseline/deployableCash/value/amount": "8000.00",
+            "/evaluations/0/rank": 1,
+            "/evaluations/0/feasible": true,
+            "/evaluations/0/actionIds": ["act-a", "act-b"],
+            "/evaluations/0/netWorthImpact/value/amount": "1300.00",
+            "/evaluations/0/mandateCompliance/projectedTroughCash/value/amount": "15000.00",
+            "/evaluations/1/rank": 2,
+            "/evaluations/1/feasible": true,
+            "/evaluations/1/actionIds": ["act-a", "act-d"],
+            "/evaluations/1/netWorthImpact/value/amount": "1050.00",
+            "/evaluations/5/strategyId": "custom-over-budget",
+            "/evaluations/5/rank": 6,
+            "/evaluations/5/feasible": false,
+            "/evaluations/5/violations/0/code": "mandate_cash_reserve_breach",
+            "/evaluations/5/violations/0/excessAmount/amount": "1500.00",
+            "/evaluations/5/violations/1/code": "resource_overallocated",
+            "/evaluations/5/violations/1/excessAmount/amount": "1500.00",
+            "/receipt/receiptVersion": 1
+          },
+          "absent": [
+            "/evaluations/0/recommended",
+            "/evaluations/0/decisionRecordDraft",
+            "/evaluations/6"
+          ],
+          "not_contains": {
+            "": ["standingAuthorizationEligible", "\"recommended\""]
+          }
+        },
+        {
+          "id": "case7b-bounded-generator-tight-bounds-truncation",
+          "changes": {
+            "/customStrategies": [],
+            "/maxCandidateActions": 3,
+            "/maxActionsPerStrategy": 2,
+            "/maxEvaluatedCombinations": 2,
+            "/maxGeneratedStrategies": 2
+          },
+          "expected": {
+            "/optimalityClaim": "bounded_enumerated_candidates_only",
+            "/searchSpaceSummary/candidatePoolCount": 3,
+            "/searchSpaceSummary/totalPossibleSubsets": 7,
+            "/searchSpaceSummary/combinationsEvaluated": 2,
+            "/searchSpaceSummary/prunedInfeasibleCount": 0,
+            "/searchSpaceSummary/truncatedByBounds": true,
+            "/evaluations/0/rank": 1,
+            "/evaluations/0/actionIds": ["act-a"],
+            "/evaluations/0/netWorthImpact/value/amount": "850.00",
+            "/evaluations/1/rank": 2,
+            "/evaluations/1/actionIds": ["act-b"],
+            "/evaluations/1/netWorthImpact/value/amount": "450.00"
+          },
+          "absent": [
+            "/evaluations/2",
+            "/generatedStrategies/2"
+          ]
+        },
+        {
+          "id": "case7c-bounded-generator-over-limit-257-rejected",
+          "changes": {
+            "/maxEvaluatedCombinations": 257
+          },
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/maxEvaluatedCombinations"
           }
         }
       ]
