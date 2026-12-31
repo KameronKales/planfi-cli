@@ -137,6 +137,9 @@ cli/ops_scenarios.go
 cli/ops_scenarios_schema_test.go
 cli/ops_schema.go
 cli/ops_schema_test.go
+cli/ops_strategy.go
+cli/ops_strategy_schema.go
+cli/ops_strategy_test.go
 cli/ops_typescript.go
 cli/ops_typescript_test.go
 cli/testdata/bundled-consumer.ts

@@ -3365,5 +3365,145 @@
       "estate_ownership",
       "insurance_risk"
     ]
+  },
+  "extract-candidate-actions": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "alertMaterialityUsd": {
+      "currency": "USD",
+      "amount": "250.00"
+    }
+  },
+  "evaluate-composite-strategies": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "allocationBandBreachSeverity": "blocking_on_worsen",
+    "filingStatus": "married_joint",
+    "baselineTaxableOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "resourceLimits": [
+      {
+        "resourceRef": "account:checking-main",
+        "maxDebit": {
+          "currency": "USD",
+          "amount": "10000.00"
+        },
+        "timing": "upfront",
+        "description": "Synthetic operating cash deployment cap"
+      }
+    ],
+    "actions": [
+      {
+        "id": "act-prepay-loan",
+        "kind": "debt_prepayment",
+        "sourceOp": "compare-debt-payoff",
+        "title": "Extra principal payment on synthetic auto loan",
+        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "account:checking-main",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-2500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "185.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      }
+    ],
+    "strategies": [
+      {
+        "id": "strat-debt-focus",
+        "name": "Pay down synthetic loan principal",
+        "actionIds": [
+          "act-prepay-loan"
+        ]
+      }
+    ],
+    "includeBaselineOpportunityActions": false,
+    "includeDecisionDrafts": false
+  },
+  "check-strategy-staleness": {
+    "asOf": "2026-06-20",
+    "strategyId": "strat-debt-focus",
+    "reevaluateFeasibility": false,
+    "receipt": {
+      "receiptVersion": 1,
+      "engineVersion": "dev",
+      "taxRulesVersion": "2026.1",
+      "asOf": "2026-06-15",
+      "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "boundRevisions": [],
+      "actionCatalogDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "strategyDigests": {
+        "strat-debt-focus": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      },
+      "evaluationContext": {
+        "cashHorizonThroughMonth": "2026-08",
+        "allocationBandBreachSeverity": "blocking_on_worsen",
+        "actionSource": "caller_supplied",
+        "filingStatus": "married_joint",
+        "filingStatusSource": "request",
+        "baselineTaxableOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "180000.00"
+        },
+        "baselineTaxableOrdinaryIncomeSource": "request"
+      },
+      "evaluatedStrategyIds": [
+        "strat-debt-focus"
+      ],
+      "feasibleStrategyIds": [
+        "strat-debt-focus"
+      ],
+      "integrityDigest": "sha256:f850c4a9bbd535e309d0e78124260a9491291678192e88328e7b785718c461eb"
+    }
   }
 }

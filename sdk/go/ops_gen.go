@@ -60,6 +60,64 @@ type AccumulationCone struct {
 	UpperPercentile    *float64 `json:"upperPercentile,omitempty"`
 }
 
+type ActionAuthorizationSpec struct {
+	Requirement               StrategyAuthorizationRequirement `json:"requirement"`
+	RequiredApproverEntityIDs []string                         `json:"requiredApproverEntityIds,omitempty"`
+}
+
+type ActionBucketEffect struct {
+	BucketRef           string `json:"bucketRef"`
+	TaxYear             int    `json:"taxYear"`
+	Amount              USD    `json:"amount"`
+	EffectiveDate       string `json:"effectiveDate,omitempty"`
+	StatutoryRuleID     string `json:"statutoryRuleId,omitempty"`
+	SubjectEntityID     string `json:"subjectEntityId,omitempty"`
+	BeneficiaryEntityID string `json:"beneficiaryEntityId,omitempty"`
+}
+
+type ActionCashFlowImpact struct {
+	MonthlyDelta Observation[USD] `json:"monthlyDelta"`
+	OneTimeDelta Observation[USD] `json:"oneTimeDelta"`
+}
+
+type ActionEngineProvenance struct {
+	HouseholdStateDigest  string   `json:"householdStateDigest"`
+	AsOf                  string   `json:"asOf"`
+	AssumptionsDigest     string   `json:"assumptionsDigest,omitempty"`
+	ForecastReceiptDigest string   `json:"forecastReceiptDigest,omitempty"`
+	Caveats               []string `json:"caveats"`
+}
+
+type ActionHorizon struct {
+	StartDate     string `json:"startDate"`
+	EndDate       string `json:"endDate,omitempty"`
+	HorizonMonths int    `json:"horizonMonths"`
+}
+
+type ActionPortfolioDelta struct {
+	AccountID   string `json:"accountId"`
+	AssetClass  string `json:"assetClass"`
+	Symbol      string `json:"symbol,omitempty"`
+	AmountDelta USD    `json:"amountDelta"`
+}
+
+type ActionResourceEffect struct {
+	ResourceRef   string                  `json:"resourceRef"`
+	Amount        USD                     `json:"amount"`
+	Timing        StrategyEffectTiming    `json:"timing"`
+	Direction     StrategyEffectDirection `json:"direction"`
+	EffectiveDate string                  `json:"effectiveDate,omitempty"`
+}
+
+type ActionTaxEffects struct {
+	TaxYear                     int              `json:"taxYear,omitempty"`
+	OrdinaryIncomeDelta         Observation[USD] `json:"ordinaryIncomeDelta"`
+	LTCGDelta                   Observation[USD] `json:"ltcgDelta"`
+	TaxPaidFromResourceRef      string           `json:"taxPaidFromResourceRef,omitempty"`
+	StandaloneEstimatedTaxDelta Observation[USD] `json:"standaloneEstimatedTaxDelta"`
+	EligibilityFlags            []string         `json:"eligibilityFlags,omitempty"`
+}
+
 type AdvisorContact struct {
 	ID         string      `json:"id"`
 	Role       AdvisorRole `json:"role"`
@@ -1252,6 +1310,26 @@ type BrokerageTrade struct {
 	Commission USD           `json:"commission"`
 }
 
+type BucketLedgerEntry struct {
+	BucketRef            string                  `json:"bucketRef"`
+	TaxYear              int                     `json:"taxYear"`
+	StatutoryRuleID      string                  `json:"statutoryRuleId,omitempty"`
+	SubjectEntityID      string                  `json:"subjectEntityId,omitempty"`
+	BeneficiaryEntityID  string                  `json:"beneficiaryEntityId,omitempty"`
+	WindowStart          string                  `json:"windowStart,omitempty"`
+	WindowEnd            string                  `json:"windowEnd,omitempty"`
+	Limit                Observation[USD]        `json:"limit"`
+	YTDUsed              Observation[USD]        `json:"ytdUsed"`
+	StrategyAdded        USD                     `json:"strategyAdded"`
+	ProjectedTotal       Observation[USD]        `json:"projectedTotal"`
+	RemainingHeadroom    Observation[USD]        `json:"remainingHeadroom"`
+	Exceeded             bool                    `json:"exceeded"`
+	Completeness         StrategySubCompleteness `json:"completeness"`
+	MissingInputs        []string                `json:"missingInputs,omitempty"`
+	UnsupportedElections []string                `json:"unsupportedElections,omitempty"`
+	ActionIDs            []string                `json:"actionIds"`
+}
+
 type BudgetCashAction string
 
 type BudgetCashEvidence struct {
@@ -1614,6 +1692,30 @@ type CalculateRequest struct {
 type CalculateResult struct {
 	Calculator string          `json:"calculator"`
 	Output     json.RawMessage `json:"output"`
+}
+
+type CandidateFinancialAction struct {
+	ID                    string                  `json:"id"`
+	Kind                  string                  `json:"kind,omitempty"`
+	SourceOp              string                  `json:"sourceOp"`
+	SourceItemID          string                  `json:"sourceItemId,omitempty"`
+	Title                 string                  `json:"title"`
+	Summary               string                  `json:"summary"`
+	AffectedAccounts      []string                `json:"affectedAccounts"`
+	AffectedEntities      []string                `json:"affectedEntities"`
+	ResourceEffects       []ActionResourceEffect  `json:"resourceEffects"`
+	BucketEffects         []ActionBucketEffect    `json:"bucketEffects"`
+	TaxEffects            *ActionTaxEffects       `json:"taxEffects,omitempty"`
+	PortfolioEffects      []ActionPortfolioDelta  `json:"portfolioEffects,omitempty"`
+	CashFlowImpact        ActionCashFlowImpact    `json:"cashFlowImpact"`
+	Horizon               ActionHorizon           `json:"horizon"`
+	ExpectedNetWorthDelta Observation[USD]        `json:"expectedNetWorthDelta"`
+	GoalIDs               []string                `json:"goalIds"`
+	EvidenceRefs          []string                `json:"evidenceRefs"`
+	DependsOn             []string                `json:"dependsOn"`
+	IncompatibleWith      []string                `json:"incompatibleWith"`
+	Authorization         ActionAuthorizationSpec `json:"authorization"`
+	Provenance            ActionEngineProvenance  `json:"provenance"`
 }
 
 type CapitalGainTargetRate float64
@@ -2245,6 +2347,32 @@ type CheckDocumentsResult struct {
 	Checks   []CheckDocumentRow `json:"checks"`
 }
 
+type CheckStrategyStalenessRequest struct {
+	AsOf                  string                     `json:"asOf"`
+	Receipt               StrategyEvaluationReceipt  `json:"receipt"`
+	StrategyID            string                     `json:"strategyId,omitempty"`
+	ReevaluateFeasibility *bool                      `json:"reevaluateFeasibility,omitempty"`
+	Actions               []CandidateFinancialAction `json:"actions,omitempty"`
+	Strategy              *CompositeStrategy         `json:"strategy,omitempty"`
+}
+
+type CheckStrategyStalenessResult struct {
+	AsOf                        string                      `json:"asOf"`
+	ReceiptAsOf                 string                      `json:"receiptAsOf"`
+	ReceiptIntegrityDigest      string                      `json:"receiptIntegrityDigest"`
+	Status                      StrategyStalenessStatus     `json:"status"`
+	Reasons                     []string                    `json:"reasons"`
+	HouseholdStateDigestChanged bool                        `json:"householdStateDigestChanged"`
+	PreviousHouseholdDigest     string                      `json:"previousHouseholdDigest"`
+	CurrentHouseholdDigest      string                      `json:"currentHouseholdDigest"`
+	ChangedBoundRevisions       []StrategyBoundRevisionDiff `json:"changedBoundRevisions"`
+	ExpiredActionIDs            []string                    `json:"expiredActionIds,omitempty"`
+	Reevaluated                 bool                        `json:"reevaluated"`
+	ReevaluatedStrategyID       string                      `json:"reevaluatedStrategyId,omitempty"`
+	ReevaluatedEvaluation       *StrategyEvaluation         `json:"reevaluatedEvaluation,omitempty"`
+	ReevaluatedReceipt          *StrategyEvaluationReceipt  `json:"reevaluatedReceipt,omitempty"`
+}
+
 type ClaimPosting struct {
 	Destination string `json:"destination"`
 	FITID       string `json:"fitId"`
@@ -2399,6 +2527,14 @@ type ComposeLifeEventsResult struct {
 	MissingInputs            []string                      `json:"missingInputs"`
 }
 
+type CompositeStrategy struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Description   string   `json:"description,omitempty"`
+	ActionIDs     []string `json:"actionIds"`
+	PriorityOrder []string `json:"priorityOrder,omitempty"`
+}
+
 type ConcentrationDiagnostic struct {
 	Status                          string                  `json:"status"`
 	SingleStockThresholdBps         int                     `json:"singleStockThresholdBps"`
@@ -2427,6 +2563,20 @@ type ConcentrationPosition struct {
 	IsEmployerEquity             bool   `json:"isEmployerEquity"`
 	IsDiversified                bool   `json:"isDiversified"`
 	BreachesSingleStockThreshold bool   `json:"breachesSingleStockThreshold"`
+}
+
+type ConstraintViolation struct {
+	Code            string                    `json:"code"`
+	Severity        StrategyViolationSeverity `json:"severity"`
+	Constraint      string                    `json:"constraint"`
+	Message         string                    `json:"message"`
+	ResourceRef     string                    `json:"resourceRef,omitempty"`
+	BucketRef       string                    `json:"bucketRef,omitempty"`
+	ActionIDs       []string                  `json:"actionIds,omitempty"`
+	GoalIDs         []string                  `json:"goalIds,omitempty"`
+	ExcessAmount    *USD                      `json:"excessAmount,omitempty"`
+	LimitAmount     *USD                      `json:"limitAmount,omitempty"`
+	RequestedAmount *USD                      `json:"requestedAmount,omitempty"`
 }
 
 type ContinuityAccountsDirectory struct {
@@ -4099,6 +4249,38 @@ type EvaluateBaselinePlanRequest struct {
 	IncludeForecastReceipt bool                 `json:"includeForecastReceipt,omitempty"`
 }
 
+type EvaluateCompositeStrategiesRequest struct {
+	AsOf                              string                               `json:"asOf"`
+	BaselinePlanID                    string                               `json:"baselinePlanId,omitempty"`
+	CashHorizonThroughMonth           string                               `json:"cashHorizonThroughMonth,omitempty"`
+	AllocationBandBreachSeverity      StrategyAllocationBandBreachSeverity `json:"allocationBandBreachSeverity,omitempty"`
+	FilingStatus                      string                               `json:"filingStatus,omitempty"`
+	BaselineTaxableOrdinaryIncome     *USD                                 `json:"baselineTaxableOrdinaryIncome,omitempty"`
+	TaxpayerBirthDates                map[string]string                    `json:"taxpayerBirthDates,omitempty"`
+	PriorYearEmployerFICAWages        map[string]USD                       `json:"priorYearEmployerFICAWages,omitempty"`
+	HSACoverageTier                   map[string]string                    `json:"hsaCoverageTier,omitempty"`
+	YTDBuckets                        []StrategyYTDBucketInput             `json:"ytdBuckets,omitempty"`
+	ResourceLimits                    []StrategyResourceLimit              `json:"resourceLimits,omitempty"`
+	BucketLimits                      []StrategyBucketLimit                `json:"bucketLimits,omitempty"`
+	RequiredTaxTreatments             []string                             `json:"requiredTaxTreatments,omitempty"`
+	Actions                           []CandidateFinancialAction           `json:"actions"`
+	Strategies                        []CompositeStrategy                  `json:"strategies"`
+	IncludeBaselineOpportunityActions bool                                 `json:"includeBaselineOpportunityActions,omitempty"`
+	IncludeDecisionDrafts             bool                                 `json:"includeDecisionDrafts,omitempty"`
+}
+
+type EvaluateCompositeStrategiesResult struct {
+	AsOf                 string                    `json:"asOf"`
+	HouseholdStateDigest string                    `json:"householdStateDigest"`
+	TaxRulesVersion      string                    `json:"taxRulesVersion"`
+	MandateRevision      Revision                  `json:"mandateRevision,omitempty"`
+	BaselinePlanRevision Revision                  `json:"baselinePlanRevision,omitempty"`
+	RankingBasis         []string                  `json:"rankingBasis"`
+	Baseline             StrategyBaselineSummary   `json:"baseline"`
+	Evaluations          []StrategyEvaluation      `json:"evaluations"`
+	Receipt              StrategyEvaluationReceipt `json:"receipt"`
+}
+
 type EvaluateGoalFeasibilityRequest struct {
 	AsOf                     string               `json:"asOf"`
 	PlanID                   string               `json:"planId,omitempty"`
@@ -4351,6 +4533,31 @@ type ExportPacketResult struct {
 	Estate        *EstatePacket       `json:"estate,omitempty"`
 	HTML          string              `json:"html,omitempty"`
 	SVG           string              `json:"svg,omitempty"`
+}
+
+type ExtractCandidateActionsRequest struct {
+	AsOf                    string                       `json:"asOf"`
+	Scenario                string                       `json:"scenario,omitempty"`
+	BaselinePlanID          string                       `json:"baselinePlanId,omitempty"`
+	CashHorizonThroughMonth string                       `json:"cashHorizonThroughMonth,omitempty"`
+	AlertMaterialityUSD     *USD                         `json:"alertMaterialityUsd,omitempty"`
+	CashCalendar            *CashCalendarBriefOptions    `json:"cashCalendar,omitempty"`
+	RothConversion          *RothConversionBriefInput    `json:"rothConversion,omitempty"`
+	DebtPayoff              *DebtPayoffBriefInput        `json:"debtPayoff,omitempty"`
+	MortgageRefinance       *MortgageRefinanceBriefInput `json:"mortgageRefinance,omitempty"`
+	RMD                     *RMDBriefInput               `json:"rmd,omitempty"`
+	HouseholdRisk           *HouseholdRiskBriefInput     `json:"householdRisk,omitempty"`
+	GoalFeasibility         *GoalFeasibilityBriefInput   `json:"goalFeasibility,omitempty"`
+}
+
+type ExtractCandidateActionsResult struct {
+	AsOf                 string                      `json:"asOf"`
+	HouseholdStateDigest string                      `json:"householdStateDigest"`
+	Completeness         StrategyCompleteness        `json:"completeness"`
+	Actions              []CandidateFinancialAction  `json:"actions"`
+	SourceSections       []OpportunitySectionSummary `json:"sourceSections"`
+	MissingInputs        []string                    `json:"missingInputs"`
+	Diagnostics          []OpportunityDiagnostic     `json:"diagnostics"`
 }
 
 type ExtractedFieldFact struct {
@@ -4767,6 +4974,18 @@ type GoalFundingSource struct {
 	PlannedMonthlyContribution *USD   `json:"plannedMonthlyContribution,omitempty"`
 	ExpectedAnnualReturnBps    *int   `json:"expectedAnnualReturnBps,omitempty"`
 	OverrideBalance            *USD   `json:"overrideBalance,omitempty"`
+}
+
+type GoalImpactSummary struct {
+	GoalID             string                `json:"goalId"`
+	Name               string                `json:"name,omitempty"`
+	Priority           HouseholdGoalPriority `json:"priority,omitempty"`
+	ShortfallBefore    Observation[USD]      `json:"shortfallBefore"`
+	ShortfallAfter     Observation[USD]      `json:"shortfallAfter"`
+	ShortfallReduction Observation[USD]      `json:"shortfallReduction"`
+	FundedDelta        Observation[USD]      `json:"fundedDelta"`
+	PriorityInversion  bool                  `json:"priorityInversion,omitempty"`
+	ActionIDs          []string              `json:"actionIds"`
 }
 
 type GoalLifeEventImpact struct {
@@ -6797,6 +7016,24 @@ type MandateAllocationTarget struct {
 	AssetClass string `json:"assetClass"`
 	TargetBps  int    `json:"targetBps"`
 	BandBps    int    `json:"bandBps"`
+}
+
+type MandateComplianceDelta struct {
+	MandatePresent               bool                                 `json:"mandatePresent"`
+	MandateRevision              Revision                             `json:"mandateRevision,omitempty"`
+	Status                       string                               `json:"status"`
+	CashReserveFloor             Observation[USD]                     `json:"cashReserveFloor"`
+	CashReserveTarget            Observation[USD]                     `json:"cashReserveTarget"`
+	ProjectedTroughCash          Observation[USD]                     `json:"projectedTroughCash"`
+	BreachesCashFloor            bool                                 `json:"breachesCashFloor"`
+	BelowCashTarget              bool                                 `json:"belowCashTarget"`
+	MaxSingleStockBps            int                                  `json:"maxSingleStockBps,omitempty"`
+	BreachesSingleStock          bool                                 `json:"breachesSingleStock"`
+	BreachesAllocationBand       bool                                 `json:"breachesAllocationBand"`
+	AllocationBandBreachSeverity StrategyAllocationBandBreachSeverity `json:"allocationBandBreachSeverity"`
+	BreachedSymbols              []string                             `json:"breachedSymbols,omitempty"`
+	BreachedAssetClasses         []string                             `json:"breachedAssetClasses,omitempty"`
+	Diagnostics                  []string                             `json:"diagnostics,omitempty"`
 }
 
 type MandateComplianceSummary struct {
@@ -9597,6 +9834,27 @@ type ResolveEvidenceConflictResult struct {
 	RemainingAssessment *EvidenceFieldAssessment         `json:"remainingAssessment,omitempty"`
 }
 
+type ResourceAllocationActionShare struct {
+	ActionID  string                  `json:"actionId"`
+	Direction StrategyEffectDirection `json:"direction"`
+	Amount    USD                     `json:"amount"`
+	Source    string                  `json:"source,omitempty"`
+}
+
+type ResourceAllocationEntry struct {
+	ResourceRef   string                          `json:"resourceRef"`
+	Timing        StrategyEffectTiming            `json:"timing"`
+	WindowStart   string                          `json:"windowStart,omitempty"`
+	WindowEnd     string                          `json:"windowEnd,omitempty"`
+	Available     Observation[USD]                `json:"available"`
+	TotalDebits   USD                             `json:"totalDebits"`
+	TotalCredits  USD                             `json:"totalCredits"`
+	NetAllocated  USD                             `json:"netAllocated"`
+	Remaining     Observation[USD]                `json:"remaining"`
+	Overallocated bool                            `json:"overallocated"`
+	Allocations   []ResourceAllocationActionShare `json:"allocations"`
+}
+
 type RetirementAccountMonth struct {
 	Determination        *RMDDetermination `json:"determination,omitempty"`
 	AccountIndex         int               `json:"accountIndex"`
@@ -11253,6 +11511,161 @@ type StocksSettledCash struct {
 	AnnualReturn   float64 `json:"annualReturn"`
 }
 
+type StrategyAllocationBandBreachSeverity string
+
+type StrategyAuthorizationRequirement string
+
+type StrategyBaselineSummary struct {
+	ObservedLiquidCash         Observation[USD]            `json:"observedLiquidCash"`
+	TroughCash                 Observation[USD]            `json:"troughCash"`
+	DeployableCash             Observation[USD]            `json:"deployableCash"`
+	ReserveFloor               Observation[USD]            `json:"reserveFloor"`
+	ReserveTarget              Observation[USD]            `json:"reserveTarget"`
+	MonthlySavingsCapacity     Observation[USD]            `json:"monthlySavingsCapacity"`
+	BaselineFederalOrdinaryTax Observation[USD]            `json:"baselineFederalOrdinaryTax"`
+	MandatePresent             bool                        `json:"mandatePresent"`
+	MandateStatus              string                      `json:"mandateStatus"`
+	TotalGoalShortfall         Observation[USD]            `json:"totalGoalShortfall"`
+	GoalShortfalls             map[string]Observation[USD] `json:"goalShortfalls,omitempty"`
+	MissingInputs              []string                    `json:"missingInputs"`
+}
+
+type StrategyBoundRevisionDiff struct {
+	Domain           string   `json:"domain"`
+	ID               string   `json:"id"`
+	ExpectedRevision Revision `json:"expectedRevision"`
+	CurrentRevision  Revision `json:"currentRevision,omitempty"`
+	Status           string   `json:"status"`
+}
+
+type StrategyBucketLimit struct {
+	BucketRef   string `json:"bucketRef"`
+	TaxYear     int    `json:"taxYear"`
+	MaxTotal    USD    `json:"maxTotal"`
+	YTDUsed     *USD   `json:"ytdUsed,omitempty"`
+	StartDate   string `json:"startDate,omitempty"`
+	EndDate     string `json:"endDate,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type StrategyCashFlowSummary struct {
+	UpfrontCashDebit      USD              `json:"upfrontCashDebit"`
+	UpfrontCashCredit     USD              `json:"upfrontCashCredit"`
+	NetUpfrontCashOutflow USD              `json:"netUpfrontCashOutflow"`
+	CashTaxOutflow        Observation[USD] `json:"cashTaxOutflow"`
+	MonthlyOutflow        USD              `json:"monthlyOutflow"`
+	MonthlyDelta          Observation[USD] `json:"monthlyDelta"`
+	OneTimeDelta          Observation[USD] `json:"oneTimeDelta"`
+}
+
+type StrategyCompleteness string
+
+type StrategyEffectDirection string
+
+type StrategyEffectTiming string
+
+type StrategyEvaluation struct {
+	StrategyID                string                     `json:"strategyId"`
+	StrategyName              string                     `json:"strategyName"`
+	ActionIDs                 []string                   `json:"actionIds"`
+	Rank                      int                        `json:"rank"`
+	Feasible                  bool                       `json:"feasible"`
+	Completeness              StrategyCompleteness       `json:"completeness"`
+	Violations                []ConstraintViolation      `json:"violations"`
+	Warnings                  []ConstraintViolation      `json:"warnings"`
+	MissingInputs             []string                   `json:"missingInputs"`
+	UnsupportedElections      []string                   `json:"unsupportedElections"`
+	ResourceAllocations       []ResourceAllocationEntry  `json:"resourceAllocations"`
+	BucketLedgers             []BucketLedgerEntry        `json:"bucketLedgers"`
+	CashFlowSummary           StrategyCashFlowSummary    `json:"cashFlowSummary"`
+	NetWorthImpact            Observation[USD]           `json:"netWorthImpact"`
+	TaxSummary                TaxInteractionSummary      `json:"taxSummary"`
+	MandateCompliance         MandateComplianceDelta     `json:"mandateCompliance"`
+	GoalImpacts               []GoalImpactSummary        `json:"goalImpacts"`
+	AssumptionsAndUncertainty []string                   `json:"assumptionsAndUncertainty"`
+	TradeoffsVsBaseline       StrategyTradeoffDelta      `json:"tradeoffsVsBaseline"`
+	TradeoffsVsAlternatives   []StrategyPairwiseTradeoff `json:"tradeoffsVsAlternatives"`
+	DecisionRecordDraft       *DecisionRecord            `json:"decisionRecordDraft,omitempty"`
+}
+
+type StrategyEvaluationContext struct {
+	CashHorizonThroughMonth             string                               `json:"cashHorizonThroughMonth"`
+	BaselinePlanID                      string                               `json:"baselinePlanId,omitempty"`
+	AllocationBandBreachSeverity        StrategyAllocationBandBreachSeverity `json:"allocationBandBreachSeverity"`
+	ActionSource                        string                               `json:"actionSource"`
+	FilingStatus                        string                               `json:"filingStatus,omitempty"`
+	FilingStatusSource                  string                               `json:"filingStatusSource"`
+	BaselineTaxableOrdinaryIncome       *USD                                 `json:"baselineTaxableOrdinaryIncome,omitempty"`
+	BaselineTaxableOrdinaryIncomeSource string                               `json:"baselineTaxableOrdinaryIncomeSource"`
+	TaxpayerBirthDates                  map[string]string                    `json:"taxpayerBirthDates,omitempty"`
+	HSACoverageTier                     map[string]string                    `json:"hsaCoverageTier,omitempty"`
+	PriorYearEmployerFICAWages          map[string]USD                       `json:"priorYearEmployerFICAWages,omitempty"`
+	YTDBuckets                          []StrategyYTDBucketInput             `json:"ytdBuckets,omitempty"`
+	CallerResourceLimits                []StrategyResourceLimit              `json:"callerResourceLimits,omitempty"`
+	CallerBucketLimits                  []StrategyBucketLimit                `json:"callerBucketLimits,omitempty"`
+	RequiredTaxTreatments               []string                             `json:"requiredTaxTreatments,omitempty"`
+}
+
+type StrategyEvaluationReceipt struct {
+	ReceiptVersion       int                       `json:"receiptVersion"`
+	EngineVersion        string                    `json:"engineVersion"`
+	TaxRulesVersion      string                    `json:"taxRulesVersion"`
+	AsOf                 string                    `json:"asOf"`
+	HouseholdStateDigest string                    `json:"householdStateDigest"`
+	MandateRevision      Revision                  `json:"mandateRevision,omitempty"`
+	BaselinePlanRevision Revision                  `json:"baselinePlanRevision,omitempty"`
+	BoundRevisions       []BaselineBoundRevision   `json:"boundRevisions"`
+	ActionCatalogDigest  string                    `json:"actionCatalogDigest"`
+	StrategyDigests      map[string]string         `json:"strategyDigests"`
+	EvaluationContext    StrategyEvaluationContext `json:"evaluationContext"`
+	EvaluatedStrategyIDs []string                  `json:"evaluatedStrategyIds"`
+	FeasibleStrategyIDs  []string                  `json:"feasibleStrategyIds"`
+	IntegrityDigest      string                    `json:"integrityDigest"`
+}
+
+type StrategyPairwiseTradeoff struct {
+	OtherStrategyID string                `json:"otherStrategyId"`
+	FeasibilityDiff string                `json:"feasibilityDiff"`
+	Delta           StrategyTradeoffDelta `json:"delta"`
+}
+
+type StrategyResourceLimit struct {
+	ResourceRef string               `json:"resourceRef"`
+	MaxDebit    USD                  `json:"maxDebit"`
+	Timing      StrategyEffectTiming `json:"timing"`
+	StartDate   string               `json:"startDate,omitempty"`
+	EndDate     string               `json:"endDate,omitempty"`
+	Description string               `json:"description,omitempty"`
+}
+
+type StrategyStalenessStatus string
+
+type StrategySubCompleteness string
+
+type StrategyTradeoffDelta struct {
+	UpfrontCashDelta            USD              `json:"upfrontCashDelta"`
+	MonthlyCashFlowDelta        Observation[USD] `json:"monthlyCashFlowDelta"`
+	NetWorthDelta               Observation[USD] `json:"netWorthDelta"`
+	TotalGoalShortfallReduction Observation[USD] `json:"totalGoalShortfallReduction"`
+	JointIncrementalTaxDelta    Observation[USD] `json:"jointIncrementalTaxDelta"`
+	BlockingViolationDelta      int              `json:"blockingViolationDelta"`
+	WarningDelta                int              `json:"warningDelta"`
+	Summary                     string           `json:"summary,omitempty"`
+}
+
+type StrategyViolationSeverity string
+
+type StrategyYTDBucketInput struct {
+	BucketRef           string `json:"bucketRef"`
+	TaxYear             int    `json:"taxYear"`
+	StatutoryRuleID     string `json:"statutoryRuleId,omitempty"`
+	SubjectEntityID     string `json:"subjectEntityId,omitempty"`
+	BeneficiaryEntityID string `json:"beneficiaryEntityId,omitempty"`
+	EmployeeYTD         USD    `json:"employeeYtd"`
+	EmployerYTD         *USD   `json:"employerYtd,omitempty"`
+	PriorEmployerYTD    USD    `json:"priorEmployerYtd,omitempty"`
+}
+
 type StudentLoans struct {
 	Loans               []StudentLoansLoans           `json:"loans,omitzero"`
 	AGI                 *USD                          `json:"agi,omitempty"`
@@ -11448,6 +11861,28 @@ type TargetCoverageSummary struct {
 	PendingNetAmount         *USD                    `json:"pendingNetAmount,omitempty"`
 	Gaps                     []CoverageGap           `json:"gaps,omitempty"`
 	Warnings                 []string                `json:"warnings,omitempty"`
+}
+
+type TaxInteractionSummary struct {
+	TaxYear                           int                     `json:"taxYear,omitempty"`
+	FilingStatus                      string                  `json:"filingStatus,omitempty"`
+	FilingStatusSource                string                  `json:"filingStatusSource,omitempty"`
+	TaxRulesVersion                   string                  `json:"taxRulesVersion,omitempty"`
+	Completeness                      StrategySubCompleteness `json:"completeness"`
+	BaselineTaxableOrdinaryIncome     Observation[USD]        `json:"baselineTaxableOrdinaryIncome"`
+	OrdinaryIncomeDeltaTotal          Observation[USD]        `json:"ordinaryIncomeDeltaTotal"`
+	PostStrategyTaxableOrdinaryIncome Observation[USD]        `json:"postStrategyTaxableOrdinaryIncome"`
+	LTCGDeltaTotal                    Observation[USD]        `json:"ltcgDeltaTotal"`
+	BaselineFederalOrdinaryTax        Observation[USD]        `json:"baselineFederalOrdinaryTax"`
+	PostStrategyFederalOrdinaryTax    Observation[USD]        `json:"postStrategyFederalOrdinaryTax"`
+	StandaloneTaxSum                  Observation[USD]        `json:"standaloneTaxSum"`
+	JointIncrementalTax               Observation[USD]        `json:"jointIncrementalTax"`
+	TaxInteractionDelta               Observation[USD]        `json:"taxInteractionDelta"`
+	CashTaxDebitsByResource           map[string]USD          `json:"cashTaxDebitsByResource,omitempty"`
+	ExcludedTaxRegimes                []string                `json:"excludedTaxRegimes"`
+	MissingInputs                     []string                `json:"missingInputs,omitempty"`
+	UnsupportedElections              []string                `json:"unsupportedElections,omitempty"`
+	Caveats                           []string                `json:"caveats,omitempty"`
 }
 
 type TaxLossHarvesting struct {
@@ -12435,6 +12870,13 @@ func (c *Client) CheckPaycheckPace(ctx context.Context, req PaycheckPaceRequest)
 	return res, err
 }
 
+// CheckStrategyStaleness calls the "check-strategy-staleness" operation.
+func (c *Client) CheckStrategyStaleness(ctx context.Context, req CheckStrategyStalenessRequest) (CheckStrategyStalenessResult, error) {
+	var res CheckStrategyStalenessResult
+	err := c.Call(ctx, "check-strategy-staleness", req, &res)
+	return res, err
+}
+
 // CloseMonth calls the "close-month" operation.
 func (c *Client) CloseMonth(ctx context.Context, req CloseMonthRequest) (VersionedEnvelope[MonthlyClose], error) {
 	var res VersionedEnvelope[MonthlyClose]
@@ -12631,6 +13073,13 @@ func (c *Client) EvaluateBaselinePlan(ctx context.Context, req EvaluateBaselineP
 	return res, err
 }
 
+// EvaluateCompositeStrategies calls the "evaluate-composite-strategies" operation.
+func (c *Client) EvaluateCompositeStrategies(ctx context.Context, req EvaluateCompositeStrategiesRequest) (EvaluateCompositeStrategiesResult, error) {
+	var res EvaluateCompositeStrategiesResult
+	err := c.Call(ctx, "evaluate-composite-strategies", req, &res)
+	return res, err
+}
+
 // EvaluateGoalFeasibility calls the "evaluate-goal-feasibility" operation.
 func (c *Client) EvaluateGoalFeasibility(ctx context.Context, req EvaluateGoalFeasibilityRequest) (GoalFeasibilityResult, error) {
 	var res GoalFeasibilityResult
@@ -12663,6 +13112,13 @@ func (c *Client) ExportBankJournal(ctx context.Context, req BankJournalRequest) 
 func (c *Client) ExportPacket(ctx context.Context, req ExportPacketRequest) (ExportPacketResult, error) {
 	var res ExportPacketResult
 	err := c.Call(ctx, "export-packet", req, &res)
+	return res, err
+}
+
+// ExtractCandidateActions calls the "extract-candidate-actions" operation.
+func (c *Client) ExtractCandidateActions(ctx context.Context, req ExtractCandidateActionsRequest) (ExtractCandidateActionsResult, error) {
+	var res ExtractCandidateActionsResult
+	err := c.Call(ctx, "extract-candidate-actions", req, &res)
 	return res, err
 }
 
