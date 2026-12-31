@@ -1185,14 +1185,32 @@ func TestStrategyKindInvariance(t *testing.T) {
 		t.Fatalf("EvaluateCompositeStrategies(mutated kinds): %v", err)
 	}
 
-	if !reflect.DeepEqual(resDomainKinds, resMutatedKinds) {
-		t.Fatalf("INV-0009-01 violated: mutating action.Kind changed EvaluateCompositeStrategies result")
+	// INV-0009-01: Constraint evaluation, baseline, tradeoffs, and ranking must
+	// be byte-identical regardless of descriptive action.Kind. Receipt action and
+	// strategy digests intentionally bind the canonical action payload (including
+	// Kind) per INV-0009-04, while receipt feasibility/context/revisions match.
+	if !reflect.DeepEqual(resDomainKinds.Baseline, resMutatedKinds.Baseline) ||
+		!reflect.DeepEqual(resDomainKinds.Evaluations, resMutatedKinds.Evaluations) ||
+		!reflect.DeepEqual(resDomainKinds.RankingBasis, resMutatedKinds.RankingBasis) ||
+		!reflect.DeepEqual(resDomainKinds.Receipt.EvaluatedStrategyIDs, resMutatedKinds.Receipt.EvaluatedStrategyIDs) ||
+		!reflect.DeepEqual(resDomainKinds.Receipt.FeasibleStrategyIDs, resMutatedKinds.Receipt.FeasibleStrategyIDs) ||
+		!reflect.DeepEqual(resDomainKinds.Receipt.EvaluationContext, resMutatedKinds.Receipt.EvaluationContext) ||
+		!reflect.DeepEqual(resDomainKinds.Receipt.BoundRevisions, resMutatedKinds.Receipt.BoundRevisions) {
+		t.Fatalf("INV-0009-01 violated: mutating action.Kind changed EvaluateCompositeStrategies evaluation outcome")
 	}
-	b1, err := json.Marshal(resDomainKinds)
+	if resDomainKinds.Receipt.ActionCatalogDigest == resMutatedKinds.Receipt.ActionCatalogDigest ||
+		resDomainKinds.Receipt.IntegrityDigest == resMutatedKinds.Receipt.IntegrityDigest {
+		t.Fatalf("INV-0009-04 violated: receipt digest did not change when action.Kind payload changed")
+	}
+	noReceiptDomain := resDomainKinds
+	noReceiptDomain.Receipt = StrategyEvaluationReceipt{}
+	noReceiptMutated := resMutatedKinds
+	noReceiptMutated.Receipt = StrategyEvaluationReceipt{}
+	b1, err := json.Marshal(noReceiptDomain)
 	if err != nil {
 		t.Fatalf("marshal domain kinds: %v", err)
 	}
-	b2, err := json.Marshal(resMutatedKinds)
+	b2, err := json.Marshal(noReceiptMutated)
 	if err != nil {
 		t.Fatalf("marshal mutated kinds: %v", err)
 	}
@@ -1256,17 +1274,19 @@ func TestStrategyWriterSpyZeroWrites(t *testing.T) {
 	}
 
 	viewsBefore = spy.viewCalls.Load()
-	if _, err := h.EvaluateCompositeStrategies(ctx, EvaluateCompositeStrategiesRequest{
+	evalWithDraftsRes, err := h.EvaluateCompositeStrategies(ctx, EvaluateCompositeStrategiesRequest{
 		AsOf:                          "2026-06-15",
 		CashHorizonThroughMonth:       "2026-07",
 		FilingStatus:                  "married_joint",
 		BaselineTaxableOrdinaryIncome: evalTestUSDPtr(15_000_000),
+		IncludeDecisionDrafts:         true,
 		Actions:                       []CandidateFinancialAction{actA, actB},
 		Strategies: []CompositeStrategy{
 			{ID: "S-ok", Name: "Feasible", ActionIDs: []string{"spy-a"}},
 			{ID: "S-over", Name: "Infeasible", ActionIDs: []string{"spy-a", "spy-b"}},
 		},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("EvaluateCompositeStrategies(caller actions): %v", err)
 	}
 	if spy.updateCalls.Load() != updatesBefore {
@@ -1274,6 +1294,23 @@ func TestStrategyWriterSpyZeroWrites(t *testing.T) {
 	}
 	if spy.viewCalls.Load()-viewsBefore != 1 {
 		t.Fatalf("EvaluateCompositeStrategies(caller actions) performed %d View calls, want 1", spy.viewCalls.Load()-viewsBefore)
+	}
+
+	// 2b. CheckStrategyStaleness -> 0 Update calls, 1 View call.
+	viewsBefore = spy.viewCalls.Load()
+	if _, err := h.CheckStrategyStaleness(ctx, CheckStrategyStalenessRequest{
+		AsOf:     "2026-06-15",
+		Receipt:  evalWithDraftsRes.Receipt,
+		Actions:  []CandidateFinancialAction{actA, actB},
+		Strategy: &CompositeStrategy{ID: "S-ok", Name: "Feasible", ActionIDs: []string{"spy-a"}},
+	}); err != nil {
+		t.Fatalf("CheckStrategyStaleness: %v", err)
+	}
+	if spy.updateCalls.Load() != updatesBefore {
+		t.Fatalf("CheckStrategyStaleness performed %d writes, want 0", spy.updateCalls.Load()-updatesBefore)
+	}
+	if spy.viewCalls.Load()-viewsBefore != 1 {
+		t.Fatalf("CheckStrategyStaleness performed %d View calls, want 1", spy.viewCalls.Load()-viewsBefore)
 	}
 
 	// 3. EvaluateCompositeStrategies (IncludeBaselineOpportunityActions: true) -> 0 Update calls, 1 View call.

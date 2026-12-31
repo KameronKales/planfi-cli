@@ -2621,12 +2621,13 @@ func (r EvaluateCompositeStrategiesRequest) Canonical() (EvaluateCompositeStrate
 // EvaluateCompositeStrategiesResult is the read-only single-snapshot output of
 // (*Household).EvaluateCompositeStrategies.
 type EvaluateCompositeStrategiesResult struct {
-	AsOf                 string                  `json:"asOf"`
-	HouseholdStateDigest string                  `json:"householdStateDigest"`
-	TaxRulesVersion      string                  `json:"taxRulesVersion"`
-	MandateRevision      Revision                `json:"mandateRevision,omitempty"`
-	BaselinePlanRevision Revision                `json:"baselinePlanRevision,omitempty"`
-	RankingBasis         []string                `json:"rankingBasis"`
-	Baseline             StrategyBaselineSummary `json:"baseline"`
-	Evaluations          []StrategyEvaluation    `json:"evaluations"`
+	AsOf                 string                    `json:"asOf"`
+	HouseholdStateDigest string                    `json:"householdStateDigest"`
+	TaxRulesVersion      string                    `json:"taxRulesVersion"`
+	MandateRevision      Revision                  `json:"mandateRevision,omitempty"`
+	BaselinePlanRevision Revision                  `json:"baselinePlanRevision,omitempty"`
+	RankingBasis         []string                  `json:"rankingBasis"`
+	Baseline             StrategyBaselineSummary   `json:"baseline"`
+	Evaluations          []StrategyEvaluation      `json:"evaluations"`
+	Receipt              StrategyEvaluationReceipt `json:"receipt"`
 }
