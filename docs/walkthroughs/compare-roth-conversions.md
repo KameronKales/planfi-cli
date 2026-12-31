@@ -257,7 +257,77 @@ Saved or inline 2026 scenarios containing conversion-independent federal `househ
 - **Fixed 401(k)/HSA schedules:** Later-month employee benefit transfers tighten `cash_limited` headroom so scheduled contributions stay funded, and taxable workplace 401(k) RMDs stack into ordinary taxable income, senior phaseout, and incremental federal tax (`$50,000` ordinary + `$5,000` IRA RMD + `$10,000` Month-12 former 401(k) RMD yields `$9,550.00` 12% headroom; converting `$20,000.00` produces `$3,577.00` delta tax including `+$1,132.00` higher tax on the Month-12 401(k) RMD). Setting `householdBenefits.stateTax` continues to fail closed with `status: "unsupported"` (`code: "state_tax"`, pointer `/plan/householdBenefits/stateTax`).
 - **Fixed 2026 QCDs:** A January 1 `$6,000.00` QCD against a `$10,000.00` age-75 IRA RMD (`$95,000.00` ordinary income, Medicare IRMAA lookback) reduces baseline taxable RMD to `$4,000.00` and baseline IRMAA MAGI from `$105,000.00` to `$99,000.00`, raising 2028 IRMAA headroom from `$7,000.00` to `$13,000.00` (`$0.00` surcharge at `$13,000.00` vs `$1,189.20` at `$13,000.01`). With `deferFirstRmd: true`, a partial `$6,000.00` QCD against a `$10,000.00` RMD remains `rmd_blocked`, while a full `$10,000.00` QCD satisfies the RMD first and unlocks conversions.
 
-## 6. Inspect the JSON Schema and client types
+## 6. Opt in to 2026 Florida or Massachusetts state income tax (`us-state-income-2026.1`)
+
+Run the synthetic 2026 Massachusetts scenario offline (also saved at `examples/compare-roth-conversions-ma-2026.json`) without opening a household database:
+
+```sh
+./planfi --json ops compare-roth-conversions - <<'JSON'
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {"currency": "USD", "amount": "55000.00"},
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {"currency": "USD", "amount": "0.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {"currency": "USD", "amount": "10000.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {"currency": "USD", "amount": "55000.00"},
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {"currency": "USD", "amount": "100000.00"},
+          "openingNondeductibleBasis": {"currency": "USD", "amount": "0.00"}
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {"currency": "USD", "amount": "0.00"},
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {"taxpayerBirthDates": ["1961-01-02"]},
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {"currency": "USD", "amount": "0.00"}
+      }
+    }
+  },
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1,
+  "amounts": [{"currency": "USD", "amount": "100.00"}],
+  "stateCode": "MA",
+  "stateTaxElection": "full_year_ma_ordinary_fully_taxable",
+  "stateBaselineTaxableIncome": {"currency": "USD", "amount": "50000.00"},
+  "requiredTaxTreatments": ["state_tax"]
+}
+JSON
+```
+
+With `$50,000.00` baseline MA taxable income (`stateTaxElection: "full_year_ma_ordinary_fully_taxable"`), baseline MA tax is `$2,500.00` (`deltaStateIncomeTax: "0.00"`). Converting `$100.00` in January adds `$12.00` federal tax and `$5.00` MA tax (`stateIncomeTax: "2505.00"`, `deltaStateIncomeTax: "5.00"`), reducing December cash from `$6,546.00` to `$6,529.00` and removing `"state_tax"` from `exclusions[]`. Passing `stateCode: "FL"` and `stateTaxElection: "full_year_fl"` (omitting `stateBaselineTaxableIncome`) emits explicit `$0.00` state tax lines and `$6,534.00` December cash.
+
+At `$17.00` opening cash, incremental MA tax tightens the cash-limited maximum conversion to `$100.04` (`$12.00` federal + `$5.00` state = `$17.00`); `$100.05` is `cash_limited`. Above the 2026 MA `$1,107,750.00` 4% surtax threshold (`B = $1,107,650.00`), converting `$200.00` incurs `$14.00` incremental MA tax (`5% × $200 + 4% × $100`). Unmodeled states (e.g., `"CA"`), part-year/unrecovered-basis/local-tax cases (`stateTaxElection: "other"`), and legacy plan-level state fields fail closed as `status: "unsupported"` (`state_tax`).
+
+## 7. Inspect the JSON Schema and client types
 
 ```sh
 ./planfi --json ops schema -compact compare-roth-conversions

@@ -10301,6 +10301,8 @@ type RothConversionCandidate struct {
 	NIITMAGI              *USD     `json:"niitMagi,omitempty"`
 	NIITTax               *USD     `json:"niitTax,omitempty"`
 	DeltaNIITTax          *USD     `json:"deltaNiitTax,omitempty"`
+	StateIncomeTax        *USD     `json:"stateIncomeTax,omitempty"`
+	DeltaStateIncomeTax   *USD     `json:"deltaStateIncomeTax,omitempty"`
 	CashAtMonth12         *USD     `json:"cashAtMonth12,omitempty"`
 	CashAtHorizon         *USD     `json:"cashAtHorizon,omitempty"`
 	MarketplaceMAGI       *USD     `json:"marketplaceMagi,omitempty"`
@@ -10311,28 +10313,33 @@ type RothConversionCandidate struct {
 }
 
 type RothConversionComparisonRequest struct {
-	Scenario              string              `json:"scenario,omitempty"`
-	AccountIDs            []string            `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]Revision `json:"expectedRevisions,omitempty"`
-	Plan                  Plan                `json:"plan,omitzero"`
-	SourceID              string              `json:"sourceId"`
-	DestinationID         string              `json:"destinationId"`
-	Month                 int                 `json:"month"`
-	Amounts               []USD               `json:"amounts,omitempty"`
-	PreferentialIncome    *USD                `json:"preferentialIncome,omitempty"`
-	NetInvestmentIncome   *USD                `json:"netInvestmentIncome,omitempty"`
-	RequiredTaxTreatments []string            `json:"requiredTaxTreatments,omitempty"`
+	Scenario                   string              `json:"scenario,omitempty"`
+	AccountIDs                 []string            `json:"accountIds,omitempty"`
+	ExpectedRevisions          map[string]Revision `json:"expectedRevisions,omitempty"`
+	Plan                       Plan                `json:"plan,omitzero"`
+	SourceID                   string              `json:"sourceId"`
+	DestinationID              string              `json:"destinationId"`
+	Month                      int                 `json:"month"`
+	Amounts                    []USD               `json:"amounts,omitempty"`
+	PreferentialIncome         *USD                `json:"preferentialIncome,omitempty"`
+	NetInvestmentIncome        *USD                `json:"netInvestmentIncome,omitempty"`
+	StateCode                  *string             `json:"stateCode,omitempty"`
+	StateTaxElection           *string             `json:"stateTaxElection,omitempty"`
+	StateBaselineTaxableIncome *USD                `json:"stateBaselineTaxableIncome,omitempty"`
+	RequiredTaxTreatments      []string            `json:"requiredTaxTreatments,omitempty"`
 }
 
 type RothConversionComparisonResult struct {
-	Status       string                    `json:"status"`
-	IncomeYear   int                       `json:"incomeYear"`
-	Months       int                       `json:"months"`
-	RulesVersion string                    `json:"rulesVersion"`
-	Issues       []RothConversionIssue     `json:"issues"`
-	Exclusions   []string                  `json:"exclusions"`
-	Thresholds   []RothConversionThreshold `json:"thresholds"`
-	Candidates   []RothConversionCandidate `json:"candidates"`
+	Status            string                    `json:"status"`
+	IncomeYear        int                       `json:"incomeYear"`
+	Months            int                       `json:"months"`
+	RulesVersion      string                    `json:"rulesVersion"`
+	StateCode         string                    `json:"stateCode,omitempty"`
+	StateRulesVersion string                    `json:"stateRulesVersion,omitempty"`
+	Issues            []RothConversionIssue     `json:"issues"`
+	Exclusions        []string                  `json:"exclusions"`
+	Thresholds        []RothConversionThreshold `json:"thresholds"`
+	Candidates        []RothConversionCandidate `json:"candidates"`
 }
 
 type RothConversionDraw struct {
