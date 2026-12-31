@@ -219,7 +219,48 @@ func runStrategyOperationContracts(h *contractHarness) {
 		t.Fatalf("expected non-empty string revision on changedBoundRevisions[0], got %+v", firstDiff)
 	}
 
-	// 4. Negative-input RFC 6901 error.pointer fixtures across all 3 operations.
+	// 4. generate-candidate-strategies (live bounded generation + custom strategy + receipt)
+	genReq := object{
+		"asOf":                          "2026-06-15",
+		"cashHorizonThroughMonth":       "2026-06",
+		"allocationBandBreachSeverity":  "blocking_on_worsen",
+		"filingStatus":                  "married_joint",
+		"baselineTaxableOrdinaryIncome": object{"currency": "USD", "amount": "180000.00"},
+		"maxCandidateActions":           8,
+		"maxActionsPerStrategy":         4,
+		"maxGeneratedStrategies":        12,
+		"maxEvaluatedCombinations":      256,
+		"customActions":                 evalReq["actions"],
+		"customStrategies": []any{
+			object{
+				"id":        "strat-custom-overdraft",
+				"name":      "Caller over-allocated cash strategy",
+				"actionIds": []any{"act-cash-overdraft"},
+			},
+		},
+		"includeDecisionDrafts": false,
+	}
+	genRes := h.run("generate-candidate-strategies", genReq).(object)
+	if genRes["optimalityClaim"] != planning.StrategyGenerateOptimalityClaim {
+		t.Fatalf("generate-candidate-strategies optimalityClaim = %v, want %s", genRes["optimalityClaim"], planning.StrategyGenerateOptimalityClaim)
+	}
+	genSummary := genRes["searchSpaceSummary"].(object)
+	if genSummary["candidatePoolCount"] != float64(2) ||
+		genSummary["totalPossibleSubsets"] != float64(3) ||
+		genSummary["combinationsEvaluated"] != float64(1) ||
+		genSummary["prunedInfeasibleCount"] != float64(2) ||
+		genSummary["truncatedByBounds"] != false {
+		t.Fatalf("unexpected generate-candidate-strategies searchSpaceSummary: %+v", genSummary)
+	}
+	genEvals := genRes["evaluations"].([]any)
+	if len(genEvals) != 2 {
+		t.Fatalf("generate-candidate-strategies evaluations len = %d, want 2", len(genEvals))
+	}
+	if _, hasRecommended := genEvals[0].(object)["recommended"]; hasRecommended {
+		t.Fatalf("INV-0009-07 violation: generate-candidate-strategies emitted forbidden recommended field")
+	}
+
+	// 5. Negative-input RFC 6901 error.pointer fixtures across all 4 operations.
 	for _, tc := range []struct {
 		name        string
 		op          string
@@ -251,6 +292,30 @@ func runStrategyOperationContracts(h *contractHarness) {
 			body:        mustTamperReceiptRequest(t, liveReceipt),
 			wantPointer: "/receipt/integrityDigest",
 			wantMsgSub:  planning.StrategyReasonReceiptIntegrityMismatch,
+		},
+		{
+			name:        "generate rejects maxEvaluatedCombinations over 256",
+			op:          "generate-candidate-strategies",
+			body:        `{"asOf":"2026-06-15","maxEvaluatedCombinations":257}`,
+			wantPointer: "/maxEvaluatedCombinations",
+		},
+		{
+			name:        "generate rejects maxCandidateActions over 12",
+			op:          "generate-candidate-strategies",
+			body:        `{"asOf":"2026-06-15","maxCandidateActions":13}`,
+			wantPointer: "/maxCandidateActions",
+		},
+		{
+			name:        "generate rejects maxActionsPerStrategy over 6",
+			op:          "generate-candidate-strategies",
+			body:        `{"asOf":"2026-06-15","maxActionsPerStrategy":7}`,
+			wantPointer: "/maxActionsPerStrategy",
+		},
+		{
+			name:        "generate rejects maxGeneratedStrategies over 32",
+			op:          "generate-candidate-strategies",
+			body:        `{"asOf":"2026-06-15","maxGeneratedStrategies":33}`,
+			wantPointer: "/maxGeneratedStrategies",
 		},
 	} {
 		r, err := h.command(tc.body, "ops", tc.op)
@@ -290,7 +355,7 @@ func mustTamperReceiptRequest(t *testing.T, liveReceipt contractObject) string {
 func TestStrategyOpsCatalogSchemasAndSDKSmoke(t *testing.T) {
 	cfg := cli.Config{}
 
-	// 1. Verify all 3 core strategy ops appear in domain scenarios with householdAccess: read.
+	// 1. Verify all 4 strategy ops appear in domain scenarios with householdAccess: read.
 	var scenariosCatalog []struct {
 		Name            string `json:"name"`
 		Domain          string `json:"domain"`
@@ -310,6 +375,7 @@ func TestStrategyOpsCatalogSchemasAndSDKSmoke(t *testing.T) {
 		"check-strategy-staleness",
 		"evaluate-composite-strategies",
 		"extract-candidate-actions",
+		"generate-candidate-strategies",
 	}
 	for _, opName := range strategyOps {
 		access, ok := found[opName]
@@ -394,6 +460,8 @@ func TestStrategyOpsCatalogSchemasAndSDKSmoke(t *testing.T) {
 				"EvaluateCompositeStrategiesResult",
 				"CheckStrategyStalenessRequest",
 				"CheckStrategyStalenessResult",
+				"GenerateCandidateStrategiesRequest",
+				"GenerateCandidateStrategiesResult",
 			},
 		},
 		{
@@ -406,6 +474,8 @@ func TestStrategyOpsCatalogSchemasAndSDKSmoke(t *testing.T) {
 				"EvaluateCompositeStrategiesResult",
 				"CheckStrategyStalenessRequest",
 				"CheckStrategyStalenessResult",
+				"GenerateCandidateStrategiesRequest",
+				"GenerateCandidateStrategiesResult",
 			},
 		},
 		{
@@ -415,6 +485,7 @@ func TestStrategyOpsCatalogSchemasAndSDKSmoke(t *testing.T) {
 				"func (c *Client) ExtractCandidateActions(",
 				"func (c *Client) EvaluateCompositeStrategies(",
 				"func (c *Client) CheckStrategyStaleness(",
+				"func (c *Client) GenerateCandidateStrategies(",
 			},
 		},
 	} {
@@ -625,7 +696,7 @@ func TestMCPReadOnlyStrategyOps(t *testing.T) {
 		t.Fatalf("curated MCP tools = %v, want exact %v", gotTools, wantTools)
 	}
 
-	// Verify catalog includes all 3 strategy ops in default read-only mode.
+	// Verify catalog includes all 4 strategy ops in default read-only mode.
 	_, catStruct := decodeStrategyMCPToolResult(t, resps[2])
 	catOps, _ := catStruct["operations"].([]any)
 	catByName := make(map[string]string, len(catOps))
@@ -633,7 +704,7 @@ func TestMCPReadOnlyStrategyOps(t *testing.T) {
 		m := rawOp.(map[string]any)
 		catByName[m["name"].(string)] = m["householdAccess"].(string)
 	}
-	for _, opName := range []string{"extract-candidate-actions", "evaluate-composite-strategies", "check-strategy-staleness"} {
+	for _, opName := range []string{"extract-candidate-actions", "evaluate-composite-strategies", "check-strategy-staleness", "generate-candidate-strategies"} {
 		if catByName[opName] != "read" {
 			t.Fatalf("MCP read-only catalog missing %q with householdAccess=read (got %q)", opName, catByName[opName])
 		}
@@ -678,18 +749,46 @@ func TestMCPReadOnlyStrategyOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	genFrame, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      3,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "planfi_run_op",
+			"arguments": map[string]any{
+				"operation": "generate-candidate-strategies",
+				"request": map[string]any{
+					"asOf":                          "2026-06-15",
+					"cashHorizonThroughMonth":       "2026-06",
+					"filingStatus":                  "married_joint",
+					"baselineTaxableOrdinaryIncome": map[string]any{"currency": "USD", "amount": "180000.00"},
+					"customActions":                 evalInputObj["actions"],
+					"customStrategies":              evalInputObj["strategies"],
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	resps2 := runStrategyMCPSession(t, []string{"--db", dbPath, "mcp"},
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		string(staleFrame),
+		string(genFrame),
 	)
-	if len(resps2) != 2 {
-		t.Fatalf("got %d MCP responses in phase 2, want 2", len(resps2))
+	if len(resps2) != 3 {
+		t.Fatalf("got %d MCP responses in phase 2, want 3", len(resps2))
 	}
 	_, staleStruct := decodeStrategyMCPToolResult(t, resps2[1])
 	staleResult := staleStruct["result"].(map[string]any)
 	if staleResult["status"] != "fresh" || staleResult["reevaluated"] != true {
 		t.Fatalf("MCP check-strategy-staleness = %+v, want status=fresh reevaluated=true", staleResult)
+	}
+	_, genStruct := decodeStrategyMCPToolResult(t, resps2[2])
+	genResult := genStruct["result"].(map[string]any)
+	if genResult["optimalityClaim"] != planning.StrategyGenerateOptimalityClaim {
+		t.Fatalf("MCP generate-candidate-strategies optimalityClaim = %v, want %s", genResult["optimalityClaim"], planning.StrategyGenerateOptimalityClaim)
 	}
 
 	// Verify zero storage mutations: SQLite file bytes and HouseholdState.Digest are untouched.
@@ -842,6 +941,19 @@ func TestStrategyWriterSpyZeroWrites(t *testing.T) {
 		t.Fatalf("unexpected staleness under writer-spy: status=%s reevaluated=%v", staleRes.Status, staleRes.Reevaluated)
 	}
 
+	genRes, err := h.GenerateCandidateStrategies(ctx, planning.GenerateCandidateStrategiesRequest{
+		AsOf:                  "2026-06-15",
+		CustomActions:         []planning.CandidateFinancialAction{action},
+		CustomStrategies:      []planning.CompositeStrategy{strategy},
+		IncludeDecisionDrafts: true,
+	})
+	if err != nil {
+		t.Fatalf("GenerateCandidateStrategies failed under writer-spy: %v", err)
+	}
+	if genRes.OptimalityClaim != planning.StrategyGenerateOptimalityClaim || len(genRes.Evaluations) != 2 {
+		t.Fatalf("unexpected GenerateCandidateStrategies under writer-spy: claim=%s evals=%d", genRes.OptimalityClaim, len(genRes.Evaluations))
+	}
+
 	if spy.writes != 0 {
 		t.Fatalf("INV-0009-06 violation: writer-spy recorded %d writes, want 0", spy.writes)
 	}
@@ -898,6 +1010,16 @@ func TestStrategyWriterSpyZeroWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustCommand(t, cfg, db, string(staleBody), "ops", "check-strategy-staleness")
+	genBody, err := json.Marshal(planning.GenerateCandidateStrategiesRequest{
+		AsOf:                  "2026-06-15",
+		CustomActions:         []planning.CandidateFinancialAction{action},
+		CustomStrategies:      []planning.CompositeStrategy{strategy},
+		IncludeDecisionDrafts: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(genBody), "ops", "generate-candidate-strategies")
 
 	rawAfter, err := os.ReadFile(db)
 	if err != nil {

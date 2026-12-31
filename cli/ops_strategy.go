@@ -25,6 +25,12 @@ func init() {
 		"Verify a StrategyEvaluationReceipt/v1 fail-closed against the current household snapshot and civil date (recomputing integrityDigest, actionCatalogDigest, and strategyDigests before checking bound revisions, drift, and optional feasibility re-evaluation) with zero storage writes.",
 		"read",
 	))
+	registerOperation(operation[planning.GenerateCandidateStrategiesRequest, planning.GenerateCandidateStrategiesResult](
+		"scenarios",
+		"generate-candidate-strategies",
+		"Generate bounded deterministic composite strategies from extracted household opportunities and optional caller customActions/customStrategies inside one read-only snapshot (256-combination hard ceiling, optimalityClaim bounded_enumerated_candidates_only, explicit rankingBasis and searchSpaceSummary) reusing evaluateCompositeStrategiesTx verbatim with zero storage writes.",
+		"read",
+	))
 
 	registerOperationDispatcher(dispatchStrategyOp)
 }
@@ -56,6 +62,15 @@ func dispatchStrategyOp(ctx context.Context, path, op string, raw []byte) (any, 
 		}
 		res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
 			return h.CheckStrategyStaleness(ctx, q)
+		})
+		return res, err, true
+	case "generate-candidate-strategies":
+		var q planning.GenerateCandidateStrategiesRequest
+		if err := decodeContractObjectJSON(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(withReadOnlyHousehold(ctx), path, func(h *planning.Household) (any, error) {
+			return h.GenerateCandidateStrategies(ctx, q)
 		})
 		return res, err, true
 	default:

@@ -1,8 +1,8 @@
 # Compose and verify cross-domain financial strategies offline
 
-This walkthrough creates temporary synthetic SQLite households offline and exercises the three core read-only cross-domain strategy operations in the `scenarios` domain (`extract-candidate-actions`, `evaluate-composite-strategies`, and `check-strategy-staleness`), together with opt-in C6 `DecisionRecord` draft persistence (`save-decision-record`) and default read-only `planfi mcp` (`mode=ro`).
+This walkthrough creates temporary synthetic SQLite households offline and exercises all four read-only cross-domain strategy operations in the `scenarios` domain (`extract-candidate-actions`, `evaluate-composite-strategies`, `check-strategy-staleness`, and `generate-candidate-strategies`), together with opt-in C6 `DecisionRecord` draft persistence (`save-decision-record`) and default read-only `planfi mcp` (`mode=ro`).
 
-All three strategy operations declare `householdAccess: "read"`, execute inside one read-only snapshot transaction with zero storage writes and zero schema migrations, and never confer execution or standing authorization.
+All four strategy operations declare `householdAccess: "read"`, execute inside one read-only snapshot transaction with zero storage writes and zero schema migrations, and never confer execution or standing authorization.
 
 ```sh
 set -eu
@@ -479,12 +479,151 @@ JSON
 }
 JSON
 
-# 8. Verify default read-only planfi mcp (mode=ro) exposes and runs read-only strategy ops.
+# 8. Bounded deterministic candidate strategy generation (256-combination hard ceiling,
+#    immediate pruning on incompatibleWith/dependsOn/cash sum, customStrategies parity,
+#    unconditional optimalityClaim: bounded_enumerated_candidates_only, and RFC 6901 over-limit rejection).
+gen_db="$work/generator.sqlite"
+./planfi --db "$gen_db" --json ops set-opening-cash <<'JSON'
+{"date":"2026-06-15","amount":{"currency":"USD","amount":"25000.00"}}
+JSON
+./planfi --db "$gen_db" --json ops save-entry <<'JSON'
+{
+  "entry": {
+    "id": "june-bill",
+    "name": "Scheduled June Bill",
+    "kind": "expense",
+    "frequency": "once",
+    "startDate": "2026-06-25",
+    "amount": {"currency": "USD", "amount": "2000.00"}
+  }
+}
+JSON
+./planfi --db "$gen_db" --json ops save-household-mandate <<'JSON'
+{
+  "effectiveAt": "2026-01-01",
+  "payload": {
+    "cashReserveFloor": {"currency": "USD", "amount": "15000.00"},
+    "cashReserveTarget": {"currency": "USD", "amount": "20000.00"},
+    "monthlyInvestTarget": {"currency": "USD", "amount": "1000.00"},
+    "allocationTargets": [
+      {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+      {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500}
+    ],
+    "maxSingleStockBps": 1500,
+    "minUmbrellaCoverageRatioBps": 10000,
+    "taxPriorityOrder": ["emergency_cash", "high_interest_debt", "hsa", "529"],
+    "alertMaterialityUsd": {"currency": "USD", "amount": "100.00"},
+    "familyPriorities": ["Maintain liquid cash reserve floor"]
+  }
+}
+JSON
+./planfi --db "$gen_db" --json ops generate-candidate-strategies <<'JSON'
+{
+  "asOf": "2026-06-15",
+  "cashHorizonThroughMonth": "2026-07",
+  "maxCandidateActions": 8,
+  "maxActionsPerStrategy": 4,
+  "maxGeneratedStrategies": 12,
+  "maxEvaluatedCombinations": 256,
+  "customActions": [
+    {
+      "id": "act-a",
+      "kind": "debt_extra_payment",
+      "sourceOp": "compare-debt-payoff",
+      "title": "Pay down high-APR balance",
+      "summary": "Deploy 5000.00 upfront cash toward debt principal.",
+      "affectedAccounts": ["checking"],
+      "affectedEntities": ["pat"],
+      "resourceEffects": [{"resourceRef": "household-cash", "amount": {"currency": "USD", "amount": "5000.00"}, "timing": "upfront", "direction": "debit", "effectiveDate": "2026-06-15"}],
+      "bucketEffects": [],
+      "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+      "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "850.00"}},
+      "goalIds": [],
+      "evidenceRefs": [],
+      "dependsOn": [],
+      "incompatibleWith": [],
+      "authorization": {"requirement": "explicit_human_approval"},
+      "provenance": {"householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "asOf": "2026-06-15", "caveats": []}
+    },
+    {
+      "id": "act-b",
+      "kind": "education_529_contribution",
+      "sourceOp": "compare-529-funding",
+      "title": "Fund 529 education goal",
+      "summary": "Deploy 3000.00 upfront cash toward 529.",
+      "affectedAccounts": ["checking"],
+      "affectedEntities": ["pat"],
+      "resourceEffects": [{"resourceRef": "household-cash", "amount": {"currency": "USD", "amount": "3000.00"}, "timing": "upfront", "direction": "debit", "effectiveDate": "2026-06-15"}],
+      "bucketEffects": [],
+      "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+      "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "450.00"}},
+      "goalIds": [],
+      "evidenceRefs": [],
+      "dependsOn": [],
+      "incompatibleWith": [],
+      "authorization": {"requirement": "explicit_human_approval"},
+      "provenance": {"householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "asOf": "2026-06-15", "caveats": []}
+    },
+    {
+      "id": "act-c",
+      "kind": "hsa_contribution",
+      "sourceOp": "compare-hsa-strategy",
+      "title": "Fund family HSA",
+      "summary": "Deploy 4500.00 upfront cash toward HSA (incompatible with act-b).",
+      "affectedAccounts": ["checking"],
+      "affectedEntities": ["pat"],
+      "resourceEffects": [{"resourceRef": "household-cash", "amount": {"currency": "USD", "amount": "4500.00"}, "timing": "upfront", "direction": "debit", "effectiveDate": "2026-06-15"}],
+      "bucketEffects": [],
+      "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+      "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "950.00"}},
+      "goalIds": [],
+      "evidenceRefs": [],
+      "dependsOn": [],
+      "incompatibleWith": ["act-b"],
+      "authorization": {"requirement": "explicit_human_approval"},
+      "provenance": {"householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "asOf": "2026-06-15", "caveats": []}
+    },
+    {
+      "id": "act-d",
+      "kind": "custom_allocation",
+      "sourceOp": "caller_supplied",
+      "title": "Follow-on bond ladder tranche",
+      "summary": "Deploy 1000.00 upfront cash dependent on act-a.",
+      "affectedAccounts": ["checking"],
+      "affectedEntities": ["pat"],
+      "resourceEffects": [{"resourceRef": "household-cash", "amount": {"currency": "USD", "amount": "1000.00"}, "timing": "upfront", "direction": "debit", "effectiveDate": "2026-06-15"}],
+      "bucketEffects": [],
+      "horizon": {"startDate": "2026-06-15", "endDate": "2026-12-31", "horizonMonths": 12},
+      "expectedNetWorthDelta": {"status": "known", "value": {"currency": "USD", "amount": "200.00"}},
+      "goalIds": [],
+      "evidenceRefs": [],
+      "dependsOn": ["act-a"],
+      "incompatibleWith": [],
+      "authorization": {"requirement": "explicit_human_approval"},
+      "provenance": {"householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "asOf": "2026-06-15", "caveats": []}
+    }
+  ],
+  "customStrategies": [
+    {"id": "custom-over-budget", "name": "Caller over-budget debt plus HSA", "actionIds": ["act-a", "act-c"]}
+  ]
+}
+JSON
+
+# Over-limit maxEvaluatedCombinations=257 fails closed with invalid_input at /maxEvaluatedCombinations.
+if ./planfi --db "$gen_db" --json ops generate-candidate-strategies >/dev/null <<'JSON'
+{"asOf":"2026-06-15","maxEvaluatedCombinations":257}
+JSON
+then
+  exit 1
+fi
+
+# 9. Verify default read-only planfi mcp (mode=ro) exposes and runs read-only strategy ops.
 ./planfi --db "$db" mcp <<'JSONL'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_ops_catalog","arguments":{"domain":"scenarios"}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"extract-candidate-actions","request":{"asOf":"2026-06-15"}}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"generate-candidate-strategies","request":{"asOf":"2026-06-15","cashHorizonThroughMonth":"2026-07"}}}}
 JSONL
 ```
 
@@ -497,4 +636,5 @@ JSONL
 | Receipt integrity & staleness | `check-strategy-staleness` | Unchanged store returns `status: "fresh"`; tampered `integrityDigest` fails closed with `invalid_input` (`receipt_integrity_mismatch`); `+$100.00` inflow transitions to `status: "stale"`; `-$1,000.00` outflow transitions to `status: "invalidated"` (`strategy_now_infeasible`). |
 | Non-additive MFJ tax stacking | `evaluate-composite-strategies` | `standaloneTaxSum` `$5,600.00` vs. `jointIncrementalTax` `$5,800.00` (`taxInteractionDelta: "+$200.00"`), rejecting `$5,700.00` deployable cash by `$100.00` (`resource_overallocated`) and unconditionally reporting `excludedTaxRegimes`. |
 | Time-bounded advisor caps & `kind`-invariance | `evaluate-composite-strategies` | Both `hsa_contribution` and `advisor_custom_allocation` fail `q3-cap` (`$2,999.99`) by `$0.01` (`bucket_limit_exceeded`) on `2026-08-15`, while `2026-10-01` flips to `feasible: true` with empty `missingInputs`. |
-| Default read-only MCP (`mode=ro`) | `planfi mcp` | Lists `extract-candidate-actions`, `evaluate-composite-strategies`, and `check-strategy-staleness` with `householdAccess: "read"` and executes `extract-candidate-actions` with zero writes. |
+| Bounded deterministic generator | `generate-candidate-strategies` | Emits `optimalityClaim: "bounded_enumerated_candidates_only"`, explicit `rankingBasis` (never `"recommended"`), exact `searchSpaceSummary` (`candidatePoolCount: 4`, `totalPossibleSubsets: 15`, `combinationsEvaluated: 5`, `prunedInfeasibleCount: 10`, `truncatedByBounds: false`), ranks feasible `[act-a, act-b]` #1 (`+$1,300.00` NW at `$15,000.00` floor) and evaluates caller `custom-over-budget` alongside generated bundles (`rank: 6`, infeasible by `$1,500.00`); `maxEvaluatedCombinations: 257` fails closed at `/maxEvaluatedCombinations`. |
+| Default read-only MCP (`mode=ro`) | `planfi mcp` | Lists `extract-candidate-actions`, `evaluate-composite-strategies`, `check-strategy-staleness`, and `generate-candidate-strategies` with `householdAccess: "read"` and executes `extract-candidate-actions` and `generate-candidate-strategies` with zero writes. |

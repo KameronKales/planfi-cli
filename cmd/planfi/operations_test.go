@@ -589,6 +589,20 @@ func TestTypedOperationsWire(t *testing.T) {
 			t.Fatalf("expected invalid_input at /actions/0/authorization/standingAuthorizationEligible, got %s", out)
 		}
 	}
+	genWireReq := `{"asOf":"2026-06-15","cashHorizonThroughMonth":"2026-06","customActions":[{"id":"wire-act","kind":"debt_prepayment","sourceOp":"compare-debt-payoff","title":"Wire action","summary":"Deploy $100.07 upfront cash.","affectedAccounts":["checking"],"affectedEntities":["alex"],"resourceEffects":[{"resourceRef":"household-cash","amount":{"currency":"USD","amount":"100.07"},"timing":"upfront","direction":"debit","effectiveDate":"2026-06-20"}],"bucketEffects":[],"cashFlowImpact":{"monthlyDelta":{"status":"unknown"},"oneTimeDelta":{"status":"known","value":{"currency":"USD","amount":"-100.07"}}},"horizon":{"startDate":"2026-06-15","endDate":"2026-12-31","horizonMonths":12},"expectedNetWorthDelta":{"status":"known","value":{"currency":"USD","amount":"12.34"}},"goalIds":[],"evidenceRefs":[],"dependsOn":[],"incompatibleWith":[],"authorization":{"requirement":"explicit_human_approval"},"provenance":{"householdStateDigest":"` + stratDigest + `","asOf":"2026-06-15","caveats":[]}}],"customStrategies":[{"id":"wire-strat","name":"Wire Strategy","actionIds":["wire-act"]}]}`
+	genWire := call("generate-candidate-strategies", genWireReq)
+	var genWireRes planning.GenerateCandidateStrategiesResult
+	if err := json.Unmarshal(genWire, &genWireRes); err != nil || genWireRes.OptimalityClaim != planning.StrategyGenerateOptimalityClaim || len(genWireRes.Evaluations) != 2 || genWireRes.Receipt == nil || genWireRes.Receipt.IntegrityDigest == "" {
+		t.Fatalf("unexpected generate-candidate-strategies wire result: %s (%v)", genWire, err)
+	}
+	if out, err := c.call(`{"asOf":"2026-06-15","maxEvaluatedCombinations":257}`, "--json", "--db", db, "ops", "generate-candidate-strategies"); err == nil {
+		t.Fatalf("expected invalid_input for maxEvaluatedCombinations=257, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/maxEvaluatedCombinations" {
+			t.Fatalf("expected invalid_input at /maxEvaluatedCombinations, got %s", out)
+		}
+	}
 	if string(call("household-state", `{}`)) != string(stateBeforeStrat) {
 		t.Fatal("read-only strategy ops mutated household-state")
 	}
