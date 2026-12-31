@@ -26,45 +26,47 @@ type DomainState struct {
 // HouseholdState is a snapshot-consistent summary of revision and content markers across
 // all household domains, suitable for incremental UI cache invalidation.
 type HouseholdState struct {
-	Digest              string              `json:"digest"`
-	Budget              DomainState         `json:"budget"`
-	BudgetCursor        int64               `json:"budgetCursor"`
-	Bank                DomainState         `json:"bank"`
-	Envelopes           DomainState         `json:"envelopes"`
-	Loans               DomainState         `json:"loans"`
-	Scenarios           DomainState         `json:"scenarios"`
-	ScenarioRevisions   map[string]Revision `json:"scenarioRevisions"`
-	Accounts            DomainState         `json:"accounts"`
-	AccountRevisions    map[string]Revision `json:"accountRevisions"`
-	Quotes              DomainState         `json:"quotes"`
-	LatestQuoteAsOf     *time.Time          `json:"latestQuoteAsOf,omitempty"`
-	Currency            DomainState         `json:"currency"`
-	ReportingCurrency   string              `json:"reportingCurrency"`
-	Reference           DomainState         `json:"reference"`
-	Reviews             DomainState         `json:"reviews"`
-	HouseholdEntities   DomainState         `json:"householdEntities"`
-	EstateInstruments   DomainState         `json:"estateInstruments"`
-	OwnershipEdges      DomainState         `json:"ownershipEdges"`
-	Documents           DomainState         `json:"documents"`
-	Advisors            DomainState         `json:"advisors"`
-	OtherAssets         DomainState         `json:"otherAssets"`
-	InsurancePolicies   DomainState         `json:"insurancePolicies"`
-	HouseholdMandate    DomainState         `json:"householdMandate"`
-	ChangeProposals     DomainState         `json:"changeProposals"`
-	DecisionRecords     DomainState         `json:"decisionRecords"`
-	ExceptionStates     DomainState         `json:"exceptionStates"`
-	MonthlyCloses       DomainState         `json:"monthlyCloses"`
-	DataSources         DomainState         `json:"dataSources"`
-	SyncCoverages       DomainState         `json:"syncCoverages"`
-	SourceRecords       DomainState         `json:"sourceRecords"`
-	HouseholdGoals      DomainState         `json:"householdGoals"`
-	HouseholdLifeEvents DomainState         `json:"householdLifeEvents"`
-	BaselinePlans       DomainState         `json:"baselinePlans"`
-	TaxYearPositions    DomainState         `json:"taxYearPositions"`
-	PrivateBusinessK1s  DomainState         `json:"privateBusinessK1s"`
-	EvidenceRefs        DomainState         `json:"evidenceRefs"`
-	ExtractionIntakes   DomainState         `json:"extractionIntakes"`
-	ClosePolicy         DomainState         `json:"closePolicy"`
+	Digest                 string              `json:"digest"`
+	Budget                 DomainState         `json:"budget"`
+	BudgetCursor           int64               `json:"budgetCursor"`
+	Bank                   DomainState         `json:"bank"`
+	Envelopes              DomainState         `json:"envelopes"`
+	Loans                  DomainState         `json:"loans"`
+	Scenarios              DomainState         `json:"scenarios"`
+	ScenarioRevisions      map[string]Revision `json:"scenarioRevisions"`
+	Accounts               DomainState         `json:"accounts"`
+	AccountRevisions       map[string]Revision `json:"accountRevisions"`
+	Quotes                 DomainState         `json:"quotes"`
+	LatestQuoteAsOf        *time.Time          `json:"latestQuoteAsOf,omitempty"`
+	Currency               DomainState         `json:"currency"`
+	ReportingCurrency      string              `json:"reportingCurrency"`
+	Reference              DomainState         `json:"reference"`
+	Reviews                DomainState         `json:"reviews"`
+	HouseholdEntities      DomainState         `json:"householdEntities"`
+	EstateInstruments      DomainState         `json:"estateInstruments"`
+	OwnershipEdges         DomainState         `json:"ownershipEdges"`
+	Documents              DomainState         `json:"documents"`
+	Advisors               DomainState         `json:"advisors"`
+	OtherAssets            DomainState         `json:"otherAssets"`
+	InsurancePolicies      DomainState         `json:"insurancePolicies"`
+	HouseholdMandate       DomainState         `json:"householdMandate"`
+	ChangeProposals        DomainState         `json:"changeProposals"`
+	DecisionRecords        DomainState         `json:"decisionRecords"`
+	ExceptionStates        DomainState         `json:"exceptionStates"`
+	MonthlyCloses          DomainState         `json:"monthlyCloses"`
+	DataSources            DomainState         `json:"dataSources"`
+	SyncCoverages          DomainState         `json:"syncCoverages"`
+	SourceRecords          DomainState         `json:"sourceRecords"`
+	HouseholdGoals         DomainState         `json:"householdGoals"`
+	HouseholdLifeEvents    DomainState         `json:"householdLifeEvents"`
+	BaselinePlans          DomainState         `json:"baselinePlans"`
+	TaxYearPositions       DomainState         `json:"taxYearPositions"`
+	PrivateBusinessK1s     DomainState         `json:"privateBusinessK1s"`
+	EvidenceRefs           DomainState         `json:"evidenceRefs"`
+	ExtractionIntakes      DomainState         `json:"extractionIntakes"`
+	ClosePolicy            DomainState         `json:"closePolicy"`
+	StandingAuthorizations DomainState         `json:"standingAuthorizations"`
+	StandingAuthUsages     DomainState         `json:"standingAuthUsages"`
 }
 
 var emptyDomainState = newDomainHasher().finish()
@@ -75,7 +77,7 @@ type householdStateDomainSpec struct {
 	get      func(HouseholdState) DomainState
 }
 
-// householdStateDomains is the single canonical ordered registry of all 33
+// householdStateDomains is the single canonical ordered registry of all 35
 // HouseholdState domains. Both overall digest computation and incremental
 // change / legacy-token compatibility derive from this table so adding a
 // post-base domain requires one entry with optional: true rather than a
@@ -99,7 +101,7 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "advisors", optional: false, get: func(s HouseholdState) DomainState { return s.Advisors }},
 	{name: "otherAssets", optional: false, get: func(s HouseholdState) DomainState { return s.OtherAssets }},
 	{name: "insurancePolicies", optional: false, get: func(s HouseholdState) DomainState { return s.InsurancePolicies }},
-	// 16 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
+	// 18 post-base optional domains (omittable in older or out-of-order capability tokens when empty).
 	{name: "householdMandate", optional: true, get: func(s HouseholdState) DomainState { return s.HouseholdMandate }},
 	{name: "changeProposals", optional: true, get: func(s HouseholdState) DomainState { return s.ChangeProposals }},
 	{name: "decisionRecords", optional: true, get: func(s HouseholdState) DomainState { return s.DecisionRecords }},
@@ -116,6 +118,8 @@ var householdStateDomains = []householdStateDomainSpec{
 	{name: "evidenceRefs", optional: true, get: func(s HouseholdState) DomainState { return s.EvidenceRefs }},
 	{name: "extractionIntakes", optional: true, get: func(s HouseholdState) DomainState { return s.ExtractionIntakes }},
 	{name: "closePolicy", optional: true, get: func(s HouseholdState) DomainState { return s.ClosePolicy }},
+	{name: "standingAuthorizations", optional: true, get: func(s HouseholdState) DomainState { return s.StandingAuthorizations }},
+	{name: "standingAuthUsages", optional: true, get: func(s HouseholdState) DomainState { return s.StandingAuthUsages }},
 }
 
 func computeHouseholdOverallDigest(state HouseholdState) string {
@@ -430,6 +434,12 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		return HouseholdState{}, err
 	}
 	if state.ClosePolicy, err = hashDomain(tx, closePolicyCollection); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.StandingAuthorizations, err = hashDomain(tx, standingAuthorizationCollection); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.StandingAuthUsages, err = hashDomain(tx, standingAuthUsageCollection); err != nil {
 		return HouseholdState{}, err
 	}
 

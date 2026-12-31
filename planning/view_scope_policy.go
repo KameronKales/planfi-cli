@@ -347,8 +347,8 @@ func init() {
 	}
 }
 
-// AllVisibilityDomains returns a freshly allocated sorted slice of all 33
-// canonical domains accepted by VisibilityPolicy/v1 (29 C0 auditLogSources
+// AllVisibilityDomains returns a freshly allocated sorted slice of all 35
+// canonical domains accepted by VisibilityPolicy/v1 (31 C0 auditLogSources
 // domains plus 4 non-C0 graph/packet domains).
 func AllVisibilityDomains() []string {
 	return slices.Clone(allVisibilityDomains)
@@ -975,7 +975,7 @@ func (p *CompiledVisibilityPolicy) clone() *CompiledVisibilityPolicy {
 func buildPresetCompiledPolicy(scope ViewScope) *CompiledVisibilityPolicy {
 	cp := newEmptyCompiledPolicy()
 
-	// 1. Domains (28 C0 + 4 non-C0).
+	// 1. Domains (30 C0 + 4 non-C0).
 	for _, domain := range allVisibilityDomains {
 		if scope == ViewScopeFull {
 			cp.domains[domain] = struct{}{}

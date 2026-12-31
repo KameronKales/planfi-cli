@@ -329,6 +329,8 @@ func TestOperationPython(t *testing.T) {
 				"evidenceRefs: ",
 				"extractionIntakes: ",
 				"closePolicy: ",
+				"standingAuthorizations: ",
+				"standingAuthUsages: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)
@@ -386,6 +388,8 @@ func TestOperationPython(t *testing.T) {
 				`"tax-year-position"`,
 				`"evidence-ref"`,
 				`"extraction-intake"`,
+				`"standing-authorization"`,
+				`"standing-authorization-usage"`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("audit-log: missing %q\n%s", want, text)

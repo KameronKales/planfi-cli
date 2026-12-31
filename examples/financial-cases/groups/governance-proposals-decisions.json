@@ -270,7 +270,7 @@
         "docs/operations.md#governance"
       ],
       "assumptions": "Same Case F-1 synthetic household (alex, doc-2026-review, HouseholdMandate rev 1 at $25,000.00/$500.00) with staged proposal prop-2026-01 updating mandate rev 1 and creating umbrella policy umb-1.",
-      "units": "Exact integer cents formatted as decimal USD strings, canonical string C0 revisions, and 29 sorted audit-log coveredDomains.",
+      "units": "Exact integer cents formatted as decimal USD strings, canonical string C0 revisions, and 31 sorted audit-log coveredDomains.",
       "derivation": "After atomic commit of prop-2026-01, audit-log filtered by proposalId prop-2026-01 returns exactly 2 entries in canonical ascending domain order: household-mandate rev 2 and insurance-policy umb-1 rev 1, each stamped with proposalId prop-2026-01, sourceDocId doc-2026-review, and actorEntityId alex. If mandate advances out-of-band to rev 2 before commit, commit-change-proposal fails with revision_conflict, rolling back the entire transaction so prop-2026-01 stays pending at rev 1 and umb-1 is never created (not_found).",
       "setup": [
         {
@@ -415,6 +415,8 @@
               "real-estate-property",
               "scenario",
               "source-record",
+              "standing-authorization",
+              "standing-authorization-usage",
               "sync-coverage",
               "tax-year-position"
             ],

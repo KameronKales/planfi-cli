@@ -206,6 +206,18 @@ var auditLogSources = []auditLogSource{
 		targetVersion:      SourceRecordSchemaVersion,
 	},
 	{
+		domain:             "standing-authorization",
+		revisionCollection: standingAuthorizationRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      StandingAuthorizationSchemaVersion,
+	},
+	{
+		domain:             "standing-authorization-usage",
+		revisionCollection: standingAuthUsageRevisionCollection,
+		keyPartNames:       []string{"id"},
+		targetVersion:      StandingAuthorizationUsageSchemaVersion,
+	},
+	{
 		domain:             "sync-coverage",
 		revisionCollection: syncCoverageRevisionCollection,
 		keyPartNames:       []string{"id"},
