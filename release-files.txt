@@ -1590,6 +1590,8 @@ examples/financial-cases/groups/whole-household-reconciliation.json
 docs/walkthroughs/household-reconciliation.md
 examples/financial-cases/groups/field-level-evidence-and-intake.json
 docs/walkthroughs/field-level-evidence-intake.md
+examples/financial-cases/groups/cross-domain-strategy-composition.json
+docs/walkthroughs/cross-domain-strategy-composition.md
 planning/continuity/types.go
 planning/continuity/errors.go
 planning/continuity/export.go
