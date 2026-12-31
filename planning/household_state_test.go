@@ -74,9 +74,11 @@ func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 		"baselinePlans":       s.BaselinePlans,
 		"taxYearPositions":    s.TaxYearPositions,
 		"privateBusinessK1s":  s.PrivateBusinessK1s,
-		"evidenceRefs":        s.EvidenceRefs,
-		"extractionIntakes":   s.ExtractionIntakes,
-		"closePolicy":         s.ClosePolicy,
+		"evidenceRefs":           s.EvidenceRefs,
+		"extractionIntakes":      s.ExtractionIntakes,
+		"closePolicy":            s.ClosePolicy,
+		"standingAuthorizations": s.StandingAuthorizations,
+		"standingAuthUsages":     s.StandingAuthUsages,
 	}
 }
 
@@ -1911,6 +1913,8 @@ func makePreC5LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2167,6 +2171,8 @@ func makePreC6LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2484,6 +2490,8 @@ func makePreC7LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -2731,6 +2739,8 @@ func makePreA1LegacyStateToken(t *testing.T, state planning.HouseholdState) plan
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = hex.EncodeToString(overall.Sum(nil))
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -3017,6 +3027,8 @@ func makePreC10LegacyStateToken(t *testing.T, state planning.HouseholdState) pla
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = b0387deOverallDigest(state)
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -3060,6 +3072,8 @@ func makePreC11LegacyStateToken(t *testing.T, state planning.HouseholdState) pla
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = c10OverallDigest(state)
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -3102,6 +3116,8 @@ func makePreC11EvidenceLegacyStateToken(t *testing.T, state planning.HouseholdSt
 	delete(m, "evidenceRefs")
 	delete(m, "extractionIntakes")
 	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
 	m["digest"] = c11OverallDigest(state)
 	legacyRaw, err := json.Marshal(m)
 	if err != nil {
@@ -3112,6 +3128,51 @@ func makePreC11EvidenceLegacyStateToken(t *testing.T, state planning.HouseholdSt
 		t.Fatal(err)
 	}
 	return legacy
+}
+
+func makePreA3StandingAuthLegacyStateToken(t *testing.T, state planning.HouseholdState) planning.HouseholdState {
+	t.Helper()
+	raw, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	delete(m, "closePolicy")
+	delete(m, "standingAuthorizations")
+	delete(m, "standingAuthUsages")
+	m["digest"] = c11EvidenceOverallDigest(state)
+	legacyRaw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy planning.HouseholdState
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	return legacy
+}
+
+func a3StandingAuthOverallDigest(state planning.HouseholdState) string {
+	overall := sha256.New()
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\nhouseholdEntities=%s\nestateInstruments=%s\nownershipEdges=%s\ndocuments=%s\nadvisors=%s\notherAssets=%s\ninsurancePolicies=%s\nhouseholdMandate=%s\nchangeProposals=%s\ndecisionRecords=%s\nexceptionStates=%s\nmonthlyCloses=%s\ndataSources=%s\nsyncCoverages=%s\nsourceRecords=%s\nhouseholdGoals=%s\nhouseholdLifeEvents=%s\nbaselinePlans=%s\ntaxYearPositions=%s\nprivateBusinessK1s=%s\nevidenceRefs=%s\nextractionIntakes=%s\nclosePolicy=%s\nstandingAuthorizations=%s\nstandingAuthUsages=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest,
+		state.HouseholdEntities.Digest, state.EstateInstruments.Digest, state.OwnershipEdges.Digest,
+		state.Documents.Digest, state.Advisors.Digest, state.OtherAssets.Digest, state.InsurancePolicies.Digest,
+		state.HouseholdMandate.Digest,
+		state.ChangeProposals.Digest, state.DecisionRecords.Digest, state.ExceptionStates.Digest,
+		state.MonthlyCloses.Digest,
+		state.DataSources.Digest, state.SyncCoverages.Digest, state.SourceRecords.Digest,
+		state.HouseholdGoals.Digest, state.HouseholdLifeEvents.Digest, state.BaselinePlans.Digest,
+		state.TaxYearPositions.Digest, state.PrivateBusinessK1s.Digest,
+		state.EvidenceRefs.Digest, state.ExtractionIntakes.Digest,
+		state.ClosePolicy.Digest,
+		state.StandingAuthorizations.Digest, state.StandingAuthUsages.Digest)
+	return hex.EncodeToString(overall.Sum(nil))
 }
 
 func c11EvidenceOverallDigest(state planning.HouseholdState) string {
@@ -3157,7 +3218,7 @@ func TestHouseholdStateC10PlanningDomains(t *testing.T) {
 	t2 := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
 	t3 := time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 	const wantEmptyDomainDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	const wantEmpty33Digest = "3f3858d47d027539b08bc526911a7e3ae7ba242ecddce9bc546008d3dd4a006a"
+	const wantEmpty35Digest = "4b70a74c06e6f41f43d16dfbcab0c09eb6bdde42937ca397cba186066119a8af"
 
 	writeC10 := func(t *testing.T, st household.Store, curCol, revCol, key string, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
 		t.Helper()
@@ -3225,8 +3286,8 @@ func TestHouseholdStateC10PlanningDomains(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if state.Digest != wantEmpty33Digest {
-				t.Fatalf("empty 33-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty33Digest)
+			if state.Digest != wantEmpty35Digest {
+				t.Fatalf("empty 35-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty35Digest)
 			}
 			for name, ds := range map[string]planning.DomainState{
 				"householdGoals":      state.HouseholdGoals,
@@ -3440,7 +3501,7 @@ func TestHouseholdStateC11TaxDomains(t *testing.T) {
 	ctx := t.Context()
 	const wantEmptyDomainDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	const wantEmpty28Digest = "f810bbdf8bb6c0e7343f8d1503c88a2c60d27cbf040d790e121a710905b8903c"
-	const wantEmpty33Digest = "3f3858d47d027539b08bc526911a7e3ae7ba242ecddce9bc546008d3dd4a006a"
+	const wantEmpty35Digest = "4b70a74c06e6f41f43d16dfbcab0c09eb6bdde42937ca397cba186066119a8af"
 
 	var memEmpty, memFinal planning.HouseholdState
 	for _, backend := range []string{"memory", "sqlite"} {
@@ -3469,11 +3530,11 @@ func TestHouseholdStateC11TaxDomains(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if state.Digest != wantEmpty33Digest {
-				t.Fatalf("empty 33-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty33Digest)
+			if state.Digest != wantEmpty35Digest {
+				t.Fatalf("empty 35-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty35Digest)
 			}
-			if wantRef := a3ClosePolicyOverallDigest(state); state.Digest != wantRef {
-				t.Fatalf("empty 33-domain StateSummary.Digest = %s, want ref %s", state.Digest, wantRef)
+			if wantRef := a3StandingAuthOverallDigest(state); state.Digest != wantRef {
+				t.Fatalf("empty 35-domain StateSummary.Digest = %s, want ref %s", state.Digest, wantRef)
 			}
 			for name, ds := range map[string]planning.DomainState{
 				"taxYearPositions":   state.TaxYearPositions,
@@ -3791,7 +3852,7 @@ func TestHouseholdStateC11EvidenceDomains(t *testing.T) {
 	const wantEmptyDomainDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	const wantEmptyB0387DEDigest = "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e"
 	const wantEmpty30Digest = "b20de6d4cbfee32adc75d68f5f2d2c8de9232d9d63a66eab1b5d8ff15dbbbba7"
-	const wantEmpty33Digest = "3f3858d47d027539b08bc526911a7e3ae7ba242ecddce9bc546008d3dd4a006a"
+	const wantEmpty35Digest = "4b70a74c06e6f41f43d16dfbcab0c09eb6bdde42937ca397cba186066119a8af"
 
 	writeC11Evidence := func(t *testing.T, st household.Store, curCol, revCol, key string, schemaVer int, rev int64, effectiveAt string, recordedAt time.Time, rawPayload string) error {
 		t.Helper()
@@ -3857,11 +3918,11 @@ func TestHouseholdStateC11EvidenceDomains(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if state.Digest != wantEmpty33Digest {
-				t.Fatalf("empty 33-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty33Digest)
+			if state.Digest != wantEmpty35Digest {
+				t.Fatalf("empty 35-domain StateSummary.Digest = %s, want %s", state.Digest, wantEmpty35Digest)
 			}
-			if wantRef := a3ClosePolicyOverallDigest(state); state.Digest != wantRef {
-				t.Fatalf("empty 33-domain StateSummary.Digest = %s, want ref %s", state.Digest, wantRef)
+			if wantRef := a3StandingAuthOverallDigest(state); state.Digest != wantRef {
+				t.Fatalf("empty 35-domain StateSummary.Digest = %s, want ref %s", state.Digest, wantRef)
 			}
 			for name, ds := range map[string]planning.DomainState{
 				"evidenceRefs":      state.EvidenceRefs,
@@ -4126,17 +4187,17 @@ func b0387deOverallDigest(state planning.HouseholdState) string {
 func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planning.Household) (emptyState, populated planning.HouseholdState) {
 	t.Helper()
 	const wantEmptyB0387DEDigest = "3b29b72e3e9d18ba7cc5be588f2d02664d17fa9ff6efdd5520abcebd1cdf658e"
-	const wantEmpty33DomainDigest = "3f3858d47d027539b08bc526911a7e3ae7ba242ecddce9bc546008d3dd4a006a"
+	const wantEmpty35DomainDigest = "4b70a74c06e6f41f43d16dfbcab0c09eb6bdde42937ca397cba186066119a8af"
 
 	var err error
 	emptyState, err = h.StateSummary(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if emptyState.Digest != wantEmpty33DomainDigest {
-		t.Fatalf("empty StateSummary.Digest = %s, want 33-domain %s", emptyState.Digest, wantEmpty33DomainDigest)
+	if emptyState.Digest != wantEmpty35DomainDigest {
+		t.Fatalf("empty StateSummary.Digest = %s, want 35-domain %s", emptyState.Digest, wantEmpty35DomainDigest)
 	}
-	if wantRef := a3ClosePolicyOverallDigest(emptyState); emptyState.Digest != wantRef {
+	if wantRef := a3StandingAuthOverallDigest(emptyState); emptyState.Digest != wantRef {
 		t.Fatalf("empty StateSummary.Digest = %s, want ref %s", emptyState.Digest, wantRef)
 	}
 	if gotPreC10 := b0387deOverallDigest(emptyState); gotPreC10 != wantEmptyB0387DEDigest {
@@ -4265,8 +4326,8 @@ func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planni
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantRef := a3ClosePolicyOverallDigest(populated); populated.Digest != wantRef {
-		t.Fatalf("populated StateSummary.Digest = %s, want 33-domain ref %s", populated.Digest, wantRef)
+	if wantRef := a3StandingAuthOverallDigest(populated); populated.Digest != wantRef {
+		t.Fatalf("populated StateSummary.Digest = %s, want 35-domain ref %s", populated.Digest, wantRef)
 	}
 	if populated.Digest == emptyState.Digest {
 		t.Fatalf("populated digest did not advance from empty digest")
@@ -4275,7 +4336,7 @@ func populateB0387DEParityHousehold(t *testing.T, ctx context.Context, h *planni
 }
 
 func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
-	// Verify HouseholdState has exactly 33 DomainState fields matching our descriptor coverage.
+	// Verify HouseholdState has exactly 35 DomainState fields matching our descriptor coverage.
 	stateType := reflect.TypeFor[planning.HouseholdState]()
 	domainFieldCount := 0
 	for i := 0; i < stateType.NumField(); i++ {
@@ -4283,8 +4344,8 @@ func TestHouseholdStateOverallDigestParityWithB0387DE(t *testing.T) {
 			domainFieldCount++
 		}
 	}
-	if domainFieldCount != 33 {
-		t.Fatalf("HouseholdState DomainState field count = %d, want 33", domainFieldCount)
+	if domainFieldCount != 35 {
+		t.Fatalf("HouseholdState DomainState field count = %d, want 35", domainFieldCount)
 	}
 
 	for _, backend := range []string{"memory", "sqlite"} {

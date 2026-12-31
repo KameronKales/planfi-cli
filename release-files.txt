@@ -1569,6 +1569,9 @@ planning/strategy_evaluate_test.go
 planning/strategy_receipt.go
 planning/strategy_staleness.go
 planning/strategy_receipt_test.go
+planning/standing_auth_types.go
+planning/standing_auth.go
+planning/standing_auth_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json
 examples/financial-cases/groups/other-assets-property-plumbing.json

@@ -978,7 +978,7 @@ func TestVisibilityPolicyScopeProjectionMetaAndZeroDenyAssetRefLeakage(t *testin
 }
 
 func TestVisibilityPolicyRegistryExhaustiveness(t *testing.T) {
-	// 1. AllVisibilityDomains == 29 C0 auditLogSources + 4 non-C0 graph/packet domains = 33.
+	// 1. AllVisibilityDomains == 31 C0 auditLogSources + 4 non-C0 graph/packet domains = 35.
 	c0 := planning.AuditLogCoveredDomains()
 	nonC0Table := planning.NonAuditDomainScopeDispositionTableForTest()
 	allDomains := planning.AllVisibilityDomains()
@@ -996,8 +996,8 @@ func TestVisibilityPolicyRegistryExhaustiveness(t *testing.T) {
 	}
 	wantAll := append(slices.Clone(c0), wantNonC0...)
 	slices.Sort(wantAll)
-	if !reflect.DeepEqual(allDomains, wantAll) || len(allDomains) != 33 {
-		t.Fatalf("AllVisibilityDomains = %v (len=%d), want %v (len=33)", allDomains, len(allDomains), wantAll)
+	if !reflect.DeepEqual(allDomains, wantAll) || len(allDomains) != 35 {
+		t.Fatalf("AllVisibilityDomains = %v (len=%d), want %v (len=35)", allDomains, len(allDomains), wantAll)
 	}
 
 	// 2. AllVisibilityFieldGroups == 21 finite groups with 1:1 coverage in fieldGroupScopeDispositions.

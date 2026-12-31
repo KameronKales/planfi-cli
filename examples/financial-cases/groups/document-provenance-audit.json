@@ -692,6 +692,8 @@
               "real-estate-property",
               "scenario",
               "source-record",
+              "standing-authorization",
+              "standing-authorization-usage",
               "sync-coverage",
               "tax-year-position"
             ],

@@ -1091,6 +1091,8 @@ func makeSubsetCapabilityStateToken(t *testing.T, state planning.HouseholdState,
 		{"evidenceRefs", state.EvidenceRefs.Digest},
 		{"extractionIntakes", state.ExtractionIntakes.Digest},
 		{"closePolicy", state.ClosePolicy.Digest},
+		{"standingAuthorizations", state.StandingAuthorizations.Digest},
+		{"standingAuthUsages", state.StandingAuthUsages.Digest},
 	}
 	overall := sha256.New()
 	for _, d := range ordered {
