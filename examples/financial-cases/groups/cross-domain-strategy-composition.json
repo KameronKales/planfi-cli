@@ -575,6 +575,7 @@
         },
         {
           "id": "case2b-hsa-missing-employer-ytd-fail-closed",
+          "missing_input": "ytdBuckets supplies Pat's 2026 family HSA employeeYtd ($3,000.00) while omitting employerYtd; evaluate-composite-strategies must fail closed with completeness partial, missingInputs hsa_employer_ytd:pat, and incomplete bucket ledger with unknown ytdUsed rather than treating omitted employer YTD as $0.00.",
           "input": {
             "asOf": "2026-07-01",
             "taxpayerBirthDates": {"pat": "1984-06-01"},
@@ -839,15 +840,25 @@
         },
         {
           "id": "case2c-415c-missing-employer-ytd-fail-closed",
+          "missing_input": "ytdBuckets supplies Alex's 2026 employeeYtd ($55,000.00) on 415c:2026:alex while omitting employerYtd; evaluate-composite-strategies must fail closed with completeness partial, missingInputs employer_401k_ytd:alex, and incomplete bucket ledger with unknown ytdUsed rather than treating omitted employer YTD as $0.00.",
           "input": {
             "asOf": "2026-07-01",
+            "ytdBuckets": [
+              {
+                "bucketRef": "415c:2026:alex",
+                "taxYear": 2026,
+                "statutoryRuleId": "defined_contribution_annual_additions",
+                "subjectEntityId": "alex",
+                "employeeYtd": {"currency": "USD", "amount": "55000.00"}
+              }
+            ],
             "actions": [
               {
                 "id": "act-415c-missing",
                 "kind": "retirement_401k_contribution",
                 "sourceOp": "check-paycheck-pace",
                 "title": "415(c) without employerYtd",
-                "summary": "Evaluate §415(c) annual additions when employerYtd is omitted.",
+                "summary": "Evaluate §415(c) annual additions when employeeYtd is supplied and employerYtd is omitted.",
                 "affectedAccounts": [],
                 "affectedEntities": ["alex"],
                 "resourceEffects": [],
@@ -882,7 +893,8 @@
           "expected": {
             "/evaluations/0/completeness": "partial",
             "/evaluations/0/missingInputs": ["employer_401k_ytd:alex"],
-            "/evaluations/0/bucketLedgers/0/completeness": "incomplete"
+            "/evaluations/0/bucketLedgers/0/completeness": "incomplete",
+            "/evaluations/0/bucketLedgers/0/ytdUsed/status": "unknown"
           }
         }
       ]
@@ -1351,13 +1363,13 @@
       "id": "cross-domain-strategy-case-5-receipt-staleness-c6-draft",
       "kind": "household_policy",
       "edition": "PlanFi A4 cryptographic StrategyEvaluationReceipt/v1 tamper rejection, fresh/stale/invalidated transitions, and opt-in C6 DecisionRecord round-trip (v1)",
-      "scope": "Verify check-strategy-staleness and save-decision-record across Worked Case 5: fresh on unchanged store, fail-closed receipt_integrity_mismatch on tampered integrityDigest or altered supplied actions, stale after +$100.00 inflow keeping S1 feasible, invalidated after -$1,000.00 outflow making S1 infeasible, and verbatim SaveDecisionRecord round-trip of opt-in includeDecisionDrafts=true draft.",
+      "scope": "Verify check-strategy-staleness and save-decision-record across Worked Case 5: fresh on unchanged store, fail-closed receipt_integrity_mismatch on tampered integrityDigest, tampered evaluationContext.cashHorizonThroughMonth on an emitted receipt, altered supplied actions, and drifted re-extracted action catalogs (after first proving unchanged DB re-extraction succeeds as fresh), stale after +$100.00 inflow keeping S1 feasible, invalidated after -$1,000.00 outflow making S1 infeasible, and verbatim SaveDecisionRecord round-trip of opt-in includeDecisionDrafts=true draft.",
       "authority": [
         "PlanFi capability #943 AC-5 (Worked Case 5) and ADR-0009 (INV-0009-04, INV-0009-06)"
       ],
-      "assumptions": "Synthetic household from Worked Case 1 ($25,000.00 cash, $2,000.00 June bill, mandate floor $15,000.00, target $20,000.00 -> $8,000.00 deployable) evaluated with includeDecisionDrafts: true to capture a live StrategyEvaluationReceipt/v1 and proposed C6 DecisionRecord draft.",
+      "assumptions": "Synthetic household from Worked Case 1 ($25,000.00 cash, $2,000.00 June bill, mandate floor $15,000.00, target $20,000.00 -> $8,000.00 deployable) evaluated with includeDecisionDrafts: true to capture a live StrategyEvaluationReceipt/v1 and proposed C6 DecisionRecord draft; re-extraction cases add a $12,000.00 scheduled bill to trigger a live cash_reserve_breach extracted action under actionSource extracted.",
       "units": "Exact integer cents formatted as decimal USD strings and canonical SHA-256 digests.",
-      "derivation": "Unchanged DB -> status fresh, reasons []. Tampered integrityDigest or altered action amount ($2,999.99 vs $3,000.00) -> invalid_input containing receipt_integrity_mismatch. Adding $100.00 income changes household digest and cash balance while S1 ($8,000.00 <= $8,100.00) stays feasible -> status stale (cash_balance_changed, household_state_changed). Adding $1,000.00 expense drops deployable cash to $7,000.00 < $8,000.00 -> status invalidated (cash_balance_changed, household_state_changed, strategy_now_infeasible). Opt-in decisionRecordDraft has status proposed, empty approvedBy, exact 64-hex snapshotDigest and sha256 receiptId, and persists verbatim through ops save-decision-record.",
+      "derivation": "Unchanged DB -> status fresh, reasons []. Tampered integrityDigest, tampered evaluationContext.cashHorizonThroughMonth (2026-07 -> 2026-08) on an emitted receipt, or altered action amount ($2,999.99 vs $3,000.00) -> invalid_input containing receipt_integrity_mismatch. Re-extracting actions (actions omitted, reevaluateFeasibility true, actionSource extracted) succeeds as fresh on unchanged DB and fails closed with invalid_input / receipt_integrity_mismatch after a +$250.00 household update causes the extracted catalog digest to drift. Adding $100.00 income changes household digest and cash balance while S1 ($8,000.00 <= $8,100.00) stays feasible -> status stale (cash_balance_changed, household_state_changed). Adding $1,000.00 expense drops deployable cash to $7,000.00 < $8,000.00 -> status invalidated (cash_balance_changed, household_state_changed, strategy_now_infeasible). Opt-in decisionRecordDraft has status proposed, empty approvedBy, exact 64-hex snapshotDigest and sha256 receiptId, and persists verbatim through ops save-decision-record.",
       "setup": [
         {
           "operation": "set-opening-cash",
@@ -1629,33 +1641,29 @@
         },
         {
           "id": "case5-tampered-integrity-digest-rejected",
-          "input": {
-            "asOf": "2026-06-15",
-            "reevaluateFeasibility": false,
-            "receipt": {
-              "receiptVersion": 1,
-              "engineVersion": "dev",
-              "taxRulesVersion": "2026.7",
-              "asOf": "2026-06-15",
-              "householdStateDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-              "boundRevisions": [],
-              "actionCatalogDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-              "strategyDigests": {
-                "S1": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
-              },
-              "evaluationContext": {
-                "cashHorizonThroughMonth": "2026-07",
-                "allocationBandBreachSeverity": "blocking_on_worsen",
-                "actionSource": "caller_supplied",
-                "filingStatusSource": "unspecified",
-                "baselineTaxableOrdinaryIncomeSource": "unspecified"
-              },
-              "evaluatedStrategyIds": ["S1"],
-              "feasibleStrategyIds": ["S1"],
-              "integrityDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-            }
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
           },
-          "changes": {},
+          "changes": {
+            "/receipt/integrityDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/receipt/integrityDigest"
+          },
+          "contains": {
+            "/message": ["receipt_integrity_mismatch"]
+          }
+        },
+        {
+          "id": "case5-tampered-evaluation-context-horizon-rejected",
+          "fromSaved": {
+            "receipt": ["eval", "/receipt"]
+          },
+          "changes": {
+            "/receipt/evaluationContext/cashHorizonThroughMonth": "2026-08"
+          },
           "expect_error": true,
           "expected": {
             "/code": "invalid_input",
@@ -1677,6 +1685,159 @@
           "expected": {
             "/code": "invalid_input",
             "/pointer": "/strategy"
+          },
+          "contains": {
+            "/message": ["receipt_integrity_mismatch"]
+          }
+        },
+        {
+          "id": "case5-reextracted-unchanged-fresh",
+          "setup": [
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "est-tax-breach",
+                  "name": "Estimated Tax Creating Reserve Breach",
+                  "kind": "expense",
+                  "frequency": "once",
+                  "startDate": "2026-06-25",
+                  "amount": {"currency": "USD", "amount": "12000.00"}
+                }
+              }
+            },
+            {
+              "operation": "extract-candidate-actions",
+              "saveAs": "ext",
+              "input": {
+                "asOf": "2026-06-15",
+                "cashHorizonThroughMonth": "2026-07"
+              }
+            },
+            {
+              "operation": "evaluate-composite-strategies",
+              "saveAs": "extEval",
+              "input": {
+                "asOf": "2026-06-15",
+                "cashHorizonThroughMonth": "2026-07",
+                "includeBaselineOpportunityActions": true,
+                "strategies": [
+                  {
+                    "id": "S-ext",
+                    "name": "Extracted First Action",
+                    "actionIds": ["placeholder"]
+                  }
+                ]
+              },
+              "fromSaved": {
+                "/strategies/0/actionIds/0": ["ext", "/actions/0/id"]
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-15",
+            "reevaluateFeasibility": true,
+            "strategy": {
+              "id": "S-ext",
+              "name": "Extracted First Action",
+              "actionIds": ["placeholder"]
+            }
+          },
+          "fromSaved": {
+            "receipt": ["extEval", "/receipt"],
+            "/strategy/actionIds/0": ["ext", "/actions/0/id"]
+          },
+          "changes": {},
+          "expected": {
+            "/status": "fresh",
+            "/reasons": [],
+            "/householdStateDigestChanged": false,
+            "/changedBoundRevisions": [],
+            "/reevaluated": true,
+            "/reevaluatedStrategyId": "S-ext"
+          },
+          "equals_saved": {
+            "extEval": {
+              "/receiptIntegrityDigest": "/receipt/integrityDigest",
+              "/reevaluatedReceipt/actionCatalogDigest": "/receipt/actionCatalogDigest"
+            }
+          }
+        },
+        {
+          "id": "case5-reextracted-catalog-drift-rejected",
+          "setup": [
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "est-tax-breach",
+                  "name": "Estimated Tax Creating Reserve Breach",
+                  "kind": "expense",
+                  "frequency": "once",
+                  "startDate": "2026-06-25",
+                  "amount": {"currency": "USD", "amount": "12000.00"}
+                }
+              }
+            },
+            {
+              "operation": "extract-candidate-actions",
+              "saveAs": "ext",
+              "input": {
+                "asOf": "2026-06-15",
+                "cashHorizonThroughMonth": "2026-07"
+              }
+            },
+            {
+              "operation": "evaluate-composite-strategies",
+              "saveAs": "extEval",
+              "input": {
+                "asOf": "2026-06-15",
+                "cashHorizonThroughMonth": "2026-07",
+                "includeBaselineOpportunityActions": true,
+                "strategies": [
+                  {
+                    "id": "S-ext",
+                    "name": "Extracted First Action",
+                    "actionIds": ["placeholder"]
+                  }
+                ]
+              },
+              "fromSaved": {
+                "/strategies/0/actionIds/0": ["ext", "/actions/0/id"]
+              }
+            },
+            {
+              "operation": "save-entry",
+              "input": {
+                "entry": {
+                  "id": "drift-inflow",
+                  "name": "Store Drift Inflow",
+                  "kind": "income",
+                  "frequency": "once",
+                  "startDate": "2026-06-16",
+                  "amount": {"currency": "USD", "amount": "250.00"}
+                }
+              }
+            }
+          ],
+          "input": {
+            "asOf": "2026-06-15",
+            "reevaluateFeasibility": true,
+            "strategy": {
+              "id": "S-ext",
+              "name": "Extracted First Action",
+              "actionIds": ["placeholder"]
+            }
+          },
+          "fromSaved": {
+            "receipt": ["extEval", "/receipt"],
+            "/strategy/actionIds/0": ["ext", "/actions/0/id"]
+          },
+          "changes": {},
+          "expect_error": true,
+          "expected": {
+            "/code": "invalid_input",
+            "/pointer": "/actions"
           },
           "contains": {
             "/message": ["receipt_integrity_mismatch"]

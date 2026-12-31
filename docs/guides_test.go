@@ -1114,6 +1114,8 @@ func TestCrossDomainStrategyCompositionDocs(t *testing.T) {
 		"walkthroughs/cross-domain-strategy-composition.md",
 		"StrategyEvaluationReceipt/v1",
 		"receipt_integrity_mismatch",
+		"reevaluateFeasibility",
+		"reevaluated",
 		"rankingBasis",
 		"includeDecisionDrafts",
 		"standingAuthorizationEligible",

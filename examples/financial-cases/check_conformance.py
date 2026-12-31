@@ -97,19 +97,22 @@ def check_expectations(expected_map, actual_root):
     return failures
 
 
+def set_target(obj, field, value):
+    value = copy.deepcopy(value)
+    if field.startswith("/"):
+        path = keys(field)
+        parent = lookup(obj, path[:-1])
+        parent[index(parent, path[-1])] = value
+    else:
+        obj[field] = value
+
+
 def check(binary, work, group, case):
     request = copy.deepcopy(case.get("input", group["input"]))
     for pointer in case.get("omit", []):
         path = keys(pointer)
         parent = lookup(request, path[:-1])
         del parent[index(parent, path[-1])]
-    for pointer, new in case["changes"].items():
-        path = keys(pointer)
-        parent = lookup(request, path[:-1])
-        key = index(parent, path[-1])
-        if isinstance(parent, dict) and key not in parent:
-            raise ValueError(f"Unknown fixture input {pointer}")
-        parent[key] = new
     previous = None
     saved = {}
     for step in (*group.get("setup", []), *case.get("setup", [])):
@@ -119,16 +122,16 @@ def check(binary, work, group, case):
         elif "command" in step:
             step_input = copy.deepcopy(step.get("input"))
             for field, pointer in step.get("fromPrevious", {}).items():
-                step_input[field] = lookup(previous, keys(pointer))
+                set_target(step_input, field, lookup(previous, keys(pointer)))
             for field, ref in step.get("fromSaved", {}).items():
-                step_input[field] = lookup(saved[ref[0]], keys(ref[1]))
+                set_target(step_input, field, lookup(saved[ref[0]], keys(ref[1])))
             step_res = run_request(binary, work, step["command"], step_input, expect_error=bool(expect_err))
         else:
             step_request = copy.deepcopy(step["input"])
             for field, pointer in step.get("fromPrevious", {}).items():
-                step_request[field] = lookup(previous, keys(pointer))
+                set_target(step_request, field, lookup(previous, keys(pointer)))
             for field, ref in step.get("fromSaved", {}).items():
-                step_request[field] = lookup(saved[ref[0]], keys(ref[1]))
+                set_target(step_request, field, lookup(saved[ref[0]], keys(ref[1])))
             step_res = run_request(binary, work, ["ops", step["operation"]], step_request, expect_error=bool(expect_err))
         if isinstance(expect_err, dict):
             step_failures = check_expectations(expect_err, step_res)
@@ -139,9 +142,16 @@ def check(binary, work, group, case):
             if "saveAs" in step:
                 saved[step["saveAs"]] = step_res
     for field, pointer in case.get("fromPrevious", {}).items():
-        request[field] = lookup(previous, keys(pointer))
+        set_target(request, field, lookup(previous, keys(pointer)))
     for field, ref in case.get("fromSaved", {}).items():
-        request[field] = lookup(saved[ref[0]], keys(ref[1]))
+        set_target(request, field, lookup(saved[ref[0]], keys(ref[1])))
+    for pointer, new in case["changes"].items():
+        path = keys(pointer)
+        parent = lookup(request, path[:-1])
+        key = index(parent, path[-1])
+        if isinstance(parent, dict) and key not in parent:
+            raise ValueError(f"Unknown fixture input {pointer}")
+        parent[key] = new
     command = case.get("command", group["command"])
     result = run_request(binary, work, command, request, expect_error=bool(case.get("expect_error")))
     if not case["expected"]:
