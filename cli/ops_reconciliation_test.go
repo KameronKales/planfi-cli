@@ -196,8 +196,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 249 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 249", len(canonicalCatalog))
+	if len(canonicalCatalog) != 254 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 254", len(canonicalCatalog))
 	}
 	var fullCatalog []struct {
 		Name            string `json:"name"`
@@ -207,8 +207,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 256 {
-		t.Fatalf("full catalog len = %d, want 256 (249 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != 261 {
+		t.Fatalf("full catalog len = %d, want 261 (254 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
 	var closeCatalog []struct {

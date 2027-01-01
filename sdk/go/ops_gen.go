@@ -4241,6 +4241,43 @@ type EstimatedTaxPaymentRecord struct {
 	Notes            string `json:"notes,omitempty"`
 }
 
+type EvaluateAuthorizationRequest struct {
+	GrantID                string            `json:"grantId,omitempty"`
+	ActorID                string            `json:"actorId"`
+	OperationClass         string            `json:"operationClass"`
+	OperationName          string            `json:"operationName,omitempty"`
+	AsOf                   string            `json:"asOf,omitempty"`
+	AsOfInstant            string            `json:"asOfInstant,omitempty"`
+	Domains                []string          `json:"domains,omitempty"`
+	Accounts               []SourceTargetRef `json:"accounts,omitempty"`
+	Impact                 *Observation[USD] `json:"impact,omitempty"`
+	ExpectedSnapshotDigest string            `json:"expectedSnapshotDigest,omitempty"`
+	SourceDocID            string            `json:"sourceDocId,omitempty"`
+	EvidenceRefIDs         []string          `json:"evidenceRefIds,omitempty"`
+	CompletenessStatus     string            `json:"completenessStatus,omitempty"`
+	SourceAuthorityRank    *int              `json:"sourceAuthorityRank,omitempty"`
+	ProposalID             string            `json:"proposalId,omitempty"`
+	IdempotencyKey         string            `json:"idempotencyKey,omitempty"`
+}
+
+type EvaluateAuthorizationResult struct {
+	Decision                  StandingAuthorizationDecision `json:"decision"`
+	GrantID                   string                        `json:"grantId,omitempty"`
+	PolicyVersion             Revision                      `json:"policyVersion,omitempty"`
+	PolicyDigest              string                        `json:"policyDigest,omitempty"`
+	EvidenceDigest            string                        `json:"evidenceDigest"`
+	ResolvedAsOf              string                        `json:"resolvedAsOf"`
+	ResolvedReportingTimezone string                        `json:"resolvedReportingTimezone"`
+	ReasonCodes               []string                      `json:"reasonCodes"`
+	SingleOpImpact            Observation[USD]              `json:"singleOpImpact"`
+	SingleOpLimit             *USD                          `json:"singleOpLimit,omitempty"`
+	CumulativePeriodKey       string                        `json:"cumulativePeriodKey,omitempty"`
+	CumulativePeriodLimit     *USD                          `json:"cumulativePeriodLimit,omitempty"`
+	PriorCumulativeUsed       USD                           `json:"priorCumulativeUsed"`
+	ProjectedCumulativeUsed   Observation[USD]              `json:"projectedCumulativeUsed"`
+	TrustBoundaryNotice       string                        `json:"trustBoundaryNotice"`
+}
+
 type EvaluateBaselinePlanRequest struct {
 	PlanID                 string               `json:"planId,omitempty"`
 	AsOf                   string               `json:"asOf"`
@@ -4898,6 +4935,11 @@ type GetLifeEventRequest struct {
 
 type GetPrivateBusinessK1Request struct {
 	ID string `json:"id"`
+}
+
+type GetStandingAuthorizationRequest struct {
+	ID   string `json:"id"`
+	AsOf string `json:"asOf,omitempty"`
 }
 
 type GetTaxYearPositionRequest struct {
@@ -6950,6 +6992,13 @@ type ListQuotesRequest struct {
 
 type ListScenariosRequest struct {
 	IncludeArchived bool `json:"includeArchived,omitempty"`
+}
+
+type ListStandingAuthorizationsRequest struct {
+	ActorID        string                     `json:"actorId,omitempty"`
+	OperationClass StandingAuthorizationClass `json:"operationClass,omitempty"`
+	IncludeRevoked bool                       `json:"includeRevoked,omitempty"`
+	AsOf           string                     `json:"asOf,omitempty"`
 }
 
 type ListTaxYearPositionsRequest struct {
@@ -10246,6 +10295,18 @@ type RevisionReceipt struct {
 	Revision Revision `json:"revision"`
 }
 
+type RevokeStandingAuthorizationRequest struct {
+	ID               string   `json:"id"`
+	ExpectedRevision Revision `json:"expectedRevision"`
+	RevokedAt        string   `json:"revokedAt"`
+	RevokedBy        string   `json:"revokedBy"`
+	RevocationReason string   `json:"revocationReason,omitempty"`
+	EffectiveAt      string   `json:"effectiveAt,omitempty"`
+	ActorEntityID    string   `json:"actorEntityId,omitempty"`
+	SourceDocID      string   `json:"sourceDocId,omitempty"`
+	ProposalID       string   `json:"proposalId,omitempty"`
+}
+
 type RiskDiagnostic struct {
 	Domain     string `json:"domain"`
 	Severity   string `json:"severity"`
@@ -10654,6 +10715,15 @@ type SaveReimbursementClaimRequest struct {
 	Claim    ReimbursementClaim `json:"claim"`
 	Revision Revision           `json:"revision,omitempty"`
 	Void     bool               `json:"void,omitempty"`
+}
+
+type SaveStandingAuthorizationRequest struct {
+	Payload          StandingAuthorization `json:"payload"`
+	EffectiveAt      string                `json:"effectiveAt"`
+	ExpectedRevision Revision              `json:"expectedRevision,omitempty"`
+	ActorEntityID    string                `json:"actorEntityId,omitempty"`
+	SourceDocID      string                `json:"sourceDocId,omitempty"`
+	ProposalID       string                `json:"proposalId,omitempty"`
 }
 
 type SaveTaxYearPositionRequest struct {
@@ -11471,6 +11541,42 @@ type StageChangeProposalRequest struct {
 type StageChangeProposalResult struct {
 	Proposal    VersionedEnvelope[ChangeProposal] `json:"proposal"`
 	DiffPreview ChangeProposalDiffPreview         `json:"diffPreview"`
+}
+
+type StandingAuthorization struct {
+	ID                string                                                         `json:"id"`
+	Title             string                                                         `json:"title"`
+	Limits            map[StandingAuthorizationClass]StandingAuthorizationClassLimit `json:"limits"`
+	AuthorizedActors  []string                                                       `json:"authorizedActors"`
+	PermittedDomains  []string                                                       `json:"permittedDomains,omitempty"`
+	PermittedAccounts []SourceTargetRef                                              `json:"permittedAccounts,omitempty"`
+	RequiredEvidence  StandingAuthorizationEvidence                                  `json:"requiredEvidence"`
+	CumulativePeriod  string                                                         `json:"cumulativePeriod"`
+	EffectiveFrom     string                                                         `json:"effectiveFrom"`
+	ExpiresAt         string                                                         `json:"expiresAt"`
+	RevokedAt         string                                                         `json:"revokedAt,omitempty"`
+	RevokedBy         string                                                         `json:"revokedBy,omitempty"`
+	RevocationReason  string                                                         `json:"revocationReason,omitempty"`
+	ProhibitedActions []string                                                       `json:"prohibitedActions"`
+	ApprovedBy        []string                                                       `json:"approvedBy"`
+	SnapshotDigest    string                                                         `json:"snapshotDigest,omitempty"`
+}
+
+type StandingAuthorizationClass string
+
+type StandingAuthorizationClassLimit struct {
+	Single     *USD `json:"single,omitempty"`
+	Cumulative *USD `json:"cumulative,omitempty"`
+}
+
+type StandingAuthorizationDecision string
+
+type StandingAuthorizationEvidence struct {
+	RequireSourceDocID            bool               `json:"requireSourceDocId,omitempty"`
+	RequireCompletenessCloseReady bool               `json:"requireCompletenessCloseReady,omitempty"`
+	RequireVerifiedEvidenceRefs   bool               `json:"requireVerifiedEvidenceRefs,omitempty"`
+	MinAuthorityRank              *int               `json:"minAuthorityRank,omitempty"`
+	RequiredSourceDomains         []DataSourceDomain `json:"requiredSourceDomains,omitempty"`
 }
 
 type StartupEquity struct {
@@ -13125,6 +13231,13 @@ func (c *Client) EditScenario(ctx context.Context, req EditScenarioRequest) (Sce
 	return res, err
 }
 
+// EvaluateAuthorization calls the "evaluate-authorization" operation.
+func (c *Client) EvaluateAuthorization(ctx context.Context, req EvaluateAuthorizationRequest) (EvaluateAuthorizationResult, error) {
+	var res EvaluateAuthorizationResult
+	err := c.Call(ctx, "evaluate-authorization", req, &res)
+	return res, err
+}
+
 // EvaluateBaselinePlan calls the "evaluate-baseline-plan" operation.
 func (c *Client) EvaluateBaselinePlan(ctx context.Context, req EvaluateBaselinePlanRequest) (BaselinePlanEvaluationResult, error) {
 	var res BaselinePlanEvaluationResult
@@ -13388,6 +13501,13 @@ func (c *Client) GetRealEstateProperty(ctx context.Context, req RealEstateProper
 func (c *Client) GetScenario(ctx context.Context, req ScenarioIDRequest) (ScenarioRecord, error) {
 	var res ScenarioRecord
 	err := c.Call(ctx, "get-scenario", req, &res)
+	return res, err
+}
+
+// GetStandingAuthorization calls the "get-standing-authorization" operation.
+func (c *Client) GetStandingAuthorization(ctx context.Context, req GetStandingAuthorizationRequest) (VersionedEnvelope[StandingAuthorization], error) {
+	var res VersionedEnvelope[StandingAuthorization]
+	err := c.Call(ctx, "get-standing-authorization", req, &res)
 	return res, err
 }
 
@@ -13708,6 +13828,13 @@ func (c *Client) ListScenarios(ctx context.Context, req ListScenariosRequest) ([
 	return res, err
 }
 
+// ListStandingAuthorizations calls the "list-standing-authorizations" operation.
+func (c *Client) ListStandingAuthorizations(ctx context.Context, req ListStandingAuthorizationsRequest) ([]VersionedEnvelope[StandingAuthorization], error) {
+	var res []VersionedEnvelope[StandingAuthorization]
+	err := c.Call(ctx, "list-standing-authorizations", req, &res)
+	return res, err
+}
+
 // ListTaxYearPositions calls the "list-tax-year-positions" operation.
 func (c *Client) ListTaxYearPositions(ctx context.Context, req ListTaxYearPositionsRequest) ([]VersionedEnvelope[TaxYearPosition], error) {
 	var res []VersionedEnvelope[TaxYearPosition]
@@ -14015,6 +14142,13 @@ func (c *Client) Review(ctx context.Context, req ReviewRequest) (Review, error) 
 	return res, err
 }
 
+// RevokeStandingAuthorization calls the "revoke-standing-authorization" operation.
+func (c *Client) RevokeStandingAuthorization(ctx context.Context, req RevokeStandingAuthorizationRequest) (VersionedEnvelope[StandingAuthorization], error) {
+	var res VersionedEnvelope[StandingAuthorization]
+	err := c.Call(ctx, "revoke-standing-authorization", req, &res)
+	return res, err
+}
+
 // SaveAdvisorContact calls the "save-advisor-contact" operation.
 func (c *Client) SaveAdvisorContact(ctx context.Context, req SaveAdvisorContactRequest) (VersionedEnvelope[AdvisorContact], error) {
 	var res VersionedEnvelope[AdvisorContact]
@@ -14236,6 +14370,13 @@ func (c *Client) SaveRealEstateProperty(ctx context.Context, req SaveRealEstateP
 func (c *Client) SaveReimbursementClaim(ctx context.Context, req SaveReimbursementClaimRequest) (SavedReimbursementClaim, error) {
 	var res SavedReimbursementClaim
 	err := c.Call(ctx, "save-reimbursement-claim", req, &res)
+	return res, err
+}
+
+// SaveStandingAuthorization calls the "save-standing-authorization" operation.
+func (c *Client) SaveStandingAuthorization(ctx context.Context, req SaveStandingAuthorizationRequest) (VersionedEnvelope[StandingAuthorization], error) {
+	var res VersionedEnvelope[StandingAuthorization]
+	err := c.Call(ctx, "save-standing-authorization", req, &res)
 	return res, err
 }
 

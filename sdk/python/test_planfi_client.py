@@ -270,7 +270,7 @@ def main() -> None:
         governance_catalog = {op["name"] for op in client.catalog(domain="governance")}
         assert len(ownership_catalog) == 13, ownership_catalog
         assert len(documents_catalog) == 10, documents_catalog
-        assert len(governance_catalog) == 15, governance_catalog
+        assert len(governance_catalog) == 20, governance_catalog
         for label, extra_args, expected_names in [
             ("all.py", ["-all"], full_catalog),
             ("quotes.py", ["-domain", "quotes"], quotes_catalog),
@@ -1225,22 +1225,27 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 249
+        assert len(c6.catalog(exclude_deprecated=True)) == 254
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
             ("archive-exception-state", "write"),
             ("commit-change-proposal", "write"),
+            ("evaluate-authorization", "read"),
             ("get-change-proposal", "read"),
             ("get-decision-record", "read"),
             ("get-exception-state", "read"),
+            ("get-standing-authorization", "read"),
             ("list-change-proposals", "read"),
             ("list-decision-records", "read"),
             ("list-exception-states", "read"),
+            ("list-standing-authorizations", "read"),
             ("preview-change-proposal", "read"),
             ("reject-change-proposal", "write"),
+            ("revoke-standing-authorization", "write"),
             ("save-decision-record", "write"),
             ("save-exception-state", "write"),
+            ("save-standing-authorization", "write"),
             ("stage-change-proposal", "write"),
             ("verify-decision-execution", "read"),
         ]
@@ -1431,7 +1436,7 @@ def main() -> None:
         close_db = Path(work) / "c7_close.sqlite"
         c7 = PlanFiClient(binary=binary, db=str(close_db))
         full_catalog_parity = c7.catalog()
-        assert len(full_catalog_parity) == 256, f"expected 256 registered ops (249 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
+        assert len(full_catalog_parity) == 261, f"expected 261 registered ops (254 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
         close_catalog = c7.catalog(domain="close")
         assert [(op["name"], op["householdAccess"]) for op in close_catalog] == [
             ("assess-financial-completeness", "read"),
