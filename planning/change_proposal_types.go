@@ -422,21 +422,23 @@ func (r CommittedProposalRevision) Canonical() (CommittedProposalRevision, error
 // mutation batch supporting dry-run diff previews and atomic commit or reject
 // lifecycle transitions.
 type ChangeProposal struct {
-	ID                  string                      `json:"id"`
-	Status              ChangeProposalStatus        `json:"status"`
-	Title               string                      `json:"title"`
-	Summary             string                      `json:"summary,omitempty"`
-	SourceDocumentRefID string                      `json:"sourceDocumentRefId,omitempty"`
-	ProposedBy          string                      `json:"proposedBy"`
-	ProposedAt          string                      `json:"proposedAt"`
-	EffectiveAt         string                      `json:"effectiveAt"`
-	Operations          []ChangeProposalOperation   `json:"operations"`
-	ApprovedBy          []string                    `json:"approvedBy,omitempty"`
-	CommittedAt         string                      `json:"committedAt,omitempty"`
-	CommittedRevisions  []CommittedProposalRevision `json:"committedRevisions,omitempty"`
-	RejectedBy          string                      `json:"rejectedBy,omitempty"`
-	RejectedAt          string                      `json:"rejectedAt,omitempty"`
-	RejectionReason     string                      `json:"rejectionReason,omitempty"`
+	ID                   string                      `json:"id"`
+	Status               ChangeProposalStatus        `json:"status"`
+	Title                string                      `json:"title"`
+	Summary              string                      `json:"summary,omitempty"`
+	SourceDocumentRefID  string                      `json:"sourceDocumentRefId,omitempty"`
+	ProposedBy           string                      `json:"proposedBy"`
+	ProposedAt           string                      `json:"proposedAt"`
+	EffectiveAt          string                      `json:"effectiveAt"`
+	Operations           []ChangeProposalOperation   `json:"operations"`
+	ApprovedBy           []string                    `json:"approvedBy,omitempty"`
+	StandingAuthID       string                      `json:"standingAuthId,omitempty"`
+	StandingAuthRevision Revision                    `json:"standingAuthRevision,omitempty"`
+	CommittedAt          string                      `json:"committedAt,omitempty"`
+	CommittedRevisions   []CommittedProposalRevision `json:"committedRevisions,omitempty"`
+	RejectedBy           string                      `json:"rejectedBy,omitempty"`
+	RejectedAt           string                      `json:"rejectedAt,omitempty"`
+	RejectionReason      string                      `json:"rejectionReason,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes ChangeProposal, rejecting unknown fields,
@@ -444,21 +446,23 @@ type ChangeProposal struct {
 // optional terminal fields with RFC 6901 JSON Pointer errors.
 func (p *ChangeProposal) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID                  string               `json:"id"`
-		Status              ChangeProposalStatus `json:"status"`
-		Title               string               `json:"title"`
-		Summary             *string              `json:"summary,omitempty"`
-		SourceDocumentRefID *string              `json:"sourceDocumentRefId,omitempty"`
-		ProposedBy          string               `json:"proposedBy"`
-		ProposedAt          string               `json:"proposedAt"`
-		EffectiveAt         string               `json:"effectiveAt"`
-		Operations          json.RawMessage      `json:"operations"`
-		ApprovedBy          json.RawMessage      `json:"approvedBy,omitempty"`
-		CommittedAt         *string              `json:"committedAt,omitempty"`
-		CommittedRevisions  json.RawMessage      `json:"committedRevisions,omitempty"`
-		RejectedBy          *string              `json:"rejectedBy,omitempty"`
-		RejectedAt          *string              `json:"rejectedAt,omitempty"`
-		RejectionReason     *string              `json:"rejectionReason,omitempty"`
+		ID                   string               `json:"id"`
+		Status               ChangeProposalStatus `json:"status"`
+		Title                string               `json:"title"`
+		Summary              *string              `json:"summary,omitempty"`
+		SourceDocumentRefID  *string              `json:"sourceDocumentRefId,omitempty"`
+		ProposedBy           string               `json:"proposedBy"`
+		ProposedAt           string               `json:"proposedAt"`
+		EffectiveAt          string               `json:"effectiveAt"`
+		Operations           json.RawMessage      `json:"operations"`
+		ApprovedBy           json.RawMessage      `json:"approvedBy,omitempty"`
+		StandingAuthID       *string              `json:"standingAuthId,omitempty"`
+		StandingAuthRevision *Revision            `json:"standingAuthRevision,omitempty"`
+		CommittedAt          *string              `json:"committedAt,omitempty"`
+		CommittedRevisions   json.RawMessage      `json:"committedRevisions,omitempty"`
+		RejectedBy           *string              `json:"rejectedBy,omitempty"`
+		RejectedAt           *string              `json:"rejectedAt,omitempty"`
+		RejectionReason      *string              `json:"rejectionReason,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -489,6 +493,14 @@ func (p *ChangeProposal) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
+	standingAuthID, err := decodeOptionalNonblankString("standingAuthId", wire.StandingAuthID)
+	if err != nil {
+		return err
+	}
+	standingAuthRev, err := decodeOptionalRevision("standingAuthRevision", wire.StandingAuthRevision)
+	if err != nil {
+		return err
+	}
 	var committedRevisions []CommittedProposalRevision
 	if len(wire.CommittedRevisions) > 0 {
 		committedRevisions, err = decodeStrictObjectSlice[CommittedProposalRevision](wire.CommittedRevisions)
@@ -512,21 +524,23 @@ func (p *ChangeProposal) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	*p = ChangeProposal{
-		ID:                  wire.ID,
-		Status:              wire.Status,
-		Title:               wire.Title,
-		Summary:             summary,
-		SourceDocumentRefID: sourceDocRefID,
-		ProposedBy:          wire.ProposedBy,
-		ProposedAt:          wire.ProposedAt,
-		EffectiveAt:         wire.EffectiveAt,
-		Operations:          ops,
-		ApprovedBy:          approvedBy,
-		CommittedAt:         committedAt,
-		CommittedRevisions:  committedRevisions,
-		RejectedBy:          rejectedBy,
-		RejectedAt:          rejectedAt,
-		RejectionReason:     rejectionReason,
+		ID:                   wire.ID,
+		Status:               wire.Status,
+		Title:                wire.Title,
+		Summary:              summary,
+		SourceDocumentRefID:  sourceDocRefID,
+		ProposedBy:           wire.ProposedBy,
+		ProposedAt:           wire.ProposedAt,
+		EffectiveAt:          wire.EffectiveAt,
+		Operations:           ops,
+		ApprovedBy:           approvedBy,
+		StandingAuthID:       standingAuthID,
+		StandingAuthRevision: standingAuthRev,
+		CommittedAt:          committedAt,
+		CommittedRevisions:   committedRevisions,
+		RejectedBy:           rejectedBy,
+		RejectedAt:           rejectedAt,
+		RejectionReason:      rejectionReason,
 	}
 	return nil
 }
@@ -582,6 +596,8 @@ func (p ChangeProposal) Canonical() (ChangeProposal, error) {
 
 	var (
 		approvedBy         []string
+		standingAuthID     string
+		standingAuthRev    Revision
 		committedAt        string
 		committedRevisions []CommittedProposalRevision
 		rejectedBy         string
@@ -593,6 +609,12 @@ func (p ChangeProposal) Canonical() (ChangeProposal, error) {
 	case ChangeProposalStatusPending:
 		if len(p.ApprovedBy) > 0 {
 			return ChangeProposal{}, contractjson.At("approvedBy", errors.New("approvedBy is only allowed when status is committed"))
+		}
+		if p.StandingAuthID != "" {
+			return ChangeProposal{}, contractjson.At("standingAuthId", errors.New("standingAuthId is only allowed when status is committed"))
+		}
+		if !p.StandingAuthRevision.IsEmpty() {
+			return ChangeProposal{}, contractjson.At("standingAuthRevision", errors.New("standingAuthRevision is only allowed when status is committed"))
 		}
 		if p.CommittedAt != "" {
 			return ChangeProposal{}, contractjson.At("committedAt", errors.New("committedAt is only allowed when status is committed"))
@@ -619,9 +641,28 @@ func (p ChangeProposal) Canonical() (ChangeProposal, error) {
 		if p.RejectionReason != "" {
 			return ChangeProposal{}, contractjson.At("rejectionReason", errors.New("rejectionReason is only allowed when status is rejected"))
 		}
-		approvedBy, err = canonicalizeProposalApprovedBy(p.ApprovedBy)
-		if err != nil {
-			return ChangeProposal{}, err
+		hasApprovedBy := len(p.ApprovedBy) > 0
+		hasStandingAuth := p.StandingAuthID != "" || !p.StandingAuthRevision.IsEmpty()
+		if hasApprovedBy && hasStandingAuth {
+			return ChangeProposal{}, contractjson.At("standingAuthId", errors.New("approvedBy and standingAuthId/standingAuthRevision are mutually exclusive"))
+		}
+		if hasStandingAuth {
+			if err := ValidateStandingAuthGrantID(p.StandingAuthID); err != nil {
+				return ChangeProposal{}, contractjson.At("standingAuthId", err)
+			}
+			if p.StandingAuthRevision.IsEmpty() {
+				return ChangeProposal{}, contractjson.At("standingAuthRevision", errors.New("standingAuthRevision is required when standingAuthId is set"))
+			}
+			if _, err := storage.ParseCanonicalRevision(p.StandingAuthRevision.String()); err != nil {
+				return ChangeProposal{}, contractjson.At("standingAuthRevision", err)
+			}
+			standingAuthID = p.StandingAuthID
+			standingAuthRev = p.StandingAuthRevision
+		} else {
+			approvedBy, err = canonicalizeProposalApprovedBy(p.ApprovedBy)
+			if err != nil {
+				return ChangeProposal{}, err
+			}
 		}
 		if p.CommittedAt == "" {
 			return ChangeProposal{}, contractjson.At("committedAt", errors.New("committedAt is required when status is committed"))
@@ -641,6 +682,12 @@ func (p ChangeProposal) Canonical() (ChangeProposal, error) {
 	case ChangeProposalStatusRejected:
 		if len(p.ApprovedBy) > 0 {
 			return ChangeProposal{}, contractjson.At("approvedBy", errors.New("approvedBy is only allowed when status is committed"))
+		}
+		if p.StandingAuthID != "" {
+			return ChangeProposal{}, contractjson.At("standingAuthId", errors.New("standingAuthId is only allowed when status is committed"))
+		}
+		if !p.StandingAuthRevision.IsEmpty() {
+			return ChangeProposal{}, contractjson.At("standingAuthRevision", errors.New("standingAuthRevision is only allowed when status is committed"))
 		}
 		if p.CommittedAt != "" {
 			return ChangeProposal{}, contractjson.At("committedAt", errors.New("committedAt is only allowed when status is committed"))
@@ -670,21 +717,23 @@ func (p ChangeProposal) Canonical() (ChangeProposal, error) {
 	}
 
 	return ChangeProposal{
-		ID:                  p.ID,
-		Status:              p.Status,
-		Title:               title,
-		Summary:             summary,
-		SourceDocumentRefID: p.SourceDocumentRefID,
-		ProposedBy:          proposedBy,
-		ProposedAt:          p.ProposedAt,
-		EffectiveAt:         p.EffectiveAt,
-		Operations:          ops,
-		ApprovedBy:          approvedBy,
-		CommittedAt:         committedAt,
-		CommittedRevisions:  committedRevisions,
-		RejectedBy:          rejectedBy,
-		RejectedAt:          rejectedAt,
-		RejectionReason:     rejectionReason,
+		ID:                   p.ID,
+		Status:               p.Status,
+		Title:                title,
+		Summary:              summary,
+		SourceDocumentRefID:  p.SourceDocumentRefID,
+		ProposedBy:           proposedBy,
+		ProposedAt:           p.ProposedAt,
+		EffectiveAt:          p.EffectiveAt,
+		Operations:           ops,
+		ApprovedBy:           approvedBy,
+		StandingAuthID:       standingAuthID,
+		StandingAuthRevision: standingAuthRev,
+		CommittedAt:          committedAt,
+		CommittedRevisions:   committedRevisions,
+		RejectedBy:           rejectedBy,
+		RejectedAt:           rejectedAt,
+		RejectionReason:      rejectionReason,
 	}, nil
 }
 
@@ -1543,30 +1592,50 @@ func (r ListChangeProposalsRequest) Canonical() (ListChangeProposalsRequest, err
 }
 
 // CommitChangeProposalRequest atomically applies a pending ChangeProposal after
-// explicit human approval.
+// explicit human approval (approvedBy) or host-scoped standing authorization
+// (standingAuth, mutually exclusive with approvedBy).
 type CommitChangeProposalRequest struct {
-	ID               string   `json:"id"`
-	ExpectedRevision Revision `json:"expectedRevision"`
-	ApprovedBy       []string `json:"approvedBy"`
-	ActorEntityID    string   `json:"actorEntityId,omitempty"`
-	EffectiveAt      string   `json:"effectiveAt,omitempty"`
+	ID                     string               `json:"id"`
+	ExpectedRevision       Revision             `json:"expectedRevision"`
+	ApprovedBy             []string             `json:"approvedBy,omitempty"`
+	StandingAuth           *StandingAuthContext `json:"standingAuth,omitempty"`
+	ExpectedSnapshotDigest string               `json:"expectedSnapshotDigest,omitempty"`
+	ActorEntityID          string               `json:"actorEntityId,omitempty"`
+	EffectiveAt            string               `json:"effectiveAt,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes CommitChangeProposalRequest.
 func (r *CommitChangeProposalRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		ID               string          `json:"id"`
-		ExpectedRevision Revision        `json:"expectedRevision"`
-		ApprovedBy       json.RawMessage `json:"approvedBy"`
-		ActorEntityID    *string         `json:"actorEntityId,omitempty"`
-		EffectiveAt      *string         `json:"effectiveAt,omitempty"`
+		ID                     string          `json:"id"`
+		ExpectedRevision       Revision        `json:"expectedRevision"`
+		ApprovedBy             json.RawMessage `json:"approvedBy,omitempty"`
+		StandingAuth           json.RawMessage `json:"standingAuth,omitempty"`
+		ExpectedSnapshotDigest *string         `json:"expectedSnapshotDigest,omitempty"`
+		ActorEntityID          *string         `json:"actorEntityId,omitempty"`
+		EffectiveAt            *string         `json:"effectiveAt,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	approvedBy, err := decodeStrictStringSlice(wire.ApprovedBy)
+	var approvedBy []string
+	if len(wire.ApprovedBy) > 0 {
+		var err error
+		approvedBy, err = decodeStrictStringSlice(wire.ApprovedBy)
+		if err != nil {
+			return contractjson.At("approvedBy", err)
+		}
+		if len(approvedBy) == 0 {
+			return contractjson.At("approvedBy", errors.New("approvedBy must contain between 1 and 10 entries"))
+		}
+	}
+	standingAuth, err := decodeOptionalStandingAuthContext("standingAuth", wire.StandingAuth)
 	if err != nil {
-		return contractjson.At("approvedBy", err)
+		return err
+	}
+	expectedDigest, err := decodeOptionalNonblankString("expectedSnapshotDigest", wire.ExpectedSnapshotDigest)
+	if err != nil {
+		return err
 	}
 	actorID, err := decodeOptionalNonblankString("actorEntityId", wire.ActorEntityID)
 	if err != nil {
@@ -1577,11 +1646,13 @@ func (r *CommitChangeProposalRequest) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	*r = CommitChangeProposalRequest{
-		ID:               wire.ID,
-		ExpectedRevision: wire.ExpectedRevision,
-		ApprovedBy:       approvedBy,
-		ActorEntityID:    actorID,
-		EffectiveAt:      effectiveAt,
+		ID:                     wire.ID,
+		ExpectedRevision:       wire.ExpectedRevision,
+		ApprovedBy:             approvedBy,
+		StandingAuth:           standingAuth,
+		ExpectedSnapshotDigest: expectedDigest,
+		ActorEntityID:          actorID,
+		EffectiveAt:            effectiveAt,
 	}
 	return nil
 }
@@ -1600,9 +1671,38 @@ func (r CommitChangeProposalRequest) Canonical() (CommitChangeProposalRequest, e
 	if _, err := storage.ParseCanonicalRevision(r.ExpectedRevision.String()); err != nil {
 		return CommitChangeProposalRequest{}, contractjson.At("expectedRevision", err)
 	}
-	approvedBy, err := canonicalizeProposalApprovedBy(r.ApprovedBy)
-	if err != nil {
-		return CommitChangeProposalRequest{}, err
+	if r.ExpectedSnapshotDigest != "" {
+		if err := ValidateDocumentSHA256(r.ExpectedSnapshotDigest); err != nil {
+			return CommitChangeProposalRequest{}, contractjson.At("expectedSnapshotDigest", fmt.Errorf("expectedSnapshotDigest must be exactly %d lowercase hexadecimal characters [0-9a-f]", DocumentSHA256HexLen))
+		}
+	}
+	hasApprovedBy := len(r.ApprovedBy) > 0
+	hasStandingAuth := r.StandingAuth != nil
+	if hasApprovedBy && hasStandingAuth {
+		return CommitChangeProposalRequest{}, contractjson.At("standingAuth", errors.New("approvedBy and standingAuth are mutually exclusive"))
+	}
+	var (
+		approvedBy   []string
+		standingAuth *StandingAuthContext
+		err          error
+	)
+	if hasStandingAuth {
+		canonSA, saErr := r.StandingAuth.Canonical()
+		if saErr != nil {
+			return CommitChangeProposalRequest{}, contractjson.At("standingAuth", saErr)
+		}
+		if r.ExpectedSnapshotDigest != "" && canonSA.ExpectedSnapshotDigest != "" && r.ExpectedSnapshotDigest != canonSA.ExpectedSnapshotDigest {
+			return CommitChangeProposalRequest{}, contractjson.At("expectedSnapshotDigest", errors.New("expectedSnapshotDigest conflicts with standingAuth.expectedSnapshotDigest"))
+		}
+		if canonSA.ExpectedSnapshotDigest == "" && r.ExpectedSnapshotDigest == "" {
+			return CommitChangeProposalRequest{}, contractjson.At("standingAuth", contractjson.At("expectedSnapshotDigest", errors.New("expectedSnapshotDigest is required when committing with standingAuth")))
+		}
+		standingAuth = &canonSA
+	} else {
+		approvedBy, err = canonicalizeProposalApprovedBy(r.ApprovedBy)
+		if err != nil {
+			return CommitChangeProposalRequest{}, err
+		}
 	}
 	if err := validateOptionalProvenanceID("actorEntityId", r.ActorEntityID); err != nil {
 		return CommitChangeProposalRequest{}, err
@@ -1618,11 +1718,13 @@ func (r CommitChangeProposalRequest) Canonical() (CommitChangeProposalRequest, e
 		}
 	}
 	return CommitChangeProposalRequest{
-		ID:               r.ID,
-		ExpectedRevision: r.ExpectedRevision,
-		ApprovedBy:       approvedBy,
-		ActorEntityID:    r.ActorEntityID,
-		EffectiveAt:      r.EffectiveAt,
+		ID:                     r.ID,
+		ExpectedRevision:       r.ExpectedRevision,
+		ApprovedBy:             approvedBy,
+		StandingAuth:           cloneStandingAuthContext(standingAuth),
+		ExpectedSnapshotDigest: r.ExpectedSnapshotDigest,
+		ActorEntityID:          r.ActorEntityID,
+		EffectiveAt:            r.EffectiveAt,
 	}, nil
 }
 

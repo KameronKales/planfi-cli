@@ -95,6 +95,7 @@ Run planfi guide operations for the request fields, examples and money contract.
 
 type readOnlyHouseholdKey struct{}
 type proposalStagingHouseholdKey struct{}
+type standingAuthScopeKey struct{}
 
 func withReadOnlyHousehold(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readOnlyHouseholdKey{}, true)
@@ -114,6 +115,15 @@ func isProposalStagingHousehold(ctx context.Context) bool {
 	return staging
 }
 
+func withStandingAuthScope(ctx context.Context, scope planning.StandingAuthorizationScope) context.Context {
+	return context.WithValue(ctx, standingAuthScopeKey{}, scope)
+}
+
+func standingAuthScopeFromContext(ctx context.Context) (planning.StandingAuthorizationScope, bool) {
+	scope, ok := ctx.Value(standingAuthScopeKey{}).(planning.StandingAuthorizationScope)
+	return scope, ok
+}
+
 func openHousehold(ctx context.Context, path string) (*planning.Household, error) {
 	if path == "" {
 		path = os.Getenv("PLANFI_DB")
@@ -121,13 +131,30 @@ func openHousehold(ctx context.Context, path string) (*planning.Household, error
 	if path == "" {
 		return nil, errors.New("supply --db or PLANFI_DB for this household operation")
 	}
-	if isReadOnlyHousehold(ctx) {
-		return planning.OpenReadOnly(ctx, path)
+	var (
+		h   *planning.Household
+		err error
+	)
+	switch {
+	case isReadOnlyHousehold(ctx):
+		h, err = planning.OpenReadOnly(ctx, path)
+	case isProposalStagingHousehold(ctx):
+		h, err = planning.OpenProposalStaging(ctx, path)
+	default:
+		h, err = planning.Open(ctx, path)
 	}
-	if isProposalStagingHousehold(ctx) {
-		return planning.OpenProposalStaging(ctx, path)
+	if err != nil {
+		return nil, err
 	}
-	return planning.Open(ctx, path)
+	if scope, ok := standingAuthScopeFromContext(ctx); ok {
+		scoped, scopeErr := h.WithStandingAuthorizationScope(scope)
+		if scopeErr != nil {
+			_ = h.Close()
+			return nil, scopeErr
+		}
+		return scoped, nil
+	}
+	return h, nil
 }
 
 func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
@@ -187,6 +214,25 @@ func requestSource(ctx context.Context) string {
 
 func typedOperation(ctx context.Context, path, op, source string, raw []byte) (any, error) {
 	ctx = withRequestSource(ctx, source)
+	if _, scoped := standingAuthScopeFromContext(ctx); scoped {
+		if def, found := findOperation(op); found && def.HouseholdAccess != "read" && def.HouseholdAccess != "none" {
+			entry, ok := planning.StandingAuthOpRegistryEntry(op)
+			if !ok {
+				return nil, fmt.Errorf("%w: %s: operation %q is not permitted under standing authorization", planning.ErrWriteNotPermitted, planning.StandingAuthReasonUnpermittedUnderStandingAuth, op)
+			}
+			switch entry.Disposition {
+			case planning.StandingAuthDispositionAlwaysDenied:
+				return nil, fmt.Errorf("%w: %s: operation %q is not permitted under standing authorization", planning.ErrWriteNotPermitted, entry.DenyReason, op)
+			case planning.StandingAuthDispositionStagingOnly:
+				ctx = withProposalStagingHousehold(ctx)
+			case planning.StandingAuthDispositionAllowClass:
+				// Permitted at Layer 1; Layer 2 WithStandingAuthorizationScope enforces
+				// transactional authorization, actor/clock binding, and collection guards.
+			default:
+				return nil, fmt.Errorf("%w: %s: operation %q is not permitted under standing authorization", planning.ErrWriteNotPermitted, planning.StandingAuthReasonUnpermittedUnderStandingAuth, op)
+			}
+		}
+	}
 	for _, dispatch := range registeredDispatchers {
 		if res, err, ok := dispatch(ctx, path, op, raw); ok {
 			return res, err
