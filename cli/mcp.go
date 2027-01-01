@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/docs"
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
@@ -21,31 +22,42 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
-const mcpUsage = `Usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes] [--visibility-policy FILE | --max-view-scope SCOPE]
+const mcpUsage = `Usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes | --standing-auth --actor ID [--standing-auth-as-of YYYY-MM-DD|RFC3339]] [--visibility-policy FILE | --max-view-scope SCOPE]
 
 Run an offline stdio Model Context Protocol (MCP) JSON-RPC 2.0 server.
 Reads newline-delimited JSON-RPC 2.0 frames from stdin and writes JSON-RPC
 responses to stdout. No non-JSON-RPC output is written to stdout.
 
 Options:
-  --db TARGET               Household SQLite file or store URL (defaults to PLANFI_DB).
-  --allow-writes            Permit canonical write operations and mutating action-dependent calls
-                            (non-status use-budget-cash, non-dryRun ingest-normalized-batch).
-                            Cannot be combined with a non-full visibility ceiling.
-                            Default is read-only: canonical write operations are rejected,
-                            read-only action-dependent calls (use-budget-cash status,
-                            ingest-normalized-batch dryRun: true) run read-only (mode=ro),
-                            stage-change-proposal is permitted strictly through the proposal-staging
-                            fence (zero canonical table mutations), and all other existing SQLite
-                            reads are opened read-only (mode=ro).
-  --visibility-policy FILE  Pin a host-enforced VisibilityPolicy/v1 JSON ceiling file (max 64 KiB;
-                            mutually exclusive with --max-view-scope). Non-full ceilings permit only
-                            policy-enforced read ops (household-graph, audit-log, export-packet) and
-                            stateless calculations, block unscoped household reads and all writes
-                            (including stage-change-proposal), and reject caller scope widening
-                            before opening the household database.
-  --max-view-scope SCOPE    Pin a host-enforced ViewScope ceiling (full, spouse, cpa, estate_attorney,
-                            insurance_broker, executor; mutually exclusive with --visibility-policy).
+  --db TARGET                     Household SQLite file or store URL (defaults to PLANFI_DB).
+  --allow-writes                  Permit canonical write operations and mutating action-dependent calls
+                                  (non-status use-budget-cash, non-dryRun ingest-normalized-batch).
+                                  Mutually exclusive with --standing-auth and non-full visibility ceilings.
+                                  Default is read-only: canonical write operations are rejected,
+                                  read-only action-dependent calls (use-budget-cash status,
+                                  ingest-normalized-batch dryRun: true) run read-only (mode=ro),
+                                  stage-change-proposal is permitted strictly through the proposal-staging
+                                  fence (zero canonical table mutations), and all other existing SQLite
+                                  reads are opened read-only (mode=ro).
+  --standing-auth                 Enable the irreversible standing-authorization cooperative write fence
+                                  (requires --actor; mutually exclusive with --allow-writes and non-full
+                                  visibility ceilings). Permits only allowlisted routine-maintenance writes
+                                  classified in planning's single standing-auth registry backed by Layer 2
+                                  WithStandingAuthorizationScope, stage-change-proposal via the proposal-
+                                  staging fence, and read-only calls via mode=ro; denies record-sync-coverage
+                                  and all non-allowlisted write operations before opening the DB for writes.
+  --actor ID                      Host-bound actor identifier required with --standing-auth (cannot be
+                                  overridden by tool requests; self-attested unless authenticated by host).
+  --standing-auth-as-of TIMESTAMP Optional pinned evaluation date/timestamp (YYYY-MM-DD or RFC 3339) for
+                                  --standing-auth. When omitted, the MCP host injects time.Now().UTC().
+  --visibility-policy FILE        Pin a host-enforced VisibilityPolicy/v1 JSON ceiling file (max 64 KiB;
+                                  mutually exclusive with --max-view-scope). Non-full ceilings permit only
+                                  policy-enforced read ops (household-graph, audit-log, export-packet) and
+                                  stateless calculations, block unscoped household reads and all writes
+                                  (including stage-change-proposal), and reject caller scope widening
+                                  before opening the household database.
+  --max-view-scope SCOPE          Pin a host-enforced ViewScope ceiling (full, spouse, cpa, estate_attorney,
+                                  insurance_broker, executor; mutually exclusive with --visibility-policy).
 `
 
 const (
@@ -64,6 +76,7 @@ const (
 	mcpAccessDenyUnscopedRead
 	mcpAccessAllowReadOnly
 	mcpAccessAllowProposalStaging
+	mcpAccessAllowStandingAuth
 	mcpAccessAllowWrite
 )
 
@@ -91,6 +104,7 @@ var mcpActionDependentReadOnlyPredicates = map[string]func([]byte) bool{
 type mcpOptions struct {
 	dbPath               string
 	allowWrites          bool
+	standingAuthScope    *planning.StandingAuthorizationScope
 	version              string
 	visibilityCeiling    *planning.CompiledVisibilityPolicy
 	visibilityCeilingRaw *planning.VisibilityPolicy
@@ -98,6 +112,10 @@ type mcpOptions struct {
 
 func (o mcpOptions) visibilityCeilingActive() bool {
 	return o.visibilityCeiling != nil && o.visibilityCeiling.IsRestricted()
+}
+
+func (o mcpOptions) standingAuthActive() bool {
+	return o.standingAuthScope != nil
 }
 
 func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
@@ -112,6 +130,9 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 	flags.SetOutput(io.Discard)
 	subDB := flags.String("db", "", "household SQLite file or store URL")
 	allowWrites := flags.Bool("allow-writes", false, "permit write operations")
+	standingAuth := flags.Bool("standing-auth", false, "enable standing-authorization cooperative write fence")
+	actor := flags.String("actor", "", "host-bound actor ID for --standing-auth")
+	standingAuthAsOf := flags.String("standing-auth-as-of", "", "optional pinned YYYY-MM-DD or RFC 3339 timestamp for --standing-auth")
 	visibilityPolicyPath := flags.String("visibility-policy", "", "host-pinned VisibilityPolicy/v1 JSON ceiling file")
 	maxViewScope := flags.String("max-view-scope", "", "host-pinned ViewScope ceiling")
 	if err := flags.Parse(args); err != nil {
@@ -124,7 +145,7 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 		return contractjson.Invalid(err)
 	}
 	if flags.NArg() != 0 {
-		return contractjson.Invalid(errors.New("usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes] [--visibility-policy FILE | --max-view-scope SCOPE]"))
+		return contractjson.Invalid(errors.New("usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes | --standing-auth --actor ID [--standing-auth-as-of YYYY-MM-DD|RFC3339]] [--visibility-policy FILE | --max-view-scope SCOPE]"))
 	}
 
 	seen := map[string]bool{}
@@ -164,6 +185,48 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 	if visibilityCeiling != nil && visibilityCeiling.IsRestricted() && *allowWrites {
 		return contractjson.Invalid(errors.New("--allow-writes cannot be combined with a non-full MCP visibility ceiling"))
 	}
+	if visibilityCeiling != nil && visibilityCeiling.IsRestricted() && *standingAuth {
+		return contractjson.Invalid(errors.New("--standing-auth cannot be combined with a non-full MCP visibility ceiling"))
+	}
+	if *standingAuth && *allowWrites {
+		return contractjson.Invalid(errors.New("--standing-auth cannot be combined with --allow-writes"))
+	}
+
+	var standingAuthScope *planning.StandingAuthorizationScope
+	if *standingAuth {
+		if !seen["actor"] || *actor == "" {
+			return contractjson.Invalid(errors.New("--standing-auth requires --actor <ACTOR_ID>"))
+		}
+		if err := planning.ValidateStandingAuthActorID(*actor); err != nil {
+			return fmt.Errorf("--actor: %w", err)
+		}
+		var evalClock func() time.Time
+		if seen["standing-auth-as-of"] {
+			evalInstant, err := planning.ParseStandingAuthAsOf(*standingAuthAsOf)
+			if err != nil {
+				return fmt.Errorf("--standing-auth-as-of: %w", err)
+			}
+			pinned := evalInstant
+			evalClock = func() time.Time { return pinned }
+		} else {
+			evalClock = func() time.Time { return time.Now().UTC() }
+		}
+		scope := planning.StandingAuthorizationScope{
+			ActorID:     *actor,
+			EvalInstant: evalClock,
+		}
+		if err := scope.Validate(); err != nil {
+			return err
+		}
+		standingAuthScope = &scope
+	} else {
+		if seen["actor"] {
+			return contractjson.Invalid(errors.New("--actor requires --standing-auth"))
+		}
+		if seen["standing-auth-as-of"] {
+			return contractjson.Invalid(errors.New("--standing-auth-as-of requires --standing-auth"))
+		}
+	}
 
 	dbPath := *subDB
 	if o.path != "" && dbPath != "" && o.path != dbPath {
@@ -179,6 +242,7 @@ func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.
 	server := newMCPServer(mcpOptions{
 		dbPath:               dbPath,
 		allowWrites:          *allowWrites,
+		standingAuthScope:    standingAuthScope,
 		version:              strings.TrimSpace(releaseVersion),
 		visibilityCeiling:    visibilityCeiling,
 		visibilityCeilingRaw: visibilityCeilingRaw,
@@ -190,6 +254,8 @@ func newMCPServer(opts mcpOptions) *mcp.Server {
 	modeNote := "Server is running in read-only mode (default): canonical write operations and mutating action-dependent calls (non-status use-budget-cash, non-dryRun ingest-normalized-batch) are blocked, while read-only action-dependent calls (use-budget-cash status, ingest-normalized-batch dryRun: true) run read-only (mode=ro) and stage-change-proposal is permitted through the proposal-staging fence (mutating only ChangeProposal staging collections with zero canonical table writes). Start with --allow-writes to permit canonical household mutations."
 	if opts.visibilityCeilingActive() {
 		modeNote = "Server is running under a host-pinned read-only visibility ceiling: only policy-enforced read operations (household-graph, audit-log, export-packet) and stateless calculations (householdAccess: none) are permitted. Omitted scopes inherit the host ceiling (never full), caller widening attempts fail before opening the household database (scope_widening_denied), unscoped household reads (planfi_household_review, planfi_opportunity_brief, raw list-/get- ops, and read-only action-dependent calls) are blocked (policy_enforced_op_required), and all write operations (including stage-change-proposal) are blocked (write_not_permitted)."
+	} else if opts.standingAuthActive() {
+		modeNote = fmt.Sprintf("Server is running under --standing-auth bound to actor %q: Layer 1 derives write eligibility solely from planning's canonical standing-auth registry (allowing read-only ops and RO action-dependent calls via mode=ro, stage-change-proposal via ProposalStagingStore, and allowlisted routine-maintenance writes via Layer 2 WithStandingAuthorizationScope; denying record-sync-coverage and all non-allowlisted writes with write_not_permitted before DB write open). %s", opts.standingAuthScope.ActorID, planning.StandingAuthorizationTrustBoundaryNotice)
 	} else if opts.allowWrites {
 		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
 	}
@@ -379,7 +445,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 				},
 				"includeWriteOps": schema{
 					"type":        "boolean",
-					"description": "Include write operations in the returned catalog. Defaults to false in read-only mode and true when --allow-writes is enabled.",
+					"description": "Include write operations in the returned catalog. Defaults to false in read-only mode and true when --allow-writes or --standing-auth is enabled.",
 				},
 				"excludeDeprecated": schema{
 					"type":        "boolean",
@@ -405,7 +471,8 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		if args.Access != "" && !slices.Contains(operationAccessModes, args.Access) {
 			return mcpToolError("invalid_input", "", fmt.Sprintf("unknown access %q; choose from %s", args.Access, strings.Join(operationAccessModes, ", ")))
 		}
-		includeWrites := opts.allowWrites
+		standingAuthActive := opts.standingAuthActive()
+		includeWrites := opts.allowWrites || standingAuthActive
 		if args.IncludeWriteOps != nil {
 			includeWrites = *args.IncludeWriteOps
 		}
@@ -423,15 +490,20 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			}
 			items = append(items, mcpCatalogOperation{
 				operationInfo: op,
-				Permitted:     mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, ceilingActive),
+				Permitted:     mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, standingAuthActive, ceilingActive),
 			})
 		}
-		return mcp.JSONToolResult(map[string]any{
+		res := map[string]any{
 			"allowWrites":             opts.allowWrites,
+			"standingAuthActive":      standingAuthActive,
 			"visibilityCeilingActive": ceilingActive,
 			"count":                   len(items),
 			"operations":              items,
-		}, false)
+		}
+		if standingAuthActive {
+			res["standingAuthActor"] = opts.standingAuthScope.ActorID
+		}
+		return mcp.JSONToolResult(res, false)
 	})
 
 	server.RegisterTool(mcp.Tool{
@@ -485,7 +557,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		}
 		return mcp.JSONToolResult(mcpSchemaResult{
 			operationContract: contract,
-			Permitted:         mcpOperationPermittedInCatalog(contract.Name, contract.HouseholdAccess, opts.allowWrites, opts.visibilityCeilingActive()),
+			Permitted:         mcpOperationPermittedInCatalog(contract.Name, contract.HouseholdAccess, opts.allowWrites, opts.standingAuthActive(), opts.visibilityCeilingActive()),
 		}, false)
 	})
 
@@ -533,7 +605,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 			Domain:          op.Domain,
 			HouseholdAccess: op.HouseholdAccess,
 			DeprecatedFor:   op.DeprecatedFor,
-			Permitted:       mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, opts.visibilityCeilingActive()),
+			Permitted:       mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, opts.allowWrites, opts.standingAuthActive(), opts.visibilityCeilingActive()),
 			Sample:          sample,
 		}, false)
 	})
@@ -560,7 +632,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		},
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Run PlanFi Operation",
-			ReadOnlyHint:    !opts.allowWrites,
+			ReadOnlyHint:    !opts.allowWrites && !opts.standingAuthActive(),
 			DestructiveHint: opts.allowWrites,
 			IdempotentHint:  false,
 			OpenWorldHint:   false,
@@ -585,9 +657,13 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 
 		// Layer 1: Operation access policy gate (runs before any household store open).
 		ceilingActive := opts.visibilityCeilingActive()
-		accessMode := evaluateMCPAccessPolicy(op, reqBytes, opts.allowWrites, ceilingActive)
+		standingAuthActive := opts.standingAuthActive()
+		accessMode := evaluateMCPAccessPolicy(op, reqBytes, opts.allowWrites, standingAuthActive, ceilingActive)
 		switch accessMode {
 		case mcpAccessDenyWrite:
+			if standingAuthActive && !ceilingActive {
+				return mcp.JSONToolResult(mcpStandingAuthBlockedDetail(op.Name), true)
+			}
 			return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
 		case mcpAccessDenyUnscopedRead:
 			return mcp.JSONToolResult(mcpPolicyEnforcedOpRequiredDetail(op.Name), true)
@@ -612,11 +688,25 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		switch accessMode {
 		case mcpAccessAllowReadOnly:
 			execCtx = withReadOnlyHousehold(ctx)
+			if standingAuthActive && op.HouseholdAccess == "read" {
+				execCtx = withStandingAuthScope(execCtx, *opts.standingAuthScope)
+			}
 		case mcpAccessAllowProposalStaging:
 			execCtx = withProposalStagingHousehold(ctx)
+		case mcpAccessAllowStandingAuth:
+			if !standingAuthActive {
+				return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
+			}
+			execCtx = withStandingAuthScope(ctx, *opts.standingAuthScope)
 		case mcpAccessAllowWrite:
+			if standingAuthActive {
+				return mcp.JSONToolResult(mcpStandingAuthBlockedDetail(op.Name), true)
+			}
 			execCtx = ctx
 		default:
+			if standingAuthActive {
+				return mcp.JSONToolResult(mcpStandingAuthBlockedDetail(op.Name), true)
+			}
 			return mcp.JSONToolResult(mcpWriteBlockedDetail(op.Name), true)
 		}
 
@@ -689,7 +779,25 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 	})
 }
 
-func mcpOperationPermittedInCatalog(opName, access string, allowWrites, ceilingActive bool) bool {
+// evaluateMCPStandingAuthRegistryPolicy derives Layer 1 standing-authorization
+// eligibility strictly from planning's single canonical default-deny registry
+// (planning/standing_auth_registry.go) with zero duplicated operation lists.
+func evaluateMCPStandingAuthRegistryPolicy(opName string) mcpAccessMode {
+	entry, ok := planning.StandingAuthOpRegistryEntry(opName)
+	if !ok {
+		return mcpAccessDenyWrite
+	}
+	switch entry.Disposition {
+	case planning.StandingAuthDispositionStagingOnly:
+		return mcpAccessAllowProposalStaging
+	case planning.StandingAuthDispositionAllowClass:
+		return mcpAccessAllowStandingAuth
+	default:
+		return mcpAccessDenyWrite
+	}
+}
+
+func mcpOperationPermittedInCatalog(opName, access string, allowWrites, standingAuth, ceilingActive bool) bool {
 	if ceilingActive {
 		switch access {
 		case "none":
@@ -698,6 +806,24 @@ func mcpOperationPermittedInCatalog(opName, access string, allowWrites, ceilingA
 			return isMCPPolicyEnforcedReadOp(opName)
 		case "write", "action-dependent":
 			return false
+		default:
+			// Fail closed for any unrecognized household access mode.
+			return false
+		}
+	}
+	if standingAuth {
+		switch access {
+		case "none", "read":
+			return true
+		case "write":
+			mode := evaluateMCPStandingAuthRegistryPolicy(opName)
+			return mode == mcpAccessAllowProposalStaging || mode == mcpAccessAllowStandingAuth
+		case "action-dependent":
+			if _, hasReadOnly := mcpActionDependentReadOnlyPredicates[opName]; hasReadOnly {
+				return true
+			}
+			mode := evaluateMCPStandingAuthRegistryPolicy(opName)
+			return mode == mcpAccessAllowProposalStaging || mode == mcpAccessAllowStandingAuth
 		default:
 			// Fail closed for any unrecognized household access mode.
 			return false
@@ -720,7 +846,7 @@ func mcpOperationPermittedInCatalog(opName, access string, allowWrites, ceilingA
 	}
 }
 
-func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrites, ceilingActive bool) mcpAccessMode {
+func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrites, standingAuth, ceilingActive bool) mcpAccessMode {
 	if ceilingActive {
 		switch op.HouseholdAccess {
 		case "none":
@@ -737,6 +863,22 @@ func evaluateMCPAccessPolicy(op operationDefinition, reqBytes []byte, allowWrite
 				return mcpAccessDenyUnscopedRead
 			}
 			return mcpAccessDenyWrite
+		default:
+			// Fail closed for any unrecognized household access mode.
+			return mcpAccessDenyWrite
+		}
+	}
+	if standingAuth {
+		switch op.HouseholdAccess {
+		case "none", "read":
+			return mcpAccessAllowReadOnly
+		case "write":
+			return evaluateMCPStandingAuthRegistryPolicy(op.Name)
+		case "action-dependent":
+			if pred, ok := mcpActionDependentReadOnlyPredicates[op.Name]; ok && pred(reqBytes) {
+				return mcpAccessAllowReadOnly
+			}
+			return evaluateMCPStandingAuthRegistryPolicy(op.Name)
 		default:
 			// Fail closed for any unrecognized household access mode.
 			return mcpAccessDenyWrite
@@ -1215,6 +1357,20 @@ func mcpWriteBlockedDetail(opName string) map[string]any {
 	}
 }
 
+func mcpStandingAuthBlockedDetail(opName string) map[string]any {
+	reason := planning.StandingAuthReasonUnpermittedUnderStandingAuth
+	if entry, ok := planning.StandingAuthOpRegistryEntry(opName); ok && entry.DenyReason != "" {
+		reason = entry.DenyReason
+	}
+	return map[string]any{
+		"code":        "write_not_permitted",
+		"operation":   opName,
+		"decision":    string(planning.StandingAuthDecisionDenied),
+		"reasonCodes": []string{reason},
+		"message":     fmt.Sprintf("Operation %q is not permitted under standing authorization (%s).", opName, reason),
+	}
+}
+
 func mcpPolicyEnforcedOpRequiredDetail(opName string) map[string]any {
 	return map[string]any{
 		"code":      "policy_enforced_op_required",
@@ -1235,6 +1391,26 @@ func mcpToolError(code, operation, message string) (mcp.CallToolResult, error) {
 }
 
 func mcpErrorFromGo(operation string, err error) (mcp.CallToolResult, error) {
+	var saErr *planning.StandingAuthorizationError
+	if errors.As(err, &saErr) && saErr != nil {
+		code := "write_not_permitted"
+		if errors.Is(err, planning.ErrRevisionConflict) {
+			code = "revision_conflict"
+		}
+		detail := map[string]any{
+			"code":        code,
+			"message":     saErr.Error(),
+			"decision":    string(saErr.Decision),
+			"reasonCodes": slices.Clone(saErr.ReasonCodes),
+		}
+		if operation != "" {
+			detail["operation"] = operation
+		}
+		if saErr.Evaluation != nil {
+			detail["evaluation"] = saErr.Evaluation
+		}
+		return mcp.JSONToolResult(detail, true)
+	}
 	if errors.Is(err, planning.ErrWriteNotPermitted) {
 		return mcp.JSONToolResult(mcpWriteBlockedDetail(operation), true)
 	}

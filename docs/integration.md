@@ -201,6 +201,29 @@ Point `--db` (or `PLANFI_DB`) at a temporary or explicitly authorized household 
 
 To enable write operations (including `commit-change-proposal`), append `"--allow-writes"` to `args` (or run `planfi --db "$book" mcp --allow-writes`). See the [governance offline walkthrough](walkthroughs/governance-proposals-decisions.md) (`planfi guide example governance-proposals-decisions`) for a complete read-only staging and `--allow-writes` commit session.
 
+### Standing-authorization cooperative write fence (`--standing-auth --actor`)
+
+For routine household maintenance agents that should never receive unrestricted `--allow-writes`, launch `planfi mcp` with `--standing-auth --actor <ACTOR_ID>` (mutually exclusive with `--allow-writes` and non-`full` visibility ceilings, with optional `--standing-auth-as-of <YYYY-MM-DD|RFC3339>` or host-injected `time.Now().UTC()`):
+
+```json
+{
+  "mcpServers": {
+    "planfi-bookkeeper": {
+      "command": "planfi",
+      "args": [
+        "--db", "/path/to/household.sqlite",
+        "mcp",
+        "--standing-auth",
+        "--actor", "agent:bookkeeper"
+      ]
+    }
+  }
+}
+```
+
+- **Single-registry Layer 1 policy & catalog parity:** Both `evaluateMCPAccessPolicy` and `planfi_ops_catalog` / `planfi_ops_schema` / `planfi_ops_sample` `permitted` flags derive strictly from `planning/standing_auth_registry.go`: read-only ops and read-only action-dependent calls (`use-budget-cash` `status`, `ingest-normalized-batch` `dryRun: true`) run via `mode=ro` (`evaluate-authorization` also inherits the host-bound actor and clock); `stage-change-proposal` runs via `ProposalStagingStore`; allowlisted routine-maintenance writes run via Layer 2 `Household.WithStandingAuthorizationScope`; and `record-sync-coverage`, `save-standing-authorization`, `save-close-policy`, `save-household-mandate`, all other `always_denied` ops, and any unclassified op report `permitted: false` and fail closed with `write_not_permitted` before opening the DB for writes.
+- **Layer 2 transactional enforcement & honest trust boundary:** Every allowlisted write enforces exact-cent per-class materiality rollbacks, evidence-minting denials (`ingest-normalized-batch` `coverageUpdate != nil`, `commit-change-proposal` targeting `document-ref`, `apply-merchant-rules` non-empty `ruleIds` or `scope: "all"`), irreversible actor binding, and host-bound clock anti-replay inside `h.db.Update`. Actor identity and clock trustworthiness remain host-owned responsibilities; PlanFi does not perform caller authentication, clock attestation, OS/DB access control, or external financial execution authorization.
+
 ### Host-pinned MCP visibility ceilings (`--visibility-policy` / `--max-view-scope`)
 
 When exposing `planfi mcp` to an untrusted or prompt-injectable LLM agent, pin a monotonic visibility ceiling at process startup using one of two mutually exclusive host flags:

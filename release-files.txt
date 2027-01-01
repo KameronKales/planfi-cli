@@ -47,6 +47,7 @@ cli/guide_test.go
 cli/inventory.go
 cli/inventory_test.go
 cli/mcp.go
+cli/mcp_standing_auth_test.go
 cli/mcp_test.go
 cli/mcp_visibility_hooks.go
 cli/mcp_visibility_hooks_test.go
@@ -213,6 +214,7 @@ cmd/planfi/rmd_schedule_test.go
 cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
+cmd/planfi/mcp_standing_auth_test.go
 cmd/planfi/mcp_test.go
 cmd/planfi/operations_test.go
 cmd/planfi/ownership_test.go
