@@ -270,7 +270,7 @@ def main() -> None:
         governance_catalog = {op["name"] for op in client.catalog(domain="governance")}
         assert len(ownership_catalog) == 13, ownership_catalog
         assert len(documents_catalog) == 10, documents_catalog
-        assert len(governance_catalog) == 15, governance_catalog
+        assert len(governance_catalog) == 20, governance_catalog
         for label, extra_args, expected_names in [
             ("all.py", ["-all"], full_catalog),
             ("quotes.py", ["-domain", "quotes"], quotes_catalog),
