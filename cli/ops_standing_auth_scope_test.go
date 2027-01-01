@@ -133,6 +133,8 @@ func TestStandingAuthCLIFlagValidationAndScoping(t *testing.T) {
 		wantReason string
 	}{
 		{"save-standing-authorization", planning.StandingAuthReasonProhibitedSelfEscalation},
+		{"save-close-policy", planning.StandingAuthReasonProhibitedSelfEscalation},
+		{"archive-close-policy", planning.StandingAuthReasonProhibitedSelfEscalation},
 		{"record-sync-coverage", planning.StandingAuthReasonProhibitedEvidenceMinting},
 		{"save-household-mandate", planning.StandingAuthReasonProhibitedFinancialIntent},
 		{"save-entry", planning.StandingAuthReasonUnpermittedUnderStandingAuth},
@@ -377,6 +379,7 @@ func TestStandingAuthHookedOpsDraft202012Schemas(t *testing.T) {
 		"pair-bank-transfers",
 		"apply-merchant-rules",
 		"reconcile-household",
+		"close-month",
 	}
 	for _, op := range ops {
 		env, err := runStandingAuthCLIJSON(t, []string{"--json", "ops", "schema", op}, "")

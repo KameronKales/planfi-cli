@@ -215,6 +215,14 @@ type ArchiveBaselinePlanRequest struct {
 	ProposalID       string   `json:"proposalId,omitempty"`
 }
 
+type ArchiveClosePolicyRequest struct {
+	EffectiveAt      string   `json:"effectiveAt"`
+	ExpectedRevision Revision `json:"expectedRevision"`
+	ActorEntityID    string   `json:"actorEntityId,omitempty"`
+	SourceDocID      string   `json:"sourceDocId,omitempty"`
+	ProposalID       string   `json:"proposalId,omitempty"`
+}
+
 type ArchiveDataSourceRequest struct {
 	ID               string   `json:"id"`
 	EffectiveAt      string   `json:"effectiveAt"`
@@ -2384,7 +2392,11 @@ type ClaimPosting struct {
 
 type CloseMonthRequest struct {
 	Month                        string                `json:"month"`
-	AsOf                         string                `json:"asOf"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
+	Idempotent                   bool                  `json:"idempotent,omitempty"`
+	StandingAuth                 *StandingAuthContext  `json:"standingAuth,omitempty"`
 	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 	Scenario                     string                `json:"scenario,omitempty"`
 	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
@@ -2405,6 +2417,18 @@ type CloseMonthRequest struct {
 	ActorEntityID                string                `json:"actorEntityId,omitempty"`
 	SourceDocID                  string                `json:"sourceDocId,omitempty"`
 	ProposalID                   string                `json:"proposalId,omitempty"`
+}
+
+type ClosePolicy struct {
+	ReportingTimezone            string            `json:"reportingTimezone"`
+	EarliestEligibleDay          int               `json:"earliestEligibleDay"`
+	TargetCloseDay               int               `json:"targetCloseDay"`
+	EscalationDay                int               `json:"escalationDay"`
+	RequireFinancialCompleteness bool              `json:"requireFinancialCompleteness"`
+	AllowAuthorizedExceptions    bool              `json:"allowAuthorizedExceptions"`
+	QuoteMaxAgeDays              int               `json:"quoteMaxAgeDays"`
+	ExcludedCompletenessDomains  []string          `json:"excludedCompletenessDomains,omitempty"`
+	ExcludedCompletenessTargets  []SourceTargetRef `json:"excludedCompletenessTargets,omitempty"`
 }
 
 type CollegeAid struct {
@@ -4893,6 +4917,10 @@ type GetBaselinePlanRequest struct {
 
 type GetChangeProposalRequest struct {
 	ID   string `json:"id"`
+	AsOf string `json:"asOf,omitempty"`
+}
+
+type GetClosePolicyRequest struct {
 	AsOf string `json:"asOf,omitempty"`
 }
 
@@ -7602,9 +7630,22 @@ type MonthlyCloseReviewSummary struct {
 	Warnings       []string `json:"warnings"`
 }
 
+type MonthlyCloseSLOSummary struct {
+	PolicyRevision       Revision `json:"policyRevision"`
+	ReportingTimezone    string   `json:"reportingTimezone"`
+	EarliestEligibleDate string   `json:"earliestEligibleDate"`
+	TargetCloseDate      string   `json:"targetCloseDate"`
+	EscalationDate       string   `json:"escalationDate"`
+	SLOStatus            string   `json:"sloStatus"`
+	EligibleToClose      bool     `json:"eligibleToClose"`
+	ClosedAsOf           string   `json:"closedAsOf,omitempty"`
+}
+
 type MonthlyCloseStatusRequest struct {
 	Month                        string                `json:"month"`
-	AsOf                         string                `json:"asOf"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
 	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 	Scenario                     string                `json:"scenario,omitempty"`
 	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
@@ -7624,24 +7665,28 @@ type MonthlyCloseStatusRequest struct {
 }
 
 type MonthlyCloseStatusResult struct {
-	Month                    string                           `json:"month"`
-	MonthStart               string                           `json:"monthStart"`
-	MonthEnd                 string                           `json:"monthEnd"`
-	AsOf                     string                           `json:"asOf"`
-	Status                   string                           `json:"status"`
-	CanClose                 bool                             `json:"canClose"`
-	Blockers                 []string                         `json:"blockers"`
-	Gates                    []MonthlyCloseGateResult         `json:"gates"`
-	BalanceSheet             MonthlyCloseBalanceSheet         `json:"balanceSheet"`
-	SweepSummary             *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
-	MandateSummary           *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
-	ReviewSummary            *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
-	CompletenessSummary      *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
-	ClosedRecord             *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
-	RecentClosedMonths       []string                         `json:"recentClosedMonths"`
-	CurrentSnapshotDigest    string                           `json:"currentSnapshotDigest"`
-	ChangedSinceClose        bool                             `json:"changedSinceClose"`
-	ChangedDomainsSinceClose []string                         `json:"changedDomainsSinceClose"`
+	Month                     string                           `json:"month"`
+	MonthStart                string                           `json:"monthStart"`
+	MonthEnd                  string                           `json:"monthEnd"`
+	AsOf                      string                           `json:"asOf"`
+	ResolvedAsOf              string                           `json:"resolvedAsOf,omitempty"`
+	ResolvedReportingTimezone string                           `json:"resolvedReportingTimezone,omitempty"`
+	Status                    string                           `json:"status"`
+	CanClose                  bool                             `json:"canClose"`
+	Blockers                  []string                         `json:"blockers"`
+	Gates                     []MonthlyCloseGateResult         `json:"gates"`
+	BalanceSheet              MonthlyCloseBalanceSheet         `json:"balanceSheet"`
+	SweepSummary              *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
+	MandateSummary            *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+	ReviewSummary             *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+	CompletenessSummary       *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	CloseSLO                  *MonthlyCloseSLOSummary          `json:"closeSlo,omitempty"`
+	SLOStatus                 string                           `json:"sloStatus,omitempty"`
+	ClosedRecord              *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
+	RecentClosedMonths        []string                         `json:"recentClosedMonths"`
+	CurrentSnapshotDigest     string                           `json:"currentSnapshotDigest"`
+	ChangedSinceClose         bool                             `json:"changedSinceClose"`
+	ChangedDomainsSinceClose  []string                         `json:"changedDomainsSinceClose"`
 }
 
 type MonthlyCloseSweepSummary struct {
@@ -10548,6 +10593,15 @@ type SaveCategorySpendingTargetRequest struct {
 	Revision Revision `json:"revision,omitempty"`
 }
 
+type SaveClosePolicyRequest struct {
+	Payload          ClosePolicy `json:"payload"`
+	EffectiveAt      string      `json:"effectiveAt"`
+	ExpectedRevision Revision    `json:"expectedRevision,omitempty"`
+	ActorEntityID    string      `json:"actorEntityId,omitempty"`
+	SourceDocID      string      `json:"sourceDocId,omitempty"`
+	ProposalID       string      `json:"proposalId,omitempty"`
+}
+
 type SaveCurrencyBudgetRecordsRequest struct {
 	UnlinkBankTransfers []string               `json:"unlinkBankTransfers,omitempty"`
 	Accounts            []CurrencyAccount      `json:"accounts,omitempty"`
@@ -12740,6 +12794,13 @@ func (c *Client) ArchiveBaselinePlan(ctx context.Context, req ArchiveBaselinePla
 	return res, err
 }
 
+// ArchiveClosePolicy calls the "archive-close-policy" operation.
+func (c *Client) ArchiveClosePolicy(ctx context.Context, req ArchiveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	var res VersionedEnvelope[ClosePolicy]
+	err := c.Call(ctx, "archive-close-policy", req, &res)
+	return res, err
+}
+
 // ArchiveDataSource calls the "archive-data-source" operation.
 func (c *Client) ArchiveDataSource(ctx context.Context, req ArchiveDataSourceRequest) (VersionedEnvelope[DataSource], error) {
 	var res VersionedEnvelope[DataSource]
@@ -13380,6 +13441,13 @@ func (c *Client) GetBaselinePlan(ctx context.Context, req GetBaselinePlanRequest
 func (c *Client) GetChangeProposal(ctx context.Context, req GetChangeProposalRequest) (VersionedEnvelope[ChangeProposal], error) {
 	var res VersionedEnvelope[ChangeProposal]
 	err := c.Call(ctx, "get-change-proposal", req, &res)
+	return res, err
+}
+
+// GetClosePolicy calls the "get-close-policy" operation.
+func (c *Client) GetClosePolicy(ctx context.Context, req GetClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	var res VersionedEnvelope[ClosePolicy]
+	err := c.Call(ctx, "get-close-policy", req, &res)
 	return res, err
 }
 
@@ -14200,6 +14268,13 @@ func (c *Client) SaveCardStatement(ctx context.Context, req SaveCardStatementReq
 func (c *Client) SaveCategorySpendingTarget(ctx context.Context, req SaveCategorySpendingTargetRequest) (CategorySpendingPlanReport, error) {
 	var res CategorySpendingPlanReport
 	err := c.Call(ctx, "save-category-spending-target", req, &res)
+	return res, err
+}
+
+// SaveClosePolicy calls the "save-close-policy" operation.
+func (c *Client) SaveClosePolicy(ctx context.Context, req SaveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	var res VersionedEnvelope[ClosePolicy]
+	err := c.Call(ctx, "save-close-policy", req, &res)
 	return res, err
 }
 

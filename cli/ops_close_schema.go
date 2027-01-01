@@ -69,6 +69,26 @@ func closeMonthlyStatusSchema() schema {
 	}
 }
 
+func closeSLOStatusSchema() schema {
+	return schema{
+		"type": "string",
+		"enum": planning.CanonicalMonthlyCloseSLOStatuses(),
+	}
+}
+
+func closeSLOSummarySchema() schema {
+	return objectSchema(schema{
+		"policyRevision":       sharedCounterRevisionSchema(),
+		"reportingTimezone":    sharedNonBlankStringSchema(),
+		"earliestEligibleDate": sharedCivilDateSchema(),
+		"targetCloseDate":      sharedCivilDateSchema(),
+		"escalationDate":       sharedCivilDateSchema(),
+		"sloStatus":            closeSLOStatusSchema(),
+		"eligibleToClose":      schema{"type": "boolean"},
+		"closedAsOf":           sharedCivilDateSchema(),
+	}, "policyRevision", "reportingTimezone", "earliestEligibleDate", "targetCloseDate", "escalationDate", "sloStatus", "eligibleToClose")
+}
+
 func closeGateCodeSchema() schema {
 	return schema{
 		"type": "string",
@@ -252,6 +272,8 @@ func closeMonthlyClosePayloadSchema() schema {
 func refineCloseSharedRequestFields(fields schema) {
 	fields["month"] = closeMonthSchema()
 	fields["asOf"] = sharedCivilDateSchema()
+	fields["asOfInstant"] = sharedRFC3339DateTimeSchema()
+	fields["applyClosePolicy"] = schema{"type": "boolean"}
 	fields["quoteMaxAgeDays"] = schema{
 		"type":    "integer",
 		"minimum": planning.MinMonthlyCloseQuoteMaxAgeDays,
@@ -406,6 +428,8 @@ func closeContractSchema(root schema, name string, request bool) {
 			fields["monthStart"] = sharedCivilDateSchema()
 			fields["monthEnd"] = sharedCivilDateSchema()
 			fields["asOf"] = sharedCivilDateSchema()
+			fields["resolvedAsOf"] = sharedCivilDateSchema()
+			fields["resolvedReportingTimezone"] = sharedNonBlankStringSchema()
 			fields["status"] = closeMonthlyStatusSchema()
 			fields["canClose"] = schema{"type": "boolean"}
 			fields["blockers"] = schema{"type": "array", "items": sharedNonBlankStringSchema()}
@@ -420,6 +444,8 @@ func closeContractSchema(root schema, name string, request bool) {
 			fields["mandateSummary"] = closeMandateSummarySchema()
 			fields["reviewSummary"] = closeReviewSummarySchema()
 			fields["completenessSummary"] = closeCompletenessSummarySchema()
+			fields["closeSlo"] = closeSLOSummarySchema()
+			fields["sloStatus"] = closeSLOStatusSchema()
 			refineVersionedEnvelopeSchema(fields["closedRecord"].(schema), closeMonthlyClosePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["recentClosedMonths"] = schema{"type": "array", "items": closeMonthSchema()}
 			fields["currentSnapshotDigest"] = sharedSHA256HexSchema()
@@ -486,6 +512,8 @@ func closeContractSchema(root schema, name string, request bool) {
 		refineCloseSharedRequestFields(fields)
 	case "close-month":
 		refineCloseSharedRequestFields(fields)
+		fields["idempotent"] = schema{"type": "boolean"}
+		fields["standingAuth"] = standingAuthContextSchema()
 		fields["notes"] = schema{
 			"type":      "string",
 			"maxLength": planning.MonthlyCloseMaxNotesBytes,

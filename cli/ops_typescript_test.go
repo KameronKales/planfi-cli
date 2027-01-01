@@ -686,8 +686,8 @@ func TestOperationTypescript(t *testing.T) {
 		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "close"), &closeCatalog); err != nil {
 			t.Fatal(err)
 		}
-		if len(closeCatalog) != 7 {
-			t.Fatalf("close catalog len = %d, want 7", len(closeCatalog))
+		if len(closeCatalog) != 10 {
+			t.Fatalf("close catalog len = %d, want 10", len(closeCatalog))
 		}
 		var closeOut bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "close"}, nil, &closeOut); err != nil {

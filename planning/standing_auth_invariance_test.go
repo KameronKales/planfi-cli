@@ -695,6 +695,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("reconcile-household(default-flags)")
 
 		// 5. close-month fails closed on the failing-gate fixture with zero prohibited writes
+		//    (both manual unscoped and standing-authorized scoped paths).
 		spy.reset()
 		_, closeErr := h.CloseMonth(ctx, CloseMonthRequest{
 			Month:                        "2026-05",
@@ -708,5 +709,18 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			t.Logf("CloseMonth blocked as expected with: %v", closeErr)
 		}
 		assertGate7AndOpenExcInvariant("close-month")
+
+		spy.reset()
+		if _, scopedCloseErr := scoped.CloseMonth(ctx, CloseMonthRequest{
+			Month:                        "2026-05",
+			RequireFinancialCompleteness: true,
+			StandingAuth:                 saCtx("spy-close-month"),
+		}); scopedCloseErr == nil {
+			t.Fatal("expected standing-authorized CloseMonth to block on failing close gates")
+		}
+		if len(spy.snapshotWrites()) != 0 {
+			t.Fatalf("blocked standing-authorized CloseMonth wrote %d records, want 0", len(spy.snapshotWrites()))
+		}
+		assertGate7AndOpenExcInvariant("scoped-close-month")
 	})
 }

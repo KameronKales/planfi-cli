@@ -204,7 +204,9 @@ var standingAuthOpRegistry = func() map[string]StandingAuthOpEntry {
 		stagingOp("stage-change-proposal"),
 
 		// --- always_denied: self-escalation (prohibited_self_escalation) ---
+		denyOp("archive-close-policy", StandingAuthReasonProhibitedSelfEscalation, false),
 		denyOp("revoke-standing-authorization", StandingAuthReasonProhibitedSelfEscalation, false),
+		denyOp("save-close-policy", StandingAuthReasonProhibitedSelfEscalation, false),
 		denyOp("save-standing-authorization", StandingAuthReasonProhibitedSelfEscalation, false),
 
 		// --- always_denied: evidence minting (prohibited_evidence_minting) ---
