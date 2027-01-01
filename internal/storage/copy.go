@@ -3955,7 +3955,8 @@ var (
 	c6ChangeProposalAllowedFields = map[string]struct{}{
 		"id": {}, "status": {}, "title": {}, "summary": {}, "sourceDocumentRefId": {},
 		"proposedBy": {}, "proposedAt": {}, "effectiveAt": {}, "operations": {},
-		"approvedBy": {}, "committedAt": {}, "committedRevisions": {},
+		"approvedBy": {}, "standingAuthId": {}, "standingAuthRevision": {},
+		"committedAt": {}, "committedRevisions": {},
 		"rejectedBy": {}, "rejectedAt": {}, "rejectionReason": {},
 	}
 	c6DecisionAlternativeAllowedFields = map[string]struct{}{
@@ -4456,6 +4457,8 @@ func validateChangeProposalPayload(receipt string, parts []string, rawPayload []
 	switch status {
 	case "pending":
 		forbidField("approvedBy", "is only allowed when status is committed")
+		forbidField("standingAuthId", "is only allowed when status is committed")
+		forbidField("standingAuthRevision", "is only allowed when status is committed")
 		forbidField("committedAt", "is only allowed when status is committed")
 		forbidField("committedRevisions", "is only allowed when status is committed")
 		forbidField("rejectedBy", "is only allowed when status is rejected")
@@ -4467,13 +4470,74 @@ func validateChangeProposalPayload(receipt string, parts []string, rawPayload []
 		forbidField("rejectedAt", "is only allowed when status is rejected")
 		forbidField("rejectionReason", "is only allowed when status is rejected")
 
-		if rawApp, ok := rawFields["approvedBy"]; !ok {
+		rawApp, hasApp := rawFields["approvedBy"]
+		rawSAID, hasSAID := rawFields["standingAuthId"]
+		rawSARev, hasSARev := rawFields["standingAuthRevision"]
+		hasStandingAuth := (hasSAID && !nullField["standingAuthId"]) || (hasSARev && !nullField["standingAuthRevision"])
+		if hasApp && !nullField["approvedBy"] && hasStandingAuth {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "standingAuthId",
+				Message:    fmt.Sprintf("%s %s approvedBy and standingAuthId/standingAuthRevision are mutually exclusive", receipt, formatRecordKey(parts)),
+			})
+		} else if hasStandingAuth {
+			if !hasSAID || nullField["standingAuthId"] {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "standingAuthId",
+					Message:    fmt.Sprintf("%s %s requires standingAuthId when standingAuthRevision is set", receipt, formatRecordKey(parts)),
+				})
+			} else {
+				var saID string
+				if err := json.Unmarshal(rawSAID, &saID); err != nil || !isValidC6RecordID(saID) {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "standingAuthId",
+						Message:    fmt.Sprintf("%s %s has invalid standingAuthId", receipt, formatRecordKey(parts)),
+					})
+				}
+			}
+			if !hasSARev || nullField["standingAuthRevision"] {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "standingAuthRevision",
+					Message:    fmt.Sprintf("%s %s requires standingAuthRevision when standingAuthId is set", receipt, formatRecordKey(parts)),
+				})
+			} else {
+				var saRev string
+				if err := json.Unmarshal(rawSARev, &saRev); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "standingAuthRevision",
+						Message:    fmt.Sprintf("%s %s field standingAuthRevision must be a canonical revision string", receipt, formatRecordKey(parts)),
+					})
+				} else if _, err := ParseCanonicalRevision(saRev); err != nil {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "standingAuthRevision",
+						Message:    fmt.Sprintf("%s %s has invalid standingAuthRevision: %v", receipt, formatRecordKey(parts), err),
+					})
+				}
+			}
+		} else if !hasApp {
 			issues = append(issues, IntegrityIssue{
 				Code:       "invalid_json",
 				Collection: receipt,
 				Key:        parts,
 				Field:      "approvedBy",
-				Message:    fmt.Sprintf("%s %s requires approvedBy when status is committed", receipt, formatRecordKey(parts)),
+				Message:    fmt.Sprintf("%s %s requires approvedBy or standingAuthId/standingAuthRevision when status is committed", receipt, formatRecordKey(parts)),
 			})
 		} else if !nullField["approvedBy"] {
 			_, appIssues := validateC6ApprovedBy(receipt, parts, "approvedBy", rawApp, 1, 10)
@@ -4737,6 +4801,8 @@ func validateChangeProposalPayload(receipt string, parts []string, rawPayload []
 
 	case "rejected":
 		forbidField("approvedBy", "is only allowed when status is committed")
+		forbidField("standingAuthId", "is only allowed when status is committed")
+		forbidField("standingAuthRevision", "is only allowed when status is committed")
 		forbidField("committedAt", "is only allowed when status is committed")
 		forbidField("committedRevisions", "is only allowed when status is committed")
 

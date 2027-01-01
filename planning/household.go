@@ -31,8 +31,9 @@ var ErrWriteNotPermitted = storage.ErrWriteNotPermitted
 
 // Household runs financial operations against one transactional store.
 type Household struct {
-	db   household.Store
-	path string
+	db                household.Store
+	path              string
+	standingAuthScope *StandingAuthorizationScope
 }
 
 // Open opens or creates a household and applies PlanFi schema migrations.
@@ -102,6 +103,33 @@ func WithReadOnlyStore(s household.Store) (*Household, error) {
 		return nil, errors.New("supply a household store")
 	}
 	return &Household{db: storage.ReadOnlyStore(s), path: "injected"}, nil
+}
+
+// WithStandingAuthorizationScope returns a shallow-cloned *Household bound
+// irreversibly to scope.ActorID and single-sampled host clock scope.EvalInstant
+// with a Layer 2 household.Store wrapper rejecting direct unguarded writes to
+// prohibited collections. Once bound, the scope cannot be unwrapped, dropped,
+// or re-bound (ADR-0007 INV-0007-03).
+func (h *Household) WithStandingAuthorizationScope(scope StandingAuthorizationScope) (*Household, error) {
+	if h == nil || h.db == nil {
+		return nil, contractjson.Invalid(errors.New("household is required"))
+	}
+	if h.standingAuthScope != nil {
+		if scope.ActorID != "" && scope.ActorID != h.standingAuthScope.ActorID {
+			return nil, fmt.Errorf("%w: %s: standing authorization scope is irreversible and cannot be re-bound", ErrWriteNotPermitted, StandingAuthReasonActorIdentityMismatch)
+		}
+		return nil, fmt.Errorf("%w: standing authorization scope is irreversible and cannot be dropped or re-bound", ErrWriteNotPermitted)
+	}
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	cloned := *h
+	cloned.db = wrapStandingAuthScopedStore(h.db)
+	cloned.standingAuthScope = &StandingAuthorizationScope{
+		ActorID:     scope.ActorID,
+		EvalInstant: scope.EvalInstant,
+	}
+	return &cloned, nil
 }
 
 // RegisterStore makes an application-defined URL scheme available to Open.

@@ -2030,21 +2030,23 @@ type CategorySpendingRequest struct {
 }
 
 type ChangeProposal struct {
-	ID                  string                      `json:"id"`
-	Status              ChangeProposalStatus        `json:"status"`
-	Title               string                      `json:"title"`
-	Summary             string                      `json:"summary,omitempty"`
-	SourceDocumentRefID string                      `json:"sourceDocumentRefId,omitempty"`
-	ProposedBy          string                      `json:"proposedBy"`
-	ProposedAt          string                      `json:"proposedAt"`
-	EffectiveAt         string                      `json:"effectiveAt"`
-	Operations          []ChangeProposalOperation   `json:"operations"`
-	ApprovedBy          []string                    `json:"approvedBy,omitempty"`
-	CommittedAt         string                      `json:"committedAt,omitempty"`
-	CommittedRevisions  []CommittedProposalRevision `json:"committedRevisions,omitempty"`
-	RejectedBy          string                      `json:"rejectedBy,omitempty"`
-	RejectedAt          string                      `json:"rejectedAt,omitempty"`
-	RejectionReason     string                      `json:"rejectionReason,omitempty"`
+	ID                   string                      `json:"id"`
+	Status               ChangeProposalStatus        `json:"status"`
+	Title                string                      `json:"title"`
+	Summary              string                      `json:"summary,omitempty"`
+	SourceDocumentRefID  string                      `json:"sourceDocumentRefId,omitempty"`
+	ProposedBy           string                      `json:"proposedBy"`
+	ProposedAt           string                      `json:"proposedAt"`
+	EffectiveAt          string                      `json:"effectiveAt"`
+	Operations           []ChangeProposalOperation   `json:"operations"`
+	ApprovedBy           []string                    `json:"approvedBy,omitempty"`
+	StandingAuthID       string                      `json:"standingAuthId,omitempty"`
+	StandingAuthRevision Revision                    `json:"standingAuthRevision,omitempty"`
+	CommittedAt          string                      `json:"committedAt,omitempty"`
+	CommittedRevisions   []CommittedProposalRevision `json:"committedRevisions,omitempty"`
+	RejectedBy           string                      `json:"rejectedBy,omitempty"`
+	RejectedAt           string                      `json:"rejectedAt,omitempty"`
+	RejectionReason      string                      `json:"rejectionReason,omitempty"`
 }
 
 type ChangeProposalDiffPreview struct {
@@ -2415,11 +2417,13 @@ type CollegeAid struct {
 type CollegeAidOwnership529Kind string
 
 type CommitChangeProposalRequest struct {
-	ID               string   `json:"id"`
-	ExpectedRevision Revision `json:"expectedRevision"`
-	ApprovedBy       []string `json:"approvedBy"`
-	ActorEntityID    string   `json:"actorEntityId,omitempty"`
-	EffectiveAt      string   `json:"effectiveAt,omitempty"`
+	ID                     string               `json:"id"`
+	ExpectedRevision       Revision             `json:"expectedRevision"`
+	ApprovedBy             []string             `json:"approvedBy,omitempty"`
+	StandingAuth           *StandingAuthContext `json:"standingAuth,omitempty"`
+	ExpectedSnapshotDigest string               `json:"expectedSnapshotDigest,omitempty"`
+	ActorEntityID          string               `json:"actorEntityId,omitempty"`
+	EffectiveAt            string               `json:"effectiveAt,omitempty"`
 }
 
 type CommitChangeProposalResult struct {
@@ -11541,6 +11545,13 @@ type StageChangeProposalRequest struct {
 type StageChangeProposalResult struct {
 	Proposal    VersionedEnvelope[ChangeProposal] `json:"proposal"`
 	DiffPreview ChangeProposalDiffPreview         `json:"diffPreview"`
+}
+
+type StandingAuthContext struct {
+	GrantID                string `json:"grantId"`
+	ActorID                string `json:"actorId"`
+	ExpectedSnapshotDigest string `json:"expectedSnapshotDigest,omitempty"`
+	IdempotencyKey         string `json:"idempotencyKey,omitempty"`
 }
 
 type StandingAuthorization struct {

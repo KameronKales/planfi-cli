@@ -509,8 +509,10 @@ func (h *Household) ListChangeProposals(ctx context.Context, req ListChangePropo
 // CommitChangeProposal atomically applies all operations of a pending
 // ChangeProposal inside a single h.db.Update transaction, stamping proposalId,
 // sourceDocId, and actorEntityId onto every resulting C0 revision envelope,
-// verifying all approvedBy entity IDs exist in the post-batch state, and
-// rolling back 100% of canonical and proposal writes on any failure.
+// verifying either all approvedBy entity IDs (manual mode) or host-scoped
+// standing authorization restricted strictly to {"advisor-contact"} with $0.00
+// usage recording (standingAuth mode), and rolling back 100% of canonical and
+// proposal writes on any failure.
 func (h *Household) CommitChangeProposal(ctx context.Context, req CommitChangeProposalRequest) (CommitChangeProposalResult, error) {
 	var zero CommitChangeProposalResult
 	origApprovedBy := slices.Clone(req.ApprovedBy)
@@ -518,9 +520,39 @@ func (h *Household) CommitChangeProposal(ctx context.Context, req CommitChangePr
 	if err != nil {
 		return zero, err
 	}
+
+	// Host-scope invariant: standingAuth requires a host-scoped *Household,
+	// and a host-scoped *Household cannot bypass standingAuth via approvedBy.
+	usingStandingAuth := canonReq.StandingAuth != nil
+	if usingStandingAuth && !h.isStandingAuthScoped() {
+		return zero, newStandingAuthDeniedError(StandingAuthReasonScopeRequired)
+	}
+	if !usingStandingAuth && h.isStandingAuthScoped() {
+		return zero, newStandingAuthDeniedError(StandingAuthReasonScopeRequired)
+	}
+
+	var evalNow time.Time
+	if usingStandingAuth {
+		evalNow, err = h.standingAuthScope.sampleEvalInstant()
+		if err != nil {
+			return zero, err
+		}
+	}
+
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (CommitChangeProposalResult, error) {
+		var clock resolvedStandingAuthClock
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return zero, err
+			}
+		}
+
 		curRev, curEnv, err := readActiveChangeProposal(tx, canonReq.ID)
 		if err != nil {
+			if usingStandingAuth && errors.Is(err, ErrNotFound) && canonReq.StandingAuth.ActorID != h.standingAuthScope.ActorID {
+				return zero, newStandingAuthDeniedError(StandingAuthReasonActorIdentityMismatch)
+			}
 			return zero, err
 		}
 		if curEnv.Payload.Status != ChangeProposalStatusPending {
@@ -535,10 +567,90 @@ func (h *Household) CommitChangeProposal(ctx context.Context, req CommitChangePr
 		}
 
 		proposal := curEnv.Payload
-		now := clampMonotonicProposalNow(time.Now().UTC(), proposal.ProposedAt)
-		actorEntityID := canonReq.ActorEntityID
-		if actorEntityID == "" {
-			actorEntityID = canonReq.ApprovedBy[0]
+		commitEffectiveAt := canonReq.EffectiveAt
+		if commitEffectiveAt == "" {
+			commitEffectiveAt = proposal.EffectiveAt
+		}
+
+		var (
+			now           time.Time
+			actorEntityID string
+			evalRes       EvaluateAuthorizationResult
+			idemKey       string
+			targetRefs    []string
+		)
+
+		if usingStandingAuth {
+			domainSet := make(map[string]struct{}, len(proposal.Operations))
+			proposalDomains := make([]string, 0, len(proposal.Operations))
+			targetRefs = make([]string, 0, len(proposal.Operations))
+			domainAsOf := commitEffectiveAt
+			for _, op := range proposal.Operations {
+				if op.EffectiveAt != "" && op.EffectiveAt > domainAsOf {
+					domainAsOf = op.EffectiveAt
+				}
+				dom, ok := ChangeProposalOpDomain(op.Op)
+				if !ok {
+					dom = op.TargetRef.Domain
+				}
+				if _, seen := domainSet[dom]; !seen {
+					domainSet[dom] = struct{}{}
+					proposalDomains = append(proposalDomains, dom)
+				}
+				if len(op.TargetRef.KeyParts) > 0 {
+					targetRefs = append(targetRefs, op.TargetRef.Domain+":"+op.TargetRef.KeyParts[0])
+				}
+			}
+			slices.Sort(proposalDomains)
+
+			expectedDigest := canonReq.StandingAuth.ExpectedSnapshotDigest
+			if expectedDigest == "" {
+				expectedDigest = canonReq.ExpectedSnapshotDigest
+			}
+			idemKey = canonReq.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = fmt.Sprintf("commit-change-proposal:%s:%d", proposal.ID, nextRev)
+			}
+			zeroImpact := KnownBalance(USDFromCents(0))
+			evalRes, err = evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:           canonReq.StandingAuth,
+				OperationClass:         StandingAuthClassRoutineProposalCommit,
+				OperationName:          "commit-change-proposal",
+				DomainAsOf:             domainAsOf,
+				Domains:                proposalDomains,
+				ProposalDomains:        proposalDomains,
+				ProposalID:             proposal.ID,
+				Impact:                 &zeroImpact,
+				ExpectedSnapshotDigest: expectedDigest,
+				SourceDocID:            proposal.SourceDocumentRefID,
+				IdempotencyKey:         idemKey,
+			})
+			if err != nil {
+				return zero, err
+			}
+			for _, dom := range proposalDomains {
+				rule := StandingAuthChangeProposalDomainPolicy(dom)
+				if !rule.Allowed {
+					return zero, newStandingAuthDeniedError(rule.DenyReason)
+				}
+			}
+			now = clampMonotonicProposalNow(clock.EvalNow, proposal.ProposedAt)
+			actorEntityID = canonReq.ActorEntityID
+		} else {
+			if canonReq.ExpectedSnapshotDigest != "" {
+				state, stateErr := stateSummaryTx(tx)
+				if stateErr != nil {
+					return zero, stateErr
+				}
+				if state.Digest != canonReq.ExpectedSnapshotDigest {
+					return zero, errRevisionConflict("expectedSnapshotDigest does not match current household snapshot")
+				}
+			}
+			now = clampMonotonicProposalNow(time.Now().UTC(), proposal.ProposedAt)
+			actorEntityID = canonReq.ActorEntityID
+			if actorEntityID == "" {
+				actorEntityID = canonReq.ApprovedBy[0]
+			}
 		}
 
 		sourceDocResolved := proposal.SourceDocumentRefID == ""
@@ -577,23 +689,27 @@ func (h *Household) CommitChangeProposal(ctx context.Context, req CommitChangePr
 			}
 		}
 
-		for i, entityID := range origApprovedBy {
-			if _, _, err := readActiveHouseholdEntity(tx, entityID); err != nil {
-				if errors.Is(err, ErrNotFound) {
-					return zero, contractjson.At("approvedBy", contractjson.At(strconv.Itoa(i), fmt.Errorf("approving entity %q does not exist or is archived", entityID)))
+		if !usingStandingAuth {
+			for i, entityID := range origApprovedBy {
+				if _, _, err := readActiveHouseholdEntity(tx, entityID); err != nil {
+					if errors.Is(err, ErrNotFound) {
+						return zero, contractjson.At("approvedBy", contractjson.At(strconv.Itoa(i), fmt.Errorf("approving entity %q does not exist or is archived", entityID)))
+					}
+					return zero, err
 				}
-				return zero, err
 			}
 		}
 
-		commitEffectiveAt := canonReq.EffectiveAt
-		if commitEffectiveAt == "" {
-			commitEffectiveAt = proposal.EffectiveAt
-		}
 		committedAt := now.Format(time.RFC3339Nano)
 		updated := proposal
 		updated.Status = ChangeProposalStatusCommitted
-		updated.ApprovedBy = canonReq.ApprovedBy
+		if usingStandingAuth {
+			updated.ApprovedBy = nil
+			updated.StandingAuthID = evalRes.GrantID
+			updated.StandingAuthRevision = evalRes.PolicyVersion
+		} else {
+			updated.ApprovedBy = canonReq.ApprovedBy
+		}
 		updated.CommittedAt = committedAt
 		updated.CommittedRevisions = committedRevs
 		updated, err = updated.Canonical()
@@ -629,6 +745,25 @@ func (h *Household) CommitChangeProposal(ctx context.Context, req CommitChangePr
 			Payload:            payloadRaw,
 		}); err != nil {
 			return zero, err
+		}
+
+		if usingStandingAuth {
+			if _, err := recordStandingAuthUsageForEvalTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassRoutineProposalCommit,
+				"commit-change-proposal",
+				idemKey,
+				USDFromCents(0),
+				targetRefs,
+				actorEntityID,
+				updated.SourceDocumentRefID,
+				updated.ID,
+			); err != nil {
+				return zero, err
+			}
 		}
 
 		return CommitChangeProposalResult{

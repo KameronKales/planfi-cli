@@ -214,7 +214,9 @@ func governanceChangeProposalPayloadSchema(fixedStatus planning.ChangeProposalSt
 			"uniqueItems": true,
 			"items":       documentIDSchema(),
 		},
-		"committedAt": documentUTCInstantSchema(),
+		"standingAuthId":       governanceCanonicalIDSchema(),
+		"standingAuthRevision": ownershipCounterRevisionSchema(),
+		"committedAt":          documentUTCInstantSchema(),
 		"committedRevisions": schema{
 			"type":     "array",
 			"minItems": 1,
@@ -233,12 +235,14 @@ func governanceChangeProposalPayloadSchema(fixedStatus planning.ChangeProposalSt
 	}
 	payload["then"] = schema{
 		"properties": schema{
-			"approvedBy":         false,
-			"committedAt":        false,
-			"committedRevisions": false,
-			"rejectedBy":         false,
-			"rejectedAt":         false,
-			"rejectionReason":    false,
+			"approvedBy":           false,
+			"standingAuthId":       false,
+			"standingAuthRevision": false,
+			"committedAt":          false,
+			"committedRevisions":   false,
+			"rejectedBy":           false,
+			"rejectedAt":           false,
+			"rejectionReason":      false,
 		},
 	}
 	payload["else"] = schema{
@@ -248,19 +252,37 @@ func governanceChangeProposalPayloadSchema(fixedStatus planning.ChangeProposalSt
 			},
 		},
 		"then": schema{
-			"required": []string{"approvedBy", "committedAt", "committedRevisions"},
+			"required": []string{"committedAt", "committedRevisions"},
 			"properties": schema{
 				"rejectedBy":      false,
 				"rejectedAt":      false,
 				"rejectionReason": false,
 			},
+			"if": schema{
+				"required": []string{"standingAuthId"},
+			},
+			"then": schema{
+				"required": []string{"standingAuthId", "standingAuthRevision"},
+				"properties": schema{
+					"approvedBy": false,
+				},
+			},
+			"else": schema{
+				"required": []string{"approvedBy"},
+				"properties": schema{
+					"standingAuthId":       false,
+					"standingAuthRevision": false,
+				},
+			},
 		},
 		"else": schema{
 			"required": []string{"rejectedBy", "rejectedAt"},
 			"properties": schema{
-				"approvedBy":         false,
-				"committedAt":        false,
-				"committedRevisions": false,
+				"approvedBy":           false,
+				"standingAuthId":       false,
+				"standingAuthRevision": false,
+				"committedAt":          false,
+				"committedRevisions":   false,
 			},
 		},
 	}
@@ -963,8 +985,41 @@ func governanceContractSchema(root schema, name string, request bool) {
 			"uniqueItems": true,
 			"items":       documentIDSchema(),
 		}
+		fields["standingAuth"] = objectSchema(schema{
+			"grantId": governanceCanonicalIDSchema(),
+			"actorId": schema{
+				"type":      "string",
+				"minLength": 1,
+				"maxLength": planning.StandingAuthMaxActorIDBytes,
+				"pattern":   `^[\x21-\x7e]{1,128}$`,
+			},
+			"expectedSnapshotDigest": documentSHA256Schema(),
+			"idempotencyKey":         governanceTextSchema(planning.StandingAuthMaxIdempotencyKeyBytes),
+		}, "grantId", "actorId")
+		fields["expectedSnapshotDigest"] = documentSHA256Schema()
 		fields["actorEntityId"] = documentIDSchema()
 		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		root["if"] = schema{
+			"required": []string{"standingAuth"},
+		}
+		root["then"] = schema{
+			"properties": schema{
+				"approvedBy": false,
+			},
+			"anyOf": []schema{
+				{"required": []string{"expectedSnapshotDigest"}},
+				{
+					"properties": schema{
+						"standingAuth": schema{
+							"required": []string{"expectedSnapshotDigest"},
+						},
+					},
+				},
+			},
+		}
+		root["else"] = schema{
+			"required": []string{"approvedBy"},
+		}
 	case "reject-change-proposal":
 		fields["id"] = governanceCanonicalIDSchema()
 		fields["expectedRevision"] = ownershipCounterRevisionSchema()

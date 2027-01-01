@@ -11,11 +11,13 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
 	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
@@ -46,6 +48,7 @@ const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db 
 In a terminal, run planfi to open the welcome menu. For scripts, --non-interactive
 disables prompts. For applications, --json returns one versioned JSON response.
 Set PLANFI_DB or --db to a household file or PostgreSQL URL.
+For scoped standing-authorization ops, pair --standing-auth-actor ID with --standing-auth-as-of YYYY-MM-DD|RFC3339.
 Use - for JSON input on stdin. Run planfi help invest, planfi help budget, or planfi help ops forecast.
 `
 
@@ -67,15 +70,23 @@ func (c Config) resolveQuotes(name, location string) (quotes.Provider, error) {
 }
 
 type options struct {
-	config Config
-	mode   cli.Mode
-	path   string
+	config            Config
+	mode              cli.Mode
+	path              string
+	standingAuthScope *planning.StandingAuthorizationScope
 }
 
 func globalOptions(args []string) (options, []string, error) {
 	var o options
 	var interactive, batch, machine bool
+	var standingAuthActor, standingAuthAsOf string
+	var standingAuthActorSet, standingAuthAsOfSet bool
 	var parseErr error
+	setErr := func(err error) {
+		if parseErr == nil {
+			parseErr = err
+		}
+	}
 parse:
 	for len(args) > 0 {
 		arg := args[0]
@@ -88,7 +99,7 @@ parse:
 			machine = true
 		case arg == "--db" || arg == "-db":
 			if len(args) < 2 || args[1] == "" {
-				parseErr = errors.New("--db requires a household path or URL")
+				setErr(errors.New("--db requires a household path or URL"))
 				break parse
 			}
 			o.path = args[1]
@@ -96,7 +107,47 @@ parse:
 		case strings.HasPrefix(arg, "--db="):
 			o.path = strings.TrimPrefix(arg, "--db=")
 			if o.path == "" {
-				parseErr = errors.New("--db requires a household path or URL")
+				setErr(errors.New("--db requires a household path or URL"))
+			}
+		case arg == "--standing-auth-actor":
+			if standingAuthActorSet {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-actor cannot be repeated")))
+			}
+			if len(args) < 2 || args[1] == "" {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-actor requires an actor ID")))
+				break parse
+			}
+			standingAuthActor = args[1]
+			standingAuthActorSet = true
+			args = args[1:]
+		case strings.HasPrefix(arg, "--standing-auth-actor="):
+			if standingAuthActorSet {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-actor cannot be repeated")))
+			}
+			standingAuthActor = strings.TrimPrefix(arg, "--standing-auth-actor=")
+			standingAuthActorSet = true
+			if standingAuthActor == "" {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-actor requires an actor ID")))
+			}
+		case arg == "--standing-auth-as-of":
+			if standingAuthAsOfSet {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-as-of cannot be repeated")))
+			}
+			if len(args) < 2 || args[1] == "" {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-as-of requires YYYY-MM-DD or RFC 3339 timestamp")))
+				break parse
+			}
+			standingAuthAsOf = args[1]
+			standingAuthAsOfSet = true
+			args = args[1:]
+		case strings.HasPrefix(arg, "--standing-auth-as-of="):
+			if standingAuthAsOfSet {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-as-of cannot be repeated")))
+			}
+			standingAuthAsOf = strings.TrimPrefix(arg, "--standing-auth-as-of=")
+			standingAuthAsOfSet = true
+			if standingAuthAsOf == "" {
+				setErr(contractjson.Invalid(errors.New("--standing-auth-as-of requires YYYY-MM-DD or RFC 3339 timestamp")))
 			}
 		case arg == "--":
 			args = args[1:]
@@ -115,7 +166,27 @@ parse:
 		o.mode = cli.Interactive
 	}
 	if interactive && (batch || machine) {
-		parseErr = errors.New("--interactive conflicts with --non-interactive and --json")
+		setErr(errors.New("--interactive conflicts with --non-interactive and --json"))
+	}
+	if parseErr == nil && (standingAuthActorSet || standingAuthAsOfSet) {
+		switch {
+		case standingAuthActorSet && !standingAuthAsOfSet:
+			setErr(contractjson.Invalid(errors.New("--standing-auth-actor requires --standing-auth-as-of <YYYY-MM-DD|RFC3339>")))
+		case !standingAuthActorSet && standingAuthAsOfSet:
+			setErr(contractjson.Invalid(errors.New("--standing-auth-as-of requires --standing-auth-actor <ACTOR_ID>")))
+		default:
+			if err := planning.ValidateStandingAuthActorID(standingAuthActor); err != nil {
+				setErr(fmt.Errorf("--standing-auth-actor: %w", err))
+			} else if evalInstant, err := planning.ParseStandingAuthAsOf(standingAuthAsOf); err != nil {
+				setErr(fmt.Errorf("--standing-auth-as-of: %w", err))
+			} else {
+				pinned := evalInstant
+				o.standingAuthScope = &planning.StandingAuthorizationScope{
+					ActorID:     standingAuthActor,
+					EvalInstant: func() time.Time { return pinned },
+				}
+			}
+		}
 	}
 	return o, args, parseErr
 }
@@ -221,6 +292,8 @@ func cliJSONErrorCode(args []string, err error) string {
 	switch {
 	case errors.Is(err, planning.ErrScopeWideningDenied):
 		code = "scope_widening_denied"
+	case errors.Is(err, planning.ErrWriteNotPermitted):
+		code = "write_not_permitted"
 	case errors.Is(err, planning.ErrInvalidInput):
 		code = "invalid_input"
 	case errors.Is(err, cli.ErrInteractive):
@@ -246,6 +319,9 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		return err
 	}
 	cmd, rest := args[0], args[1:]
+	if o.standingAuthScope != nil && cmd != "ops" {
+		return fmt.Errorf("%w: --standing-auth-actor and --standing-auth-as-of are only supported with planfi ops", planning.ErrWriteNotPermitted)
+	}
 	if o.path != "" {
 		switch cmd {
 		case "review", "data", "invest", "budget":
@@ -254,7 +330,11 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 	}
 	switch cmd {
 	case "ops":
-		return operations(ctx, o.path, rest, in, out)
+		opCtx := ctx
+		if o.standingAuthScope != nil {
+			opCtx = withStandingAuthScope(opCtx, *o.standingAuthScope)
+		}
+		return operations(opCtx, o.path, rest, in, out)
 	case "guide":
 		return runGuide(o.mode == cli.JSON, rest, out)
 	case "demo":

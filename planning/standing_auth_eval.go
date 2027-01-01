@@ -1097,11 +1097,42 @@ func evaluateAuthorizationTx(
 // operation are authorized under persisted StandingAuthorization grants in a
 // single consistent read-only snapshot (h.db.View), strictly enforcing all 6
 // precedence levels (ADR-0007 INV-0007-02, INV-0007-04, INV-0007-08).
+// When called on a host-scoped *Household bound via
+// WithStandingAuthorizationScope, EvalInstant() is sampled exactly once at
+// entry and conflicting caller asOf/asOfInstant or mismatched actorId fail
+// closed at Level 1.
 func (h *Household) EvaluateAuthorization(ctx context.Context, req EvaluateAuthorizationRequest) (EvaluateAuthorizationResult, error) {
 	if err := req.Validate(); err != nil {
 		return EvaluateAuthorizationResult{}, err
 	}
+	var (
+		hasScope bool
+		evalNow  time.Time
+		scope    *StandingAuthorizationScope
+	)
+	if h.isStandingAuthScoped() {
+		hasScope = true
+		scope = h.standingAuthScope
+		var err error
+		evalNow, err = scope.sampleEvalInstant()
+		if err != nil {
+			return EvaluateAuthorizationResult{}, err
+		}
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (EvaluateAuthorizationResult, error) {
-		return evaluateAuthorizationTx(tx, req, evaluateAuthorizationOptions{})
+		var opts evaluateAuthorizationOptions
+		if hasScope {
+			clock, err := resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return EvaluateAuthorizationResult{}, err
+			}
+			opts = evaluateAuthorizationOptions{
+				HostScoped:            true,
+				HostActorID:           scope.ActorID,
+				HostEvalDate:          clock.AuthEvalDate,
+				HostReportingTimezone: clock.ReportingTimezone,
+			}
+		}
+		return evaluateAuthorizationTx(tx, req, opts)
 	})
 }
