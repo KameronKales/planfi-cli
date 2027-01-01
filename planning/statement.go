@@ -41,6 +41,8 @@ type BankStatementRequest struct {
 	Allocations map[string][]PostingAllocation `json:"allocations,omitempty"`
 	// Transfers confirms the opposing household account and a shared ID for both bank legs.
 	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
+	// StandingAuth optionally binds this statement import to a host-scoped StandingAuthorization grant.
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 type BankStatementRow struct {
 	ReferenceReview    *CSVReferenceReview     `json:"referenceReview,omitempty"`
@@ -73,13 +75,38 @@ type BankStatementResult struct {
 }
 
 func (h *Household) PreviewBankStatement(ctx context.Context, q BankStatementRequest) (BankStatementResult, error) {
+	if q.StandingAuth != nil {
+		if err := q.StandingAuth.Validate(); err != nil {
+			return BankStatementResult{}, err
+		}
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (BankStatementResult, error) {
 		report, _, err := reviewStatement(ctx, tx, q)
 		return report, err
 	})
 }
 func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequest) (BankStatementResult, error) {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, q.StandingAuth)
+	if err != nil {
+		return BankStatementResult{}, err
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (BankStatementResult, error) {
+		var (
+			clock     resolvedStandingAuthClock
+			preDigest string
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return BankStatementResult{}, err
+			}
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return BankStatementResult{}, stateErr
+			}
+			preDigest = preState.Digest
+		}
+
 		report, postings, err := reviewStatement(ctx, tx, q)
 		if err != nil {
 			return report, err
@@ -87,6 +114,32 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 		if !report.Ready {
 			return report, errors.New("statement has unresolved conflicts; preview before importing")
 		}
+
+		var (
+			maxEffectiveDate string
+			bsAsOf           string
+			preBS            MonthlyCloseBalanceSheet
+			payloadAcc       absCentsAccumulator
+			isCreditCard     bool
+		)
+		if usingStandingAuth {
+			for _, p := range postings {
+				maxEffectiveDate = maxISOString(maxEffectiveDate, p.Date)
+				payloadAcc.addCents(p.Cents)
+				if p.CreditCard {
+					isCreditCard = true
+				}
+			}
+			if report.StatementClose != nil {
+				maxEffectiveDate = maxISOString(maxEffectiveDate, report.StatementClose.Date)
+			}
+			bsAsOf = maxISOString(clock.AuthEvalDate, maxEffectiveDate)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if err != nil {
+				return BankStatementResult{}, err
+			}
+		}
+
 		batch := budget.NewBankBatch(tx)
 		for _, p := range postings {
 			if p.Correction != nil {
@@ -109,6 +162,61 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 			err := batch.SaveLedgerBalance(ctx, budget.BankLedgerBalance{Destination: q.Destination, Date: b.Date, Cents: b.Amount.Cents()})
 			if err != nil {
 				return report, err
+			}
+		}
+
+		if usingStandingAuth {
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if bsErr != nil {
+				return BankStatementResult{}, bsErr
+			}
+			acctRef, refErr := resolveBankDestinationTargetRefTx(tx, q.Destination, isCreditCard)
+			if refErr != nil {
+				return BankStatementResult{}, refErr
+			}
+			var accounts []SourceTargetRef
+			if !acctRef.IsEmpty() {
+				accounts = []SourceTargetRef{acctRef}
+			}
+			bsDelta := computeGrossBalanceSheetDelta(preBS, postBS)
+			impact := maxStandingAuthImpact(bsDelta, payloadAcc.balance())
+			if len(postings) > 0 && affectedAccountsHaveUnknownBalance(preBS, postBS, accounts) {
+				impact = Balance{}
+			}
+			idemKey := q.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("import-bank-statement", preDigest, q.BankID, q.AccountID, q.Destination, q.Statement)
+			}
+			evalRes, evalErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              q.StandingAuth,
+				OperationClass:            StandingAuthClassStatementIngestion,
+				OperationName:             "import-bank-statement",
+				DomainAsOf:                maxEffectiveDate,
+				Domains:                   []string{"bank"},
+				Accounts:                  accounts,
+				Impact:                    &impact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if evalErr != nil {
+				return BankStatementResult{}, evalErr
+			}
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassStatementIngestion,
+				"import-bank-statement",
+				idemKey,
+				impactVal,
+				sourceTargetRefsToStrings(accounts),
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return BankStatementResult{}, useErr
 			}
 		}
 

@@ -99,6 +99,20 @@ func standingAuthContractSchema(root schema, op string, request bool) {
 	}
 }
 
+func standingAuthContextSchema() schema {
+	return objectSchema(schema{
+		"grantId": sharedCanonicalIDSchema(),
+		"actorId": schema{
+			"type":      "string",
+			"minLength": 1,
+			"maxLength": planning.StandingAuthMaxActorIDBytes,
+			"pattern":   `^[\x21-\x7e]{1,128}$`,
+		},
+		"expectedSnapshotDigest": sharedSHA256HexSchema(),
+		"idempotencyKey":         sharedNonBlankTextSchema(planning.StandingAuthMaxIdempotencyKeyBytes),
+	}, "grantId", "actorId")
+}
+
 func enrichStandingAuthPayloadSchema(p schema) {
 	props, _ := p["properties"].(schema)
 	if props == nil {

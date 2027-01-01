@@ -44,22 +44,23 @@ func IsValidReconciliationExceptionAction(action string) bool {
 // idempotent whole-household reconciliation pass over a civil-date period as
 // of a bi-temporal asOf civil date.
 type HouseholdReconciliationRequest struct {
-	Period                     DateRange         `json:"period"`
-	AsOf                       string            `json:"asOf"`
-	Domains                    []string          `json:"domains,omitempty"`
-	Targets                    []SourceTargetRef `json:"targets,omitempty"`
-	ExcludedDomains            []string          `json:"excludedDomains,omitempty"`
-	ExcludedTargets            []SourceTargetRef `json:"excludedTargets,omitempty"`
-	MaxTransferDayDelta        *int              `json:"maxTransferDayDelta,omitempty"`
-	MaxPayrollContributionDays *int              `json:"maxPayrollContributionDays,omitempty"`
-	MaxTransferFee             *USD              `json:"maxTransferFee,omitempty"`
-	QuoteMaxAgeDays            *int              `json:"quoteMaxAgeDays,omitempty"`
-	ApplyMerchantRules         *bool             `json:"applyMerchantRules,omitempty"`   // default true
-	ApplyTransferPairing       *bool             `json:"applyTransferPairing,omitempty"` // default true
-	SyncExceptions             *bool             `json:"syncExceptions,omitempty"`       // default true
-	ActorEntityID              string            `json:"actorEntityId,omitempty"`        // optional validated C0 provenance
-	SourceDocID                string            `json:"sourceDocId,omitempty"`          // optional validated C0 provenance
-	ProposalID                 string            `json:"proposalId,omitempty"`           // optional validated C0 provenance
+	Period                     DateRange            `json:"period"`
+	AsOf                       string               `json:"asOf"`
+	Domains                    []string             `json:"domains,omitempty"`
+	Targets                    []SourceTargetRef    `json:"targets,omitempty"`
+	ExcludedDomains            []string             `json:"excludedDomains,omitempty"`
+	ExcludedTargets            []SourceTargetRef    `json:"excludedTargets,omitempty"`
+	MaxTransferDayDelta        *int                 `json:"maxTransferDayDelta,omitempty"`
+	MaxPayrollContributionDays *int                 `json:"maxPayrollContributionDays,omitempty"`
+	MaxTransferFee             *USD                 `json:"maxTransferFee,omitempty"`
+	QuoteMaxAgeDays            *int                 `json:"quoteMaxAgeDays,omitempty"`
+	ApplyMerchantRules         *bool                `json:"applyMerchantRules,omitempty"`   // default true
+	ApplyTransferPairing       *bool                `json:"applyTransferPairing,omitempty"` // default true
+	SyncExceptions             *bool                `json:"syncExceptions,omitempty"`       // default true
+	ActorEntityID              string               `json:"actorEntityId,omitempty"`        // optional validated C0 provenance
+	SourceDocID                string               `json:"sourceDocId,omitempty"`          // optional validated C0 provenance
+	ProposalID                 string               `json:"proposalId,omitempty"`           // optional validated C0 provenance
+	StandingAuth               *StandingAuthContext `json:"standingAuth,omitempty"`         // optional host-scoped standing authorization binding
 }
 
 // UnmarshalJSON strictly decodes HouseholdReconciliationRequest, rejecting
@@ -84,6 +85,7 @@ func (r *HouseholdReconciliationRequest) UnmarshalJSON(raw []byte) error {
 		ActorEntityID              *string         `json:"actorEntityId,omitempty"`
 		SourceDocID                *string         `json:"sourceDocId,omitempty"`
 		ProposalID                 *string         `json:"proposalId,omitempty"`
+		StandingAuth               json.RawMessage `json:"standingAuth,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -116,6 +118,10 @@ func (r *HouseholdReconciliationRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return err
 	}
+	standingAuth, err := decodeOptionalStandingAuthContext("standingAuth", wire.StandingAuth)
+	if err != nil {
+		return err
+	}
 
 	decoded := HouseholdReconciliationRequest{
 		Period:                     wire.Period,
@@ -134,6 +140,7 @@ func (r *HouseholdReconciliationRequest) UnmarshalJSON(raw []byte) error {
 		ActorEntityID:              actorEntityID,
 		SourceDocID:                sourceDocID,
 		ProposalID:                 proposalID,
+		StandingAuth:               standingAuth,
 	}
 	canon, err := decoded.Canonical()
 	if err != nil {
@@ -166,6 +173,14 @@ func (r HouseholdReconciliationRequest) Canonical() (HouseholdReconciliationRequ
 	if err := validateReconciliationProvenanceID("proposalId", r.ProposalID); err != nil {
 		return HouseholdReconciliationRequest{}, err
 	}
+	var standingAuth *StandingAuthContext
+	if r.StandingAuth != nil {
+		saCanon, saErr := r.StandingAuth.Canonical()
+		if saErr != nil {
+			return HouseholdReconciliationRequest{}, contractjson.At("standingAuth", saErr)
+		}
+		standingAuth = &saCanon
+	}
 	return HouseholdReconciliationRequest{
 		Period:                     compCanon.Period,
 		AsOf:                       compCanon.AsOf,
@@ -183,6 +198,7 @@ func (r HouseholdReconciliationRequest) Canonical() (HouseholdReconciliationRequ
 		ActorEntityID:              r.ActorEntityID,
 		SourceDocID:                r.SourceDocID,
 		ProposalID:                 r.ProposalID,
+		StandingAuth:               standingAuth,
 	}, nil
 }
 
@@ -334,9 +350,210 @@ func (h *Household) ReconcileHousehold(
 	if err != nil {
 		return HouseholdReconciliationResult{}, err
 	}
-	now := normalizeTxNow(time.Now().UTC())
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, canon.StandingAuth)
+	if err != nil {
+		return HouseholdReconciliationResult{}, err
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (HouseholdReconciliationResult, error) {
-		return reconcileHouseholdTx(ctx, tx, now, canon, false)
+		var (
+			now        time.Time
+			clock      resolvedStandingAuthClock
+			preDigest  string
+			bsAsOf     string
+			preBS      MonthlyCloseBalanceSheet
+			reqClasses []StandingAuthorizationClass
+		)
+		doTransfers := canon.EffectiveApplyTransferPairing()
+		doMerchant := canon.EffectiveApplyMerchantRules()
+		doExceptions := canon.EffectiveSyncExceptions()
+
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return HouseholdReconciliationResult{}, err
+			}
+			now = normalizeTxNow(clock.EvalNow)
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return HouseholdReconciliationResult{}, stateErr
+			}
+			preDigest = preState.Digest
+
+			if doTransfers {
+				reqClasses = append(reqClasses, StandingAuthClassTransferPairing)
+			}
+			if doMerchant {
+				reqClasses = append(reqClasses, StandingAuthClassMerchantRuleApplication)
+			}
+			if doExceptions {
+				reqClasses = append(reqClasses, StandingAuthClassReconciliationExceptionSync)
+			}
+			if len(reqClasses) == 0 {
+				reqClasses = []StandingAuthorizationClass{StandingAuthClassReconciliationExceptionSync}
+			}
+
+			bsAsOf = maxISOString(clock.AuthEvalDate, canon.AsOf, canon.Period.Through)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if err != nil {
+				return HouseholdReconciliationResult{}, err
+			}
+		} else {
+			now = normalizeTxNow(time.Now().UTC())
+		}
+
+		res, err := reconcileHouseholdTx(ctx, tx, now, canon, false)
+		if err != nil {
+			return HouseholdReconciliationResult{}, err
+		}
+
+		if usingStandingAuth {
+			maxEffectiveDate := canon.AsOf
+			protectedMonths := make(map[string]bool, len(res.ClosedMonthsProtected))
+			for _, m := range res.ClosedMonthsProtected {
+				protectedMonths[m] = true
+			}
+			var legResidualAcc absCentsAccumulator
+			var acctRefs []SourceTargetRef
+			var transferAcctRefs []SourceTargetRef
+			acctRefs = append(acctRefs, canon.Targets...)
+
+			for _, tr := range res.BankTransfersPaired {
+				if tr.Transfer.Debit != nil {
+					maxEffectiveDate = maxISOString(maxEffectiveDate, tr.Transfer.Debit.Date)
+				}
+				if tr.Transfer.Credit != nil {
+					maxEffectiveDate = maxISOString(maxEffectiveDate, tr.Transfer.Credit.Date)
+				}
+				if !tr.AlreadyPaired && tr.Transfer.Debit != nil && tr.Transfer.Credit != nil {
+					legResidualAcc.addCents(tr.Transfer.Debit.Change.Cents() + tr.Transfer.Credit.Change.Cents())
+				}
+				if tr.Transfer.From != "" {
+					if ref, rErr := resolveBankDestinationTargetRefTx(tx, tr.Transfer.From, false); rErr == nil && !ref.IsEmpty() {
+						acctRefs = append(acctRefs, ref)
+						if !tr.AlreadyPaired {
+							transferAcctRefs = append(transferAcctRefs, ref)
+						}
+					}
+				}
+				if tr.Transfer.To != "" {
+					if ref, rErr := resolveBankDestinationTargetRefTx(tx, tr.Transfer.To, tr.CardPayment); rErr == nil && !ref.IsEmpty() {
+						acctRefs = append(acctRefs, ref)
+						if !tr.AlreadyPaired {
+							transferAcctRefs = append(transferAcctRefs, ref)
+						}
+					}
+				}
+			}
+			for _, cand := range res.CrossAccountMatches {
+				if cand.Status != CrossAccountMatchStatusUnambiguous {
+					continue
+				}
+				if cand.Kind != CrossAccountMatchKindInvestmentContribution && cand.Kind != CrossAccountMatchKindInvestmentWithdrawal {
+					continue
+				}
+				blocked := false
+				for _, leg := range cand.BankLegs {
+					if len(leg.Date) >= 7 && protectedMonths[leg.Date[:7]] {
+						blocked = true
+						break
+					}
+					maxEffectiveDate = maxISOString(maxEffectiveDate, leg.Date)
+				}
+				if blocked {
+					continue
+				}
+				legResidualAcc.addCents(cand.Fee.Cents())
+				if !cand.TargetRef.IsEmpty() {
+					acctRefs = append(acctRefs, cand.TargetRef)
+					transferAcctRefs = append(transferAcctRefs, cand.TargetRef)
+				}
+				for _, leg := range cand.BankLegs {
+					if ref, rErr := resolveBankDestinationTargetRefTx(tx, leg.Destination, false); rErr == nil && !ref.IsEmpty() {
+						acctRefs = append(acctRefs, ref)
+						transferAcctRefs = append(transferAcctRefs, ref)
+					}
+				}
+			}
+
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if bsErr != nil {
+				return HouseholdReconciliationResult{}, bsErr
+			}
+			bsDelta := computeGrossBalanceSheetDelta(preBS, postBS)
+			transferImpact := maxStandingAuthImpact(bsDelta, legResidualAcc.balance())
+			transferAcctRefs = uniqueSortedSourceTargetRefs(transferAcctRefs)
+			if doTransfers && len(transferAcctRefs) > 0 && affectedAccountsHaveUnknownBalance(preBS, postBS, transferAcctRefs) {
+				transferImpact = Balance{}
+			}
+			acctRefs = append(acctRefs, balanceSheetChangedAccountRefsTx(tx, preBS, postBS)...)
+			acctRefs = uniqueSortedSourceTargetRefs(acctRefs)
+
+			domains := canon.Domains
+			if len(domains) == 0 {
+				domains = []string{"close"}
+			}
+			idemKey := canon.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("reconcile-household", preDigest, canon.Period.From, canon.Period.Through, canon.AsOf)
+			}
+
+			type stagedEval struct {
+				cls     StandingAuthorizationClass
+				evalRes EvaluateAuthorizationResult
+			}
+			staged := make([]stagedEval, 0, len(reqClasses))
+			zeroImpact := KnownBalance(USDFromCents(0))
+			for _, cls := range reqClasses {
+				var clsImpact *Balance
+				switch {
+				case cls == StandingAuthClassTransferPairing:
+					clsImpact = &transferImpact
+				case !doTransfers:
+					clsImpact = &bsDelta
+				default:
+					clsImpact = &zeroImpact
+				}
+				evalRes, evalErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+					StandingAuth:              canon.StandingAuth,
+					OperationClass:            cls,
+					OperationName:             "reconcile-household",
+					DomainAsOf:                maxEffectiveDate,
+					Domains:                   domains,
+					Accounts:                  acctRefs,
+					Impact:                    clsImpact,
+					SourceDocID:               canon.SourceDocID,
+					IdempotencyKey:            idemKey,
+					PreMutationSnapshotDigest: preDigest,
+				})
+				if evalErr != nil {
+					return HouseholdReconciliationResult{}, evalErr
+				}
+				staged = append(staged, stagedEval{cls: cls, evalRes: evalRes})
+			}
+
+			targets := sourceTargetRefsToStrings(acctRefs)
+			for _, st := range staged {
+				impactVal, _ := st.evalRes.SingleOpImpact.Value()
+				if _, useErr := recordStandingAuthUsageIdempotentTx(
+					tx,
+					clock,
+					st.evalRes,
+					h.standingAuthScope.ActorID,
+					st.cls,
+					"reconcile-household",
+					idemKey,
+					impactVal,
+					targets,
+					canon.ActorEntityID,
+					canon.SourceDocID,
+					canon.ProposalID,
+				); useErr != nil {
+					return HouseholdReconciliationResult{}, useErr
+				}
+			}
+		}
+
+		return res, nil
 	})
 }
 

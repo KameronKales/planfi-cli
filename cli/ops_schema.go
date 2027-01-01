@@ -388,6 +388,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return schema{"enum": []planning.Frequency{planning.Once, planning.Weekly, planning.Monthly, planning.Quarterly, planning.Annual, planning.Biweekly, planning.Semimonthly}}
 	case reflect.TypeFor[planning.RecurringObligationMeta]():
 		return recurringObligationMetaSchema()
+	case reflect.TypeFor[planning.StandingAuthContext]():
+		return standingAuthContextSchema()
 	}
 	if t.PkgPath() == reflect.TypeFor[planning.USD]().PkgPath() && strings.HasPrefix(t.Name(), "Observation[") {
 		method, _ := t.MethodByName("Value")

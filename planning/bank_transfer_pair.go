@@ -116,7 +116,8 @@ func (inst *BankTransferPairInstruction) UnmarshalJSON(raw []byte) error {
 // PairBankTransfersRequest submits one or more explicit transfer pairing
 // instructions to apply atomically.
 type PairBankTransfersRequest struct {
-	Pairs []BankTransferPairInstruction `json:"pairs"`
+	Pairs        []BankTransferPairInstruction `json:"pairs"`
+	StandingAuth *StandingAuthContext          `json:"standingAuth,omitempty"`
 }
 
 func (q *PairBankTransfersRequest) UnmarshalJSON(raw []byte) error {
@@ -539,11 +540,147 @@ func resolveActiveBankPosting(active map[bankPostingKey][]budget.BankPosting, re
 // postings into owned transfers or credit-card payments. Any validation error or
 // revision mismatch aborts the transaction with zero partial writes.
 func (h *Household) PairBankTransfers(ctx context.Context, q PairBankTransfersRequest) (PairBankTransfersResult, error) {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, q.StandingAuth)
+	if err != nil {
+		return PairBankTransfersResult{}, err
+	}
 	if err := validatePairBankTransfersRequest(q); err != nil {
 		return PairBankTransfersResult{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (PairBankTransfersResult, error) {
-		return pairBankTransfersTx(ctx, tx, q)
+		var (
+			clock            resolvedStandingAuthClock
+			preDigest        string
+			maxPairedLegDate string
+			bsAsOf           string
+			preBS            MonthlyCloseBalanceSheet
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return PairBankTransfersResult{}, stateErr
+			}
+			preDigest = preState.Digest
+			plan, planErr := budget.Records(ctx, tx)
+			if planErr != nil {
+				return PairBankTransfersResult{}, planErr
+			}
+			active := make(map[bankPostingKey][]budget.BankPosting, len(plan.BankPostings))
+			for _, p := range plan.BankPostings {
+				if !p.Deleted {
+					k := bankPostingKey{p.Destination, p.FITID}
+					active[k] = append(active[k], p)
+				}
+			}
+			for _, inst := range q.Pairs {
+				if d, dErr := resolveActiveBankPosting(active, inst.Debit, "debit"); dErr == nil {
+					maxPairedLegDate = maxISOString(maxPairedLegDate, d.Date)
+				}
+				if c, cErr := resolveActiveBankPosting(active, inst.Credit, "credit"); cErr == nil {
+					maxPairedLegDate = maxISOString(maxPairedLegDate, c.Date)
+				}
+			}
+			bsAsOf = maxISOString(clock.AuthEvalDate, maxPairedLegDate)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if err != nil {
+				return PairBankTransfersResult{}, err
+			}
+		}
+
+		res, err := pairBankTransfersTx(ctx, tx, q)
+		if err != nil {
+			return PairBankTransfersResult{}, err
+		}
+
+		if usingStandingAuth {
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if bsErr != nil {
+				return PairBankTransfersResult{}, bsErr
+			}
+			bsDelta := computeGrossBalanceSheetDelta(preBS, postBS)
+
+			var legResidualAcc absCentsAccumulator
+			var acctRefs []SourceTargetRef
+			var newlyPairedRefs []SourceTargetRef
+			targets := make([]string, 0, len(res.Transfers))
+			idemParts := make([]string, 0, len(res.Transfers))
+			for _, tr := range res.Transfers {
+				targets = append(targets, "transfer:"+tr.TransferID)
+				idemParts = append(idemParts, tr.TransferID)
+				if tr.Transfer.Debit != nil {
+					maxPairedLegDate = maxISOString(maxPairedLegDate, tr.Transfer.Debit.Date)
+				}
+				if tr.Transfer.Credit != nil {
+					maxPairedLegDate = maxISOString(maxPairedLegDate, tr.Transfer.Credit.Date)
+				}
+				if !tr.AlreadyPaired && tr.Transfer.Debit != nil && tr.Transfer.Credit != nil {
+					legResidualAcc.addCents(tr.Transfer.Debit.Change.Cents() + tr.Transfer.Credit.Change.Cents())
+				}
+				if tr.Transfer.From != "" {
+					if ref, rErr := resolveBankDestinationTargetRefTx(tx, tr.Transfer.From, false); rErr == nil && !ref.IsEmpty() {
+						acctRefs = append(acctRefs, ref)
+						if !tr.AlreadyPaired {
+							newlyPairedRefs = append(newlyPairedRefs, ref)
+						}
+					}
+				}
+				if tr.Transfer.To != "" {
+					if ref, rErr := resolveBankDestinationTargetRefTx(tx, tr.Transfer.To, tr.CardPayment); rErr == nil && !ref.IsEmpty() {
+						acctRefs = append(acctRefs, ref)
+						if !tr.AlreadyPaired {
+							newlyPairedRefs = append(newlyPairedRefs, ref)
+						}
+					}
+				}
+			}
+			acctRefs = uniqueSortedSourceTargetRefs(acctRefs)
+			newlyPairedRefs = uniqueSortedSourceTargetRefs(newlyPairedRefs)
+			impact := maxStandingAuthImpact(bsDelta, legResidualAcc.balance())
+			if len(newlyPairedRefs) > 0 && affectedAccountsHaveUnknownBalance(preBS, postBS, newlyPairedRefs) {
+				impact = Balance{}
+			}
+			idemKey := q.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("pair-bank-transfers", preDigest, idemParts...)
+			}
+			evalRes, evalErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              q.StandingAuth,
+				OperationClass:            StandingAuthClassTransferPairing,
+				OperationName:             "pair-bank-transfers",
+				DomainAsOf:                maxPairedLegDate,
+				Domains:                   []string{"bank"},
+				Accounts:                  acctRefs,
+				Impact:                    &impact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if evalErr != nil {
+				return PairBankTransfersResult{}, evalErr
+			}
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassTransferPairing,
+				"pair-bank-transfers",
+				idemKey,
+				impactVal,
+				targets,
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return PairBankTransfersResult{}, useErr
+			}
+		}
+
+		return res, nil
 	})
 }
 

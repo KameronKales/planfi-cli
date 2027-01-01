@@ -698,6 +698,7 @@ type BankStatementRequest struct {
 	Matches                  map[string]string                `json:"matches,omitempty"`
 	Allocations              map[string][]PostingAllocation   `json:"allocations,omitempty"`
 	Transfers                map[string]BankTransferSelection `json:"transfers,omitempty"`
+	StandingAuth             *StandingAuthContext             `json:"standingAuth,omitempty"`
 }
 
 type BankStatementResult struct {
@@ -1270,6 +1271,7 @@ type BrokerageStatementRequest struct {
 	LotReliefPolicy string                             `json:"lotReliefPolicy,omitempty"`
 	LotSelections   map[string][]BrokerageLotSelection `json:"lotSelections,omitempty"`
 	RowReferences   map[string]CSVReferenceChoice      `json:"rowReferences,omitempty"`
+	StandingAuth    *StandingAuthContext               `json:"standingAuth,omitempty"`
 }
 
 type BrokerageStatementResult struct {
@@ -6018,22 +6020,23 @@ type HouseholdRMDRothContributionBasisBasisHistoryKind string
 type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
 
 type HouseholdReconciliationRequest struct {
-	Period                     DateRange         `json:"period"`
-	AsOf                       string            `json:"asOf"`
-	Domains                    []string          `json:"domains,omitempty"`
-	Targets                    []SourceTargetRef `json:"targets,omitempty"`
-	ExcludedDomains            []string          `json:"excludedDomains,omitempty"`
-	ExcludedTargets            []SourceTargetRef `json:"excludedTargets,omitempty"`
-	MaxTransferDayDelta        *int              `json:"maxTransferDayDelta,omitempty"`
-	MaxPayrollContributionDays *int              `json:"maxPayrollContributionDays,omitempty"`
-	MaxTransferFee             *USD              `json:"maxTransferFee,omitempty"`
-	QuoteMaxAgeDays            *int              `json:"quoteMaxAgeDays,omitempty"`
-	ApplyMerchantRules         *bool             `json:"applyMerchantRules,omitempty"`
-	ApplyTransferPairing       *bool             `json:"applyTransferPairing,omitempty"`
-	SyncExceptions             *bool             `json:"syncExceptions,omitempty"`
-	ActorEntityID              string            `json:"actorEntityId,omitempty"`
-	SourceDocID                string            `json:"sourceDocId,omitempty"`
-	ProposalID                 string            `json:"proposalId,omitempty"`
+	Period                     DateRange            `json:"period"`
+	AsOf                       string               `json:"asOf"`
+	Domains                    []string             `json:"domains,omitempty"`
+	Targets                    []SourceTargetRef    `json:"targets,omitempty"`
+	ExcludedDomains            []string             `json:"excludedDomains,omitempty"`
+	ExcludedTargets            []SourceTargetRef    `json:"excludedTargets,omitempty"`
+	MaxTransferDayDelta        *int                 `json:"maxTransferDayDelta,omitempty"`
+	MaxPayrollContributionDays *int                 `json:"maxPayrollContributionDays,omitempty"`
+	MaxTransferFee             *USD                 `json:"maxTransferFee,omitempty"`
+	QuoteMaxAgeDays            *int                 `json:"quoteMaxAgeDays,omitempty"`
+	ApplyMerchantRules         *bool                `json:"applyMerchantRules,omitempty"`
+	ApplyTransferPairing       *bool                `json:"applyTransferPairing,omitempty"`
+	SyncExceptions             *bool                `json:"syncExceptions,omitempty"`
+	ActorEntityID              string               `json:"actorEntityId,omitempty"`
+	SourceDocID                string               `json:"sourceDocId,omitempty"`
+	ProposalID                 string               `json:"proposalId,omitempty"`
+	StandingAuth               *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 
 type HouseholdReconciliationResult struct {
@@ -6272,6 +6275,7 @@ type IngestNormalizedBatchRequest struct {
 	LiabilityBalances   []NormalizedLiabilityBalance   `json:"liabilityBalances,omitempty"`
 	PayrollObservations []NormalizedPayrollObservation `json:"payrollObservations,omitempty"`
 	CoverageUpdate      *RecordSyncCoverageRequest     `json:"coverageUpdate,omitempty"`
+	StandingAuth        *StandingAuthContext           `json:"standingAuth,omitempty"`
 }
 
 type IngestNormalizedBatchResult struct {
@@ -7324,13 +7328,14 @@ type MerchantRule struct {
 }
 
 type MerchantRuleApplyRequest struct {
-	Destination      string   `json:"destination,omitempty"`
-	FromDate         string   `json:"fromDate,omitempty"`
-	ThroughDate      string   `json:"throughDate,omitempty"`
-	RuleIDs          []string `json:"ruleIds,omitempty"`
-	Scope            string   `json:"scope,omitempty"`
-	RuleSetRevision  Revision `json:"ruleSetRevision,omitempty"`
-	SnapshotRevision Revision `json:"snapshotRevision,omitempty"`
+	Destination      string               `json:"destination,omitempty"`
+	FromDate         string               `json:"fromDate,omitempty"`
+	ThroughDate      string               `json:"throughDate,omitempty"`
+	RuleIDs          []string             `json:"ruleIds,omitempty"`
+	Scope            string               `json:"scope,omitempty"`
+	RuleSetRevision  Revision             `json:"ruleSetRevision,omitempty"`
+	SnapshotRevision Revision             `json:"snapshotRevision,omitempty"`
+	StandingAuth     *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 
 type MerchantRuleApplyResult struct {
@@ -8368,7 +8373,8 @@ type PacketTitlingSummary struct {
 }
 
 type PairBankTransfersRequest struct {
-	Pairs []BankTransferPairInstruction `json:"pairs"`
+	Pairs        []BankTransferPairInstruction `json:"pairs"`
+	StandingAuth *StandingAuthContext          `json:"standingAuth,omitempty"`
 }
 
 type PairBankTransfersResult struct {
@@ -10614,7 +10620,8 @@ type SaveExceptionStateRequest struct {
 }
 
 type SaveExchangeRatesRequest struct {
-	Rates []StatementQuote `json:"rates"`
+	Rates        []StatementQuote     `json:"rates"`
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 
 type SaveExchangeRatesResult struct {
@@ -10707,7 +10714,8 @@ type SavePrivateBusinessK1Request struct {
 }
 
 type SaveQuotesRequest struct {
-	Items []QuoteObservation `json:"items"`
+	Items        []QuoteObservation   `json:"items"`
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 
 type SaveRealEstatePropertyRequest struct {

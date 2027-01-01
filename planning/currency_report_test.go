@@ -74,12 +74,12 @@ func TestCurrencyBudgetTransactions(t *testing.T) {
 	}
 	rate := StatementQuote{"EUR", "GBP", "0.80", "2026-01-08", "custodian"}
 	newRate := StatementQuote{"EUR", "GBP", "0.90", "2026-01-31", "custodian"}
-	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{[]StatementQuote{rate}}); err != nil {
+	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{Rates: []StatementQuote{rate}}); err != nil {
 		t.Fatal(err)
 	}
 	collision := rate
 	collision.Rate = "0.70"
-	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{[]StatementQuote{newRate, collision}}); !errors.Is(err, ErrRevisionConflict) {
+	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{Rates: []StatementQuote{newRate, collision}}); !errors.Is(err, ErrRevisionConflict) {
 		t.Fatal(err)
 	}
 	got, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{"2026-01-31"})
@@ -225,7 +225,7 @@ func TestCurrencyMixedBankTransfers(t *testing.T) {
 	}
 	eur := CurrencyAmount{"EUR", "100.00"}
 	q := SaveCurrencyBudgetRecordsRequest{Accounts: []CurrencyAccount{{"eu", "2026-01-01", CurrencyAmount{"EUR", "0.00"}}}, Postings: []CurrencyPosting{{ID: "x", Date: "2026-01-12", Account: "checking", Kind: "transfer", To: "eu", Amount: CurrencyAmount{"USD", "120.00"}, Received: &eur, BankLeg: &CurrencyBankLeg{"FX1", "2026-01-10"}}}}
-	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{[]StatementQuote{{"EUR", "USD", "1.20", "2026-01-01", "bank"}}}); err != nil {
+	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{Rates: []StatementQuote{{"EUR", "USD", "1.20", "2026-01-01", "bank"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.SaveCurrencyBudgetRecords(ctx, q); err != nil {

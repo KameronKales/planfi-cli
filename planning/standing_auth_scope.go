@@ -375,23 +375,24 @@ func exceptionStateWriteForbiddenUnderStandingAuth(rawRow []byte) (bool, error) 
 }
 
 type standingAuthOpEvalParams struct {
-	StandingAuth           *StandingAuthContext
-	OperationClass         StandingAuthorizationClass
-	OperationName          string
-	DomainAsOf             string
-	Domains                []string
-	ProposalDomains        []string
-	ProposalID             string
-	ProposalBaseDigest     string
-	Accounts               []SourceTargetRef
-	Impact                 *Balance
-	ExpectedSnapshotDigest string
-	SourceDocID            string
-	EvidenceRefIDs         []string
-	CompletenessStatus     string
-	SourceAuthorityRank    *int
-	IdempotencyKey         string
-	ProhibitedSubGuardCode string
+	StandingAuth              *StandingAuthContext
+	OperationClass            StandingAuthorizationClass
+	OperationName             string
+	DomainAsOf                string
+	Domains                   []string
+	ProposalDomains           []string
+	ProposalID                string
+	ProposalBaseDigest        string
+	Accounts                  []SourceTargetRef
+	Impact                    *Balance
+	ExpectedSnapshotDigest    string
+	SourceDocID               string
+	EvidenceRefIDs            []string
+	CompletenessStatus        string
+	SourceAuthorityRank       *int
+	IdempotencyKey            string
+	ProhibitedSubGuardCode    string
+	PreMutationSnapshotDigest string
 }
 
 // evaluateStandingAuthForOpTx enforces host-bound standing authorization inside
@@ -437,15 +438,16 @@ func evaluateStandingAuthForOpTx(
 		IdempotencyKey:         idemKey,
 	}
 	evalOpts := evaluateAuthorizationOptions{
-		HostScoped:             true,
-		HostActorID:            scope.ActorID,
-		HostEvalDate:           clock.AuthEvalDate,
-		HostReportingTimezone:  clock.ReportingTimezone,
-		RequireHostScope:       true,
-		ProhibitedSubGuardCode: params.ProhibitedSubGuardCode,
-		DomainAsOf:             params.DomainAsOf,
-		ProposalDomains:        params.ProposalDomains,
-		ProposalBaseDigest:     params.ProposalBaseDigest,
+		HostScoped:                true,
+		HostActorID:               scope.ActorID,
+		HostEvalDate:              clock.AuthEvalDate,
+		HostReportingTimezone:     clock.ReportingTimezone,
+		RequireHostScope:          true,
+		ProhibitedSubGuardCode:    params.ProhibitedSubGuardCode,
+		DomainAsOf:                params.DomainAsOf,
+		ProposalDomains:           params.ProposalDomains,
+		ProposalBaseDigest:        params.ProposalBaseDigest,
+		PreMutationSnapshotDigest: params.PreMutationSnapshotDigest,
 	}
 	evalRes, err := evaluateAuthorizationTx(tx, evalReq, evalOpts)
 	if err != nil {

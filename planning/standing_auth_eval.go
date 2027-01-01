@@ -418,15 +418,16 @@ func (r *EvaluateAuthorizationResult) UnmarshalJSON(raw []byte) error {
 // sub-guard context into evaluateAuthorizationTx so downstream write slices
 // reuse the exact same 6-level evaluator inside h.db.Update transactions.
 type evaluateAuthorizationOptions struct {
-	HostScoped             bool
-	HostActorID            string
-	HostEvalDate           string
-	HostReportingTimezone  string
-	RequireHostScope       bool
-	ProhibitedSubGuardCode string
-	DomainAsOf             string
-	ProposalDomains        []string
-	ProposalBaseDigest     string
+	HostScoped                bool
+	HostActorID               string
+	HostEvalDate              string
+	HostReportingTimezone     string
+	RequireHostScope          bool
+	ProhibitedSubGuardCode    string
+	DomainAsOf                string
+	ProposalDomains           []string
+	ProposalBaseDigest        string
+	PreMutationSnapshotDigest string
 }
 
 func sortUniqueStrings(in []string) []string {
@@ -622,11 +623,14 @@ func evaluateAuthorizationTx(
 		resolvedTZ = resolved.ReportingTimezone
 	}
 
-	state, err := stateSummaryTx(tx)
-	if err != nil {
-		return zero, err
+	liveSnapshotDigest := opts.PreMutationSnapshotDigest
+	if liveSnapshotDigest == "" {
+		state, err := stateSummaryTx(tx)
+		if err != nil {
+			return zero, err
+		}
+		liveSnapshotDigest = state.Digest
 	}
-	liveSnapshotDigest := state.Digest
 
 	evidenceDigest, err := computeStandingAuthEvidenceDigest(resolvedAsOf, resolvedTZ, canonReq, liveSnapshotDigest)
 	if err != nil {

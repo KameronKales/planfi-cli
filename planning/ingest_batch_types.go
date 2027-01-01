@@ -722,6 +722,7 @@ type IngestNormalizedBatchRequest struct {
 	LiabilityBalances   []NormalizedLiabilityBalance   `json:"liabilityBalances,omitempty"`
 	PayrollObservations []NormalizedPayrollObservation `json:"payrollObservations,omitempty"`
 	CoverageUpdate      *RecordSyncCoverageRequest     `json:"coverageUpdate,omitempty"`
+	StandingAuth        *StandingAuthContext           `json:"standingAuth,omitempty"`
 }
 
 // ItemCount returns the total number of normalized items across all 8 item slices.
@@ -756,6 +757,7 @@ func (r *IngestNormalizedBatchRequest) UnmarshalJSON(raw []byte) error {
 		LiabilityBalances   json.RawMessage            `json:"liabilityBalances,omitempty"`
 		PayrollObservations json.RawMessage            `json:"payrollObservations,omitempty"`
 		CoverageUpdate      *RecordSyncCoverageRequest `json:"coverageUpdate,omitempty"`
+		StandingAuth        json.RawMessage            `json:"standingAuth,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -819,6 +821,10 @@ func (r *IngestNormalizedBatchRequest) UnmarshalJSON(raw []byte) error {
 	if err != nil {
 		return contractjson.At("payrollObservations", err)
 	}
+	standingAuth, err := decodeOptionalStandingAuthContext("standingAuth", wire.StandingAuth)
+	if err != nil {
+		return err
+	}
 	decoded := IngestNormalizedBatchRequest{
 		SourceID:            wire.SourceID,
 		DryRun:              wire.DryRun,
@@ -837,6 +843,7 @@ func (r *IngestNormalizedBatchRequest) UnmarshalJSON(raw []byte) error {
 		LiabilityBalances:   liabBals,
 		PayrollObservations: payrolls,
 		CoverageUpdate:      wire.CoverageUpdate,
+		StandingAuth:        standingAuth,
 	}
 	if err := decoded.Validate(); err != nil {
 		return err
@@ -926,6 +933,11 @@ func (r IngestNormalizedBatchRequest) Validate() error {
 		}
 		if r.CoverageUpdate.SourceID != r.SourceID {
 			return contractjson.At("coverageUpdate", contractjson.At("sourceId", fmt.Errorf("coverageUpdate.sourceId %q must match batch sourceId %q", r.CoverageUpdate.SourceID, r.SourceID)))
+		}
+	}
+	if r.StandingAuth != nil {
+		if err := r.StandingAuth.Validate(); err != nil {
+			return contractjson.At("standingAuth", err)
 		}
 	}
 	return nil

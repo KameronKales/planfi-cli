@@ -956,17 +956,7 @@ func governanceContractSchema(root schema, name string, request bool) {
 			"uniqueItems": true,
 			"items":       sharedProvenanceIDSchema(),
 		}
-		fields["standingAuth"] = objectSchema(schema{
-			"grantId": sharedCanonicalIDSchema(),
-			"actorId": schema{
-				"type":      "string",
-				"minLength": 1,
-				"maxLength": planning.StandingAuthMaxActorIDBytes,
-				"pattern":   `^[\x21-\x7e]{1,128}$`,
-			},
-			"expectedSnapshotDigest": sharedSHA256HexSchema(),
-			"idempotencyKey":         sharedNonBlankTextSchema(planning.StandingAuthMaxIdempotencyKeyBytes),
-		}, "grantId", "actorId")
+		fields["standingAuth"] = standingAuthContextSchema()
 		fields["expectedSnapshotDigest"] = sharedSHA256HexSchema()
 		fields["actorEntityId"] = sharedProvenanceIDSchema()
 		fields["effectiveAt"] = sharedCivilDateSchema()
