@@ -357,6 +357,9 @@ func saveClosePolicyTx(tx household.Writer, now time.Time, req SaveClosePolicyRe
 // non-zero host recording instant (recordedAt); planning never reads the wall
 // clock directly.
 func (h *Household) SaveClosePolicy(ctx context.Context, recordedAt time.Time, req SaveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	if h.isStandingAuthScoped() {
+		return VersionedEnvelope[ClosePolicy]{}, newStandingAuthDeniedError(StandingAuthReasonProhibitedSelfEscalation)
+	}
 	utcNow, err := validateClosePolicyRecordedAt(recordedAt)
 	if err != nil {
 		return VersionedEnvelope[ClosePolicy]{}, err
@@ -469,6 +472,9 @@ func archiveClosePolicyTx(tx household.Writer, now time.Time, req ArchiveClosePo
 // host recording instant (recordedAt); planning never reads the wall clock
 // directly.
 func (h *Household) ArchiveClosePolicy(ctx context.Context, recordedAt time.Time, req ArchiveClosePolicyRequest) (VersionedEnvelope[ClosePolicy], error) {
+	if h.isStandingAuthScoped() {
+		return VersionedEnvelope[ClosePolicy]{}, newStandingAuthDeniedError(StandingAuthReasonProhibitedSelfEscalation)
+	}
 	utcNow, err := validateClosePolicyRecordedAt(recordedAt)
 	if err != nil {
 		return VersionedEnvelope[ClosePolicy]{}, err

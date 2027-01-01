@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 const (
@@ -28,6 +29,14 @@ const (
 	MonthlyCloseStatusNeedsReconciliation = "needs_reconciliation"
 	MonthlyCloseStatusReady               = "ready"
 	MonthlyCloseStatusClosed              = "closed"
+
+	// Canonical closed 6-state MonthlyClose SLO status tokens (ADR-0007 INV-0007-05).
+	MonthlyCloseSLOStatusNotYetEligible = "not_yet_eligible"
+	MonthlyCloseSLOStatusOnTrack        = "on_track"
+	MonthlyCloseSLOStatusPastTarget     = "past_target"
+	MonthlyCloseSLOStatusEscalated      = "escalated"
+	MonthlyCloseSLOStatusMet            = "met"
+	MonthlyCloseSLOStatusMetLate        = "met_late"
 
 	// Canonical MonthlyClose checklist gate codes (fixed 6-element legacy order,
 	// plus opt-in 7th financial_completeness gate at index 6).
@@ -85,6 +94,35 @@ func IsValidMonthlyCloseStatus(status string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// IsValidMonthlyCloseSLOStatus reports whether status is one of the 6
+// canonical closed-enum MonthlyClose SLO status tokens (ADR-0007 INV-0007-05).
+func IsValidMonthlyCloseSLOStatus(status string) bool {
+	switch status {
+	case MonthlyCloseSLOStatusNotYetEligible,
+		MonthlyCloseSLOStatusOnTrack,
+		MonthlyCloseSLOStatusPastTarget,
+		MonthlyCloseSLOStatusEscalated,
+		MonthlyCloseSLOStatusMet,
+		MonthlyCloseSLOStatusMetLate:
+		return true
+	default:
+		return false
+	}
+}
+
+// CanonicalMonthlyCloseSLOStatuses returns a freshly allocated slice of the 6
+// canonical MonthlyClose SLO status tokens.
+func CanonicalMonthlyCloseSLOStatuses() []string {
+	return []string{
+		MonthlyCloseSLOStatusNotYetEligible,
+		MonthlyCloseSLOStatusOnTrack,
+		MonthlyCloseSLOStatusPastTarget,
+		MonthlyCloseSLOStatusEscalated,
+		MonthlyCloseSLOStatusMet,
+		MonthlyCloseSLOStatusMetLate,
 	}
 }
 
@@ -665,6 +703,105 @@ func cloneMonthlyCloseCompletenessSummary(s *MonthlyCloseCompletenessSummary) *M
 	return &cp
 }
 
+// MonthlyCloseSLOSummary reports deterministic close-calendar eligibility,
+// target, escalation dates, and closed 6-state SLO status derived from the
+// active ClosePolicy and resolved evaluation date (ADR-0007 INV-0007-05).
+type MonthlyCloseSLOSummary struct {
+	PolicyRevision       Revision `json:"policyRevision"`
+	ReportingTimezone    string   `json:"reportingTimezone"`
+	EarliestEligibleDate string   `json:"earliestEligibleDate"`
+	TargetCloseDate      string   `json:"targetCloseDate"`
+	EscalationDate       string   `json:"escalationDate"`
+	SLOStatus            string   `json:"sloStatus"`
+	EligibleToClose      bool     `json:"eligibleToClose"`
+	ClosedAsOf           string   `json:"closedAsOf,omitempty"`
+}
+
+// UnmarshalJSON strictly decodes a MonthlyCloseSLOSummary JSON object.
+func (s *MonthlyCloseSLOSummary) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		PolicyRevision       Revision `json:"policyRevision"`
+		ReportingTimezone    string   `json:"reportingTimezone"`
+		EarliestEligibleDate string   `json:"earliestEligibleDate"`
+		TargetCloseDate      string   `json:"targetCloseDate"`
+		EscalationDate       string   `json:"escalationDate"`
+		SLOStatus            string   `json:"sloStatus"`
+		EligibleToClose      bool     `json:"eligibleToClose"`
+		ClosedAsOf           *string  `json:"closedAsOf,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	closedAsOf, err := decodeOtherAssetOptionalString("closedAsOf", wire.ClosedAsOf)
+	if err != nil {
+		return err
+	}
+	decoded := MonthlyCloseSLOSummary{
+		PolicyRevision:       wire.PolicyRevision,
+		ReportingTimezone:    wire.ReportingTimezone,
+		EarliestEligibleDate: wire.EarliestEligibleDate,
+		TargetCloseDate:      wire.TargetCloseDate,
+		EscalationDate:       wire.EscalationDate,
+		SLOStatus:            wire.SLOStatus,
+		EligibleToClose:      wire.EligibleToClose,
+		ClosedAsOf:           closedAsOf,
+	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*s = decoded
+	return nil
+}
+
+// Validate verifies structural invariants on MonthlyCloseSLOSummary.
+func (s MonthlyCloseSLOSummary) Validate() error {
+	if _, err := storage.ParseCanonicalRevision(s.PolicyRevision.String()); err != nil {
+		return contractjson.At("policyRevision", err)
+	}
+	if _, err := LoadClosePolicyLocation(s.ReportingTimezone); err != nil {
+		return contractjson.At("reportingTimezone", err)
+	}
+	if err := validateInsurancePolicyCivilDate("earliestEligibleDate", s.EarliestEligibleDate); err != nil {
+		return contractjson.At("earliestEligibleDate", err)
+	}
+	if err := validateInsurancePolicyCivilDate("targetCloseDate", s.TargetCloseDate); err != nil {
+		return contractjson.At("targetCloseDate", err)
+	}
+	if s.TargetCloseDate < s.EarliestEligibleDate {
+		return contractjson.At("targetCloseDate", errors.New("targetCloseDate must be on or after earliestEligibleDate"))
+	}
+	if err := validateInsurancePolicyCivilDate("escalationDate", s.EscalationDate); err != nil {
+		return contractjson.At("escalationDate", err)
+	}
+	if s.EscalationDate < s.TargetCloseDate {
+		return contractjson.At("escalationDate", errors.New("escalationDate must be on or after targetCloseDate"))
+	}
+	if !IsValidMonthlyCloseSLOStatus(s.SLOStatus) {
+		return contractjson.At("sloStatus", errors.New("sloStatus must be not_yet_eligible, on_track, past_target, escalated, met, or met_late"))
+	}
+	wantEligible := s.SLOStatus != MonthlyCloseSLOStatusNotYetEligible
+	if s.EligibleToClose != wantEligible {
+		return contractjson.At("eligibleToClose", fmt.Errorf("eligibleToClose must be %t when sloStatus is %q", wantEligible, s.SLOStatus))
+	}
+	isMet := s.SLOStatus == MonthlyCloseSLOStatusMet || s.SLOStatus == MonthlyCloseSLOStatusMetLate
+	if isMet {
+		if err := validateInsurancePolicyCivilDate("closedAsOf", s.ClosedAsOf); err != nil {
+			return contractjson.At("closedAsOf", err)
+		}
+	} else if s.ClosedAsOf != "" {
+		return contractjson.At("closedAsOf", errors.New("closedAsOf must be omitted unless sloStatus is met or met_late"))
+	}
+	return nil
+}
+
+func cloneMonthlyCloseSLOSummary(s *MonthlyCloseSLOSummary) *MonthlyCloseSLOSummary {
+	if s == nil {
+		return nil
+	}
+	cp := *s
+	return &cp
+}
+
 // MonthlyClose is the immutable v1 domain payload persisted inside a C0
 // VersionedEnvelope[MonthlyClose] under v1/monthlyclose and v1/monthlycloserev
 // keyed by canonical Month ("YYYY-MM").
@@ -808,10 +945,14 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 }
 
 // MonthlyCloseStatusRequest configures a read-only single-snapshot MonthlyClose
-// readiness evaluation as of AsOf.
+// readiness evaluation as of AsOf or mutually exclusive RFC 3339 AsOfInstant
+// (resolved via ClosePolicy.ReportingTimezone, defaulting to UTC; scoped
+// callers omitting both default to the host-bound authEvalDate).
 type MonthlyCloseStatusRequest struct {
 	Month                        string                `json:"month"`
-	AsOf                         string                `json:"asOf"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
 	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 	Scenario                     string                `json:"scenario,omitempty"`
 	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
@@ -837,7 +978,9 @@ type MonthlyCloseStatusRequest struct {
 func (r *MonthlyCloseStatusRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Month                        string                `json:"month"`
-		AsOf                         string                `json:"asOf"`
+		AsOf                         *string               `json:"asOf,omitempty"`
+		AsOfInstant                  *string               `json:"asOfInstant,omitempty"`
+		ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
 		QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 		Scenario                     *string               `json:"scenario,omitempty"`
 		RealEstateMarketValues       json.RawMessage       `json:"realEstateMarketValues,omitempty"`
@@ -859,6 +1002,14 @@ func (r *MonthlyCloseStatusRequest) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 
+	asOf, err := decodeOtherAssetOptionalString("asOf", wire.AsOf)
+	if err != nil {
+		return err
+	}
+	asOfInstant, err := decodeOtherAssetOptionalString("asOfInstant", wire.AsOfInstant)
+	if err != nil {
+		return err
+	}
 	scenario, err := decodeOtherAssetOptionalString("scenario", wire.Scenario)
 	if err != nil {
 		return err
@@ -898,7 +1049,9 @@ func (r *MonthlyCloseStatusRequest) UnmarshalJSON(raw []byte) error {
 
 	decoded := MonthlyCloseStatusRequest{
 		Month:                        wire.Month,
-		AsOf:                         wire.AsOf,
+		AsOf:                         asOf,
+		AsOfInstant:                  asOfInstant,
+		ApplyClosePolicy:             wire.ApplyClosePolicy,
 		QuoteMaxAgeDays:              wire.QuoteMaxAgeDays,
 		Scenario:                     scenario,
 		RealEstateMarketValues:       realEstateMarketValues,
@@ -936,8 +1089,21 @@ func (r MonthlyCloseStatusRequest) Canonical() (MonthlyCloseStatusRequest, error
 	if _, _, err := monthlyCloseMonthBounds(r.Month); err != nil {
 		return MonthlyCloseStatusRequest{}, err
 	}
-	if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
-		return MonthlyCloseStatusRequest{}, contractjson.At("asOf", err)
+	if r.AsOf != "" && r.AsOfInstant != "" {
+		return MonthlyCloseStatusRequest{}, contractjson.At("asOfInstant", errors.New("asOf and asOfInstant are mutually exclusive; supply at most one"))
+	}
+	if r.AsOf != "" {
+		if err := validateInsurancePolicyCivilDate("asOf", r.AsOf); err != nil {
+			return MonthlyCloseStatusRequest{}, contractjson.At("asOf", err)
+		}
+	}
+	if r.AsOfInstant != "" {
+		if err := ValidateNoSecretMaterial("", r.AsOfInstant); err != nil {
+			return MonthlyCloseStatusRequest{}, contractjson.At("asOfInstant", err)
+		}
+		if _, err := storage.ValidateRecordedAt(r.AsOfInstant); err != nil {
+			return MonthlyCloseStatusRequest{}, contractjson.At("asOfInstant", errors.New("asOfInstant must be a valid RFC 3339 timestamp with explicit timezone offset"))
+		}
 	}
 	if err := validateOptionalIntRange("quoteMaxAgeDays", r.QuoteMaxAgeDays, MinMonthlyCloseQuoteMaxAgeDays, MaxMonthlyCloseQuoteMaxAgeDays); err != nil {
 		return MonthlyCloseStatusRequest{}, err
@@ -989,6 +1155,8 @@ func (r MonthlyCloseStatusRequest) Canonical() (MonthlyCloseStatusRequest, error
 	return MonthlyCloseStatusRequest{
 		Month:                        r.Month,
 		AsOf:                         r.AsOf,
+		AsOfInstant:                  r.AsOfInstant,
+		ApplyClosePolicy:             r.ApplyClosePolicy,
 		QuoteMaxAgeDays:              cloneIntPtr(r.QuoteMaxAgeDays),
 		Scenario:                     r.Scenario,
 		RealEstateMarketValues:       realEstateValues,
@@ -1046,7 +1214,11 @@ func (r MonthlyCloseStatusRequest) EffectiveSweepThroughDate() (string, error) {
 // immutable revision-1 VersionedEnvelope[MonthlyClose] record.
 type CloseMonthRequest struct {
 	Month                        string                `json:"month"`
-	AsOf                         string                `json:"asOf"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
+	Idempotent                   bool                  `json:"idempotent,omitempty"`
+	StandingAuth                 *StandingAuthContext  `json:"standingAuth,omitempty"`
 	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 	Scenario                     string                `json:"scenario,omitempty"`
 	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
@@ -1075,7 +1247,11 @@ type CloseMonthRequest struct {
 func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Month                        string                `json:"month"`
-		AsOf                         string                `json:"asOf"`
+		AsOf                         *string               `json:"asOf,omitempty"`
+		AsOfInstant                  *string               `json:"asOfInstant,omitempty"`
+		ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
+		Idempotent                   bool                  `json:"idempotent,omitempty"`
+		StandingAuth                 json.RawMessage       `json:"standingAuth,omitempty"`
 		QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
 		Scenario                     *string               `json:"scenario,omitempty"`
 		RealEstateMarketValues       json.RawMessage       `json:"realEstateMarketValues,omitempty"`
@@ -1101,6 +1277,18 @@ func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 
+	asOf, err := decodeOtherAssetOptionalString("asOf", wire.AsOf)
+	if err != nil {
+		return err
+	}
+	asOfInstant, err := decodeOtherAssetOptionalString("asOfInstant", wire.AsOfInstant)
+	if err != nil {
+		return err
+	}
+	standingAuth, err := decodeOptionalStandingAuthContext("standingAuth", wire.StandingAuth)
+	if err != nil {
+		return err
+	}
 	scenario, err := decodeOtherAssetOptionalString("scenario", wire.Scenario)
 	if err != nil {
 		return err
@@ -1152,7 +1340,11 @@ func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 
 	decoded := CloseMonthRequest{
 		Month:                        wire.Month,
-		AsOf:                         wire.AsOf,
+		AsOf:                         asOf,
+		AsOfInstant:                  asOfInstant,
+		ApplyClosePolicy:             wire.ApplyClosePolicy,
+		Idempotent:                   wire.Idempotent,
+		StandingAuth:                 standingAuth,
 		QuoteMaxAgeDays:              wire.QuoteMaxAgeDays,
 		Scenario:                     scenario,
 		RealEstateMarketValues:       realEstateMarketValues,
@@ -1182,6 +1374,13 @@ func (r *CloseMonthRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// EffectiveApplyClosePolicy reports whether ClosePolicy rules apply to this
+// CloseMonth request. It is false by default for raw C7 callers and defaults
+// true whenever StandingAuth is supplied (ADR-0007 INV-0007-05).
+func (r CloseMonthRequest) EffectiveApplyClosePolicy() bool {
+	return r.ApplyClosePolicy || r.StandingAuth != nil
+}
+
 // EffectiveAllowAuthorizedExceptions returns AllowAuthorizedExceptions when
 // supplied or true by default.
 func (r CloseMonthRequest) EffectiveAllowAuthorizedExceptions() bool {
@@ -1197,6 +1396,8 @@ func (r CloseMonthRequest) StatusRequest() MonthlyCloseStatusRequest {
 	return MonthlyCloseStatusRequest{
 		Month:                        r.Month,
 		AsOf:                         r.AsOf,
+		AsOfInstant:                  r.AsOfInstant,
+		ApplyClosePolicy:             r.EffectiveApplyClosePolicy(),
 		QuoteMaxAgeDays:              cloneIntPtr(r.QuoteMaxAgeDays),
 		Scenario:                     r.Scenario,
 		RealEstateMarketValues:       maps.Clone(r.RealEstateMarketValues),
@@ -1229,6 +1430,14 @@ func (r CloseMonthRequest) Canonical() (CloseMonthRequest, error) {
 	if err != nil {
 		return CloseMonthRequest{}, err
 	}
+	var standingAuth *StandingAuthContext
+	if r.StandingAuth != nil {
+		canonSA, err := r.StandingAuth.Canonical()
+		if err != nil {
+			return CloseMonthRequest{}, contractjson.At("standingAuth", err)
+		}
+		standingAuth = &canonSA
+	}
 	notes, err := normalizeMonthlyCloseNotes(r.Notes)
 	if err != nil {
 		return CloseMonthRequest{}, err
@@ -1245,6 +1454,10 @@ func (r CloseMonthRequest) Canonical() (CloseMonthRequest, error) {
 	return CloseMonthRequest{
 		Month:                        statusReq.Month,
 		AsOf:                         statusReq.AsOf,
+		AsOfInstant:                  statusReq.AsOfInstant,
+		ApplyClosePolicy:             r.ApplyClosePolicy,
+		Idempotent:                   r.Idempotent,
+		StandingAuth:                 standingAuth,
 		QuoteMaxAgeDays:              statusReq.QuoteMaxAgeDays,
 		Scenario:                     statusReq.Scenario,
 		RealEstateMarketValues:       statusReq.RealEstateMarketValues,
@@ -1270,52 +1483,72 @@ func (r CloseMonthRequest) Canonical() (CloseMonthRequest, error) {
 
 // MonthlyCloseStatusResult reports deterministic MonthlyClose readiness across
 // all 4 states, the canonical 6-gate (or opt-in 7-gate) checklist, exact-cent
-// balance sheet, optional sweep/mandate/review/completeness summaries,
+// balance sheet, optional sweep/mandate/review/completeness/SLO summaries,
 // persisted close record, and post-close drift.
 type MonthlyCloseStatusResult struct {
-	Month                    string                           `json:"month"`
-	MonthStart               string                           `json:"monthStart"`
-	MonthEnd                 string                           `json:"monthEnd"`
-	AsOf                     string                           `json:"asOf"`
-	Status                   string                           `json:"status"`
-	CanClose                 bool                             `json:"canClose"`
-	Blockers                 []string                         `json:"blockers"`
-	Gates                    []MonthlyCloseGateResult         `json:"gates"`
-	BalanceSheet             MonthlyCloseBalanceSheet         `json:"balanceSheet"`
-	SweepSummary             *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
-	MandateSummary           *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
-	ReviewSummary            *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
-	CompletenessSummary      *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
-	ClosedRecord             *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
-	RecentClosedMonths       []string                         `json:"recentClosedMonths"`
-	CurrentSnapshotDigest    string                           `json:"currentSnapshotDigest"`
-	ChangedSinceClose        bool                             `json:"changedSinceClose"`
-	ChangedDomainsSinceClose []string                         `json:"changedDomainsSinceClose"`
+	Month                     string                           `json:"month"`
+	MonthStart                string                           `json:"monthStart"`
+	MonthEnd                  string                           `json:"monthEnd"`
+	AsOf                      string                           `json:"asOf"`
+	ResolvedAsOf              string                           `json:"resolvedAsOf,omitempty"`
+	ResolvedReportingTimezone string                           `json:"resolvedReportingTimezone,omitempty"`
+	Status                    string                           `json:"status"`
+	CanClose                  bool                             `json:"canClose"`
+	Blockers                  []string                         `json:"blockers"`
+	Gates                     []MonthlyCloseGateResult         `json:"gates"`
+	BalanceSheet              MonthlyCloseBalanceSheet         `json:"balanceSheet"`
+	SweepSummary              *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
+	MandateSummary            *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+	ReviewSummary             *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+	CompletenessSummary       *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	CloseSLO                  *MonthlyCloseSLOSummary          `json:"closeSlo,omitempty"`
+	SLOStatus                 string                           `json:"sloStatus,omitempty"`
+	ClosedRecord              *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
+	RecentClosedMonths        []string                         `json:"recentClosedMonths"`
+	CurrentSnapshotDigest     string                           `json:"currentSnapshotDigest"`
+	ChangedSinceClose         bool                             `json:"changedSinceClose"`
+	ChangedDomainsSinceClose  []string                         `json:"changedDomainsSinceClose"`
 }
 
 // UnmarshalJSON strictly decodes a MonthlyCloseStatusResult JSON object.
 func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Month                    string                           `json:"month"`
-		MonthStart               string                           `json:"monthStart"`
-		MonthEnd                 string                           `json:"monthEnd"`
-		AsOf                     string                           `json:"asOf"`
-		Status                   string                           `json:"status"`
-		CanClose                 bool                             `json:"canClose"`
-		Blockers                 json.RawMessage                  `json:"blockers"`
-		Gates                    json.RawMessage                  `json:"gates"`
-		BalanceSheet             MonthlyCloseBalanceSheet         `json:"balanceSheet"`
-		SweepSummary             *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
-		MandateSummary           *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
-		ReviewSummary            *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
-		CompletenessSummary      *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
-		ClosedRecord             *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
-		RecentClosedMonths       json.RawMessage                  `json:"recentClosedMonths"`
-		CurrentSnapshotDigest    string                           `json:"currentSnapshotDigest"`
-		ChangedSinceClose        bool                             `json:"changedSinceClose"`
-		ChangedDomainsSinceClose json.RawMessage                  `json:"changedDomainsSinceClose"`
+		Month                     string                           `json:"month"`
+		MonthStart                string                           `json:"monthStart"`
+		MonthEnd                  string                           `json:"monthEnd"`
+		AsOf                      string                           `json:"asOf"`
+		ResolvedAsOf              *string                          `json:"resolvedAsOf,omitempty"`
+		ResolvedReportingTimezone *string                          `json:"resolvedReportingTimezone,omitempty"`
+		Status                    string                           `json:"status"`
+		CanClose                  bool                             `json:"canClose"`
+		Blockers                  json.RawMessage                  `json:"blockers"`
+		Gates                     json.RawMessage                  `json:"gates"`
+		BalanceSheet              MonthlyCloseBalanceSheet         `json:"balanceSheet"`
+		SweepSummary              *MonthlyCloseSweepSummary        `json:"sweepSummary,omitempty"`
+		MandateSummary            *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+		ReviewSummary             *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
+		CompletenessSummary       *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+		CloseSLO                  *MonthlyCloseSLOSummary          `json:"closeSlo,omitempty"`
+		SLOStatus                 *string                          `json:"sloStatus,omitempty"`
+		ClosedRecord              *VersionedEnvelope[MonthlyClose] `json:"closedRecord,omitempty"`
+		RecentClosedMonths        json.RawMessage                  `json:"recentClosedMonths"`
+		CurrentSnapshotDigest     string                           `json:"currentSnapshotDigest"`
+		ChangedSinceClose         bool                             `json:"changedSinceClose"`
+		ChangedDomainsSinceClose  json.RawMessage                  `json:"changedDomainsSinceClose"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	resolvedAsOf, err := decodeOtherAssetOptionalString("resolvedAsOf", wire.ResolvedAsOf)
+	if err != nil {
+		return err
+	}
+	resolvedReportingTZ, err := decodeOtherAssetOptionalString("resolvedReportingTimezone", wire.ResolvedReportingTimezone)
+	if err != nil {
+		return err
+	}
+	sloStatus, err := decodeOtherAssetOptionalString("sloStatus", wire.SLOStatus)
+	if err != nil {
 		return err
 	}
 	blockers, err := decodeStrictStringSlice(wire.Blockers)
@@ -1348,6 +1581,19 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 	if err := validateInsurancePolicyCivilDate("asOf", wire.AsOf); err != nil {
 		return contractjson.At("asOf", err)
 	}
+	if resolvedAsOf != "" {
+		if err := validateInsurancePolicyCivilDate("resolvedAsOf", resolvedAsOf); err != nil {
+			return contractjson.At("resolvedAsOf", err)
+		}
+		if resolvedAsOf != wire.AsOf {
+			return contractjson.At("resolvedAsOf", fmt.Errorf("resolvedAsOf %s must match asOf %s", resolvedAsOf, wire.AsOf))
+		}
+	}
+	if resolvedReportingTZ != "" {
+		if _, err := LoadClosePolicyLocation(resolvedReportingTZ); err != nil {
+			return contractjson.At("resolvedReportingTimezone", err)
+		}
+	}
 	if !IsValidMonthlyCloseStatus(wire.Status) {
 		return contractjson.At("status", errors.New("status must be open, needs_reconciliation, ready, or closed"))
 	}
@@ -1361,6 +1607,19 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 	if wire.Status != MonthlyCloseStatusClosed && wire.ClosedRecord != nil {
 		return contractjson.At("closedRecord", errors.New("closedRecord must be omitted when status is not closed"))
 	}
+	if wire.CloseSLO != nil {
+		if err := wire.CloseSLO.Validate(); err != nil {
+			return contractjson.At("closeSlo", err)
+		}
+	}
+	if sloStatus != "" {
+		if !IsValidMonthlyCloseSLOStatus(sloStatus) {
+			return contractjson.At("sloStatus", errors.New("sloStatus must be not_yet_eligible, on_track, past_target, escalated, met, or met_late"))
+		}
+		if wire.CloseSLO != nil && sloStatus != wire.CloseSLO.SLOStatus {
+			return contractjson.At("sloStatus", fmt.Errorf("sloStatus %q must match closeSlo.sloStatus %q", sloStatus, wire.CloseSLO.SLOStatus))
+		}
+	}
 	if err := validateMonthlyCloseGates(gates); err != nil {
 		return err
 	}
@@ -1369,24 +1628,28 @@ func (r *MonthlyCloseStatusResult) UnmarshalJSON(raw []byte) error {
 	}
 
 	*r = MonthlyCloseStatusResult{
-		Month:                    wire.Month,
-		MonthStart:               wire.MonthStart,
-		MonthEnd:                 wire.MonthEnd,
-		AsOf:                     wire.AsOf,
-		Status:                   wire.Status,
-		CanClose:                 wire.CanClose,
-		Blockers:                 blockers,
-		Gates:                    gates,
-		BalanceSheet:             wire.BalanceSheet,
-		SweepSummary:             wire.SweepSummary,
-		MandateSummary:           wire.MandateSummary,
-		ReviewSummary:            wire.ReviewSummary,
-		CompletenessSummary:      wire.CompletenessSummary,
-		ClosedRecord:             wire.ClosedRecord,
-		RecentClosedMonths:       recentClosedMonths,
-		CurrentSnapshotDigest:    wire.CurrentSnapshotDigest,
-		ChangedSinceClose:        wire.ChangedSinceClose,
-		ChangedDomainsSinceClose: changedDomains,
+		Month:                     wire.Month,
+		MonthStart:                wire.MonthStart,
+		MonthEnd:                  wire.MonthEnd,
+		AsOf:                      wire.AsOf,
+		ResolvedAsOf:              resolvedAsOf,
+		ResolvedReportingTimezone: resolvedReportingTZ,
+		Status:                    wire.Status,
+		CanClose:                  wire.CanClose,
+		Blockers:                  blockers,
+		Gates:                     gates,
+		BalanceSheet:              wire.BalanceSheet,
+		SweepSummary:              wire.SweepSummary,
+		MandateSummary:            wire.MandateSummary,
+		ReviewSummary:             wire.ReviewSummary,
+		CompletenessSummary:       wire.CompletenessSummary,
+		CloseSLO:                  cloneMonthlyCloseSLOSummary(wire.CloseSLO),
+		SLOStatus:                 sloStatus,
+		ClosedRecord:              wire.ClosedRecord,
+		RecentClosedMonths:        recentClosedMonths,
+		CurrentSnapshotDigest:     wire.CurrentSnapshotDigest,
+		ChangedSinceClose:         wire.ChangedSinceClose,
+		ChangedDomainsSinceClose:  changedDomains,
 	}
 	return nil
 }

@@ -23,6 +23,10 @@
     "expectedRevision": "1",
     "actorEntityId": "alex"
   },
+  "archive-close-policy": {
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1"
+  },
   "archive-data-source": {
     "id": "synth-checking-feed",
     "effectiveAt": "2026-06-30",
@@ -1718,6 +1722,9 @@
     "id": "prop-entity-01",
     "asOf": "2026-06-15"
   },
+  "get-close-policy": {
+    "asOf": "2026-06-15"
+  },
   "get-data-source": {
     "id": "synth-checking-feed",
     "asOf": "2026-06-15"
@@ -2720,6 +2727,18 @@
     "target": {
       "amount": "100.01",
       "currency": "USD"
+    }
+  },
+  "save-close-policy": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "reportingTimezone": "America/New_York",
+      "earliestEligibleDay": 2,
+      "targetCloseDay": 5,
+      "escalationDay": 10,
+      "requireFinancialCompleteness": true,
+      "allowAuthorizedExceptions": true,
+      "quoteMaxAgeDays": 7
     }
   },
   "save-currency-budget-records": {

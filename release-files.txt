@@ -104,6 +104,9 @@ cli/ops_goals_plan.go
 cli/ops_goals_plan_schema.go
 cli/ops_goals_plan_test.go
 cli/ops_close.go
+cli/ops_close_autonomous.go
+cli/ops_close_autonomous_schema.go
+cli/ops_close_autonomous_test.go
 cli/ops_close_schema.go
 cli/ops_close_test.go
 cli/ops_reconciliation.go
@@ -1459,6 +1462,7 @@ planning/change_proposal_types_test.go
 planning/change_proposal_overlay.go
 planning/change_proposal_overlay_test.go
 planning/monthly_close.go
+planning/monthly_close_autonomous_test.go
 planning/monthly_close_test.go
 planning/monthly_close_types.go
 planning/monthly_close_types_test.go

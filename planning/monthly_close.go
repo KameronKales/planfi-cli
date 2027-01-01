@@ -20,12 +20,16 @@ import (
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
-const monthlyCloseBlockerMonthStillOpen = "month_still_open"
+const (
+	monthlyCloseBlockerMonthStillOpen         = "month_still_open"
+	monthlyCloseBlockerBeforeEarliestEligible = "before_earliest_eligible_date"
+)
 
 // MonthlyCloseStatus deterministically evaluates whole-household monthly close
-// readiness across all 4 states (open, needs_reconciliation, ready, closed)
-// and the canonical 6-gate checklist (plus optional 7th financial_completeness
-// gate when opted in via includeCompleteness or requireFinancialCompleteness)
+// readiness across all 4 states (open, needs_reconciliation, ready, closed),
+// the canonical 6-gate checklist (plus optional 7th financial_completeness gate
+// when opted in via includeCompleteness, requireFinancialCompleteness, or
+// applyClosePolicy with an active ClosePolicy), and closed 6-state SLO status
 // inside a single read-only snapshot transaction. When the requested month is
 // already closed, it returns the persisted immutable MonthlyClose envelope
 // alongside live post-close drift detection across all 21 non-monthlyCloses
@@ -41,8 +45,27 @@ func (h *Household) MonthlyCloseStatus(
 	if err != nil {
 		return MonthlyCloseStatusResult{}, err
 	}
+	var (
+		scoped  bool
+		evalNow time.Time
+	)
+	if h.isStandingAuthScoped() {
+		scoped = true
+		evalNow, err = h.standingAuthScope.sampleEvalInstant()
+		if err != nil {
+			return MonthlyCloseStatusResult{}, err
+		}
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (MonthlyCloseStatusResult, error) {
-		res, _, err := monthlyCloseStatusTx(ctx, tx, h.path, canon)
+		var clockPtr *resolvedStandingAuthClock
+		if scoped {
+			clock, clockErr := resolveStandingAuthClockTx(tx, evalNow)
+			if clockErr != nil {
+				return MonthlyCloseStatusResult{}, clockErr
+			}
+			clockPtr = &clock
+		}
+		res, _, _, err := monthlyCloseStatusTx(ctx, tx, h.path, canon, clockPtr, false)
 		return res, err
 	})
 }
@@ -51,12 +74,22 @@ func (h *Household) MonthlyCloseStatus(
 // write transaction and persists an immutable revision-1
 // VersionedEnvelope[MonthlyClose] to v1/monthlyclose and v1/monthlycloserev.
 //
+// When standingAuth is supplied on a host-scoped *Household handle, CloseMonth
+// enforces monthly_close authorization ($0.00 usage receipt in
+// (grantId, monthly_close, periodKey)), expectedSnapshotDigest, host-bound
+// evaluation date, ClosePolicy earliestEligibleDay cutoff, and A2 completeness
+// rules atomically in one transaction. When idempotent is true on an already
+// closed month with zero post-close drift, it returns the active revision with
+// zero writes; on a drifted closed month it fails closed with ErrAlreadyExists.
+//
 // It fails closed with zero mutation when:
-//   - the month is already closed (ErrAlreadyExists),
-//   - asOf precedes monthEnd (ErrInvalidInput at /asOf),
-//   - any blocking gate fails (ErrInvalidInput listing failing gates), or
+//   - standingAuth is supplied without host scope or omitted on a scoped handle,
+//   - standing authorization is denied, stale, or awaiting evidence,
+//   - the month is already closed (unless idempotent: true with zero drift),
+//   - resolved asOf precedes monthEnd or ClosePolicy earliestEligibleDate,
+//   - any blocking gate (Gates 1-4, or Gate 7 when required) fails, or
 //   - optional actorEntityId / sourceDocId provenance does not reference an
-//     active C0 HouseholdEntity / DocumentRef (ErrInvalidInput at the field).
+//     active C0 HouseholdEntity / DocumentRef.
 func (h *Household) CloseMonth(
 	ctx context.Context,
 	req CloseMonthRequest,
@@ -68,8 +101,24 @@ func (h *Household) CloseMonth(
 	if err != nil {
 		return VersionedEnvelope[MonthlyClose]{}, err
 	}
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, canon.StandingAuth)
+	if err != nil {
+		return VersionedEnvelope[MonthlyClose]{}, err
+	}
+	txNow := evalNow
+	if !usingStandingAuth {
+		txNow = time.Now().UTC()
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (VersionedEnvelope[MonthlyClose], error) {
-		return closeMonthTx(ctx, tx, h.path, time.Now().UTC(), canon)
+		var clockPtr *resolvedStandingAuthClock
+		if usingStandingAuth {
+			clock, clockErr := resolveStandingAuthClockTx(tx, evalNow)
+			if clockErr != nil {
+				return VersionedEnvelope[MonthlyClose]{}, clockErr
+			}
+			clockPtr = &clock
+		}
+		return closeMonthTx(ctx, tx, h.path, txNow, canon, h.standingAuthScope, clockPtr)
 	})
 }
 
@@ -245,40 +294,229 @@ func diffMonthlyCloseDomains(
 	return len(changed) > 0 || closedDigest != liveDigest, changed
 }
 
+func computeMonthlyCloseSLOSummary(
+	month string,
+	resolvedAsOf string,
+	closedAsOf string,
+	isClosed bool,
+	policyEnv VersionedEnvelope[ClosePolicy],
+) (MonthlyCloseSLOSummary, error) {
+	start, err := parseBillVarianceMonth(month, "month")
+	if err != nil {
+		return MonthlyCloseSLOSummary{}, err
+	}
+	next := start.AddDate(0, 1, 0)
+	if next.Year() > monthlyCloseMaxCivilYear {
+		return MonthlyCloseSLOSummary{}, contractjson.At("month", fmt.Errorf("next month after %s exceeds %d", month, monthlyCloseMaxCivilYear))
+	}
+	p := policyEnv.Payload
+	earliestDate := time.Date(next.Year(), next.Month(), p.EarliestEligibleDay, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	targetDate := time.Date(next.Year(), next.Month(), p.TargetCloseDay, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	escalationDate := time.Date(next.Year(), next.Month(), p.EscalationDay, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+
+	out := MonthlyCloseSLOSummary{
+		PolicyRevision:       policyEnv.Revision,
+		ReportingTimezone:    p.ReportingTimezone,
+		EarliestEligibleDate: earliestDate,
+		TargetCloseDate:      targetDate,
+		EscalationDate:       escalationDate,
+	}
+	if isClosed {
+		out.ClosedAsOf = closedAsOf
+		out.EligibleToClose = true
+		if closedAsOf <= targetDate {
+			out.SLOStatus = MonthlyCloseSLOStatusMet
+		} else {
+			out.SLOStatus = MonthlyCloseSLOStatusMetLate
+		}
+		return out, nil
+	}
+	switch {
+	case resolvedAsOf < earliestDate:
+		out.SLOStatus = MonthlyCloseSLOStatusNotYetEligible
+		out.EligibleToClose = false
+	case resolvedAsOf <= targetDate:
+		out.SLOStatus = MonthlyCloseSLOStatusOnTrack
+		out.EligibleToClose = true
+	case resolvedAsOf <= escalationDate:
+		out.SLOStatus = MonthlyCloseSLOStatusPastTarget
+		out.EligibleToClose = true
+	default:
+		out.SLOStatus = MonthlyCloseSLOStatusEscalated
+		out.EligibleToClose = true
+	}
+	return out, nil
+}
+
+func resolveMonthlyCloseDateTx(
+	tx household.Reader,
+	asOf string,
+	asOfInstant string,
+	scopedClock *resolvedStandingAuthClock,
+) (resolvedAsOf string, resolvedTZ string, policyEnv *VersionedEnvelope[ClosePolicy], hasPolicy bool, err error) {
+	policyEnv, hasPolicy, err = readActiveClosePolicyTx(tx)
+	if err != nil {
+		return "", "", nil, false, err
+	}
+	var policyPtr *ClosePolicy
+	if hasPolicy {
+		p := policyEnv.Payload
+		policyPtr = &p
+	}
+	if scopedClock != nil && asOf == "" && asOfInstant == "" {
+		return scopedClock.AuthEvalDate, scopedClock.ReportingTimezone, policyEnv, hasPolicy, nil
+	}
+	resolved, err := ResolveCloseAsOfDate(asOf, asOfInstant, policyPtr)
+	if err != nil {
+		return "", "", nil, false, err
+	}
+	if scopedClock != nil && resolved.AsOf > scopedClock.AuthEvalDate {
+		return "", "", nil, false, newStandingAuthDeniedError(StandingAuthReasonEvaluationDateExceedsHostClock)
+	}
+	return resolved.AsOf, resolved.ReportingTimezone, policyEnv, hasPolicy, nil
+}
+
+func applyClosePolicyToStatusRequest(
+	req MonthlyCloseStatusRequest,
+	policy ClosePolicy,
+	usingStandingAuth bool,
+) (MonthlyCloseStatusRequest, error) {
+	out := req
+	if policy.RequireFinancialCompleteness {
+		out.IncludeCompleteness = true
+		out.RequireFinancialCompleteness = true
+	}
+	if out.AllowAuthorizedExceptions == nil {
+		v := policy.AllowAuthorizedExceptions
+		out.AllowAuthorizedExceptions = &v
+	} else if usingStandingAuth && !policy.AllowAuthorizedExceptions && *out.AllowAuthorizedExceptions {
+		return MonthlyCloseStatusRequest{}, contractjson.At("allowAuthorizedExceptions",
+			errors.New("cannot enable allowAuthorizedExceptions when active close policy sets allowAuthorizedExceptions=false"))
+	}
+	if out.QuoteMaxAgeDays == nil {
+		v := policy.QuoteMaxAgeDays
+		out.QuoteMaxAgeDays = &v
+	} else if usingStandingAuth && *out.QuoteMaxAgeDays > policy.QuoteMaxAgeDays {
+		return MonthlyCloseStatusRequest{}, contractjson.At("quoteMaxAgeDays",
+			fmt.Errorf("quoteMaxAgeDays (%d) cannot exceed active close policy quoteMaxAgeDays (%d) under standing authorization", *out.QuoteMaxAgeDays, policy.QuoteMaxAgeDays))
+	}
+	if len(out.CompletenessExcludedDomains) == 0 && len(policy.ExcludedCompletenessDomains) > 0 {
+		out.CompletenessExcludedDomains = slices.Clone(policy.ExcludedCompletenessDomains)
+	} else if usingStandingAuth && len(out.CompletenessExcludedDomains) > 0 {
+		for i, dom := range out.CompletenessExcludedDomains {
+			if !slices.Contains(policy.ExcludedCompletenessDomains, dom) {
+				return MonthlyCloseStatusRequest{}, contractjson.At("completenessExcludedDomains",
+					contractjson.At(fmt.Sprintf("%d", i), fmt.Errorf("domain %q is not excluded by active close policy", dom)))
+			}
+		}
+	}
+	if len(out.CompletenessExcludedTargets) == 0 && len(policy.ExcludedCompletenessTargets) > 0 {
+		out.CompletenessExcludedTargets = slices.Clone(policy.ExcludedCompletenessTargets)
+	} else if usingStandingAuth && len(out.CompletenessExcludedTargets) > 0 {
+		for i, target := range out.CompletenessExcludedTargets {
+			if !slices.Contains(policy.ExcludedCompletenessTargets, target) {
+				return MonthlyCloseStatusRequest{}, contractjson.At("completenessExcludedTargets",
+					contractjson.At(fmt.Sprintf("%d", i), fmt.Errorf("target %q is not excluded by active close policy", target)))
+			}
+		}
+	}
+	return out, nil
+}
+
+func balanceSheetAccountRefsTx(tx household.Reader, bs MonthlyCloseBalanceSheet) []SourceTargetRef {
+	seen := make(map[SourceTargetRef]struct{}, len(bs.Accounts))
+	var refs []SourceTargetRef
+	for _, acct := range bs.Accounts {
+		var (
+			ref SourceTargetRef
+			err error
+		)
+		switch acct.Source {
+		case "bank-register":
+			if tx != nil {
+				ref, err = resolveBankDestinationTargetRefTx(tx, acct.ID, false)
+			} else {
+				ref, err = FormatSourceTargetRef(SourceTargetBank, acct.ID)
+			}
+		case "native-budget", "bank", "native-bank":
+			ref, err = FormatSourceTargetRef(SourceTargetBank, acct.ID)
+		case "card", "credit-card":
+			ref, err = FormatSourceTargetRef(SourceTargetCard, acct.ID)
+		case "invest", "brokerage", "investment":
+			ref, err = FormatSourceTargetRef(SourceTargetAccount, acct.ID)
+		case "lender-loan", "lender-escrow", "loan":
+			ref, err = FormatSourceTargetRef(SourceTargetLoan, acct.ID)
+		case "real-estate", "property":
+			ref, err = FormatSourceTargetRef(SourceTargetProperty, acct.ID)
+		case "other-asset", "other":
+			ref, err = FormatSourceTargetRef(SourceTargetOther, acct.ID)
+		default:
+			continue
+		}
+		if err != nil || ref.IsEmpty() {
+			continue
+		}
+		if _, dup := seen[ref]; !dup {
+			seen[ref] = struct{}{}
+			refs = append(refs, ref)
+		}
+	}
+	slices.SortFunc(refs, func(a, b SourceTargetRef) int {
+		return strings.Compare(string(a), string(b))
+	})
+	return refs
+}
+
 func monthlyCloseStatusTx(
 	ctx context.Context,
 	tx household.Reader,
 	path string,
 	canon MonthlyCloseStatusRequest,
-) (MonthlyCloseStatusResult, map[string]string, error) {
+	scopedClock *resolvedStandingAuthClock,
+	usingStandingAuth bool,
+) (MonthlyCloseStatusResult, map[string]string, string, error) {
 	var zero MonthlyCloseStatusResult
 	if err := ctx.Err(); err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 	if tx == nil {
-		return zero, nil, contractjson.Invalid(errors.New("household reader is required"))
+		return zero, nil, "", contractjson.Invalid(errors.New("household reader is required"))
 	}
 
 	monthStart, monthEnd, err := monthlyCloseMonthBounds(canon.Month)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
+	}
+
+	resolvedAsOf, resolvedTZ, policyEnv, hasPolicy, err := resolveMonthlyCloseDateTx(tx, canon.AsOf, canon.AsOfInstant, scopedClock)
+	if err != nil {
+		return zero, nil, "", err
+	}
+	canon.AsOf = resolvedAsOf
+	canon.AsOfInstant = ""
+
+	if canon.ApplyClosePolicy && hasPolicy {
+		canon, err = applyClosePolicyToStatusRequest(canon, policyEnv.Payload, usingStandingAuth)
+		if err != nil {
+			return zero, nil, "", err
+		}
 	}
 
 	state, err := stateSummaryTx(tx)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 	currentSnapshotDigest, liveDomainDigests := monthlyCloseDomainDigests(state)
 
 	recentClosedMonths, err := listRecentClosedMonthsTx(tx)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	// State 1 (highest precedence): already closed.
 	closedEnv, isClosed, err := readActiveMonthlyCloseTx(tx, canon.Month)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 	if isClosed {
 		changed, changedDomains := diffMonthlyCloseDomains(
@@ -287,42 +525,71 @@ func monthlyCloseStatusTx(
 			currentSnapshotDigest,
 			liveDomainDigests,
 		)
+		var (
+			closeSLO  *MonthlyCloseSLOSummary
+			sloStatus string
+		)
+		if hasPolicy {
+			slo, sloErr := computeMonthlyCloseSLOSummary(canon.Month, resolvedAsOf, closedEnv.Payload.ClosedAsOf, true, *policyEnv)
+			if sloErr != nil {
+				return zero, nil, "", sloErr
+			}
+			closeSLO = &slo
+			sloStatus = slo.SLOStatus
+		}
 		closedCopy := cloneMonthlyCloseEnvelope(closedEnv)
 		return MonthlyCloseStatusResult{
-			Month:                    canon.Month,
-			MonthStart:               monthStart,
-			MonthEnd:                 monthEnd,
-			AsOf:                     canon.AsOf,
-			Status:                   MonthlyCloseStatusClosed,
-			CanClose:                 false,
-			Blockers:                 []string{},
-			Gates:                    cloneMonthlyCloseGates(closedEnv.Payload.Gates),
-			BalanceSheet:             cloneMonthlyCloseBalanceSheet(closedEnv.Payload.BalanceSheet),
-			SweepSummary:             cloneMonthlyCloseSweepSummary(closedEnv.Payload.SweepSummary),
-			MandateSummary:           cloneMonthlyCloseMandateSummary(closedEnv.Payload.MandateSummary),
-			ReviewSummary:            cloneMonthlyCloseReviewSummary(closedEnv.Payload.ReviewSummary),
-			CompletenessSummary:      cloneMonthlyCloseCompletenessSummary(closedEnv.Payload.CompletenessSummary),
-			ClosedRecord:             &closedCopy,
-			RecentClosedMonths:       recentClosedMonths,
-			CurrentSnapshotDigest:    currentSnapshotDigest,
-			ChangedSinceClose:        changed,
-			ChangedDomainsSinceClose: changedDomains,
-		}, liveDomainDigests, nil
+			Month:                     canon.Month,
+			MonthStart:                monthStart,
+			MonthEnd:                  monthEnd,
+			AsOf:                      resolvedAsOf,
+			ResolvedAsOf:              resolvedAsOf,
+			ResolvedReportingTimezone: resolvedTZ,
+			Status:                    MonthlyCloseStatusClosed,
+			CanClose:                  false,
+			Blockers:                  []string{},
+			Gates:                     cloneMonthlyCloseGates(closedEnv.Payload.Gates),
+			BalanceSheet:              cloneMonthlyCloseBalanceSheet(closedEnv.Payload.BalanceSheet),
+			SweepSummary:              cloneMonthlyCloseSweepSummary(closedEnv.Payload.SweepSummary),
+			MandateSummary:            cloneMonthlyCloseMandateSummary(closedEnv.Payload.MandateSummary),
+			ReviewSummary:             cloneMonthlyCloseReviewSummary(closedEnv.Payload.ReviewSummary),
+			CompletenessSummary:       cloneMonthlyCloseCompletenessSummary(closedEnv.Payload.CompletenessSummary),
+			CloseSLO:                  closeSLO,
+			SLOStatus:                 sloStatus,
+			ClosedRecord:              &closedCopy,
+			RecentClosedMonths:        recentClosedMonths,
+			CurrentSnapshotDigest:     currentSnapshotDigest,
+			ChangedSinceClose:         changed,
+			ChangedDomainsSinceClose:  changedDomains,
+		}, liveDomainDigests, state.Digest, nil
+	}
+
+	var (
+		closeSLO  *MonthlyCloseSLOSummary
+		sloStatus string
+	)
+	if hasPolicy {
+		slo, sloErr := computeMonthlyCloseSLOSummary(canon.Month, resolvedAsOf, "", false, *policyEnv)
+		if sloErr != nil {
+			return zero, nil, "", sloErr
+		}
+		closeSLO = &slo
+		sloStatus = slo.SLOStatus
 	}
 
 	// Optional scenario resolution (explicit scenario, or sole / "default" active scenario).
 	scenarioID, scenarioPlan, hasScenario, err := resolveMonthlyCloseScenarioTx(tx, canon.Scenario)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	plan, err := budget.Records(ctx, tx)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 	bm, err := monthlyBudget(ctx, tx, canon.Month)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	nonCardDests, cardDests := monthlyCloseBankDestinations(plan, monthEnd)
@@ -333,41 +600,42 @@ func monthlyCloseStatusTx(
 	// Gate 2: bank_reconciliation (blocking).
 	gate2, err := evaluateMonthlyCloseBankGate(plan, nonCardDests, monthStart, monthEnd)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	// Gate 3: card_statements (blocking).
 	gate3, err := evaluateMonthlyCloseCardGate(plan, cardDests, canon.Month, monthStart, monthEnd)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	// Gate 4: quote_freshness (blocking).
 	gate4, err := evaluateMonthlyCloseQuoteGate(tx, canon, monthEnd, scenarioPlan, hasScenario)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	// Gate 5: sweep_review (non-blocking).
 	gate5, sweepSummary, err := evaluateMonthlyCloseSweepGate(ctx, tx, plan, canon)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	// Gate 6: mandate_compliance (non-blocking).
 	gate6, mandateSummary, err := evaluateMonthlyCloseMandateGate(ctx, tx, canon, monthEnd)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	gates := []MonthlyCloseGateResult{gate1, gate2, gate3, gate4, gate5, gate6}
 
-	// Optional Gate 7: financial_completeness (opt-in via includeCompleteness or requireFinancialCompleteness).
+	// Optional Gate 7: financial_completeness (opt-in via includeCompleteness,
+	// requireFinancialCompleteness, or applyClosePolicy with an active ClosePolicy).
 	var completenessSummary *MonthlyCloseCompletenessSummary
 	if canon.IncludeCompleteness || canon.RequireFinancialCompleteness {
 		gate7, compSummary, err := evaluateMonthlyCloseCompletenessGate(ctx, tx, canon, monthStart, monthEnd)
 		if err != nil {
-			return zero, nil, err
+			return zero, nil, "", err
 		}
 		gates = append(gates, gate7)
 		completenessSummary = compSummary
@@ -375,7 +643,7 @@ func monthlyCloseStatusTx(
 
 	balanceSheet, err := householdBalanceSheetAsOfTx(ctx, tx, monthEnd, canon.RealEstateMarketValues)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, "", err
 	}
 
 	var reviewSummary *MonthlyCloseReviewSummary
@@ -410,6 +678,8 @@ func monthlyCloseStatusTx(
 		}
 	}
 
+	beforeEarliest := canon.ApplyClosePolicy && closeSLO != nil && resolvedAsOf < closeSLO.EarliestEligibleDate
+
 	var (
 		status   string
 		canClose bool
@@ -422,6 +692,12 @@ func monthlyCloseStatusTx(
 		blockers = make([]string, 0, 1+len(failedBlocking))
 		blockers = append(blockers, monthlyCloseBlockerMonthStillOpen)
 		blockers = append(blockers, failedBlocking...)
+	case beforeEarliest:
+		status = MonthlyCloseStatusOpen
+		canClose = false
+		blockers = make([]string, 0, 1+len(failedBlocking))
+		blockers = append(blockers, monthlyCloseBlockerBeforeEarliestEligible)
+		blockers = append(blockers, failedBlocking...)
 	case len(failedBlocking) > 0:
 		status = MonthlyCloseStatusNeedsReconciliation
 		canClose = false
@@ -433,25 +709,29 @@ func monthlyCloseStatusTx(
 	}
 
 	return MonthlyCloseStatusResult{
-		Month:                    canon.Month,
-		MonthStart:               monthStart,
-		MonthEnd:                 monthEnd,
-		AsOf:                     canon.AsOf,
-		Status:                   status,
-		CanClose:                 canClose,
-		Blockers:                 blockers,
-		Gates:                    gates,
-		BalanceSheet:             balanceSheet,
-		SweepSummary:             sweepSummary,
-		MandateSummary:           mandateSummary,
-		ReviewSummary:            reviewSummary,
-		CompletenessSummary:      completenessSummary,
-		ClosedRecord:             nil,
-		RecentClosedMonths:       recentClosedMonths,
-		CurrentSnapshotDigest:    currentSnapshotDigest,
-		ChangedSinceClose:        false,
-		ChangedDomainsSinceClose: []string{},
-	}, liveDomainDigests, nil
+		Month:                     canon.Month,
+		MonthStart:                monthStart,
+		MonthEnd:                  monthEnd,
+		AsOf:                      resolvedAsOf,
+		ResolvedAsOf:              resolvedAsOf,
+		ResolvedReportingTimezone: resolvedTZ,
+		Status:                    status,
+		CanClose:                  canClose,
+		Blockers:                  blockers,
+		Gates:                     gates,
+		BalanceSheet:              balanceSheet,
+		SweepSummary:              sweepSummary,
+		MandateSummary:            mandateSummary,
+		ReviewSummary:             reviewSummary,
+		CompletenessSummary:       completenessSummary,
+		CloseSLO:                  closeSLO,
+		SLOStatus:                 sloStatus,
+		ClosedRecord:              nil,
+		RecentClosedMonths:        recentClosedMonths,
+		CurrentSnapshotDigest:     currentSnapshotDigest,
+		ChangedSinceClose:         false,
+		ChangedDomainsSinceClose:  []string{},
+	}, liveDomainDigests, state.Digest, nil
 }
 
 func closeMonthTx(
@@ -460,6 +740,8 @@ func closeMonthTx(
 	path string,
 	now time.Time,
 	canon CloseMonthRequest,
+	scope *StandingAuthorizationScope,
+	clock *resolvedStandingAuthClock,
 ) (VersionedEnvelope[MonthlyClose], error) {
 	var zero VersionedEnvelope[MonthlyClose]
 	if err := ctx.Err(); err != nil {
@@ -469,11 +751,60 @@ func closeMonthTx(
 		return zero, contractjson.Invalid(errors.New("household writer is required"))
 	}
 
-	statusRes, liveDomainDigests, err := monthlyCloseStatusTx(ctx, tx, path, canon.StatusRequest())
+	usingStandingAuth := canon.StandingAuth != nil
+	statusRes, liveDomainDigests, preStateDigest, err := monthlyCloseStatusTx(
+		ctx,
+		tx,
+		path,
+		canon.StatusRequest(),
+		clock,
+		usingStandingAuth,
+	)
 	if err != nil {
 		return zero, err
 	}
+
+	var (
+		evalRes EvaluateAuthorizationResult
+		idemKey string
+	)
+	if usingStandingAuth {
+		zeroImpact := KnownBalance(USDFromCents(0))
+		idemKey = canon.StandingAuth.IdempotencyKey
+		if idemKey == "" {
+			idemKey = standingAuthDefaultIdemKey("close-month", preStateDigest, canon.Month, statusRes.AsOf)
+		}
+		completenessStatus := ""
+		if statusRes.CompletenessSummary != nil {
+			completenessStatus = statusRes.CompletenessSummary.Status
+		}
+		accountRefs := balanceSheetAccountRefsTx(tx, statusRes.BalanceSheet)
+		evalRes, err = evaluateStandingAuthForOpTx(tx, scope, clock, standingAuthOpEvalParams{
+			StandingAuth:              canon.StandingAuth,
+			OperationClass:            StandingAuthClassMonthlyClose,
+			OperationName:             "close-month",
+			DomainAsOf:                statusRes.AsOf,
+			Domains:                   []string{"close"},
+			Accounts:                  accountRefs,
+			Impact:                    &zeroImpact,
+			ExpectedSnapshotDigest:    canon.StandingAuth.ExpectedSnapshotDigest,
+			SourceDocID:               canon.SourceDocID,
+			CompletenessStatus:        completenessStatus,
+			IdempotencyKey:            idemKey,
+			PreMutationSnapshotDigest: preStateDigest,
+		})
+		if err != nil {
+			return zero, err
+		}
+	}
+
 	if statusRes.Status == MonthlyCloseStatusClosed {
+		if canon.Idempotent && !statusRes.ChangedSinceClose && statusRes.ClosedRecord != nil {
+			return cloneMonthlyCloseEnvelope(*statusRes.ClosedRecord), nil
+		}
+		if canon.Idempotent && statusRes.ChangedSinceClose {
+			return zero, errAlreadyExists(fmt.Sprintf("monthly close for %s already exists and has drifted since close (%s); use restate-month", canon.Month, strings.Join(statusRes.ChangedDomainsSinceClose, ", ")))
+		}
 		return zero, errAlreadyExists(fmt.Sprintf("monthly close for %s already exists", canon.Month))
 	}
 	latestRev, err := storage.LatestRevision(tx, monthlyCloseRevisionCollection, []string{canon.Month})
@@ -485,7 +816,13 @@ func closeMonthTx(
 	}
 
 	if statusRes.Status == MonthlyCloseStatusOpen {
-		return zero, contractjson.At("asOf", fmt.Errorf("cannot close month %s before month end %s", canon.Month, statusRes.MonthEnd))
+		if statusRes.AsOf < statusRes.MonthEnd {
+			return zero, contractjson.At("asOf", fmt.Errorf("cannot close month %s before month end %s", canon.Month, statusRes.MonthEnd))
+		}
+		if statusRes.CloseSLO != nil && statusRes.AsOf < statusRes.CloseSLO.EarliestEligibleDate {
+			return zero, contractjson.At("asOf", fmt.Errorf("cannot close month %s before close policy earliestEligibleDate %s (resolvedAsOf %s in %s)", canon.Month, statusRes.CloseSLO.EarliestEligibleDate, statusRes.AsOf, statusRes.ResolvedReportingTimezone))
+		}
+		return zero, contractjson.At("asOf", fmt.Errorf("cannot close month %s: month is still open", canon.Month))
 	}
 	if statusRes.Status == MonthlyCloseStatusNeedsReconciliation {
 		return zero, contractjson.Invalid(fmt.Errorf("cannot close month %s: blocking gates failed (%s)", canon.Month, strings.Join(statusRes.Blockers, ", ")))
@@ -512,7 +849,7 @@ func closeMonthTx(
 		Month:               canon.Month,
 		MonthStart:          statusRes.MonthStart,
 		MonthEnd:            statusRes.MonthEnd,
-		ClosedAsOf:          canon.AsOf,
+		ClosedAsOf:          statusRes.AsOf,
 		SnapshotDigest:      statusRes.CurrentSnapshotDigest,
 		DomainDigests:       maps.Clone(liveDomainDigests),
 		Gates:               cloneMonthlyCloseGates(statusRes.Gates),
@@ -559,6 +896,24 @@ func closeMonthTx(
 		Payload:            payloadRaw,
 	}); err != nil {
 		return zero, err
+	}
+	if usingStandingAuth {
+		if _, err := recordStandingAuthUsageIdempotentTx(
+			tx,
+			*clock,
+			evalRes,
+			scope.ActorID,
+			StandingAuthClassMonthlyClose,
+			"close-month",
+			idemKey,
+			USDFromCents(0),
+			[]string{"monthly-close:" + canon.Month},
+			canon.ActorEntityID,
+			canon.SourceDocID,
+			canon.ProposalID,
+		); err != nil {
+			return zero, err
+		}
 	}
 	return env, nil
 }
