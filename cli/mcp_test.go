@@ -1596,7 +1596,7 @@ func TestMCPOpsSampleHappyPathsAndCatalogParity(t *testing.T) {
 			if obj["name"] != op.Name || obj["domain"] != op.Domain || obj["householdAccess"] != op.HouseholdAccess {
 				t.Fatalf("planfi_ops_sample(%q) metadata mismatch: %+v", op.Name, obj)
 			}
-			wantPermitted := mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, allowWrites, false)
+			wantPermitted := mcpOperationPermittedInCatalog(op.Name, op.HouseholdAccess, allowWrites, false, false)
 			if obj["permitted"] != wantPermitted {
 				t.Fatalf("allowWrites=%v planfi_ops_sample(%q) permitted=%v, want %v", allowWrites, op.Name, obj["permitted"], wantPermitted)
 			}
@@ -3952,11 +3952,11 @@ func TestEvaluateMCPAccessPolicy(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, false); got != tc.wantRO {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, false) = %v, want %v", tc.op, tc.req, got, tc.wantRO)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, false, false); got != tc.wantRO {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, false, false) = %v, want %v", tc.op, tc.req, got, tc.wantRO)
 			}
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, false); got != tc.wantRW {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, false) = %v, want %v", tc.op, tc.req, got, tc.wantRW)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, false, false); got != tc.wantRW {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, false, false) = %v, want %v", tc.op, tc.req, got, tc.wantRW)
 			}
 		})
 	}
@@ -3985,11 +3985,11 @@ func TestEvaluateMCPAccessPolicy(t *testing.T) {
 	}
 	for _, tc := range ceilingCases {
 		t.Run("ceiling_"+tc.name, func(t *testing.T) {
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, true); got != tc.want {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, true) = %v, want %v", tc.op, tc.req, got, tc.want)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), false, false, true); got != tc.want {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, false, false, true) = %v, want %v", tc.op, tc.req, got, tc.want)
 			}
-			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, true); got != tc.want {
-				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, true) = %v, want %v", tc.op, tc.req, got, tc.want)
+			if got := evaluateMCPAccessPolicy(tc.op, []byte(tc.req), true, false, true); got != tc.want {
+				t.Errorf("evaluateMCPAccessPolicy(%+v, %q, true, false, true) = %v, want %v", tc.op, tc.req, got, tc.want)
 			}
 		})
 	}
@@ -4016,17 +4016,17 @@ func TestEvaluateMCPAccessPolicy(t *testing.T) {
 		{"household-state", "", false, false, false},
 	}
 	for _, tc := range catalogCases {
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, false); got != tc.wantRO {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRO)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, false, false); got != tc.wantRO {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, false, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRO)
 		}
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, false); got != tc.wantRW {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRW)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, false, false); got != tc.wantRW {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, false, false) = %v, want %v", tc.opName, tc.access, got, tc.wantRW)
 		}
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, true); got != tc.wantCeiling {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, false, false, true); got != tc.wantCeiling {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, false, false, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
 		}
-		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, true); got != tc.wantCeiling {
-			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
+		if got := mcpOperationPermittedInCatalog(tc.opName, tc.access, true, false, true); got != tc.wantCeiling {
+			t.Errorf("mcpOperationPermittedInCatalog(%q, %q, true, false, true) = %v, want %v", tc.opName, tc.access, got, tc.wantCeiling)
 		}
 	}
 }
