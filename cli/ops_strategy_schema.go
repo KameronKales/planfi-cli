@@ -301,7 +301,7 @@ func strategyBoundRevisionSchema() schema {
 		"domain":   strategyTextSchema(planning.StrategyMaxIDBytes),
 		"id":       strategyTextSchema(planning.StrategyMaxRefBytes),
 		"revision": strategyTextSchema(planning.StrategyMaxRefBytes),
-		"asOf":     otherAssetCivilDateSchema(),
+		"asOf":     sharedCivilDateSchema(),
 	}, "domain", "id", "revision")
 }
 
@@ -310,8 +310,8 @@ func strategyResourceLimitSchema() schema {
 		"resourceRef": strategyRefSchema(),
 		"maxDebit":    schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
 		"timing":      strategyTimingSchema(),
-		"startDate":   otherAssetCivilDateSchema(),
-		"endDate":     otherAssetCivilDateSchema(),
+		"startDate":   sharedCivilDateSchema(),
+		"endDate":     sharedCivilDateSchema(),
 		"description": strategyTextSchema(planning.StrategyMaxSummaryBytes),
 	}, "resourceRef", "maxDebit", "timing")
 }
@@ -322,8 +322,8 @@ func strategyBucketLimitSchema() schema {
 		"taxYear":     strategyTaxYearSchema(),
 		"maxTotal":    schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
 		"ytdUsed":     schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
-		"startDate":   otherAssetCivilDateSchema(),
-		"endDate":     otherAssetCivilDateSchema(),
+		"startDate":   sharedCivilDateSchema(),
+		"endDate":     sharedCivilDateSchema(),
 		"description": strategyTextSchema(planning.StrategyMaxSummaryBytes),
 	}, "bucketRef", "taxYear", "maxTotal")
 }
@@ -347,14 +347,14 @@ func strategyCandidateActionSchema() schema {
 		"amount":        schema{"$ref": "#/$defs/StrategyPositiveUSD"},
 		"timing":        strategyTimingSchema(),
 		"direction":     strategyDirectionSchema(),
-		"effectiveDate": otherAssetCivilDateSchema(),
+		"effectiveDate": sharedCivilDateSchema(),
 	}, "resourceRef", "amount", "timing", "direction")
 
 	bucketEffect := objectSchema(schema{
 		"bucketRef":           strategyRefSchema(),
 		"taxYear":             strategyTaxYearSchema(),
 		"amount":              schema{"$ref": "#/$defs/StrategyPositiveUSD"},
-		"effectiveDate":       otherAssetCivilDateSchema(),
+		"effectiveDate":       sharedCivilDateSchema(),
 		"statutoryRuleId":     strategyStatutoryRuleIDSchema(),
 		"subjectEntityId":     strategyIDSchema(),
 		"beneficiaryEntityId": strategyIDSchema(),
@@ -386,8 +386,8 @@ func strategyCandidateActionSchema() schema {
 	})
 
 	horizon := objectSchema(schema{
-		"startDate": otherAssetCivilDateSchema(),
-		"endDate":   otherAssetCivilDateSchema(),
+		"startDate": sharedCivilDateSchema(),
+		"endDate":   sharedCivilDateSchema(),
 		"horizonMonths": schema{
 			"type":    "integer",
 			"minimum": planning.StrategyMinHorizonMonths,
@@ -412,8 +412,8 @@ func strategyCandidateActionSchema() schema {
 	}, "requirement")
 
 	provenance := objectSchema(schema{
-		"householdStateDigest":  documentSHA256Schema(),
-		"asOf":                  otherAssetCivilDateSchema(),
+		"householdStateDigest":  sharedSHA256HexSchema(),
+		"asOf":                  sharedCivilDateSchema(),
 		"assumptionsDigest":     strategyOptionalDigestSchema(),
 		"forecastReceiptDigest": strategyOptionalDigestSchema(),
 		"caveats": schema{
@@ -474,7 +474,7 @@ func strategyCompositeStrategySchema() schema {
 func strategyEvaluationContextSchema() schema {
 	return objectSchema(schema{
 		"cashHorizonThroughMonth":      strategyYearMonthSchema(),
-		"baselinePlanId":               goalsCanonicalIDSchema(),
+		"baselinePlanId":               sharedCanonicalIDSchema(),
 		"allocationBandBreachSeverity": strategyAllocationBreachSeveritySchema(),
 		"actionSource": schema{
 			"type": "string",
@@ -504,7 +504,7 @@ func strategyEvaluationContextSchema() schema {
 		"taxpayerBirthDates": schema{
 			"type":                 "object",
 			"propertyNames":        strategyIDSchema(),
-			"additionalProperties": otherAssetCivilDateSchema(),
+			"additionalProperties": sharedCivilDateSchema(),
 		},
 		"hsaCoverageTier": schema{
 			"type":                 "object",
@@ -532,8 +532,8 @@ func strategyEvaluationReceiptSchema() schema {
 		"receiptVersion":       schema{"type": "integer", "const": planning.StrategyEvaluationReceiptVersion},
 		"engineVersion":        strategyTextSchema(planning.StrategyMaxIDBytes),
 		"taxRulesVersion":      strategyTextSchema(planning.StrategyMaxIDBytes),
-		"asOf":                 otherAssetCivilDateSchema(),
-		"householdStateDigest": documentSHA256Schema(),
+		"asOf":                 sharedCivilDateSchema(),
+		"householdStateDigest": sharedSHA256HexSchema(),
 		"mandateRevision":      strategyTextSchema(planning.StrategyMaxRefBytes),
 		"baselinePlanRevision": strategyTextSchema(planning.StrategyMaxRefBytes),
 		"boundRevisions":       schema{"type": "array", "items": schema{"$ref": "#/$defs/StrategyBoundRevision"}},
@@ -564,8 +564,8 @@ func strategyConstraintViolationSchema() schema {
 	return objectSchema(schema{
 		"code":            strategyViolationCodeSchema(),
 		"severity":        strategyViolationSeveritySchema(),
-		"constraint":      closeNonBlankStringSchema(),
-		"message":         closeNonBlankStringSchema(),
+		"constraint":      sharedNonBlankStringSchema(),
+		"message":         sharedNonBlankStringSchema(),
 		"resourceRef":     strategyRefSchema(),
 		"bucketRef":       strategyRefSchema(),
 		"actionIds":       schema{"type": "array", "items": strategyIDSchema()},
@@ -585,7 +585,7 @@ func strategyTradeoffDeltaSchema() schema {
 		"jointIncrementalTaxDelta":    schema{"$ref": "#/$defs/StrategyBalance"},
 		"blockingViolationDelta":      schema{"type": "integer"},
 		"warningDelta":                schema{"type": "integer"},
-		"summary":                     closeNonBlankStringSchema(),
+		"summary":                     sharedNonBlankStringSchema(),
 	}, "upfrontCashDelta", "monthlyCashFlowDelta", "netWorthDelta", "totalGoalShortfallReduction", "jointIncrementalTaxDelta", "blockingViolationDelta", "warningDelta")
 }
 
@@ -606,7 +606,7 @@ func strategyBaselineSummarySchema() schema {
 			"propertyNames":        strategyIDSchema(),
 			"additionalProperties": schema{"$ref": "#/$defs/StrategyBalance"},
 		},
-		"missingInputs": schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"missingInputs": schema{"type": "array", "items": sharedNonBlankStringSchema()},
 	}, "observedLiquidCash", "troughCash", "deployableCash", "reserveFloor", "reserveTarget", "monthlySavingsCapacity", "baselineFederalOrdinaryTax", "mandatePresent", "mandateStatus", "totalGoalShortfall", "missingInputs")
 }
 
@@ -616,14 +616,14 @@ func strategyEvaluationSchema() schema {
 		"actionId":  strategyIDSchema(),
 		"direction": strategyDirectionSchema(),
 		"amount":    schema{"$ref": "#/$defs/StrategyPositiveUSD"},
-		"source":    closeNonBlankStringSchema(),
+		"source":    sharedNonBlankStringSchema(),
 	}, "actionId", "direction", "amount")
 
 	resourceAlloc := objectSchema(schema{
 		"resourceRef":   strategyRefSchema(),
 		"timing":        strategyTimingSchema(),
-		"windowStart":   otherAssetCivilDateSchema(),
-		"windowEnd":     otherAssetCivilDateSchema(),
+		"windowStart":   sharedCivilDateSchema(),
+		"windowEnd":     sharedCivilDateSchema(),
 		"available":     schema{"$ref": "#/$defs/StrategyBalance"},
 		"totalDebits":   schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
 		"totalCredits":  schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
@@ -639,8 +639,8 @@ func strategyEvaluationSchema() schema {
 		"statutoryRuleId":      strategyStatutoryRuleIDSchema(),
 		"subjectEntityId":      strategyIDSchema(),
 		"beneficiaryEntityId":  strategyIDSchema(),
-		"windowStart":          otherAssetCivilDateSchema(),
-		"windowEnd":            otherAssetCivilDateSchema(),
+		"windowStart":          sharedCivilDateSchema(),
+		"windowEnd":            sharedCivilDateSchema(),
 		"limit":                schema{"$ref": "#/$defs/StrategyBalance"},
 		"ytdUsed":              schema{"$ref": "#/$defs/StrategyBalance"},
 		"strategyAdded":        schema{"$ref": "#/$defs/StrategyNonNegativeUSD"},
@@ -648,8 +648,8 @@ func strategyEvaluationSchema() schema {
 		"remainingHeadroom":    schema{"$ref": "#/$defs/StrategyBalance"},
 		"exceeded":             schema{"type": "boolean"},
 		"completeness":         strategySubCompletenessSchema(),
-		"missingInputs":        schema{"type": "array", "items": closeNonBlankStringSchema()},
-		"unsupportedElections": schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"missingInputs":        schema{"type": "array", "items": sharedNonBlankStringSchema()},
+		"unsupportedElections": schema{"type": "array", "items": sharedNonBlankStringSchema()},
 		"actionIds":            schema{"type": "array", "items": strategyIDSchema()},
 	}, "bucketRef", "taxYear", "limit", "ytdUsed", "strategyAdded", "projectedTotal", "remainingHeadroom", "exceeded", "completeness", "actionIds")
 
@@ -674,7 +674,7 @@ func strategyEvaluationSchema() schema {
 				planning.StrategyContextSourceUnspecified,
 			},
 		},
-		"taxRulesVersion":                   closeNonBlankStringSchema(),
+		"taxRulesVersion":                   sharedNonBlankStringSchema(),
 		"completeness":                      strategySubCompletenessSchema(),
 		"baselineTaxableOrdinaryIncome":     schema{"$ref": "#/$defs/StrategyBalance"},
 		"ordinaryIncomeDeltaTotal":          schema{"$ref": "#/$defs/StrategyBalance"},
@@ -690,10 +690,10 @@ func strategyEvaluationSchema() schema {
 			"propertyNames":        strategyRefSchema(),
 			"additionalProperties": schema{"$ref": "#/$defs/StrategyUSD"},
 		},
-		"excludedTaxRegimes":   schema{"type": "array", "minItems": 1, "items": closeNonBlankStringSchema()},
-		"missingInputs":        schema{"type": "array", "items": closeNonBlankStringSchema()},
-		"unsupportedElections": schema{"type": "array", "items": closeNonBlankStringSchema()},
-		"caveats":              schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"excludedTaxRegimes":   schema{"type": "array", "minItems": 1, "items": sharedNonBlankStringSchema()},
+		"missingInputs":        schema{"type": "array", "items": sharedNonBlankStringSchema()},
+		"unsupportedElections": schema{"type": "array", "items": sharedNonBlankStringSchema()},
+		"caveats":              schema{"type": "array", "items": sharedNonBlankStringSchema()},
 	}, "completeness", "baselineTaxableOrdinaryIncome", "ordinaryIncomeDeltaTotal", "postStrategyTaxableOrdinaryIncome", "ltcgDeltaTotal", "baselineFederalOrdinaryTax", "postStrategyFederalOrdinaryTax", "standaloneTaxSum", "jointIncrementalTax", "taxInteractionDelta", "excludedTaxRegimes")
 
 	mandateCompliance := objectSchema(schema{
@@ -709,14 +709,14 @@ func strategyEvaluationSchema() schema {
 		"breachesSingleStock":          schema{"type": "boolean"},
 		"breachesAllocationBand":       schema{"type": "boolean"},
 		"allocationBandBreachSeverity": strategyAllocationBreachSeveritySchema(),
-		"breachedSymbols":              schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"breachedSymbols":              schema{"type": "array", "items": sharedNonBlankStringSchema()},
 		"breachedAssetClasses":         schema{"type": "array", "items": strategyAssetClassSchema()},
-		"diagnostics":                  schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"diagnostics":                  schema{"type": "array", "items": sharedNonBlankStringSchema()},
 	}, "mandatePresent", "status", "cashReserveFloor", "cashReserveTarget", "projectedTroughCash", "breachesCashFloor", "belowCashTarget", "breachesSingleStock", "breachesAllocationBand", "allocationBandBreachSeverity")
 
 	goalImpact := objectSchema(schema{
 		"goalId": strategyIDSchema(),
-		"name":   closeNonBlankStringSchema(),
+		"name":   sharedNonBlankStringSchema(),
 		"priority": schema{
 			"type": "string",
 			"enum": []string{
@@ -756,8 +756,8 @@ func strategyEvaluationSchema() schema {
 		"completeness":              strategyCompletenessSchema(),
 		"violations":                schema{"type": "array", "items": strategyConstraintViolationSchema()},
 		"warnings":                  schema{"type": "array", "items": strategyConstraintViolationSchema()},
-		"missingInputs":             schema{"type": "array", "items": closeNonBlankStringSchema()},
-		"unsupportedElections":      schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"missingInputs":             schema{"type": "array", "items": sharedNonBlankStringSchema()},
+		"unsupportedElections":      schema{"type": "array", "items": sharedNonBlankStringSchema()},
 		"resourceAllocations":       schema{"type": "array", "items": resourceAlloc},
 		"bucketLedgers":             schema{"type": "array", "items": bucketLedger},
 		"cashFlowSummary":           cashFlowSummary,
@@ -765,7 +765,7 @@ func strategyEvaluationSchema() schema {
 		"taxSummary":                taxSummary,
 		"mandateCompliance":         mandateCompliance,
 		"goalImpacts":               schema{"type": "array", "items": goalImpact},
-		"assumptionsAndUncertainty": schema{"type": "array", "items": closeNonBlankStringSchema()},
+		"assumptionsAndUncertainty": schema{"type": "array", "items": sharedNonBlankStringSchema()},
 		"tradeoffsVsBaseline":       strategyTradeoffDeltaSchema(),
 		"tradeoffsVsAlternatives":   schema{"type": "array", "items": pairwiseTradeoff},
 		"decisionRecordDraft":       governanceDecisionRecordPayloadSchema(),
@@ -811,9 +811,9 @@ func strategyContractSchema(root schema, name string, request bool) {
 			nonNegRef := func() schema { return schema{"$ref": "#/$defs/StrategyNonNegativeUSD"} }
 			posRef := func() schema { return schema{"$ref": "#/$defs/StrategyPositiveUSD"} }
 
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
-			fields["baselinePlanId"] = goalsCanonicalIDSchema()
+			fields["baselinePlanId"] = sharedCanonicalIDSchema()
 			fields["cashHorizonThroughMonth"] = strategyYearMonthSchema()
 			fields["alertMaterialityUsd"] = nonNegRef()
 
@@ -885,17 +885,17 @@ func strategyContractSchema(root schema, name string, request bool) {
 				"uniqueItems": true,
 				"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
 			}
-			rmd["ownerBirthDate"] = otherAssetCivilDateSchema()
+			rmd["ownerBirthDate"] = sharedCivilDateSchema()
 			rmdAcct := rmd["accounts"].(schema)["items"].(schema)["properties"].(schema)
 			rmdAcct["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 			rmdAcct["type"] = schema{"type": "string", "enum": []string{"traditional_ira", "workplace_pretax"}}
 			rmdAcct["priorDecemberBalance"] = nonNegRef()
 			rmdAcct["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
-			rmdAcct["soleSpouseBirthDate"] = otherAssetCivilDateSchema()
+			rmdAcct["soleSpouseBirthDate"] = sharedCivilDateSchema()
 			rmd["accounts"].(schema)["minItems"] = 1
 			rmdQCD := rmd["qcdElections"].(schema)["items"].(schema)["properties"].(schema)
 			rmdQCD["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
-			rmdQCD["date"] = otherAssetCivilDateSchema()
+			rmdQCD["date"] = sharedCivilDateSchema()
 			rmdQCD["amount"] = posRef()
 			rmdQCD["qualification"] = schema{"type": "string", "enum": []string{"direct_eligible_charity_no_offset"}}
 			rmd["specialCircumstances"] = schema{
@@ -919,13 +919,13 @@ func strategyContractSchema(root schema, name string, request bool) {
 			refineHouseholdRiskOptionsSchema(fields["householdRisk"].(schema)["properties"].(schema), nonNegRef, posRef)
 
 			gf := fields["goalFeasibility"].(schema)["properties"].(schema)
-			gf["planId"] = goalsCanonicalIDSchema()
+			gf["planId"] = sharedCanonicalIDSchema()
 			gfIDList := func() schema {
 				return schema{
 					"type":        "array",
 					"minItems":    1,
 					"uniqueItems": true,
-					"items":       goalsCanonicalIDSchema(),
+					"items":       sharedCanonicalIDSchema(),
 				}
 			}
 			gf["goalIds"] = gfIDList()
@@ -966,11 +966,11 @@ func strategyContractSchema(root schema, name string, request bool) {
 			"StrategyNonZeroUSD":  strategyNonZeroUSDSchema(),
 			"StrategyBalance":     strategyBalanceDefSchema(),
 		}
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["householdStateDigest"] = documentSHA256Schema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["householdStateDigest"] = sharedSHA256HexSchema()
 		fields["completeness"] = strategyCompletenessSchema()
 		fields["actions"] = schema{"type": "array", "items": strategyCandidateActionSchema()}
-		fields["missingInputs"] = schema{"type": "array", "items": closeNonBlankStringSchema()}
+		fields["missingInputs"] = schema{"type": "array", "items": sharedNonBlankStringSchema()}
 
 		sectionsSchema := fields["sourceSections"].(schema)
 		sectionsSchema["minItems"] = 14
@@ -988,14 +988,14 @@ func strategyContractSchema(root schema, name string, request bool) {
 			"not_applicable", "unsupported", "not_connected",
 		}}
 		secFields["opportunityCount"] = schema{"type": "integer", "minimum": 0}
-		secFields["detailOp"] = closeNonBlankStringSchema()
+		secFields["detailOp"] = sharedNonBlankStringSchema()
 		secDiagFields := secFields["diagnostics"].(schema)["items"].(schema)["properties"].(schema)
-		secDiagFields["code"] = closeNonBlankStringSchema()
-		secDiagFields["message"] = closeNonBlankStringSchema()
+		secDiagFields["code"] = sharedNonBlankStringSchema()
+		secDiagFields["message"] = sharedNonBlankStringSchema()
 
 		diagFields := fields["diagnostics"].(schema)["items"].(schema)["properties"].(schema)
-		diagFields["code"] = closeNonBlankStringSchema()
-		diagFields["message"] = closeNonBlankStringSchema()
+		diagFields["code"] = sharedNonBlankStringSchema()
+		diagFields["message"] = sharedNonBlankStringSchema()
 
 	case "evaluate-composite-strategies":
 		if request {
@@ -1011,8 +1011,8 @@ func strategyContractSchema(root schema, name string, request bool) {
 				"StrategyBucketLimit":      strategyBucketLimitSchema(),
 				"StrategyYTDBucketInput":   strategyYTDBucketInputSchema(),
 			}
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["baselinePlanId"] = goalsCanonicalIDSchema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["baselinePlanId"] = sharedCanonicalIDSchema()
 			fields["cashHorizonThroughMonth"] = strategyYearMonthSchema()
 			fields["allocationBandBreachSeverity"] = strategyAllocationBreachSeveritySchema()
 			fields["filingStatus"] = strategyFilingStatusSchema()
@@ -1020,7 +1020,7 @@ func strategyContractSchema(root schema, name string, request bool) {
 			fields["taxpayerBirthDates"] = schema{
 				"type":                 "object",
 				"propertyNames":        strategyIDSchema(),
-				"additionalProperties": otherAssetCivilDateSchema(),
+				"additionalProperties": sharedCivilDateSchema(),
 			}
 			fields["priorYearEmployerFICAWages"] = schema{
 				"type":                 "object",
@@ -1056,12 +1056,12 @@ func strategyContractSchema(root schema, name string, request bool) {
 		}
 
 		root["$defs"] = strategyResultCommonDefs()
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["householdStateDigest"] = documentSHA256Schema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["householdStateDigest"] = sharedSHA256HexSchema()
 		fields["taxRulesVersion"] = strategyTextSchema(planning.StrategyMaxIDBytes)
 		fields["mandateRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
 		fields["baselinePlanRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
-		fields["rankingBasis"] = schema{"type": "array", "minItems": 1, "items": closeNonBlankStringSchema()}
+		fields["rankingBasis"] = schema{"type": "array", "minItems": 1, "items": sharedNonBlankStringSchema()}
 		fields["baseline"] = strategyBaselineSummarySchema()
 		fields["evaluations"] = schema{"type": "array", "minItems": 1, "items": strategyEvaluationSchema()}
 		fields["receipt"] = strategyEvaluationReceiptSchema()
@@ -1083,7 +1083,7 @@ func strategyContractSchema(root schema, name string, request bool) {
 				"CandidateFinancialAction":  strategyCandidateActionSchema(),
 				"CompositeStrategy":         strategyCompositeStrategySchema(),
 			}
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["receipt"] = schema{"$ref": "#/$defs/StrategyEvaluationReceipt"}
 			fields["strategyId"] = strategyIDSchema()
 			fields["actions"] = schema{
@@ -1097,13 +1097,13 @@ func strategyContractSchema(root schema, name string, request bool) {
 		}
 
 		root["$defs"] = strategyResultCommonDefs()
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["receiptAsOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["receiptAsOf"] = sharedCivilDateSchema()
 		fields["receiptIntegrityDigest"] = baselinePrefixedSHA256Schema()
 		fields["status"] = strategyStalenessStatusSchema()
 		fields["reasons"] = schema{"type": "array", "items": strategyStalenessReasonSchema()}
-		fields["previousHouseholdDigest"] = documentSHA256Schema()
-		fields["currentHouseholdDigest"] = documentSHA256Schema()
+		fields["previousHouseholdDigest"] = sharedSHA256HexSchema()
+		fields["currentHouseholdDigest"] = sharedSHA256HexSchema()
 		fields["changedBoundRevisions"] = schema{"type": "array", "items": strategyBoundRevisionDiffSchema()}
 		fields["expiredActionIds"] = schema{"type": "array", "items": strategyIDSchema()}
 		fields["reevaluatedStrategyId"] = strategyIDSchema()
@@ -1124,9 +1124,9 @@ func strategyContractSchema(root schema, name string, request bool) {
 				"StrategyBucketLimit":      strategyBucketLimitSchema(),
 				"StrategyYTDBucketInput":   strategyYTDBucketInputSchema(),
 			}
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
-			fields["baselinePlanId"] = goalsCanonicalIDSchema()
+			fields["baselinePlanId"] = sharedCanonicalIDSchema()
 			fields["cashHorizonThroughMonth"] = strategyYearMonthSchema()
 			fields["alertMaterialityUsd"] = schema{"$ref": "#/$defs/StrategyNonNegativeUSD"}
 			fields["allocationBandBreachSeverity"] = strategyAllocationBreachSeveritySchema()
@@ -1135,7 +1135,7 @@ func strategyContractSchema(root schema, name string, request bool) {
 			fields["taxpayerBirthDates"] = schema{
 				"type":                 "object",
 				"propertyNames":        strategyIDSchema(),
-				"additionalProperties": otherAssetCivilDateSchema(),
+				"additionalProperties": sharedCivilDateSchema(),
 			}
 			fields["priorYearEmployerFICAWages"] = schema{
 				"type":                 "object",
@@ -1193,8 +1193,8 @@ func strategyContractSchema(root schema, name string, request bool) {
 		defs["StrategyNonZeroUSD"] = strategyNonZeroUSDSchema()
 		root["$defs"] = defs
 
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["householdStateDigest"] = documentSHA256Schema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["householdStateDigest"] = sharedSHA256HexSchema()
 		fields["taxRulesVersion"] = strategyTextSchema(planning.StrategyMaxIDBytes)
 		fields["mandateRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
 		fields["baselinePlanRevision"] = strategyTextSchema(planning.StrategyMaxRefBytes)
@@ -1202,7 +1202,7 @@ func strategyContractSchema(root schema, name string, request bool) {
 			"type":  "string",
 			"const": planning.StrategyGenerateOptimalityClaim,
 		}
-		fields["rankingBasis"] = schema{"type": "array", "minItems": 1, "items": closeNonBlankStringSchema()}
+		fields["rankingBasis"] = schema{"type": "array", "minItems": 1, "items": sharedNonBlankStringSchema()}
 		fields["searchSpaceSummary"] = objectSchema(schema{
 			"candidatePoolCount":    schema{"type": "integer", "minimum": 0, "maximum": planning.StrategyGenerateMaxCandidateActions},
 			"totalPossibleSubsets":  schema{"type": "integer", "minimum": 0},

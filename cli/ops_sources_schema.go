@@ -185,13 +185,6 @@ func sourcesAuthorityRankSchema() schema {
 	}
 }
 
-func sourcesNonNegativeIntSchema() schema {
-	return schema{
-		"type":    "integer",
-		"minimum": 0,
-	}
-}
-
 func sourcesNonZeroUSDSchema() schema {
 	return schema{
 		"allOf": []schema{
@@ -206,30 +199,17 @@ func sourcesNonZeroUSDSchema() schema {
 	}
 }
 
-func sourcesBoundedSingleLineSchema(maxBytes int) schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": maxBytes,
-		"pattern":   ownershipLabelPattern,
-	}
-}
-
-func sourcesProvenanceIDSchema() schema {
-	return sourcesBoundedSingleLineSchema(128)
-}
-
 func sourcesDateRangeSchema() schema {
 	return objectSchema(schema{
-		"from":    otherAssetCivilDateSchema(),
-		"through": otherAssetCivilDateSchema(),
+		"from":    sharedCivilDateSchema(),
+		"through": sharedCivilDateSchema(),
 	}, "from", "through")
 }
 
 func sourcesCoverageGapSchema() schema {
 	return objectSchema(schema{
-		"from":    otherAssetCivilDateSchema(),
-		"through": otherAssetCivilDateSchema(),
+		"from":    sharedCivilDateSchema(),
+		"through": sharedCivilDateSchema(),
 		"reason": schema{
 			"type": "string",
 			"enum": []string{
@@ -243,7 +223,7 @@ func sourcesCoverageGapSchema() schema {
 
 func sourcesDomainFreshnessPolicySchema() schema {
 	return objectSchema(schema{
-		"maxStaleDays":        sourcesNonNegativeIntSchema(),
+		"maxStaleDays":        sharedNonNegativeIntSchema(),
 		"valuationPolicy":     sourcesValuationPolicySchema(),
 		"globalAuthorityRank": sourcesAuthorityRankSchema(),
 	})
@@ -252,7 +232,7 @@ func sourcesDomainFreshnessPolicySchema() schema {
 func sourcesAccountBindingSchema() schema {
 	binding := objectSchema(schema{
 		"targetRef":         sourcesTargetRefSchema(""),
-		"externalAccountId": sourcesBoundedSingleLineSchema(planning.AccountBindingMaxExternalIDBytes),
+		"externalAccountId": sharedBoundedSingleLineTextSchema(planning.AccountBindingMaxExternalIDBytes),
 		"bankAccountKind": schema{
 			"type": "string",
 			"enum": []string{
@@ -260,7 +240,7 @@ func sourcesAccountBindingSchema() schema {
 				planning.BankAccountKindCreditCard,
 			},
 		},
-		"bankId": sourcesBoundedSingleLineSchema(planning.AccountBindingMaxBankIDBytes),
+		"bankId": sharedBoundedSingleLineTextSchema(planning.AccountBindingMaxBankIDBytes),
 		"supportedDomains": schema{
 			"type":        "array",
 			"minItems":    1,
@@ -274,7 +254,7 @@ func sourcesAccountBindingSchema() schema {
 			"additionalProperties": sourcesAuthorityRankSchema(),
 		},
 		"valuationPolicy": sourcesValuationPolicySchema(),
-		"maxStaleDays":    sourcesNonNegativeIntSchema(),
+		"maxStaleDays":    sharedNonNegativeIntSchema(),
 	}, "targetRef", "externalAccountId", "supportedDomains", "domainAuthority")
 	binding["if"] = schema{
 		"properties": schema{
@@ -296,9 +276,9 @@ func sourcesAccountBindingSchema() schema {
 func sourcesDataSourcePayloadSchema() schema {
 	return objectSchema(schema{
 		"id":            sourcesIDSchema(),
-		"name":          sourcesBoundedSingleLineSchema(planning.DataSourceMaxNameBytes),
+		"name":          sharedBoundedSingleLineTextSchema(planning.DataSourceMaxNameBytes),
 		"kind":          sourcesKindSchema(),
-		"providerLabel": sourcesBoundedSingleLineSchema(planning.DataSourceMaxProviderLabelBytes),
+		"providerLabel": sharedBoundedSingleLineTextSchema(planning.DataSourceMaxProviderLabelBytes),
 		"supportedDomains": schema{
 			"type":        "array",
 			"minItems":    1,
@@ -315,7 +295,7 @@ func sourcesDataSourcePayloadSchema() schema {
 			"type":  "array",
 			"items": sourcesAccountBindingSchema(),
 		},
-		"defaultMaxStaleDays": sourcesNonNegativeIntSchema(),
+		"defaultMaxStaleDays": sharedNonNegativeIntSchema(),
 		"paused":              schema{"type": "boolean"},
 		"notes": schema{
 			"type":      "string",
@@ -334,8 +314,8 @@ func sourcesSyncCoveragePayloadSchema() schema {
 		"domain":         sourcesDomainSchema(),
 		"targetRef":      sourcesTargetRefSchema(""),
 		"status":         sourcesSyncCoverageStatusSchema(),
-		"coveredFrom":    otherAssetCivilDateSchema(),
-		"coveredThrough": otherAssetCivilDateSchema(),
+		"coveredFrom":    sharedCivilDateSchema(),
+		"coveredThrough": sharedCivilDateSchema(),
 		"coveredWindows": schema{
 			"type":  "array",
 			"items": sourcesDateRangeSchema(),
@@ -344,62 +324,18 @@ func sourcesSyncCoveragePayloadSchema() schema {
 			"type":  "array",
 			"items": sourcesCoverageGapSchema(),
 		},
-		"lastSyncedAt":         documentRecordedAtSchema(),
-		"lastSuccessfulSyncAt": documentRecordedAtSchema(),
-		"newRecordCount":       sourcesNonNegativeIntSchema(),
-		"unchangedRecordCount": sourcesNonNegativeIntSchema(),
-		"errorCode":            sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxErrorCodeBytes),
+		"lastSyncedAt":         sharedRFC3339DateTimeSchema(),
+		"lastSuccessfulSyncAt": sharedRFC3339DateTimeSchema(),
+		"newRecordCount":       sharedNonNegativeIntSchema(),
+		"unchangedRecordCount": sharedNonNegativeIntSchema(),
+		"errorCode":            sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxErrorCodeBytes),
 		"errorMessage": schema{
 			"type":      "string",
 			"maxLength": planning.SyncCoverageMaxErrorMessageBytes,
 		},
-		"resumeCursor": sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxResumeCursorBytes),
-		"sourceDocId":  sourcesProvenanceIDSchema(),
+		"resumeCursor": sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxResumeCursorBytes),
+		"sourceDocId":  sharedProvenanceIDSchema(),
 	}, "id", "sourceId", "domain", "status", "lastSyncedAt", "newRecordCount")
-}
-
-func refineSourcesEnvelopeSchema(target schema, payload schema, status string) {
-	fields := target["properties"].(schema)
-	fields["schemaVersion"] = schema{"type": "integer", "const": 1}
-	fields["revision"] = ownershipCounterRevisionSchema()
-	if status != "" {
-		fields["status"] = schema{"type": "string", "const": status}
-	} else {
-		fields["status"] = schema{"type": "string", "enum": []string{
-			string(planning.EnvelopeStatusActive),
-			string(planning.EnvelopeStatusTombstoned),
-		}}
-	}
-	fields["effectiveAt"] = otherAssetCivilDateSchema()
-	fields["recordedAt"] = documentRecordedAtSchema()
-	fields["actorEntityId"] = sourcesProvenanceIDSchema()
-	fields["sourceDocId"] = sourcesProvenanceIDSchema()
-	fields["proposalId"] = sourcesProvenanceIDSchema()
-	fields["payload"] = payload
-}
-
-func sourcesSyncCoverageEnvelopeSchema(status string) schema {
-	env := objectSchema(schema{
-		"schemaVersion": schema{"type": "integer", "const": 1},
-		"revision":      ownershipCounterRevisionSchema(),
-		"status":        schema{"type": "string", "const": status},
-		"effectiveAt":   otherAssetCivilDateSchema(),
-		"recordedAt":    documentRecordedAtSchema(),
-		"actorEntityId": sourcesProvenanceIDSchema(),
-		"sourceDocId":   sourcesProvenanceIDSchema(),
-		"proposalId":    sourcesProvenanceIDSchema(),
-		"payload":       sourcesSyncCoveragePayloadSchema(),
-	}, "schemaVersion", "revision", "status", "effectiveAt", "recordedAt", "payload")
-	if status == "" {
-		env["properties"].(schema)["status"] = schema{
-			"type": "string",
-			"enum": []string{
-				string(planning.EnvelopeStatusActive),
-				string(planning.EnvelopeStatusTombstoned),
-			},
-		}
-	}
-	return env
 }
 
 func refineRecordSyncCoverageRequestFields(fields schema, root schema, useDefs bool) {
@@ -419,19 +355,19 @@ func refineRecordSyncCoverageRequestFields(fields schema, root schema, useDefs b
 		if useDefs {
 			return schema{"$ref": "#/$defs/SourceCivilDate"}
 		}
-		return otherAssetCivilDateSchema()
+		return sharedCivilDateSchema()
 	}
 	recRef := func() schema {
 		if useDefs {
 			return schema{"$ref": "#/$defs/SourceRecordedAt"}
 		}
-		return documentRecordedAtSchema()
+		return sharedRFC3339DateTimeSchema()
 	}
 	provRef := func() schema {
 		if useDefs {
 			return schema{"$ref": "#/$defs/SourceProvenanceID"}
 		}
-		return sourcesProvenanceIDSchema()
+		return sharedProvenanceIDSchema()
 	}
 
 	fields["sourceId"] = idRef()
@@ -443,11 +379,11 @@ func refineRecordSyncCoverageRequestFields(fields schema, root schema, useDefs b
 	fields["failedWindowFrom"] = dateRef()
 	fields["failedWindowThrough"] = dateRef()
 	fields["lastSyncedAt"] = recRef()
-	fields["newRecordCount"] = sourcesNonNegativeIntSchema()
-	fields["unchangedRecordCount"] = sourcesNonNegativeIntSchema()
-	fields["errorCode"] = sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxErrorCodeBytes)
+	fields["newRecordCount"] = sharedNonNegativeIntSchema()
+	fields["unchangedRecordCount"] = sharedNonNegativeIntSchema()
+	fields["errorCode"] = sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxErrorCodeBytes)
 	fields["errorMessage"] = schema{"type": "string", "maxLength": planning.SyncCoverageMaxErrorMessageBytes}
-	fields["resumeCursor"] = sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxResumeCursorBytes)
+	fields["resumeCursor"] = sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxResumeCursorBytes)
 	fields["allowBackfill"] = schema{"type": "boolean"}
 	fields["effectiveAt"] = dateRef()
 	fields["actorEntityId"] = provRef()
@@ -489,7 +425,7 @@ func refineRecordSyncCoverageRequestFields(fields schema, root schema, useDefs b
 func sourcesDomainCoverageSchema() schema {
 	return objectSchema(schema{
 		"sourceId":        sourcesIDSchema(),
-		"sourceName":      sourcesBoundedSingleLineSchema(planning.DataSourceMaxNameBytes),
+		"sourceName":      sharedBoundedSingleLineTextSchema(planning.DataSourceMaxNameBytes),
 		"domain":          sourcesDomainSchema(),
 		"targetRef":       sourcesTargetRefSchema(""),
 		"authorityRank":   sourcesAuthorityRankSchema(),
@@ -502,10 +438,10 @@ func sourcesDomainCoverageSchema() schema {
 		"requiresAttention": schema{
 			"type": "boolean",
 		},
-		"maxStaleDays":   sourcesNonNegativeIntSchema(),
-		"stalenessDays":  sourcesNonNegativeIntSchema(),
-		"coveredFrom":    otherAssetCivilDateSchema(),
-		"coveredThrough": otherAssetCivilDateSchema(),
+		"maxStaleDays":   sharedNonNegativeIntSchema(),
+		"stalenessDays":  sharedNonNegativeIntSchema(),
+		"coveredFrom":    sharedCivilDateSchema(),
+		"coveredThrough": sharedCivilDateSchema(),
 		"coveredWindows": schema{
 			"type":  "array",
 			"items": sourcesDateRangeSchema(),
@@ -514,15 +450,15 @@ func sourcesDomainCoverageSchema() schema {
 			"type":  "array",
 			"items": sourcesCoverageGapSchema(),
 		},
-		"lastSyncedAt":         documentRecordedAtSchema(),
-		"lastSuccessfulSyncAt": documentRecordedAtSchema(),
-		"errorCode":            sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxErrorCodeBytes),
+		"lastSyncedAt":         sharedRFC3339DateTimeSchema(),
+		"lastSuccessfulSyncAt": sharedRFC3339DateTimeSchema(),
+		"errorCode":            sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxErrorCodeBytes),
 		"errorMessage": schema{
 			"type":      "string",
 			"maxLength": planning.SyncCoverageMaxErrorMessageBytes,
 		},
-		"resumeCursor": sourcesBoundedSingleLineSchema(planning.SyncCoverageMaxResumeCursorBytes),
-		"sourceDocId":  sourcesProvenanceIDSchema(),
+		"resumeCursor": sharedBoundedSingleLineTextSchema(planning.SyncCoverageMaxResumeCursorBytes),
+		"sourceDocId":  sharedProvenanceIDSchema(),
 	}, "sourceId", "sourceName", "domain", "valuationPolicy", "effectiveStatus", "fresh", "ready", "requiresAttention", "maxStaleDays")
 }
 
@@ -540,7 +476,7 @@ func sourcesTargetCoverageSummarySchema() schema {
 			"type":  "array",
 			"items": sourcesIDSchema(),
 		},
-		"pendingCount":     sourcesNonNegativeIntSchema(),
+		"pendingCount":     sharedNonNegativeIntSchema(),
 		"pendingNetAmount": planwire.USDSchema(),
 		"gaps": schema{
 			"type":  "array",
@@ -563,12 +499,12 @@ func sourcesUnboundTargetSummarySchema() schema {
 func sourcesFieldProvenanceEntrySchema() schema {
 	return objectSchema(schema{
 		"sourceId":         sourcesIDSchema(),
-		"externalRecordId": sourcesBoundedSingleLineSchema(planning.SourceRecordMaxExternalIDBytes),
-		"observedAt":       documentRecordedAtSchema(),
-		"effectiveDate":    otherAssetCivilDateSchema(),
+		"externalRecordId": sharedBoundedSingleLineTextSchema(planning.SourceRecordMaxExternalIDBytes),
+		"observedAt":       sharedRFC3339DateTimeSchema(),
+		"effectiveDate":    sharedCivilDateSchema(),
 		"valuationPolicy":  sourcesValuationPolicySchema(),
 		"authorityRank":    sourcesAuthorityRankSchema(),
-		"sourceDocId":      sourcesProvenanceIDSchema(),
+		"sourceDocId":      sharedProvenanceIDSchema(),
 	}, "sourceId", "externalRecordId", "observedAt", "effectiveDate", "valuationPolicy", "authorityRank")
 }
 
@@ -590,11 +526,11 @@ func sourcesIngestItemConflictSchema() schema {
 		"existingSourceId":      sourcesIDSchema(),
 		"existingAuthorityRank": sourcesAuthorityRankSchema(),
 		"existingValue":         schema{"type": "string"},
-		"existingObservedAt":    documentRecordedAtSchema(),
+		"existingObservedAt":    sharedRFC3339DateTimeSchema(),
 		"incomingSourceId":      sourcesIDSchema(),
 		"incomingAuthorityRank": sourcesAuthorityRankSchema(),
 		"incomingValue":         schema{"type": "string"},
-		"incomingObservedAt":    documentRecordedAtSchema(),
+		"incomingObservedAt":    sharedRFC3339DateTimeSchema(),
 		"resolutionHint":        schema{"type": "string", "minLength": 1, "pattern": `\S`},
 	}, "code", "incomingSourceId", "incomingAuthorityRank", "resolutionHint")
 }
@@ -616,7 +552,7 @@ func sourcesIngestItemOutcomeSchema() schema {
 		},
 		"domain":           sourcesDomainSchema(),
 		"targetRef":        sourcesTargetRefSchema(""),
-		"externalRecordId": sourcesBoundedSingleLineSchema(planning.SourceRecordMaxExternalIDBytes),
+		"externalRecordId": sharedBoundedSingleLineTextSchema(planning.SourceRecordMaxExternalIDBytes),
 		"status": schema{
 			"type": "string",
 			"enum": []string{
@@ -633,7 +569,7 @@ func sourcesIngestItemOutcomeSchema() schema {
 			},
 		},
 		"lifecycleState":     sourcesLifecycleStateSchema(),
-		"canonicalRecordRef": sourcesBoundedSingleLineSchema(planning.SourceRecordMaxCanonicalRefBytes),
+		"canonicalRecordRef": sharedBoundedSingleLineTextSchema(planning.SourceRecordMaxCanonicalRefBytes),
 		"sourceRecordId": schema{
 			"type":    "string",
 			"pattern": sourcesRecordKeyPattern,
@@ -641,7 +577,7 @@ func sourcesIngestItemOutcomeSchema() schema {
 		"conflict": sourcesIngestItemConflictSchema(),
 		"fieldProvenance": schema{
 			"type":                 "object",
-			"propertyNames":        schema{"type": "string", "minLength": 1, "pattern": ownershipLabelPattern},
+			"propertyNames":        schema{"type": "string", "minLength": 1, "pattern": sharedTrimmedSingleLinePattern},
 			"additionalProperties": sourcesFieldProvenanceEntrySchema(),
 		},
 	}, "itemType", "domain", "externalRecordId", "status")
@@ -650,10 +586,10 @@ func sourcesIngestItemOutcomeSchema() schema {
 func refineIngestNormalizedBatchRequest(root schema) {
 	root["$defs"] = schema{
 		"SourceID":                        sourcesIDSchema(),
-		"SourceCivilDate":                 otherAssetCivilDateSchema(),
-		"SourceRecordedAt":                documentRecordedAtSchema(),
-		"SourceExternalID":                sourcesBoundedSingleLineSchema(planning.SourceRecordMaxExternalIDBytes),
-		"SourceProvenanceID":              sourcesProvenanceIDSchema(),
+		"SourceCivilDate":                 sharedCivilDateSchema(),
+		"SourceRecordedAt":                sharedRFC3339DateTimeSchema(),
+		"SourceExternalID":                sharedBoundedSingleLineTextSchema(planning.SourceRecordMaxExternalIDBytes),
+		"SourceProvenanceID":              sharedProvenanceIDSchema(),
 		"SourceDomain":                    sourcesDomainSchema(),
 		"SourceUSD":                       planwire.USDSchema(),
 		"SourceNonNegativeUSD":            nonNegativeUSDSchema(),
@@ -682,8 +618,8 @@ func refineIngestNormalizedBatchRequest(root schema) {
 		"effectiveDate":             ref("SourceCivilDate"),
 		"authorizedDate":            ref("SourceCivilDate"),
 		"amount":                    ref("SourceNonZeroUSD"),
-		"payee":                     sourcesBoundedSingleLineSchema(200),
-		"bankKind":                  sourcesBoundedSingleLineSchema(64),
+		"payee":                     sharedBoundedSingleLineTextSchema(200),
+		"bankKind":                  sharedBoundedSingleLineTextSchema(64),
 		"memo":                      schema{"type": "string", "maxLength": planning.DataSourceMaxNotesBytes},
 		"observedAt":                ref("SourceRecordedAt"),
 	}, "externalRecordId", "targetRef", "status", "effectiveDate", "amount", "payee", "observedAt")
@@ -737,7 +673,7 @@ func refineIngestNormalizedBatchRequest(root schema) {
 			},
 		},
 		"effectiveDate": ref("SourceCivilDate"),
-		"symbol":        sourcesBoundedSingleLineSchema(32),
+		"symbol":        sharedBoundedSingleLineTextSchema(32),
 		"shares":        brokerageShareSchema(),
 		"price":         ref("SourceNonNegativeUSD"),
 		"commission":    ref("SourceNonNegativeUSD"),
@@ -746,7 +682,7 @@ func refineIngestNormalizedBatchRequest(root schema) {
 			"type": "string",
 			"enum": []string{"unknown", "ordinary", "qualified"},
 		},
-		"lotId":         sourcesBoundedSingleLineSchema(128),
+		"lotId":         sharedBoundedSingleLineTextSchema(128),
 		"lotSelections": lotSelProps,
 		"newShares":     schema{"type": "integer", "minimum": 1},
 		"oldShares":     schema{"type": "integer", "minimum": 1},
@@ -775,7 +711,7 @@ func refineIngestNormalizedBatchRequest(root schema) {
 
 	quoteItem := objectSchema(schema{
 		"externalRecordId": ref("SourceExternalID"),
-		"symbol":           sourcesBoundedSingleLineSchema(32),
+		"symbol":           sharedBoundedSingleLineTextSchema(32),
 		"price":            ref("SourceUnitPrice"),
 		"asOf":             ref("SourceRecordedAt"),
 		"observedAt":       ref("SourceRecordedAt"),
@@ -804,7 +740,7 @@ func refineIngestNormalizedBatchRequest(root schema) {
 		"externalRecordId":   ref("SourceExternalID"),
 		"targetRef":          sourcesTargetRefSchema(sourcesEntityTargetRefPattern),
 		"effectiveDate":      ref("SourceCivilDate"),
-		"employer":           sourcesBoundedSingleLineSchema(160),
+		"employer":           sharedBoundedSingleLineTextSchema(160),
 		"grossPay":           ref("SourceNonNegativeUSD"),
 		"netPay":             ref("SourceNonNegativeUSD"),
 		"federalTaxWithheld": ref("SourceNonNegativeUSD"),
@@ -832,19 +768,19 @@ func sourcesContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-data-source", "get-data-source":
-			refineSourcesEnvelopeSchema(root, sourcesDataSourcePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, sourcesDataSourcePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-data-sources":
-			refineSourcesEnvelopeSchema(root["items"].(schema), sourcesDataSourcePayloadSchema(), "")
+			refineVersionedEnvelopeSchema(root["items"].(schema), sourcesDataSourcePayloadSchema(), civilDateEnvelopeOptions(""))
 		case "archive-data-source":
-			refineSourcesEnvelopeSchema(root, sourcesDataSourcePayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, sourcesDataSourcePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "record-sync-coverage":
-			refineSourcesEnvelopeSchema(root, sourcesSyncCoveragePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, sourcesSyncCoveragePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "assess-source-coverage":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["evaluatedAt"] = documentRecordedAtSchema()
-			fields["windowFrom"] = otherAssetCivilDateSchema()
-			fields["windowThrough"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["evaluatedAt"] = sharedRFC3339DateTimeSchema()
+			fields["windowFrom"] = sharedCivilDateSchema()
+			fields["windowThrough"] = sharedCivilDateSchema()
 			fields["ready"] = schema{"type": "boolean"}
 			fields["sources"] = schema{
 				"type":  "array",
@@ -879,7 +815,7 @@ func sourcesContractSchema(root schema, name string, request bool) {
 				"ignoredStaleCount",
 				"conflictCount",
 			} {
-				fields[countField] = sourcesNonNegativeIntSchema()
+				fields[countField] = sharedNonNegativeIntSchema()
 			}
 			fields["items"] = schema{
 				"type":  "array",
@@ -889,7 +825,7 @@ func sourcesContractSchema(root schema, name string, request bool) {
 				"type":  "array",
 				"items": sourcesIngestItemConflictSchema(),
 			}
-			fields["coverage"] = sourcesSyncCoverageEnvelopeSchema(string(planning.EnvelopeStatusActive))
+			fields["coverage"] = versionedEnvelopeObjectSchema(sourcesSyncCoveragePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		}
 		return
 	}
@@ -897,34 +833,26 @@ func sourcesContractSchema(root schema, name string, request bool) {
 	fields := root["properties"].(schema)
 	switch name {
 	case "save-data-source":
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = sourcesDataSourcePayloadSchema()
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["expectedRevision"] = ownershipCounterRevisionSchema()
-		fields["actorEntityId"] = sourcesProvenanceIDSchema()
-		fields["sourceDocId"] = sourcesProvenanceIDSchema()
-		fields["proposalId"] = sourcesProvenanceIDSchema()
 	case "get-data-source":
 		fields["id"] = sourcesIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-data-sources":
 		fields["targetRef"] = sourcesTargetRefSchema("")
 		fields["domain"] = sourcesDomainSchema()
 		fields["kind"] = sourcesKindSchema()
 		fields["includeArchived"] = schema{"type": "boolean"}
 	case "archive-data-source":
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["id"] = sourcesIDSchema()
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["expectedRevision"] = ownershipCounterRevisionSchema()
-		fields["actorEntityId"] = sourcesProvenanceIDSchema()
-		fields["sourceDocId"] = sourcesProvenanceIDSchema()
-		fields["proposalId"] = sourcesProvenanceIDSchema()
 	case "record-sync-coverage":
 		refineRecordSyncCoverageRequestFields(fields, root, false)
 	case "assess-source-coverage":
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["evaluatedAt"] = documentRecordedAtSchema()
-		fields["windowFrom"] = otherAssetCivilDateSchema()
-		fields["windowThrough"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["evaluatedAt"] = sharedRFC3339DateTimeSchema()
+		fields["windowFrom"] = sharedCivilDateSchema()
+		fields["windowThrough"] = sharedCivilDateSchema()
 		fields["sourceIds"] = schema{
 			"type":  "array",
 			"items": sourcesIDSchema(),

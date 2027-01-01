@@ -6,7 +6,6 @@ import (
 )
 
 const (
-	evidenceIDPattern            = `^[a-z0-9][a-z0-9._:-]{0,63}$`
 	evidenceTargetRefPattern     = `^(?:bank|card|account|loan|property|other|grant|entity|policy|instrument|ownership|mandate|doc|tax|scenario):(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$`
 	evidenceFieldPathPattern     = `^(?:/(?:[^~/]|~[01])+)+$`
 	evidenceCharacterSpanPattern = `^[0-9]+:[0-9]+$`
@@ -36,12 +35,7 @@ func init() {
 }
 
 func evidenceIDSchema() schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": planning.EvidenceMaxIDBytes,
-		"pattern":   evidenceIDPattern,
-	}
+	return sharedPatternIDSchema(planning.EvidenceMaxIDBytes, sharedLowercaseCanonicalIDPattern)
 }
 
 func evidenceTargetRefSchema() schema {
@@ -58,24 +52,6 @@ func evidenceFieldPathSchema() schema {
 		"minLength": planning.EvidenceMinFieldPathBytes,
 		"maxLength": planning.EvidenceMaxFieldPathBytes,
 		"pattern":   evidenceFieldPathPattern,
-	}
-}
-
-func evidenceSingleLineTextSchema(maxBytes int) schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": maxBytes,
-		"pattern":   ownershipLabelPattern,
-	}
-}
-
-func evidenceMultilineNoteSchema(maxBytes int) schema {
-	return schema{
-		"type":      "string",
-		"minLength": 1,
-		"maxLength": maxBytes,
-		"pattern":   `\S`,
 	}
 }
 
@@ -326,7 +302,7 @@ func evidenceValueSchema() schema {
 			}, "kind", "bps"),
 			objectSchema(schema{
 				"kind": schema{"type": "string", "const": string(planning.EvidenceValueDate)},
-				"date": otherAssetCivilDateSchema(),
+				"date": sharedCivilDateSchema(),
 			}, "kind", "date"),
 			objectSchema(schema{
 				"kind":    schema{"type": "string", "const": string(planning.EvidenceValueInteger)},
@@ -338,7 +314,7 @@ func evidenceValueSchema() schema {
 			}, "kind", "boolean"),
 			objectSchema(schema{
 				"kind":   schema{"type": "string", "const": string(planning.EvidenceValueString)},
-				"string": evidenceMultilineNoteSchema(planning.EvidenceMaxStringValueBytes),
+				"string": sharedNonBlankTextSchema(planning.EvidenceMaxStringValueBytes),
 			}, "kind", "string"),
 		},
 	}
@@ -354,9 +330,9 @@ func evidenceLocatorSchema() schema {
 			"type":    "integer",
 			"minimum": 1,
 		},
-		"section":     evidenceSingleLineTextSchema(planning.EvidenceMaxLocatorSectionBytes),
-		"lineOrBox":   evidenceSingleLineTextSchema(planning.EvidenceMaxLocatorLineOrBoxBytes),
-		"anchorLabel": evidenceSingleLineTextSchema(planning.EvidenceMaxLocatorAnchorBytes),
+		"section":     sharedBoundedSingleLineTextSchema(planning.EvidenceMaxLocatorSectionBytes),
+		"lineOrBox":   sharedBoundedSingleLineTextSchema(planning.EvidenceMaxLocatorLineOrBoxBytes),
+		"anchorLabel": sharedBoundedSingleLineTextSchema(planning.EvidenceMaxLocatorAnchorBytes),
 		"characterSpan": schema{
 			"type":    "string",
 			"pattern": evidenceCharacterSpanPattern,
@@ -372,7 +348,7 @@ func evidenceLocatorSchema() schema {
 func evidenceRelatedRevisionSchema() schema {
 	return objectSchema(schema{
 		"targetRef": auditLogTargetRefSchema(),
-		"revision":  ownershipCounterRevisionSchema(),
+		"revision":  sharedCounterRevisionSchema(),
 	}, "targetRef", "revision")
 }
 
@@ -397,32 +373,32 @@ func evidenceRefPayloadSchema(stored bool) schema {
 		"fieldPath":              evidenceFieldPathSchema(),
 		"value":                  evidenceValueSchema(),
 		"canonicalValue":         schema{"type": "string", "minLength": 1, "pattern": `\S`},
-		"documentRefId":          documentIDSchema(),
-		"documentSha256":         documentSHA256Schema(),
+		"documentRefId":          sharedProvenanceIDSchema(),
+		"documentSha256":         sharedSHA256HexSchema(),
 		"dataSourceId":           sourcesIDSchema(),
 		"dataSourceDomain":       sourcesDomainSchema(),
-		"sourceRecordId":         evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
+		"sourceRecordId":         sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
 		"locator":                evidenceLocatorSchema(),
-		"effectiveDate":          otherAssetCivilDateSchema(),
-		"observedAt":             documentUTCInstantSchema(),
+		"effectiveDate":          sharedCivilDateSchema(),
+		"observedAt":             sharedUTCInstantSchema(),
 		"extractionMethod":       evidenceExtractionMethodSchema(),
 		"qualityState":           evidenceQualityStateSchema(),
 		"verificationStatus":     evidenceVerificationStatusSchema(),
 		"authorityRank":          sourcesAuthorityRankSchema(),
 		"modelConfidenceBps":     evidenceModelConfidenceBpsSchema(),
-		"extractionAgent":        evidenceSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes),
+		"extractionAgent":        sharedBoundedSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes),
 		"intakeId":               evidenceIDSchema(),
-		"verifiedAt":             documentUTCInstantSchema(),
-		"verifiedByEntityId":     documentIDSchema(),
-		"verificationNote":       evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes),
+		"verifiedAt":             sharedUTCInstantSchema(),
+		"verifiedByEntityId":     sharedProvenanceIDSchema(),
+		"verificationNote":       sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes),
 		"supersededByEvidenceId": evidenceIDSchema(),
 		"relatedRevisions": schema{
 			"type":     "array",
 			"maxItems": planning.EvidenceMaxRelatedRevisions,
 			"items":    evidenceRelatedRevisionSchema(),
 		},
-		"evidenceDigest": documentSHA256Schema(),
-		"notes":          evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes),
+		"evidenceDigest": sharedSHA256HexSchema(),
+		"notes":          sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes),
 	}, required...)
 
 	payload["dependentRequired"] = schema{
@@ -478,76 +454,21 @@ func evidenceRefPayloadSchema(stored bool) schema {
 	return payload
 }
 
-func evidenceEnvelopeSchema(payload schema, status string) schema {
-	statusSchema := schema{
-		"type": "string",
-		"enum": []string{
-			string(planning.EnvelopeStatusActive),
-			string(planning.EnvelopeStatusTombstoned),
-		},
-	}
-	if status != "" {
-		statusSchema = schema{"type": "string", "const": status}
-	}
-	return objectSchema(schema{
-		"schemaVersion": schema{"type": "integer", "const": 1},
-		"revision":      ownershipCounterRevisionSchema(),
-		"status":        statusSchema,
-		"effectiveAt":   otherAssetCivilDateSchema(),
-		"recordedAt":    documentRecordedAtSchema(),
-		"actorEntityId": sourcesProvenanceIDSchema(),
-		"sourceDocId":   sourcesProvenanceIDSchema(),
-		"proposalId":    sourcesProvenanceIDSchema(),
-		"payload":       payload,
-	}, "schemaVersion", "revision", "status", "effectiveAt", "recordedAt", "payload")
-}
-
-func refineEvidenceEnvelopeSchema(target schema, payload schema, status string) {
-	fields := target["properties"].(schema)
-	fields["schemaVersion"] = schema{"type": "integer", "const": 1}
-	fields["revision"] = ownershipCounterRevisionSchema()
-	if status != "" {
-		fields["status"] = schema{"type": "string", "const": status}
-	} else {
-		fields["status"] = schema{
-			"type": "string",
-			"enum": []string{
-				string(planning.EnvelopeStatusActive),
-				string(planning.EnvelopeStatusTombstoned),
-			},
-		}
-	}
-	fields["effectiveAt"] = otherAssetCivilDateSchema()
-	fields["recordedAt"] = documentRecordedAtSchema()
-	fields["actorEntityId"] = sourcesProvenanceIDSchema()
-	fields["sourceDocId"] = sourcesProvenanceIDSchema()
-	fields["proposalId"] = sourcesProvenanceIDSchema()
-	fields["payload"] = payload
-}
-
-func refineEvidenceMutationFields(fields schema) {
-	fields["effectiveAt"] = otherAssetCivilDateSchema()
-	fields["expectedRevision"] = ownershipCounterRevisionSchema()
-	fields["actorEntityId"] = sourcesProvenanceIDSchema()
-	fields["sourceDocId"] = sourcesProvenanceIDSchema()
-	fields["proposalId"] = sourcesProvenanceIDSchema()
-}
-
 func evidenceFieldObservationSchema() schema {
 	return objectSchema(schema{
-		"evidenceId":          evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
-		"revision":            ownershipCounterRevisionSchema(),
+		"evidenceId":          sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
+		"revision":            sharedCounterRevisionSchema(),
 		"canonicalValue":      schema{"type": "string", "minLength": 1, "pattern": `\S`},
 		"value":               evidenceValueSchema(),
-		"effectiveDate":       otherAssetCivilDateSchema(),
-		"observedAt":          documentUTCInstantSchema(),
+		"effectiveDate":       sharedCivilDateSchema(),
+		"observedAt":          sharedUTCInstantSchema(),
 		"extractionMethod":    evidenceExtractionMethodSchema(),
 		"qualityState":        evidenceQualityStateSchema(),
 		"verificationStatus":  evidenceVerificationStatusSchema(),
-		"documentRefId":       documentIDSchema(),
+		"documentRefId":       sharedProvenanceIDSchema(),
 		"dataSourceId":        sourcesIDSchema(),
 		"dataSourceDomain":    sourcesDomainSchema(),
-		"sourceRecordId":      evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
+		"sourceRecordId":      sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
 		"authorityRank":       sourcesAuthorityRankSchema(),
 		"modelConfidenceBps":  evidenceModelConfidenceBpsSchema(),
 		"precedenceTier":      schema{"type": "integer", "minimum": 1, "maximum": 5},
@@ -560,16 +481,16 @@ func evidenceFieldAssessmentSchema() schema {
 	return objectSchema(schema{
 		"targetRef":                   evidenceTargetRefSchema(),
 		"fieldPath":                   evidenceFieldPathSchema(),
-		"effectiveDate":               otherAssetCivilDateSchema(),
+		"effectiveDate":               sharedCivilDateSchema(),
 		"effectiveState":              evidenceEffectiveStateSchema(),
 		"conflictStatus":              evidenceConflictStatusSchema(),
 		"conflictCode":                evidenceConflictCodeSchema(),
-		"conflictCount":               sourcesNonNegativeIntSchema(),
+		"conflictCount":               sharedNonNegativeIntSchema(),
 		"documentDigestDrift":         schema{"type": "boolean"},
 		"driftEvidenceIds":            schema{"type": "array", "items": evidenceIDSchema()},
-		"corroboratingEvidenceIds":    schema{"type": "array", "items": evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes)},
-		"incumbentVerifiedEvidenceId": evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
-		"recommendedWinnerEvidenceId": evidenceSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
+		"corroboratingEvidenceIds":    schema{"type": "array", "items": sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes)},
+		"incumbentVerifiedEvidenceId": sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
+		"recommendedWinnerEvidenceId": sharedBoundedSingleLineTextSchema(planning.EvidenceMaxSourceRecordIDBytes),
 		"requiresHumanApproval":       schema{"type": "boolean"},
 		"humanApprovalReasons": schema{
 			"type": "array",
@@ -580,7 +501,7 @@ func evidenceFieldAssessmentSchema() schema {
 			},
 		},
 		"disagreementDeltaUsd": nonNegativeUSDSchema(),
-		"disagreementDeltaBps": sourcesNonNegativeIntSchema(),
+		"disagreementDeltaBps": sharedNonNegativeIntSchema(),
 		"observations": schema{
 			"type":  "array",
 			"items": evidenceFieldObservationSchema(),
@@ -590,18 +511,18 @@ func evidenceFieldAssessmentSchema() schema {
 
 func evidenceConflictsSummarySchema() schema {
 	return objectSchema(schema{
-		"totalFields":                sourcesNonNegativeIntSchema(),
-		"conflictingFields":          sourcesNonNegativeIntSchema(),
-		"authorityResolvableFields":  sourcesNonNegativeIntSchema(),
-		"humanApprovalRequiredCount": sourcesNonNegativeIntSchema(),
-		"corroboratedFields":         sourcesNonNegativeIntSchema(),
-		"documentDigestDriftFields":  sourcesNonNegativeIntSchema(),
+		"totalFields":                sharedNonNegativeIntSchema(),
+		"conflictingFields":          sharedNonNegativeIntSchema(),
+		"authorityResolvableFields":  sharedNonNegativeIntSchema(),
+		"humanApprovalRequiredCount": sharedNonNegativeIntSchema(),
+		"corroboratedFields":         sharedNonNegativeIntSchema(),
+		"documentDigestDriftFields":  sharedNonNegativeIntSchema(),
 	}, "totalFields", "conflictingFields", "authorityResolvableFields", "humanApprovalRequiredCount", "corroboratedFields", "documentDigestDriftFields")
 }
 
 func evidenceStagedProposalResultSchema() schema {
 	return objectSchema(schema{
-		"proposal":    evidenceEnvelopeSchema(governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusPending), string(planning.EnvelopeStatusActive)),
+		"proposal":    versionedEnvelopeObjectSchema(governanceChangeProposalPayloadSchema(planning.ChangeProposalStatusPending), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive))),
 		"diffPreview": governanceDiffPreviewSchema(true),
 	}, "proposal", "diffPreview")
 }
@@ -612,15 +533,15 @@ func evidenceIngestNormalizedBatchResultSchema() schema {
 		"dryRun":            schema{"type": "boolean"},
 		"ready":             schema{"type": "boolean"},
 		"applied":           schema{"type": "boolean"},
-		"totalItems":        sourcesNonNegativeIntSchema(),
-		"appliedCount":      sourcesNonNegativeIntSchema(),
-		"pendingCount":      sourcesNonNegativeIntSchema(),
-		"promotedCount":     sourcesNonNegativeIntSchema(),
-		"expiredCount":      sourcesNonNegativeIntSchema(),
-		"duplicateCount":    sourcesNonNegativeIntSchema(),
-		"corroboratedCount": sourcesNonNegativeIntSchema(),
-		"ignoredStaleCount": sourcesNonNegativeIntSchema(),
-		"conflictCount":     sourcesNonNegativeIntSchema(),
+		"totalItems":        sharedNonNegativeIntSchema(),
+		"appliedCount":      sharedNonNegativeIntSchema(),
+		"pendingCount":      sharedNonNegativeIntSchema(),
+		"promotedCount":     sharedNonNegativeIntSchema(),
+		"expiredCount":      sharedNonNegativeIntSchema(),
+		"duplicateCount":    sharedNonNegativeIntSchema(),
+		"corroboratedCount": sharedNonNegativeIntSchema(),
+		"ignoredStaleCount": sharedNonNegativeIntSchema(),
+		"conflictCount":     sharedNonNegativeIntSchema(),
 		"items": schema{
 			"type":  "array",
 			"items": sourcesIngestItemOutcomeSchema(),
@@ -629,7 +550,7 @@ func evidenceIngestNormalizedBatchResultSchema() schema {
 			"type":  "array",
 			"items": sourcesIngestItemConflictSchema(),
 		},
-		"coverage": sourcesSyncCoverageEnvelopeSchema(string(planning.EnvelopeStatusActive)),
+		"coverage": versionedEnvelopeObjectSchema(sourcesSyncCoveragePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive))),
 	}, "sourceId", "dryRun", "ready", "applied", "totalItems", "appliedCount", "pendingCount", "promotedCount", "expiredCount", "duplicateCount", "corroboratedCount", "ignoredStaleCount", "conflictCount", "items", "conflicts")
 }
 
@@ -638,41 +559,41 @@ func evidenceExtractedFieldFactSchema() schema {
 		"targetRef":          evidenceTargetRefSchema(),
 		"fieldPath":          evidenceFieldPathSchema(),
 		"value":              evidenceValueSchema(),
-		"effectiveDate":      otherAssetCivilDateSchema(),
+		"effectiveDate":      sharedCivilDateSchema(),
 		"locator":            evidenceLocatorSchema(),
 		"modelConfidenceBps": evidenceModelConfidenceBpsSchema(),
-		"notes":              evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes),
+		"notes":              sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes),
 	}, "targetRef", "fieldPath", "value", "effectiveDate", "locator")
 }
 
 func evidenceExtractionStagedProposalSchema() schema {
 	return objectSchema(schema{
-		"id":          governanceCanonicalIDSchema(),
-		"title":       governanceTextSchema(planning.ChangeProposalMaxTitleBytes),
-		"summary":     governanceTextSchema(planning.ChangeProposalMaxSummaryBytes),
-		"proposedBy":  governanceTextSchema(planning.ChangeProposalMaxProposedByBytes),
-		"effectiveAt": otherAssetCivilDateSchema(),
+		"id":          sharedCanonicalIDSchema(),
+		"title":       sharedNonBlankTextSchema(planning.ChangeProposalMaxTitleBytes),
+		"summary":     sharedNonBlankTextSchema(planning.ChangeProposalMaxSummaryBytes),
+		"proposedBy":  sharedNonBlankTextSchema(planning.ChangeProposalMaxProposedByBytes),
+		"effectiveAt": sharedCivilDateSchema(),
 		"operations": schema{
 			"type":     "array",
 			"minItems": 1,
 			"maxItems": planning.ChangeProposalMaxOperations,
 			"items":    governanceChangeProposalOperationSchema(),
 		},
-		"actorEntityId": sourcesProvenanceIDSchema(),
+		"actorEntityId": sharedProvenanceIDSchema(),
 	}, "id", "title", "proposedBy", "effectiveAt", "operations")
 }
 
 func evidenceExtractionIntakePayloadSchema() schema {
 	return objectSchema(schema{
 		"id":               evidenceIDSchema(),
-		"documentRefId":    documentIDSchema(),
-		"documentSha256":   documentSHA256Schema(),
+		"documentRefId":    sharedProvenanceIDSchema(),
+		"documentSha256":   sharedSHA256HexSchema(),
 		"documentProfile":  evidenceDocumentProfileSchema(),
 		"dataSourceId":     sourcesIDSchema(),
 		"extractionMethod": evidenceIntakeExtractionMethodSchema(),
-		"extractionAgent":  evidenceSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes),
+		"extractionAgent":  sharedBoundedSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes),
 		"completeness":     evidenceIntakeCompletenessSchema(),
-		"contentDigest":    documentSHA256Schema(),
+		"contentDigest":    sharedSHA256HexSchema(),
 		"extractedEvidenceIds": schema{
 			"type":        "array",
 			"minItems":    planning.ExtractionIntakeMinFacts,
@@ -686,26 +607,26 @@ func evidenceExtractionIntakePayloadSchema() schema {
 			"uniqueItems": true,
 			"items":       evidenceFieldPathSchema(),
 		},
-		"stagedProposalId": governanceCanonicalIDSchema(),
-		"conflictCount":    sourcesNonNegativeIntSchema(),
+		"stagedProposalId": sharedCanonicalIDSchema(),
+		"conflictCount":    sharedNonNegativeIntSchema(),
 		"warnings": schema{
 			"type":     "array",
 			"maxItems": planning.ExtractionIntakeMaxWarnings,
-			"items":    evidenceSingleLineTextSchema(planning.ExtractionIntakeMaxWarningBytes),
+			"items":    sharedBoundedSingleLineTextSchema(planning.ExtractionIntakeMaxWarningBytes),
 		},
-		"observedAt": documentUTCInstantSchema(),
-		"notes":      evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes),
+		"observedAt": sharedUTCInstantSchema(),
+		"notes":      sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes),
 	}, "id", "documentRefId", "documentSha256", "documentProfile", "extractionMethod", "extractionAgent", "completeness", "contentDigest", "extractedEvidenceIds", "conflictCount", "observedAt")
 }
 
 func evidenceMissingSummarySchema() schema {
 	return objectSchema(schema{
-		"totalItems":                 sourcesNonNegativeIntSchema(),
-		"missingCount":               sourcesNonNegativeIntSchema(),
-		"unverifiedCount":            sourcesNonNegativeIntSchema(),
-		"conflictingCount":           sourcesNonNegativeIntSchema(),
-		"staleCount":                 sourcesNonNegativeIntSchema(),
-		"humanApprovalRequiredCount": sourcesNonNegativeIntSchema(),
+		"totalItems":                 sharedNonNegativeIntSchema(),
+		"missingCount":               sharedNonNegativeIntSchema(),
+		"unverifiedCount":            sharedNonNegativeIntSchema(),
+		"conflictingCount":           sharedNonNegativeIntSchema(),
+		"staleCount":                 sharedNonNegativeIntSchema(),
+		"humanApprovalRequiredCount": sharedNonNegativeIntSchema(),
 	}, "totalItems", "missingCount", "unverifiedCount", "conflictingCount", "staleCount", "humanApprovalRequiredCount")
 }
 
@@ -717,8 +638,8 @@ func evidenceMissingItemSchema() schema {
 		"targetRef":       evidenceTargetRefSchema(),
 		"fieldPath":       evidenceFieldPathSchema(),
 		"currentState":    evidenceEffectiveStateSchema(),
-		"factDescription": evidenceSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
-		"whyRequired":     evidenceSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
+		"factDescription": sharedBoundedSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
+		"whyRequired":     sharedBoundedSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
 		"affectedCalculations": schema{
 			"type":     "array",
 			"minItems": 1,
@@ -736,7 +657,7 @@ func evidenceMissingItemSchema() schema {
 		"candidateDocumentRefIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		},
 		"candidateDataSourceIds": schema{
 			"type":        "array",
@@ -750,7 +671,7 @@ func evidenceMissingItemSchema() schema {
 		},
 		"requiresVerification":  schema{"type": "boolean"},
 		"requiresHumanApproval": schema{"type": "boolean"},
-		"suggestedAction":       evidenceSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
+		"suggestedAction":       sharedBoundedSingleLineTextSchema(planning.EvidenceMaxNoteBytes),
 	}, "code", "priority", "scope", "targetRef", "fieldPath", "currentState", "factDescription", "whyRequired", "affectedCalculations", "requiresVerification", "requiresHumanApproval", "suggestedAction")
 }
 
@@ -758,14 +679,14 @@ func evidenceContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-evidence-ref", "get-evidence-ref", "verify-evidence-ref":
-			refineEvidenceEnvelopeSchema(root, evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-evidence-ref":
-			refineEvidenceEnvelopeSchema(root, evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "list-evidence-refs":
-			refineEvidenceEnvelopeSchema(root["items"].(schema), evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "assess-evidence-conflicts":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["summary"] = evidenceConflictsSummarySchema()
 			fields["fields"] = schema{
 				"type":  "array",
@@ -775,12 +696,12 @@ func evidenceContractSchema(root schema, name string, request bool) {
 			fields := root["properties"].(schema)
 			fields["targetRef"] = evidenceTargetRefSchema()
 			fields["fieldPath"] = evidenceFieldPathSchema()
-			fields["effectiveDate"] = otherAssetCivilDateSchema()
+			fields["effectiveDate"] = sharedCivilDateSchema()
 			fields["resolutionPolicy"] = evidenceResolutionPolicySchema()
-			fields["winningEvidence"] = evidenceEnvelopeSchema(evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusActive))
+			fields["winningEvidence"] = versionedEnvelopeObjectSchema(evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["updatedLosers"] = schema{
 				"type":  "array",
-				"items": evidenceEnvelopeSchema(evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusActive)),
+				"items": versionedEnvelopeObjectSchema(evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive))),
 			}
 			fields["stagedProposal"] = evidenceStagedProposalResultSchema()
 			fields["remainingAssessment"] = evidenceFieldAssessmentSchema()
@@ -788,19 +709,19 @@ func evidenceContractSchema(root schema, name string, request bool) {
 			fields := root["properties"].(schema)
 			fields["status"] = evidenceIntakeStatusSchema()
 			fields["dryRun"] = schema{"type": "boolean"}
-			fields["intake"] = evidenceEnvelopeSchema(evidenceExtractionIntakePayloadSchema(), string(planning.EnvelopeStatusActive))
+			fields["intake"] = versionedEnvelopeObjectSchema(evidenceExtractionIntakePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			fields["createdEvidenceRefs"] = schema{
 				"type":  "array",
-				"items": evidenceEnvelopeSchema(evidenceRefPayloadSchema(true), string(planning.EnvelopeStatusActive)),
+				"items": versionedEnvelopeObjectSchema(evidenceRefPayloadSchema(true), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive))),
 			}
 			fields["reusedEvidenceIds"] = schema{
 				"type":  "array",
 				"items": evidenceIDSchema(),
 			}
-			fields["createdEvidenceCount"] = sourcesNonNegativeIntSchema()
-			fields["duplicateFactCount"] = sourcesNonNegativeIntSchema()
+			fields["createdEvidenceCount"] = sharedNonNegativeIntSchema()
+			fields["duplicateFactCount"] = sharedNonNegativeIntSchema()
 			fields["conflictDetected"] = schema{"type": "boolean"}
-			fields["conflictCount"] = sourcesNonNegativeIntSchema()
+			fields["conflictCount"] = sharedNonNegativeIntSchema()
 			fields["conflicts"] = schema{
 				"type":  "array",
 				"items": evidenceFieldAssessmentSchema(),
@@ -810,15 +731,15 @@ func evidenceContractSchema(root schema, name string, request bool) {
 			fields["warnings"] = schema{
 				"type":     "array",
 				"maxItems": planning.ExtractionIntakeMaxWarnings,
-				"items":    evidenceSingleLineTextSchema(planning.ExtractionIntakeMaxWarningBytes),
+				"items":    sharedBoundedSingleLineTextSchema(planning.ExtractionIntakeMaxWarningBytes),
 			}
 		case "get-extraction-intake":
-			refineEvidenceEnvelopeSchema(root, evidenceExtractionIntakePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, evidenceExtractionIntakePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-extraction-intakes":
-			refineEvidenceEnvelopeSchema(root["items"].(schema), evidenceExtractionIntakePayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), evidenceExtractionIntakePayloadSchema(), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "discover-missing-evidence":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["complete"] = schema{"type": "boolean"}
 			fields["summary"] = evidenceMissingSummarySchema()
 			fields["items"] = schema{
@@ -832,31 +753,31 @@ func evidenceContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-evidence-ref":
-		refineEvidenceMutationFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = evidenceRefPayloadSchema(false)
 	case "get-evidence-ref":
 		fields["id"] = evidenceIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-evidence-refs":
 		fields["targetRef"] = evidenceTargetRefSchema()
 		fields["fieldPath"] = evidenceFieldPathSchema()
-		fields["documentRefId"] = documentIDSchema()
+		fields["documentRefId"] = sharedProvenanceIDSchema()
 		fields["dataSourceId"] = sourcesIDSchema()
 		fields["intakeId"] = evidenceIDSchema()
 		fields["qualityState"] = evidenceQualityStateSchema()
 		fields["verificationStatus"] = evidenceVerificationStatusSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "archive-evidence-ref":
-		refineEvidenceMutationFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["id"] = evidenceIDSchema()
 	case "verify-evidence-ref":
-		refineEvidenceMutationFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["id"] = evidenceIDSchema()
 		fields["action"] = evidenceVerifyActionSchema()
-		fields["verifiedByEntityId"] = documentIDSchema()
-		fields["verifiedAt"] = documentUTCInstantSchema()
+		fields["verifiedByEntityId"] = sharedProvenanceIDSchema()
+		fields["verifiedAt"] = sharedUTCInstantSchema()
 		fields["promoteQualityState"] = evidencePromoteQualityStateSchema()
-		fields["verificationNote"] = evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes)
+		fields["verificationNote"] = sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes)
 		root["if"] = schema{
 			"properties": schema{
 				"action": schema{"const": string(planning.VerifyEvidenceActionReject)},
@@ -868,7 +789,7 @@ func evidenceContractSchema(root schema, name string, request bool) {
 			},
 		}
 	case "assess-evidence-conflicts":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["targetRefs"] = schema{
 			"type":        "array",
 			"maxItems":    planning.EvidenceConflictMaxTargets,
@@ -886,26 +807,26 @@ func evidenceContractSchema(root schema, name string, request bool) {
 	case "resolve-evidence-conflict":
 		fields["targetRef"] = evidenceTargetRefSchema()
 		fields["fieldPath"] = evidenceFieldPathSchema()
-		fields["effectiveDate"] = otherAssetCivilDateSchema()
+		fields["effectiveDate"] = sharedCivilDateSchema()
 		fields["winningEvidenceId"] = evidenceIDSchema()
 		fields["rejectAll"] = schema{"type": "boolean"}
 		fields["resolutionPolicy"] = evidenceResolutionPolicySchema()
-		fields["resolvedByEntityId"] = documentIDSchema()
-		fields["resolvedAt"] = documentUTCInstantSchema()
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		fields["resolvedByEntityId"] = sharedProvenanceIDSchema()
+		fields["resolvedAt"] = sharedUTCInstantSchema()
+		fields["effectiveAt"] = sharedCivilDateSchema()
 		fields["promoteQualityState"] = evidencePromoteQualityStateSchema()
 		fields["loserAction"] = evidenceLoserActionSchema()
-		fields["reason"] = evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes)
+		fields["reason"] = sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes)
 		fields["expectedRevisions"] = schema{
 			"type":                 "object",
 			"minProperties":        1,
-			"propertyNames":        schema{"pattern": evidenceIDPattern},
-			"additionalProperties": ownershipCounterRevisionSchema(),
+			"propertyNames":        schema{"pattern": sharedLowercaseCanonicalIDPattern},
+			"additionalProperties": sharedCounterRevisionSchema(),
 		}
 		fields["stageProposal"] = governanceStageChangeProposalRequestSchema()
-		fields["actorEntityId"] = sourcesProvenanceIDSchema()
-		fields["sourceDocId"] = sourcesProvenanceIDSchema()
-		fields["proposalId"] = sourcesProvenanceIDSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["sourceDocId"] = sharedProvenanceIDSchema()
+		fields["proposalId"] = sharedProvenanceIDSchema()
 		root["allOf"] = []schema{
 			{
 				"if": schema{
@@ -944,15 +865,15 @@ func evidenceContractSchema(root schema, name string, request bool) {
 		}
 	case "intake-document-extraction":
 		fields["id"] = evidenceIDSchema()
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["expectedRevision"] = ownershipCounterRevisionSchema()
-		fields["documentRefId"] = documentIDSchema()
+		fields["effectiveAt"] = sharedCivilDateSchema()
+		fields["expectedRevision"] = sharedCounterRevisionSchema()
+		fields["documentRefId"] = sharedProvenanceIDSchema()
 		fields["documentProfile"] = evidenceDocumentProfileSchema()
 		fields["dataSourceId"] = sourcesIDSchema()
 		fields["extractionMethod"] = evidenceIntakeExtractionMethodSchema()
-		fields["extractionAgent"] = evidenceSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes)
+		fields["extractionAgent"] = sharedBoundedSingleLineTextSchema(planning.EvidenceMaxExtractionAgentBytes)
 		fields["completeness"] = evidenceIntakeCompletenessSchema()
-		fields["observedAt"] = documentUTCInstantSchema()
+		fields["observedAt"] = sharedUTCInstantSchema()
 		fields["facts"] = schema{
 			"type":     "array",
 			"minItems": planning.ExtractionIntakeMinFacts,
@@ -981,21 +902,21 @@ func evidenceContractSchema(root schema, name string, request bool) {
 			}
 		}
 		fields["dryRun"] = schema{"type": "boolean"}
-		fields["notes"] = evidenceMultilineNoteSchema(planning.EvidenceMaxNoteBytes)
-		fields["actorEntityId"] = sourcesProvenanceIDSchema()
-		fields["sourceDocId"] = sourcesProvenanceIDSchema()
-		fields["proposalId"] = sourcesProvenanceIDSchema()
+		fields["notes"] = sharedNonBlankTextSchema(planning.EvidenceMaxNoteBytes)
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["sourceDocId"] = sharedProvenanceIDSchema()
+		fields["proposalId"] = sharedProvenanceIDSchema()
 	case "get-extraction-intake":
 		fields["id"] = evidenceIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-extraction-intakes":
-		fields["documentRefId"] = documentIDSchema()
+		fields["documentRefId"] = sharedProvenanceIDSchema()
 		fields["documentProfile"] = evidenceDocumentProfileSchema()
 		fields["dataSourceId"] = sourcesIDSchema()
 		fields["completeness"] = evidenceIntakeCompletenessSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "discover-missing-evidence":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["scopes"] = schema{
 			"type":        "array",
 			"maxItems":    6,

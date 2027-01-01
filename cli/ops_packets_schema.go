@@ -42,10 +42,10 @@ func packetsScopeProjectionMetaSchema() schema {
 			},
 			"description": "Effective redaction projection: one of the six canonical ViewScope presets, or output-only \"custom\" when a non-preset VisibilityPolicy/v1 is active.",
 		},
-		"policyDigest": documentSHA256Schema(),
+		"policyDigest": sharedSHA256HexSchema(),
 		"policyOmittedDomains": schema{
 			"type":  "array",
-			"items": documentIDSchema(),
+			"items": sharedProvenanceIDSchema(),
 		},
 		"authorizationBoundaryNotice": schema{
 			"type":  "string",
@@ -241,7 +241,7 @@ func packetsCompletenessSchema() schema {
 		"complete": schema{"type": "boolean"},
 		"missingInputs": schema{
 			"type":  "array",
-			"items": closeNonBlankStringSchema(),
+			"items": sharedNonBlankStringSchema(),
 		},
 	}, "complete", "missingInputs")
 }
@@ -279,14 +279,14 @@ func packetsGraphEdgeKindValues() []string {
 
 func packetsGraphNodeSchema() schema {
 	return objectSchema(schema{
-		"id":        closeNonBlankStringSchema(),
+		"id":        sharedNonBlankStringSchema(),
 		"kind":      schema{"type": "string", "enum": packetsGraphNodeKindValues()},
-		"subtype":   closeNonBlankStringSchema(),
-		"label":     closeNonBlankStringSchema(),
+		"subtype":   sharedNonBlankStringSchema(),
+		"label":     sharedNonBlankStringSchema(),
 		"valuation": closeBalanceSchema(),
 		"metadata": schema{
 			"type":                 "object",
-			"propertyNames":        closeNonBlankStringSchema(),
+			"propertyNames":        sharedNonBlankStringSchema(),
 			"additionalProperties": schema{"type": "string"},
 		},
 	}, "id", "kind", "label")
@@ -295,9 +295,9 @@ func packetsGraphNodeSchema() schema {
 func packetsGraphEdgeSchema() schema {
 	return objectSchema(schema{
 		"kind":       schema{"type": "string", "enum": packetsGraphEdgeKindValues()},
-		"fromNodeId": closeNonBlankStringSchema(),
-		"toNodeId":   closeNonBlankStringSchema(),
-		"label":      closeNonBlankStringSchema(),
+		"fromNodeId": sharedNonBlankStringSchema(),
+		"toNodeId":   sharedNonBlankStringSchema(),
+		"label":      sharedNonBlankStringSchema(),
 		"bps": schema{
 			"type":    "integer",
 			"minimum": planning.MinOwnershipShareBps,
@@ -305,7 +305,7 @@ func packetsGraphEdgeSchema() schema {
 		},
 		"metadata": schema{
 			"type":                 "object",
-			"propertyNames":        closeNonBlankStringSchema(),
+			"propertyNames":        sharedNonBlankStringSchema(),
 			"additionalProperties": schema{"type": "string"},
 		},
 	}, "kind", "fromNodeId", "toNodeId")
@@ -313,7 +313,7 @@ func packetsGraphEdgeSchema() schema {
 
 func packetsGraphHealthFlagSchema() schema {
 	return objectSchema(schema{
-		"code": closeNonBlankStringSchema(),
+		"code": sharedNonBlankStringSchema(),
 		"severity": schema{
 			"type": "string",
 			"enum": []string{
@@ -326,8 +326,8 @@ func packetsGraphHealthFlagSchema() schema {
 			"type": "string",
 			"enum": packetsHealthFlagCategoryValues(),
 		},
-		"nodeId":  closeNonBlankStringSchema(),
-		"message": closeNonBlankStringSchema(),
+		"nodeId":  sharedNonBlankStringSchema(),
+		"message": sharedNonBlankStringSchema(),
 	}, "code", "severity", "category", "message")
 }
 
@@ -355,8 +355,8 @@ func packetsGraphSummarySchema() schema {
 
 func refineHouseholdGraphResultFields(fields schema) {
 	fields["schemaVersion"] = schema{"type": "integer", "const": planning.HouseholdGraphSchemaVersion}
-	fields["asOf"] = otherAssetCivilDateSchema()
-	fields["graphDigest"] = documentSHA256Schema()
+	fields["asOf"] = sharedCivilDateSchema()
+	fields["graphDigest"] = sharedSHA256HexSchema()
 	fields["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 	fields["completeness"] = packetsCompletenessSchema()
 	fields["nodes"] = schema{"type": "array", "items": packetsGraphNodeSchema()}
@@ -367,17 +367,17 @@ func refineHouseholdGraphResultFields(fields schema) {
 
 func packetsProjectedDocumentRefSchema() schema {
 	return objectSchema(schema{
-		"id": documentIDSchema(),
+		"id": sharedProvenanceIDSchema(),
 		"kind": schema{
 			"type": "string",
 			"enum": allDocumentKindEnum(),
 		},
-		"title":         documentTextSchema(),
+		"title":         sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
 		"uri":           documentLocalURISchema(),
-		"sha256":        documentSHA256Schema(),
-		"effectiveDate": otherAssetCivilDateSchema(),
-		"expiresOn":     otherAssetCivilDateSchema(),
-		"verifiedAt":    documentUTCInstantSchema(),
+		"sha256":        sharedSHA256HexSchema(),
+		"effectiveDate": sharedCivilDateSchema(),
+		"expiresOn":     sharedCivilDateSchema(),
+		"verifiedAt":    sharedUTCInstantSchema(),
 		"taxYear":       documentTaxYearSchema(),
 		"poaType":       documentPOATypeSchema(),
 		"linkedRefs":    documentLinkedRefsSchema(),
@@ -386,12 +386,12 @@ func packetsProjectedDocumentRefSchema() schema {
 
 func packetsProjectedAdvisorContactSchema() schema {
 	return objectSchema(schema{
-		"id":         documentIDSchema(),
+		"id":         sharedProvenanceIDSchema(),
 		"role":       documentAdvisorRoleSchema(),
-		"name":       documentTextSchema(),
-		"firm":       documentTextSchema(),
-		"email":      documentTextSchema(),
-		"phone":      documentTextSchema(),
+		"name":       sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"firm":       sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"email":      sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
+		"phone":      sharedBoundedSingleLineTextSchema(planning.MaxDocumentTextBytes),
 		"notes":      documentNotesSchema(),
 		"linkedRefs": documentLinkedRefsSchema(),
 	}, "id", "role", "name", "linkedRefs")
@@ -401,23 +401,23 @@ func refineExportPacketResultNested(fields schema) {
 	if spouse, ok := fields["spouse"].(schema); ok {
 		sp := spouse["properties"].(schema)
 		sp["schemaVersion"] = schema{"type": "integer", "const": planning.SpousePacketSchemaVersion}
-		sp["asOf"] = otherAssetCivilDateSchema()
+		sp["asOf"] = sharedCivilDateSchema()
 		sp["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		sp["completeness"] = packetsCompletenessSchema()
 		if bs, ok := sp["balanceSheet"].(schema); ok {
 			bsp := bs["properties"].(schema)
-			bsp["asOf"] = otherAssetCivilDateSchema()
+			bsp["asOf"] = sharedCivilDateSchema()
 			bsp["currency"] = schema{"type": "string", "const": "USD"}
 		}
 		if nwb, ok := sp["netWorthBridge"].(schema); ok {
 			nwbp := nwb["properties"].(schema)
-			nwbp["fromDate"] = otherAssetCivilDateSchema()
-			nwbp["toDate"] = otherAssetCivilDateSchema()
+			nwbp["fromDate"] = sharedCivilDateSchema()
+			nwbp["toDate"] = sharedCivilDateSchema()
 			nwbp["currency"] = schema{"type": "string", "const": "USD"}
 		}
 		if mandate, ok := sp["mandate"].(schema); ok {
 			mp := mandate["properties"].(schema)
-			mp["asOf"] = otherAssetCivilDateSchema()
+			mp["asOf"] = sharedCivilDateSchema()
 			mp["status"] = schema{
 				"type": "string",
 				"enum": []string{
@@ -432,9 +432,9 @@ func refineExportPacketResultNested(fields schema) {
 		}
 		if deadlines, ok := sp["deadlines"].(schema); ok {
 			dp := deadlines["properties"].(schema)
-			dp["from"] = otherAssetCivilDateSchema()
-			dp["through"] = otherAssetCivilDateSchema()
-			dp["asOf"] = otherAssetCivilDateSchema()
+			dp["from"] = sharedCivilDateSchema()
+			dp["through"] = sharedCivilDateSchema()
+			dp["asOf"] = sharedCivilDateSchema()
 			dp["count"] = schema{"type": "integer", "minimum": 0}
 			dp["overdueCount"] = schema{"type": "integer", "minimum": 0}
 			dp["criticalCount"] = schema{"type": "integer", "minimum": 0}
@@ -443,7 +443,7 @@ func refineExportPacketResultNested(fields schema) {
 	if cont, ok := fields["continuity"].(schema); ok {
 		cp := cont["properties"].(schema)
 		cp["schemaVersion"] = schema{"type": "integer", "const": planning.ContinuityPacketSchemaVersion}
-		cp["asOf"] = otherAssetCivilDateSchema()
+		cp["asOf"] = sharedCivilDateSchema()
 		cp["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		cp["completeness"] = packetsCompletenessSchema()
 		cp["advisorContacts"] = schema{"type": "array", "items": packetsProjectedAdvisorContactSchema()}
@@ -452,7 +452,7 @@ func refineExportPacketResultNested(fields schema) {
 	if own, ok := fields["ownership"].(schema); ok {
 		op := own["properties"].(schema)
 		op["schemaVersion"] = schema{"type": "integer", "const": planning.OwnershipEstatePacketSchemaVersion}
-		op["asOf"] = otherAssetCivilDateSchema()
+		op["asOf"] = sharedCivilDateSchema()
 		op["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		op["completeness"] = packetsCompletenessSchema()
 		if g, ok := op["graph"].(schema); ok {
@@ -462,19 +462,19 @@ func refineExportPacketResultNested(fields schema) {
 	if cpa, ok := fields["cpa"].(schema); ok {
 		cp := cpa["properties"].(schema)
 		cp["schemaVersion"] = schema{"type": "integer", "const": planning.CPAPacketSchemaVersion}
-		cp["asOf"] = otherAssetCivilDateSchema()
+		cp["asOf"] = sharedCivilDateSchema()
 		cp["taxYear"] = packetsTaxYearSchema()
-		cp["windowStart"] = otherAssetCivilDateSchema()
-		cp["windowEnd"] = otherAssetCivilDateSchema()
-		cp["packetDigest"] = documentSHA256Schema()
+		cp["windowStart"] = sharedCivilDateSchema()
+		cp["windowEnd"] = sharedCivilDateSchema()
+		cp["packetDigest"] = sharedSHA256HexSchema()
 		cp["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		cp["documents"] = schema{"type": "array", "items": packetsProjectedDocumentRefSchema()}
-		cp["missingInputs"] = schema{"type": "array", "items": closeNonBlankStringSchema()}
+		cp["missingInputs"] = schema{"type": "array", "items": sharedNonBlankStringSchema()}
 	}
 	if est, ok := fields["estate"].(schema); ok {
 		ep := est["properties"].(schema)
 		ep["schemaVersion"] = schema{"type": "integer", "const": planning.OwnershipEstatePacketSchemaVersion}
-		ep["asOf"] = otherAssetCivilDateSchema()
+		ep["asOf"] = sharedCivilDateSchema()
 		ep["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 		ep["completeness"] = packetsCompletenessSchema()
 		if g, ok := ep["graph"].(schema); ok {
@@ -498,9 +498,9 @@ func packetsContractSchema(root schema, name string, request bool) {
 			fields["schemaVersion"] = schema{"type": "integer", "const": planning.PacketExportSchemaVersion}
 			fields["kind"] = packetsKindSchema()
 			fields["format"] = packetsFormatSchema()
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["engineVersion"] = closeNonBlankStringSchema()
-			fields["packetDigest"] = documentSHA256Schema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["engineVersion"] = sharedNonBlankStringSchema()
+			fields["packetDigest"] = sharedSHA256HexSchema()
 			fields["scopeMeta"] = schema{"$ref": "#/$defs/ScopeProjectionMeta"}
 			fields["completeness"] = packetsCompletenessSchema()
 			fields["html"] = schema{"type": "string", "minLength": 1}
@@ -572,7 +572,7 @@ func packetsContractSchema(root schema, name string, request bool) {
 	fields := root["properties"].(schema)
 	switch name {
 	case "household-graph":
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
 		fields["visibilityPolicy"] = schema{"$ref": "#/$defs/VisibilityPolicy"}
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
@@ -580,13 +580,13 @@ func packetsContractSchema(root schema, name string, request bool) {
 		applyViewScopeVisibilityPolicyExclusivity(root)
 	case "export-packet":
 		fields["kind"] = packetsKindSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["format"] = packetsFormatSchema()
 		fields["viewScope"] = schema{"$ref": "#/$defs/ViewScope"}
 		fields["visibilityPolicy"] = schema{"$ref": "#/$defs/VisibilityPolicy"}
 		fields["taxYear"] = packetsTaxYearSchema()
-		fields["scenario"] = closeNonBlankStringSchema()
-		fields["fromDate"] = otherAssetCivilDateSchema()
+		fields["scenario"] = sharedNonBlankStringSchema()
+		fields["fromDate"] = sharedCivilDateSchema()
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
 		applyViewScopeVisibilityPolicyExclusivity(root)
 		root["oneOf"] = []schema{

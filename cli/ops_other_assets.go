@@ -10,10 +10,6 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
-const (
-	otherAssetCivilDatePattern = `^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`
-)
-
 type otherAssetIDRequest struct {
 	ID string `json:"id"`
 }
@@ -135,14 +131,6 @@ func otherAssetKindSchema() schema {
 	}
 }
 
-func otherAssetCivilDateSchema() schema {
-	return schema{
-		"type":    "string",
-		"format":  "date",
-		"pattern": otherAssetCivilDatePattern,
-	}
-}
-
 func otherAssetPayloadSchema() schema {
 	valUSD := nonNegativeUSDSchema()
 	valUSD["description"] = "Optional exact-cent USD valuation (>= $0.00, <= $1,000,000,000.00). Must be paired with valuedAsOf; omit both for an unvalued asset."
@@ -159,7 +147,7 @@ func otherAssetPayloadSchema() schema {
 			"description": "Display name (1-160 UTF-8 bytes, nonblank, no secrets or control characters).",
 		},
 		"valuationUsd": valUSD,
-		"valuedAsOf":   otherAssetCivilDateSchema(),
+		"valuedAsOf":   sharedCivilDateSchema(),
 		"costBasisUsd": basisUSD,
 		"custodyNote": schema{
 			"type":        "string",
@@ -170,7 +158,7 @@ func otherAssetPayloadSchema() schema {
 			"type":        "array",
 			"maxItems":    100,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 			"description": "Optional list of up to 100 unique active C2 DocumentRef IDs, persisted sorted in ascending byte order.",
 		},
 	}, "id", "kind", "name")
@@ -185,11 +173,11 @@ func otherAssetsContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-other-asset", "get-other-asset":
-			refineDocumentEnvelopeSchema(root, otherAssetPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, otherAssetPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-other-assets":
-			refineDocumentEnvelopeSchema(root["items"].(schema), otherAssetPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), otherAssetPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-other-asset":
-			refineDocumentEnvelopeSchema(root, otherAssetPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, otherAssetPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		}
 		return
 	}
@@ -197,14 +185,14 @@ func otherAssetsContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-other-asset":
-		refineDocumentMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, isoDateEnvelopeOptions(""))
 		fields["payload"] = otherAssetPayloadSchema()
 	case "get-other-asset":
 		fields["id"] = otherAssetIDSchema()
 	case "list-other-assets":
 		fields["kind"] = otherAssetKindSchema()
 	case "archive-other-asset":
-		refineDocumentMutationEnvelopeFields(fields)
+		refineVersionedMutationEnvelopeFields(fields, isoDateEnvelopeOptions(""))
 		fields["id"] = otherAssetIDSchema()
 	}
 }

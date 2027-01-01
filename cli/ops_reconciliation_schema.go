@@ -127,20 +127,20 @@ func reconciliationCrossAccountMatchStatusSchema() schema {
 
 func reconciliationEvidenceSchema() schema {
 	return objectSchema(schema{
-		"openingDate":           otherAssetCivilDateSchema(),
+		"openingDate":           sharedCivilDateSchema(),
 		"opening":               closeBalanceSchema(),
 		"activity":              closeBalanceSchema(),
 		"expectedClosing":       closeBalanceSchema(),
 		"observedClosing":       closeBalanceSchema(),
 		"unexplainedDifference": closeBalanceSchema(),
 		"syncCoverageStatus":    sourcesEffectiveCoverageStatusSchema(),
-		"coveredThrough":        otherAssetCivilDateSchema(),
-		"stalenessDays":         sourcesNonNegativeIntSchema(),
+		"coveredThrough":        sharedCivilDateSchema(),
+		"stalenessDays":         sharedNonNegativeIntSchema(),
 		"coverageGaps": schema{
 			"type":  "array",
 			"items": sourcesCoverageGapSchema(),
 		},
-		"pendingCount":     sourcesNonNegativeIntSchema(),
+		"pendingCount":     sharedNonNegativeIntSchema(),
 		"pendingNetAmount": planwire.USDSchema(),
 		"sourceIds": schema{
 			"type":  "array",
@@ -163,7 +163,7 @@ func reconciliationCompletenessFindingSchema() schema {
 			"type":  "array",
 			"items": sourcesTargetRefSchema(""),
 		},
-		"summary": closeNonBlankStringSchema(),
+		"summary": sharedNonBlankStringSchema(),
 	}, "fingerprint", "category", "domain", "severity", "closeBlocking", "authorized", "affectedTargets", "summary")
 }
 
@@ -171,7 +171,7 @@ func reconciliationTargetCompletenessItemSchema() schema {
 	return objectSchema(schema{
 		"domain":     reconciliationCompletenessDomainSchema(),
 		"targetRef":  sourcesTargetRefSchema(""),
-		"name":       closeNonBlankStringSchema(),
+		"name":       sharedNonBlankStringSchema(),
 		"status":     reconciliationCompletenessStatusSchema(),
 		"closeReady": schema{"type": "boolean"},
 		"evidence":   reconciliationEvidenceSchema(),
@@ -190,13 +190,13 @@ func reconciliationDomainCompletenessSummarySchema() schema {
 	return objectSchema(schema{
 		"domain":       reconciliationCompletenessDomainSchema(),
 		"status":       reconciliationCompletenessStatusSchema(),
-		"targetCount":  sourcesNonNegativeIntSchema(),
-		"readyCount":   sourcesNonNegativeIntSchema(),
-		"blockedCount": sourcesNonNegativeIntSchema(),
+		"targetCount":  sharedNonNegativeIntSchema(),
+		"readyCount":   sharedNonNegativeIntSchema(),
+		"blockedCount": sharedNonNegativeIntSchema(),
 		"statusCounts": schema{
 			"type":                 "object",
 			"propertyNames":        reconciliationCompletenessStatusSchema(),
-			"additionalProperties": sourcesNonNegativeIntSchema(),
+			"additionalProperties": sharedNonNegativeIntSchema(),
 		},
 	}, "domain", "status", "targetCount", "readyCount", "blockedCount", "statusCounts")
 }
@@ -204,7 +204,7 @@ func reconciliationDomainCompletenessSummarySchema() schema {
 func reconciliationCompletenessReportSchema() schema {
 	return objectSchema(schema{
 		"period":           sourcesDateRangeSchema(),
-		"asOf":             otherAssetCivilDateSchema(),
+		"asOf":             sharedCivilDateSchema(),
 		"status":           reconciliationCompletenessStatusSchema(),
 		"closeReady":       schema{"type": "boolean"},
 		"strictReconciled": schema{"type": "boolean"},
@@ -220,9 +220,9 @@ func reconciliationCompletenessReportSchema() schema {
 			"type":  "array",
 			"items": reconciliationCompletenessFindingSchema(),
 		},
-		"openBlockingCount":  sourcesNonNegativeIntSchema(),
-		"authorizedCount":    sourcesNonNegativeIntSchema(),
-		"pendingSettlements": sourcesNonNegativeIntSchema(),
+		"openBlockingCount":  sharedNonNegativeIntSchema(),
+		"authorizedCount":    sharedNonNegativeIntSchema(),
+		"pendingSettlements": sharedNonNegativeIntSchema(),
 		"missingCoverageRefs": schema{
 			"type":  "array",
 			"items": sourcesTargetRefSchema(""),
@@ -232,25 +232,25 @@ func reconciliationCompletenessReportSchema() schema {
 
 func reconciliationBankTransferCandidateLegSchema() schema {
 	return objectSchema(schema{
-		"destination":    closeNonBlankStringSchema(),
-		"fitId":          closeNonBlankStringSchema(),
-		"revision":       closeNonBlankStringSchema(),
-		"date":           otherAssetCivilDateSchema(),
+		"destination":    sharedNonBlankStringSchema(),
+		"fitId":          sharedNonBlankStringSchema(),
+		"revision":       sharedNonBlankStringSchema(),
+		"date":           sharedCivilDateSchema(),
 		"payee":          schema{"type": "string"},
 		"amount":         planwire.USDSchema(),
 		"creditCard":     schema{"type": "boolean"},
-		"transferId":     closeNonBlankStringSchema(),
-		"merchantRuleId": closeNonBlankStringSchema(),
+		"transferId":     sharedNonBlankStringSchema(),
+		"merchantRuleId": sharedNonBlankStringSchema(),
 	}, "destination", "fitId", "revision", "date", "payee", "amount", "creditCard")
 }
 
 func reconciliationBankTransferLegSchema() schema {
 	return objectSchema(schema{
-		"fitId":  closeNonBlankStringSchema(),
-		"date":   otherAssetCivilDateSchema(),
+		"fitId":  sharedNonBlankStringSchema(),
+		"date":   sharedCivilDateSchema(),
 		"change": planwire.USDSchema(),
 		"statementClose": objectSchema(schema{
-			"date":   otherAssetCivilDateSchema(),
+			"date":   sharedCivilDateSchema(),
 			"amount": planwire.USDSchema(),
 		}, "date", "amount"),
 	}, "fitId", "date", "change")
@@ -258,16 +258,16 @@ func reconciliationBankTransferLegSchema() schema {
 
 func reconciliationPairedBankTransferSchema() schema {
 	return objectSchema(schema{
-		"transferId":     closeNonBlankStringSchema(),
+		"transferId":     sharedNonBlankStringSchema(),
 		"cardPayment":    schema{"type": "boolean"},
 		"alreadyPaired":  schema{"type": "boolean"},
-		"debitRevision":  closeNonBlankStringSchema(),
-		"creditRevision": closeNonBlankStringSchema(),
+		"debitRevision":  sharedNonBlankStringSchema(),
+		"creditRevision": sharedNonBlankStringSchema(),
 		"transfer": objectSchema(schema{
-			"id":     closeNonBlankStringSchema(),
+			"id":     sharedNonBlankStringSchema(),
 			"status": schema{"type": "string", "enum": []string{"paired", "pending"}},
-			"from":   closeNonBlankStringSchema(),
-			"to":     closeNonBlankStringSchema(),
+			"from":   sharedNonBlankStringSchema(),
+			"to":     sharedNonBlankStringSchema(),
 			"debit":  reconciliationBankTransferLegSchema(),
 			"credit": reconciliationBankTransferLegSchema(),
 		}, "id", "status", "from", "to"),
@@ -278,8 +278,8 @@ func reconciliationCrossAccountMatchCandidateSchema() schema {
 	return objectSchema(schema{
 		"kind":            reconciliationCrossAccountMatchKindSchema(),
 		"status":          reconciliationCrossAccountMatchStatusSchema(),
-		"suggestedLinkId": closeNonBlankStringSchema(),
-		"dayDelta":        sourcesNonNegativeIntSchema(),
+		"suggestedLinkId": sharedNonBlankStringSchema(),
+		"dayDelta":        sharedNonNegativeIntSchema(),
 		"principal":       planwire.USDSchema(),
 		"fee":             nonNegativeUSDSchema(),
 		"crossPeriod":     schema{"type": "boolean"},
@@ -288,11 +288,11 @@ func reconciliationCrossAccountMatchCandidateSchema() schema {
 			"items": reconciliationBankTransferCandidateLegSchema(),
 		},
 		"targetRef":          sourcesTargetRefSchema(""),
-		"investmentFlowId":   closeNonBlankStringSchema(),
-		"investmentFlowDate": otherAssetCivilDateSchema(),
-		"sourceRecordId":     closeNonBlankStringSchema(),
-		"payrollDate":        otherAssetCivilDateSchema(),
-		"ambiguityReason":    closeNonBlankStringSchema(),
+		"investmentFlowId":   sharedNonBlankStringSchema(),
+		"investmentFlowDate": sharedCivilDateSchema(),
+		"sourceRecordId":     sharedNonBlankStringSchema(),
+		"payrollDate":        sharedCivilDateSchema(),
+		"ambiguityReason":    sharedNonBlankStringSchema(),
 	}, "kind", "status", "suggestedLinkId", "dayDelta", "principal", "fee")
 }
 
@@ -302,17 +302,17 @@ func reconciliationExceptionActionSchema() schema {
 		"action":           reconciliationExceptionActionKindSchema(),
 		"previousStatus":   governanceExceptionStatusSchema(),
 		"status":           governanceExceptionStatusSchema(),
-		"previousRevision": ownershipCounterRevisionSchema(),
-		"revision":         ownershipCounterRevisionSchema(),
+		"previousRevision": sharedCounterRevisionSchema(),
+		"revision":         sharedCounterRevisionSchema(),
 		"closeBlocking":    schema{"type": "boolean"},
 		"financialImpact":  planwire.USDSchema(),
-		"reason":           closeNonBlankStringSchema(),
+		"reason":           sharedNonBlankStringSchema(),
 	}, "fingerprint", "action", "status", "closeBlocking", "reason")
 }
 
 func refineReconciliationSharedRequestFields(fields schema) {
 	fields["period"] = sourcesDateRangeSchema()
-	fields["asOf"] = otherAssetCivilDateSchema()
+	fields["asOf"] = sharedCivilDateSchema()
 	fields["domains"] = schema{
 		"type":     "array",
 		"maxItems": reconciliationMaxFilterEntries,
@@ -361,7 +361,7 @@ func reconciliationContractSchema(root schema, name string, request bool) {
 			replaceSchema(root, objectSchema(schema{
 				"dryRun":  schema{"type": "boolean", "const": dryRun},
 				"period":  sourcesDateRangeSchema(),
-				"asOf":    otherAssetCivilDateSchema(),
+				"asOf":    sharedCivilDateSchema(),
 				"applied": schema{"type": "boolean", "const": !dryRun},
 				"closedMonthsProtected": schema{
 					"type":  "array",
@@ -375,15 +375,15 @@ func reconciliationContractSchema(root schema, name string, request bool) {
 					"type":  "array",
 					"items": reconciliationCrossAccountMatchCandidateSchema(),
 				},
-				"crossAccountLinkedCount": sourcesNonNegativeIntSchema(),
-				"ambiguousMatchCount":     sourcesNonNegativeIntSchema(),
-				"merchantRulesApplied":    sourcesNonNegativeIntSchema(),
-				"merchantRuleConflicts":   sourcesNonNegativeIntSchema(),
-				"exceptionsOpened":        sourcesNonNegativeIntSchema(),
-				"exceptionsUpdated":       sourcesNonNegativeIntSchema(),
-				"exceptionsUnchanged":     sourcesNonNegativeIntSchema(),
-				"exceptionsAutoResolved":  sourcesNonNegativeIntSchema(),
-				"exceptionsReopened":      sourcesNonNegativeIntSchema(),
+				"crossAccountLinkedCount": sharedNonNegativeIntSchema(),
+				"ambiguousMatchCount":     sharedNonNegativeIntSchema(),
+				"merchantRulesApplied":    sharedNonNegativeIntSchema(),
+				"merchantRuleConflicts":   sharedNonNegativeIntSchema(),
+				"exceptionsOpened":        sharedNonNegativeIntSchema(),
+				"exceptionsUpdated":       sharedNonNegativeIntSchema(),
+				"exceptionsUnchanged":     sharedNonNegativeIntSchema(),
+				"exceptionsAutoResolved":  sharedNonNegativeIntSchema(),
+				"exceptionsReopened":      sharedNonNegativeIntSchema(),
 				"exceptionActions": schema{
 					"type":  "array",
 					"items": reconciliationExceptionActionSchema(),
@@ -403,9 +403,9 @@ func reconciliationContractSchema(root schema, name string, request bool) {
 		fields["applyMerchantRules"] = schema{"type": "boolean"}
 		fields["applyTransferPairing"] = schema{"type": "boolean"}
 		fields["syncExceptions"] = schema{"type": "boolean"}
-		fields["actorEntityId"] = documentIDSchema()
-		fields["sourceDocId"] = documentIDSchema()
-		fields["proposalId"] = documentIDSchema()
+		fields["actorEntityId"] = sharedProvenanceIDSchema()
+		fields["sourceDocId"] = sharedProvenanceIDSchema()
+		fields["proposalId"] = sharedProvenanceIDSchema()
 	}
 }
 

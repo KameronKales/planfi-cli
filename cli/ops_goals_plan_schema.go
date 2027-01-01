@@ -121,44 +121,44 @@ func baselineObservationBindingsSchema() schema {
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.BaselinePlanMaxLinkIDBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
 		"budgetCashMode":                  baselineBudgetCashModeSchema(),
 		"bindAllActiveInvestmentAccounts": schema{"type": "boolean"},
 		"investmentAccountIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"bindAllActiveLoans": schema{"type": "boolean"},
 		"lenderLoanIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"bindAllActiveProperties": schema{"type": "boolean"},
 		"realEstatePropertyIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"bindAllActiveOtherAssets": schema{"type": "boolean"},
 		"otherAssetIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       ownershipLabelSchema(),
+			"items":       sharedTrimmedSingleLineSchema(),
 		},
 		"bindAllActiveGoals": schema{"type": "boolean"},
 		"goalIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		},
 		"bindAllPlannedLifeEvents": schema{"type": "boolean"},
 		"lifeEventIds": schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		},
 		"incomeSource":  baselineCashFlowSourceModeSchema(),
 		"expenseSource": baselineCashFlowSourceModeSchema(),
@@ -171,7 +171,7 @@ func baselinePlanAssumptionsSchema(forRequest bool) schema {
 		required = append(required, "maxAssumptionAgeDays", "maxObservationAgeDays", "expectedReturnsBps")
 	}
 	return objectSchema(schema{
-		"assumptionsReviewedAt": otherAssetCivilDateSchema(),
+		"assumptionsReviewedAt": sharedCivilDateSchema(),
 		"maxAssumptionAgeDays": schema{
 			"type":    "integer",
 			"minimum": 1,
@@ -208,8 +208,8 @@ func baselinePlanAssumptionsSchema(forRequest bool) schema {
 
 func baselinePlanPayloadSchema(forRequest bool) schema {
 	return objectSchema(schema{
-		"id":          goalsCanonicalIDSchema(),
-		"name":        governanceTextSchema(planning.BaselinePlanMaxNameBytes),
+		"id":          sharedCanonicalIDSchema(),
+		"name":        sharedNonBlankTextSchema(planning.BaselinePlanMaxNameBytes),
 		"status":      baselinePlanStatusSchema(),
 		"bindings":    baselineObservationBindingsSchema(),
 		"assumptions": baselinePlanAssumptionsSchema(forRequest),
@@ -240,8 +240,8 @@ func baselineDiagnosticSchema() schema {
 	return objectSchema(schema{
 		"code":       baselineDiagnosticCodeSchema(),
 		"severity":   baselineDiagnosticSeveritySchema(),
-		"subjectRef": closeNonBlankStringSchema(),
-		"message":    closeNonBlankStringSchema(),
+		"subjectRef": sharedNonBlankStringSchema(),
+		"message":    sharedNonBlankStringSchema(),
 	}, "code", "severity", "subjectRef", "message")
 }
 
@@ -256,13 +256,13 @@ func baselinePrefixedSHA256Schema() schema {
 
 func baselineBoundRevisionSchema() schema {
 	return objectSchema(schema{
-		"domain": closeNonBlankStringSchema(),
-		"id":     closeNonBlankStringSchema(),
+		"domain": sharedNonBlankStringSchema(),
+		"id":     sharedNonBlankStringSchema(),
 		"revision": schema{
 			"type":    "string",
 			"pattern": `^(0|[1-9][0-9]*)$`,
 		},
-		"asOf": otherAssetCivilDateSchema(),
+		"asOf": sharedCivilDateSchema(),
 	}, "domain", "id", "revision")
 }
 
@@ -339,7 +339,7 @@ func goalSourceProjectionSchema() schema {
 			"type":      "string",
 			"minLength": 1,
 			"maxLength": planning.HouseholdGoalMaxSourceRefBytes,
-			"pattern":   ownershipLabelPattern,
+			"pattern":   sharedTrimmedSingleLinePattern,
 		},
 		"requestedAllocationBps": schema{
 			"type":    "integer",
@@ -419,8 +419,8 @@ func goalBaselineSummarySchema() schema {
 
 func goalFeasibilityItemSchema() schema {
 	return objectSchema(schema{
-		"goalId":   goalsCanonicalIDSchema(),
-		"name":     governanceTextSchema(planning.HouseholdGoalMaxNameBytes),
+		"goalId":   sharedCanonicalIDSchema(),
+		"name":     sharedNonBlankTextSchema(planning.HouseholdGoalMaxNameBytes),
 		"category": goalsCategorySchema(),
 		"priority": goalsPrioritySchema(),
 		"priorityRank": schema{
@@ -448,7 +448,7 @@ func goalFeasibilityItemSchema() schema {
 		"resolutionOptions": goalResolutionOptionsSchema(),
 		"missingInputs": schema{
 			"type":  "array",
-			"items": closeNonBlankStringSchema(),
+			"items": sharedNonBlankStringSchema(),
 		},
 	}, "goalId", "name", "category", "priority", "cadence", "status", "nominalTarget", "currentFunded", "projectedFunded", "expectedShortfall", "requiredImmediateLumpSum", "requiredIncrementalMonthly", "sourceProjections", "resolutionOptions", "missingInputs")
 }
@@ -457,21 +457,21 @@ func goalConflictSchema() schema {
 	return objectSchema(schema{
 		"kind":        goalConflictKindSchema(),
 		"severity":    goalConflictSeveritySchema(),
-		"resourceKey": closeNonBlankStringSchema(),
+		"resourceKey": sharedNonBlankStringSchema(),
 		"goalIds": schema{
 			"type":  "array",
-			"items": goalsCanonicalIDSchema(),
+			"items": sharedCanonicalIDSchema(),
 		},
 		"allocatedBps":             schema{"type": "integer", "minimum": 1},
 		"excessBps":                schema{"type": "integer", "minimum": 1},
 		"monthlyCapacityShortfall": closeBalanceSchema(),
-		"message":                  closeNonBlankStringSchema(),
+		"message":                  sharedNonBlankStringSchema(),
 	}, "kind", "severity", "resourceKey", "goalIds", "message")
 }
 
 func goalFeasibilityShiftSchema() schema {
 	return objectSchema(schema{
-		"goalId":                           goalsCanonicalIDSchema(),
+		"goalId":                           sharedCanonicalIDSchema(),
 		"statusBefore":                     goalFeasibilityStatusSchema(),
 		"statusAfter":                      goalFeasibilityStatusSchema(),
 		"projectedFundedBefore":            closeBalanceSchema(),
@@ -491,12 +491,12 @@ func goalLifeEventImpactSchema() schema {
 	return objectSchema(schema{
 		"hypotheticalLifeEventIds": schema{
 			"type":  "array",
-			"items": goalsCanonicalIDSchema(),
+			"items": sharedCanonicalIDSchema(),
 		},
 		"completeness": baselineCompletenessSchema(),
 		"missingInputs": schema{
 			"type":  "array",
-			"items": closeNonBlankStringSchema(),
+			"items": sharedNonBlankStringSchema(),
 		},
 		"monthlyCapacityBefore":          closeBalanceSchema(),
 		"monthlyCapacityAfter":           closeBalanceSchema(),
@@ -549,17 +549,17 @@ func goalsPlanContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-baseline-plan", "get-baseline-plan":
-			refineGovernanceEnvelopeSchema(root, baselinePlanPayloadSchema(false), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, baselinePlanPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-baseline-plan-revisions":
-			refineGovernanceEnvelopeSchema(root["items"].(schema), baselinePlanPayloadSchema(false), "")
+			refineVersionedEnvelopeSchema(root["items"].(schema), baselinePlanPayloadSchema(false), civilDateEnvelopeOptions(""))
 		case "archive-baseline-plan":
-			refineGovernanceEnvelopeSchema(root, baselinePlanPayloadSchema(false), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, baselinePlanPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "evaluate-baseline-plan":
 			fields := root["properties"].(schema)
 			if planEnv, ok := fields["plan"].(schema); ok {
-				refineGovernanceEnvelopeSchema(planEnv, baselinePlanPayloadSchema(false), string(planning.EnvelopeStatusActive))
+				refineVersionedEnvelopeSchema(planEnv, baselinePlanPayloadSchema(false), civilDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 			}
-			fields["asOf"] = otherAssetCivilDateSchema()
+			fields["asOf"] = sharedCivilDateSchema()
 			fields["completeness"] = baselineCompletenessSchema()
 			fields["assumptionsStale"] = schema{"type": "boolean"}
 			fields["assumptionAgeDays"] = schema{"type": "integer"}
@@ -567,15 +567,15 @@ func goalsPlanContractSchema(root schema, name string, request bool) {
 			fields["cashFlow"] = baselineObservedCashFlowSchema()
 			fields["boundGoalIds"] = schema{
 				"type":  "array",
-				"items": goalsCanonicalIDSchema(),
+				"items": sharedCanonicalIDSchema(),
 			}
 			fields["boundLifeEventIds"] = schema{
 				"type":  "array",
-				"items": goalsCanonicalIDSchema(),
+				"items": sharedCanonicalIDSchema(),
 			}
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 			fields["diagnostics"] = schema{
 				"type":  "array",
@@ -585,11 +585,11 @@ func goalsPlanContractSchema(root schema, name string, request bool) {
 			if receiptSchema, ok := fields["receipt"].(schema); ok {
 				if receiptProps, ok := receiptSchema["properties"].(schema); ok {
 					receiptProps["receiptVersion"] = schema{"type": "integer", "const": planning.BaselinePlanReceiptVersion}
-					receiptProps["engineVersion"] = closeNonBlankStringSchema()
-					receiptProps["planId"] = goalsCanonicalIDSchema()
-					receiptProps["planRevision"] = ownershipCounterRevisionSchema()
-					receiptProps["asOf"] = otherAssetCivilDateSchema()
-					receiptProps["householdStateDigest"] = documentSHA256Schema()
+					receiptProps["engineVersion"] = sharedNonBlankStringSchema()
+					receiptProps["planId"] = sharedCanonicalIDSchema()
+					receiptProps["planRevision"] = sharedCounterRevisionSchema()
+					receiptProps["asOf"] = sharedCivilDateSchema()
+					receiptProps["householdStateDigest"] = sharedSHA256HexSchema()
 					receiptProps["boundRevisions"] = schema{
 						"type":  "array",
 						"items": baselineBoundRevisionSchema(),
@@ -601,14 +601,14 @@ func goalsPlanContractSchema(root schema, name string, request bool) {
 			}
 		case "evaluate-goal-feasibility":
 			fields := root["properties"].(schema)
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["planId"] = goalsCanonicalIDSchema()
-			fields["planRevision"] = ownershipCounterRevisionSchema()
-			fields["householdStateDigest"] = documentSHA256Schema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["planId"] = sharedCanonicalIDSchema()
+			fields["planRevision"] = sharedCounterRevisionSchema()
+			fields["householdStateDigest"] = sharedSHA256HexSchema()
 			fields["completeness"] = baselineCompletenessSchema()
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 			fields["baselineSummary"] = goalBaselineSummarySchema()
 			fields["goals"] = schema{
@@ -628,51 +628,49 @@ func goalsPlanContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-baseline-plan":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = baselinePlanPayloadSchema(true)
 	case "get-baseline-plan":
-		fields["planId"] = goalsCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["planId"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	case "list-baseline-plan-revisions":
-		fields["planId"] = goalsCanonicalIDSchema()
+		fields["planId"] = sharedCanonicalIDSchema()
 	case "archive-baseline-plan":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
-		fields["id"] = goalsCanonicalIDSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
+		fields["id"] = sharedCanonicalIDSchema()
 	case "evaluate-baseline-plan":
-		fields["planId"] = goalsCanonicalIDSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["planId"] = sharedCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
 		fields["symbolPrices"] = schema{
 			"type":                 "object",
-			"propertyNames":        closeNonBlankStringSchema(),
+			"propertyNames":        sharedNonBlankStringSchema(),
 			"additionalProperties": positiveUnitPriceSchema(),
 		}
 		fields["includeForecastReceipt"] = schema{"type": "boolean"}
 	case "evaluate-goal-feasibility":
-		fields["asOf"] = otherAssetCivilDateSchema()
-		fields["planId"] = goalsCanonicalIDSchema()
+		fields["asOf"] = sharedCivilDateSchema()
+		fields["planId"] = sharedCanonicalIDSchema()
 		fields["goalIds"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		}
 		fields["includeLifeEventIds"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		}
 		fields["hypotheticalLifeEventIds"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
-			"items":       goalsCanonicalIDSchema(),
+			"items":       sharedCanonicalIDSchema(),
 		}
 		fields["assumptionSensitivity"] = goalSensitivitySpecSchema()
 		fields["realEstateMarketValues"] = closeNetWorthBridgeRealEstateMapSchema()
 		fields["symbolPrices"] = schema{
 			"type":                 "object",
-			"propertyNames":        closeNonBlankStringSchema(),
+			"propertyNames":        sharedNonBlankStringSchema(),
 			"additionalProperties": positiveUnitPriceSchema(),
 		}
 	}

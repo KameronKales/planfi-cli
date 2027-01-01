@@ -94,7 +94,7 @@ func taxPriorYearSafeHarborSchema() schema {
 		"returnFiled":         schema{"type": "boolean"},
 		"totalTax":            nonNegativeUSDSchema(),
 		"agi":                 nonNegativeUSDSchema(),
-		"sourceDocumentRefId": documentIDSchema(),
+		"sourceDocumentRefId": sharedProvenanceIDSchema(),
 	}, "returnFiled", "totalTax", "agi")
 }
 
@@ -104,7 +104,7 @@ func taxYearCarryforwardsSchema() schema {
 		"longTermCapitalLoss":  nonNegativeUSDSchema(),
 		"charitableDeduction":  nonNegativeUSDSchema(),
 		"passiveActivityLoss":  nonNegativeUSDSchema(),
-		"sourceDocumentRefId":  documentIDSchema(),
+		"sourceDocumentRefId":  sharedProvenanceIDSchema(),
 	})
 }
 
@@ -118,7 +118,7 @@ func taxEstimatedTaxPaymentSchema() schema {
 			"minimum": 1,
 			"maximum": 4,
 		},
-		"paymentDate": otherAssetCivilDateSchema(),
+		"paymentDate": sharedCivilDateSchema(),
 		"amount":      positiveUSDSchema(),
 		"bankPostingFitid": schema{
 			"type":      "string",
@@ -126,7 +126,7 @@ func taxEstimatedTaxPaymentSchema() schema {
 			"maxLength": planning.TaxYearPositionMaxFITIDRunes,
 			"pattern":   `\S`,
 		},
-		"documentRefId": documentIDSchema(),
+		"documentRefId": sharedProvenanceIDSchema(),
 		"notes": schema{
 			"type":      "string",
 			"minLength": 1,
@@ -142,7 +142,7 @@ func taxWithholdingSnapshotSchema() schema {
 		"source":                     taxWithholdingSourceSchema(),
 		"jurisdiction":               taxJurisdictionSchema(),
 		"stateCode":                  taxStateCodeSchema(),
-		"asOf":                       otherAssetCivilDateSchema(),
+		"asOf":                       sharedCivilDateSchema(),
 		"grossIncome":                nonNegativeUSDSchema(),
 		"taxWithheld":                nonNegativeUSDSchema(),
 		"additionalMedicareWithheld": nonNegativeUSDSchema(),
@@ -152,7 +152,7 @@ func taxWithholdingSnapshotSchema() schema {
 			"maxLength": planning.TaxYearPositionMaxEarnerIDRunes,
 			"pattern":   `\S`,
 		},
-		"documentRefId": documentIDSchema(),
+		"documentRefId": sharedProvenanceIDSchema(),
 	}, "id", "source", "jurisdiction", "asOf", "taxWithheld")
 }
 
@@ -190,7 +190,7 @@ func taxYearPositionPayloadSchema() schema {
 			"type":        "array",
 			"maxItems":    planning.TaxYearPositionMaxDocumentRefIDs,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		},
 		"notes": schema{
 			"type":      "string",
@@ -307,7 +307,7 @@ func taxPrivateBusinessK1PayloadSchema() schema {
 			"type":        "array",
 			"maxItems":    25,
 			"uniqueItems": true,
-			"items":       documentIDSchema(),
+			"items":       sharedProvenanceIDSchema(),
 		},
 		"notes": schema{
 			"type":      "string",
@@ -342,7 +342,7 @@ func taxYearPrivateBusinessEntrySchema() schema {
 	return objectSchema(schema{
 		"assetId":                otherAssetIDSchema(),
 		"assetRef":               ownershipAnyAssetRefSchema(),
-		"assetName":              closeNonBlankStringSchema(),
+		"assetName":              sharedNonBlankStringSchema(),
 		"k1Id":                   taxSlugSchema(),
 		"entityForm":             taxK1EntityFormSchema(),
 		"status":                 taxK1ProjectedStatusSchema(),
@@ -441,8 +441,8 @@ func taxYearQuarterEstimatedPaymentsSchema() schema {
 			"minimum": 1,
 			"maximum": 4,
 		},
-		"dueDate":       otherAssetCivilDateSchema(),
-		"statutoryDate": otherAssetCivilDateSchema(),
+		"dueDate":       sharedCivilDateSchema(),
+		"statutoryDate": sharedCivilDateSchema(),
 		"amountPaid":    nonNegativeUSDSchema(),
 		"paymentCount":  schema{"type": "integer", "minimum": 0},
 		"payments": schema{
@@ -547,7 +547,7 @@ func taxYearCrossDomainEvidenceSchema() schema {
 			"esppPurchaseCount": schema{"type": "integer", "minimum": 0},
 			"grantIds": schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			},
 		}, "vestingEventCount", "esppPurchaseCount", "grantIds"),
 		"realEstate": objectSchema(schema{
@@ -564,7 +564,7 @@ func taxYearCrossDomainEvidenceSchema() schema {
 
 func taxYearDocumentSummarySchema() schema {
 	return objectSchema(schema{
-		"id": documentIDSchema(),
+		"id": sharedProvenanceIDSchema(),
 		"kind": schema{
 			"type": "string",
 			"enum": []string{
@@ -583,9 +583,9 @@ func taxYearDocumentSummarySchema() schema {
 				string(planning.DocumentKindEstimatedTaxReceipt),
 			},
 		},
-		"title":         closeNonBlankStringSchema(),
-		"effectiveDate": otherAssetCivilDateSchema(),
-		"sha256":        documentSHA256Schema(),
+		"title":         sharedNonBlankStringSchema(),
+		"effectiveDate": sharedCivilDateSchema(),
+		"sha256":        sharedSHA256HexSchema(),
 		"taxYear":       taxYearIntSchema(),
 		"linkedRefs": schema{
 			"type":  "array",
@@ -619,8 +619,8 @@ func taxYearDiagnosticSchema() schema {
 				planning.TaxYearDiagnosticSeverityWarning,
 			},
 		},
-		"subjectRef": closeNonBlankStringSchema(),
-		"message":    closeNonBlankStringSchema(),
+		"subjectRef": sharedNonBlankStringSchema(),
+		"message":    sharedNonBlankStringSchema(),
 	}, "code", "severity", "message")
 }
 
@@ -628,23 +628,23 @@ func taxContractSchema(root schema, name string, request bool) {
 	if !request {
 		switch name {
 		case "save-tax-year-position", "get-tax-year-position":
-			refineDocumentEnvelopeSchema(root, taxYearPositionPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, taxYearPositionPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-tax-year-positions":
-			refineDocumentEnvelopeSchema(root["items"].(schema), taxYearPositionPayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), taxYearPositionPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-tax-year-position":
-			refineDocumentEnvelopeSchema(root, taxYearPositionPayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, taxYearPositionPayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "save-private-business-k1", "get-private-business-k1":
-			refineDocumentEnvelopeSchema(root, taxPrivateBusinessK1PayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root, taxPrivateBusinessK1PayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "list-private-business-k1s":
-			refineDocumentEnvelopeSchema(root["items"].(schema), taxPrivateBusinessK1PayloadSchema(), string(planning.EnvelopeStatusActive))
+			refineVersionedEnvelopeSchema(root["items"].(schema), taxPrivateBusinessK1PayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusActive)))
 		case "archive-private-business-k1":
-			refineDocumentEnvelopeSchema(root, taxPrivateBusinessK1PayloadSchema(), string(planning.EnvelopeStatusTombstoned))
+			refineVersionedEnvelopeSchema(root, taxPrivateBusinessK1PayloadSchema(), isoDateEnvelopeOptions(string(planning.EnvelopeStatusTombstoned)))
 		case "project-tax-year-position":
 			fields := root["properties"].(schema)
 			fields["taxYear"] = taxYearIntSchema()
-			fields["asOf"] = otherAssetCivilDateSchema()
-			fields["activityThrough"] = otherAssetCivilDateSchema()
-			fields["rulesVersion"] = closeNonBlankStringSchema()
+			fields["asOf"] = sharedCivilDateSchema()
+			fields["activityThrough"] = sharedCivilDateSchema()
+			fields["rulesVersion"] = sharedNonBlankStringSchema()
 			fields["completeness"] = schema{
 				"type": "string",
 				"enum": []string{
@@ -653,7 +653,7 @@ func taxContractSchema(root schema, name string, request bool) {
 				},
 			}
 			fields["positionFound"] = schema{"type": "boolean"}
-			fields["positionRevision"] = ownershipCounterRevisionSchema()
+			fields["positionRevision"] = sharedCounterRevisionSchema()
 			fields["filingStatus"] = taxFilingStatusSchema()
 			fields["brokerage"] = taxYearBrokerageSummarySchema()
 			fields["privateBusinesses"] = taxYearPrivateBusinessesSummarySchema()
@@ -672,7 +672,7 @@ func taxContractSchema(root schema, name string, request bool) {
 			}
 			fields["missingInputs"] = schema{
 				"type":  "array",
-				"items": closeNonBlankStringSchema(),
+				"items": sharedNonBlankStringSchema(),
 			}
 			fields["unsupportedBoundaries"] = schema{
 				"type": "array",
@@ -694,8 +694,7 @@ func taxContractSchema(root schema, name string, request bool) {
 	fields, _ := root["properties"].(schema)
 	switch name {
 	case "save-tax-year-position":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = taxYearPositionPayloadSchema()
 	case "get-tax-year-position":
 		fields["taxYear"] = taxYearIntSchema()
@@ -703,12 +702,10 @@ func taxContractSchema(root schema, name string, request bool) {
 		fields["fromTaxYear"] = taxYearIntSchema()
 		fields["throughTaxYear"] = taxYearIntSchema()
 	case "archive-tax-year-position":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["taxYear"] = taxYearIntSchema()
 	case "save-private-business-k1":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["payload"] = taxPrivateBusinessK1PayloadSchema()
 	case "get-private-business-k1":
 		fields["id"] = taxSlugSchema()
@@ -716,11 +713,10 @@ func taxContractSchema(root schema, name string, request bool) {
 		fields["taxYear"] = taxYearIntSchema()
 		fields["assetId"] = otherAssetIDSchema()
 	case "archive-private-business-k1":
-		refineDocumentMutationEnvelopeFields(fields)
-		fields["effectiveAt"] = otherAssetCivilDateSchema()
+		refineVersionedMutationEnvelopeFields(fields, civilDateEnvelopeOptions(""))
 		fields["id"] = taxSlugSchema()
 	case "project-tax-year-position":
 		fields["taxYear"] = taxYearIntSchema()
-		fields["asOf"] = otherAssetCivilDateSchema()
+		fields["asOf"] = sharedCivilDateSchema()
 	}
 }
