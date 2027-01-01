@@ -135,6 +135,28 @@ func runGovernanceOperationContracts(h *contractHarness) {
 	if archivedExc["status"] != "tombstoned" || archivedExc["revision"] != "2" {
 		t.Fatalf("unexpected archive-exception-state result: %+v", archivedExc)
 	}
+
+	// 4. StandingAuthorization CRUD and EvaluateAuthorization.
+	savedAuth := h.run("save-standing-authorization", h.examples["save-standing-authorization"]).(object)
+	if savedAuth["status"] != "active" || savedAuth["revision"] != "1" {
+		t.Fatalf("unexpected save-standing-authorization result: %+v", savedAuth)
+	}
+	gotAuth := h.run("get-standing-authorization", h.examples["get-standing-authorization"]).(object)
+	if gotAuth["revision"] != "1" {
+		t.Fatalf("unexpected get-standing-authorization result: %+v", gotAuth)
+	}
+	listedAuth := h.run("list-standing-authorizations", h.examples["list-standing-authorizations"]).([]any)
+	if len(listedAuth) != 1 {
+		t.Fatalf("list-standing-authorizations len = %d, want 1", len(listedAuth))
+	}
+	evalAuth := h.run("evaluate-authorization", h.examples["evaluate-authorization"]).(object)
+	if evalAuth["decision"] != "authorized" {
+		t.Fatalf("unexpected evaluate-authorization result: %+v", evalAuth)
+	}
+	revokedAuth := h.run("revoke-standing-authorization", h.examples["revoke-standing-authorization"]).(object)
+	if revokedAuth["revision"] != "2" {
+		t.Fatalf("unexpected revoke-standing-authorization result: %+v", revokedAuth)
+	}
 }
 
 func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
@@ -174,16 +196,21 @@ func TestGovernanceOperationsCatalogAndSchemas(t *testing.T) {
 		{"archive-decision-record", "write"},
 		{"archive-exception-state", "write"},
 		{"commit-change-proposal", "write"},
+		{"evaluate-authorization", "read"},
 		{"get-change-proposal", "read"},
 		{"get-decision-record", "read"},
 		{"get-exception-state", "read"},
+		{"get-standing-authorization", "read"},
 		{"list-change-proposals", "read"},
 		{"list-decision-records", "read"},
 		{"list-exception-states", "read"},
+		{"list-standing-authorizations", "read"},
 		{"preview-change-proposal", "read"},
 		{"reject-change-proposal", "write"},
+		{"revoke-standing-authorization", "write"},
 		{"save-decision-record", "write"},
 		{"save-exception-state", "write"},
+		{"save-standing-authorization", "write"},
 		{"stage-change-proposal", "write"},
 		{"verify-decision-execution", "read"},
 	}

@@ -91,6 +91,9 @@ cli/ops_go_roundtrip_test.go
 cli/ops_go_test.go
 cli/ops_governance_schema.go
 cli/ops_governance_test.go
+cli/ops_standing_auth.go
+cli/ops_standing_auth_schema.go
+cli/ops_standing_auth_test.go
 cli/ops_goals.go
 cli/ops_goals_schema.go
 cli/ops_goals_test.go
@@ -1573,6 +1576,12 @@ planning/strategy_generate.go
 planning/strategy_generate_test.go
 planning/standing_auth_types.go
 planning/standing_auth.go
+planning/standing_auth_eval.go
+planning/standing_auth_eval_test.go
+planning/standing_auth_invariance_test.go
+planning/standing_auth_materiality.go
+planning/standing_auth_materiality_test.go
+planning/standing_auth_registry.go
 planning/standing_auth_test.go
 examples/financial-cases/groups/household-ownership-trust-funding.json
 examples/financial-cases/groups/document-provenance-audit.json

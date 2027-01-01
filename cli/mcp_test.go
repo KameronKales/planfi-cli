@@ -3323,8 +3323,8 @@ func TestMCPCaseF5GovernanceProposalStagingFence(t *testing.T) {
 		t.Fatalf("governance default catalog error: %+v", govDefaultObj)
 	}
 	govDefaultOps := govDefaultObj["operations"].([]any)
-	if len(govDefaultOps) != 8 {
-		t.Fatalf("governance read-only default catalog len = %d, want 8", len(govDefaultOps))
+	if len(govDefaultOps) != 11 {
+		t.Fatalf("governance read-only default catalog len = %d, want 11", len(govDefaultOps))
 	}
 	for _, item := range govDefaultOps {
 		m := item.(map[string]any)
@@ -3339,8 +3339,8 @@ func TestMCPCaseF5GovernanceProposalStagingFence(t *testing.T) {
 		t.Fatalf("governance includeWriteOps catalog error: %+v", govAllObj)
 	}
 	govAllOps := govAllObj["operations"].([]any)
-	if len(govAllOps) != 15 {
-		t.Fatalf("governance includeWriteOps catalog len = %d, want 15", len(govAllOps))
+	if len(govAllOps) != 20 {
+		t.Fatalf("governance includeWriteOps catalog len = %d, want 20", len(govAllOps))
 	}
 	for _, item := range govAllOps {
 		m := item.(map[string]any)

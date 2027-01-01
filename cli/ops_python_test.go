@@ -888,8 +888,8 @@ func TestOperationPython(t *testing.T) {
 		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "governance"), &govCatalog); err != nil {
 			t.Fatal(err)
 		}
-		if len(govCatalog) != 15 {
-			t.Fatalf("governance catalog len = %d, want 15", len(govCatalog))
+		if len(govCatalog) != 20 {
+			t.Fatalf("governance catalog len = %d, want 20", len(govCatalog))
 		}
 		var govOut bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "governance"}, nil, &govOut); err != nil {

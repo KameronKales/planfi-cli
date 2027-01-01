@@ -12,9 +12,169 @@
     "scope": "uncategorized",
     "throughDate": "2024-01-31"
   },
+  "archive-advisor-contact": {
+    "id": "cpa-pat",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-baseline-plan": {
+    "id": "default",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-data-source": {
+    "id": "synth-checking-feed",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1"
+  },
+  "archive-decision-record": {
+    "id": "dec-401k-2026",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-document-ref": {
+    "id": "home-deed-2026",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-equity-grant": {
+    "id": "rsu-acme-2025",
+    "revision": "1"
+  },
+  "archive-estate-instrument": {
+    "id": "elm-trust-2026",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-evidence-ref": {
+    "id": "ev-policy-death-benefit",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "2",
+    "actorEntityId": "alex"
+  },
+  "archive-exception-state": {
+    "fingerprint": "mandate:cash_reserve:warn",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-household-entity": {
+    "id": "alex",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-household-goal": {
+    "id": "goal-college-2034",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-household-mandate": {
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1"
+  },
+  "archive-hsa-receipt": {
+    "id": "dental-2026-01",
+    "revision": "1"
+  },
+  "archive-insurance-policy": {
+    "id": "term-life-alex",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-investment-account": {
+    "id": "brokerage",
+    "revision": "1"
+  },
+  "archive-lender-loan": {
+    "id": "auto",
+    "revision": "rev-1"
+  },
+  "archive-life-event": {
+    "id": "ev-parental-leave-2027",
+    "effectiveAt": "2026-06-30",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-other-asset": {
+    "id": "family-llc-stake",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-ownership-edge": {
+    "assetRef": "property:home",
+    "effectiveAt": "2026-06-15",
+    "expectedRevision": "1"
+  },
+  "archive-private-business-k1": {
+    "id": "k1-cedar-lp-2026",
+    "effectiveAt": "2026-12-31",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "archive-real-estate-property": {
+    "id": "home-oak-ave",
+    "revision": "1"
+  },
   "archive-scenario": {
     "revision": "2",
     "scenario": "alt"
+  },
+  "archive-tax-year-position": {
+    "taxYear": 2026,
+    "effectiveAt": "2026-12-31",
+    "expectedRevision": "1",
+    "actorEntityId": "alex"
+  },
+  "assess-evidence-conflicts": {
+    "asOf": "2026-06-16",
+    "targetRefs": [
+      "policy:term-20y"
+    ],
+    "includeSourceRecords": true,
+    "onlyConflicts": false
+  },
+  "assess-financial-completeness": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
+    },
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7
+  },
+  "assess-household-risk": {
+    "asOf": "2026-06-15",
+    "annualHouseholdIncomeUsd": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "liquidCashOverrideUsd": {
+      "currency": "USD",
+      "amount": "30000.00"
+    },
+    "baselineMonthlySpendUsd": {
+      "currency": "USD",
+      "amount": "5000.00"
+    }
+  },
+  "assess-source-coverage": {
+    "asOf": "2026-06-15",
+    "evaluatedAt": "2026-06-15T18:00:00Z",
+    "windowFrom": "2026-06-01",
+    "windowThrough": "2026-06-15",
+    "sourceIds": [
+      "synth-checking-feed"
+    ],
+    "targetRefs": [
+      "bank:sources-checking"
+    ],
+    "domains": [
+      "balances",
+      "transactions"
+    ],
+    "includeUnboundTargets": true
   },
   "assess-spending-paths": {
     "paths": [
@@ -50,24 +210,16 @@
     "fitId": "JUN-02",
     "revision": "fca3718de090486463c95d242212b657"
   },
-  "bank-correction-history": {
-    "destination": "checking",
-    "fitId": "JUN-02"
+  "audit-log": {
+    "targetRef": {
+      "domain": "document-ref",
+      "keyParts": [
+        "home-deed-2026"
+      ]
+    },
+    "limit": 10
   },
-  "list-bank-reconciliations": {
-    "destination": "checking"
-  },
-  "bank-register-changes": {
-    "destination": "checking"
-  },
-  "list-bank-transfers": {},
-  "budget-calendar": {
-    "month": "2024-02",
-    "reserveFloor": {
-      "amount": "100.01",
-      "currency": "USD"
-    }
-  },
+  "audit-ownership": {},
   "backtest": {
     "retirementBalance": {
       "currency": "USD",
@@ -79,6 +231,26 @@
     },
     "currentAge": 65,
     "lifeExpectancy": 90
+  },
+  "bank-correction-history": {
+    "destination": "checking",
+    "fitId": "JUN-02"
+  },
+  "bank-register-changes": {
+    "destination": "checking"
+  },
+  "bill-variance": {
+    "month": "2024-02"
+  },
+  "budget-calendar": {
+    "month": "2024-02",
+    "reserveFloor": {
+      "amount": "100.01",
+      "currency": "USD"
+    }
+  },
+  "budget-month": {
+    "month": "2024-02"
   },
   "calculate": {
     "calculator": "mortgage-prepay",
@@ -92,22 +264,24 @@
       "itemizesDeductions": false
     }
   },
-  "bill-variance": {
-    "month": "2024-02"
-  },
-  "budget-month": {
-    "month": "2024-02"
-  },
-  "list-budget-records": {},
   "category-envelopes": {
     "date": "2024-02-01"
+  },
+  "category-spending": {
+    "month": "2024-01"
   },
   "category-spending-plan": {
     "category": "repairs",
     "month": "2024-02"
   },
-  "category-spending": {
-    "month": "2024-01"
+  "check-documents": {
+    "asOf": "2026-06-15",
+    "requirements": [
+      {
+        "kind": "deed",
+        "linkedRef": "property:home"
+      }
+    ]
   },
   "check-paycheck-pace": {
     "earners": [
@@ -181,6 +355,58 @@
       }
     },
     "taxYear": 2026
+  },
+  "check-strategy-staleness": {
+    "asOf": "2026-06-20",
+    "strategyId": "strat-debt-focus",
+    "reevaluateFeasibility": false,
+    "receipt": {
+      "receiptVersion": 1,
+      "engineVersion": "dev",
+      "taxRulesVersion": "2026.1",
+      "asOf": "2026-06-15",
+      "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "boundRevisions": [],
+      "actionCatalogDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "strategyDigests": {
+        "strat-debt-focus": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      },
+      "evaluationContext": {
+        "cashHorizonThroughMonth": "2026-08",
+        "allocationBandBreachSeverity": "blocking_on_worsen",
+        "actionSource": "caller_supplied",
+        "filingStatus": "married_joint",
+        "filingStatusSource": "request",
+        "baselineTaxableOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "180000.00"
+        },
+        "baselineTaxableOrdinaryIncomeSource": "request"
+      },
+      "evaluatedStrategyIds": [
+        "strat-debt-focus"
+      ],
+      "feasibleStrategyIds": [
+        "strat-debt-focus"
+      ],
+      "integrityDigest": "sha256:f850c4a9bbd535e309d0e78124260a9491291678192e88328e7b785718c461eb"
+    }
+  },
+  "close-month": {
+    "month": "2026-06",
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7,
+    "notes": "Synthetic June 2026 monthly close after cash and brokerage reconciliation.",
+    "actorEntityId": "alex"
+  },
+  "commit-change-proposal": {
+    "id": "prop-entity-01",
+    "expectedRevision": "1",
+    "approvedBy": [
+      "alex"
+    ],
+    "actorEntityId": "alex",
+    "effectiveAt": "2026-06-02"
   },
   "compare-529-funding": {
     "annualReturnBps": 1000,
@@ -454,6 +680,53 @@
     "ownerAge": 40,
     "startYear": 2026,
     "terminalWithdrawalKind": "qualified_medical"
+  },
+  "compare-inherited-ira": {
+    "accountType": "traditional",
+    "priorDecemberBalance": {
+      "currency": "USD",
+      "amount": "316000.00"
+    },
+    "annualReturnBps": 0,
+    "ownerBirthDate": "1952-06-15",
+    "ownerDeathDate": "2026-04-01",
+    "beneficiaryBirthDate": "1972-06-15",
+    "beneficiaryClass": "non_edb"
+  },
+  "compare-mortgage-refinance": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "horizonMonths": 60
   },
   "compare-pension-elections": {
     "annualReturnBps": 500,
@@ -742,18 +1015,6 @@
       }
     ]
   },
-  "compare-inherited-ira": {
-    "accountType": "traditional",
-    "priorDecemberBalance": {
-      "currency": "USD",
-      "amount": "316000.00"
-    },
-    "annualReturnBps": 0,
-    "ownerBirthDate": "1952-06-15",
-    "ownerDeathDate": "2026-04-01",
-    "beneficiaryBirthDate": "1972-06-15",
-    "beneficiaryClass": "non_edb"
-  },
   "compare-rmd-schedule": {
     "ownerBirthDate": "1953-01-02",
     "firstCalendarYear": 2026,
@@ -877,6 +1138,11 @@
     },
     "sourceId": "traditional"
   },
+  "compare-scenarios": {
+    "alternative": "alt",
+    "baseline": "base",
+    "months": 2
+  },
   "compare-social-security-claiming": {
     "spouses": [
       {
@@ -904,10 +1170,15 @@
     ],
     "annualRealDiscountRate": 0
   },
-  "compare-scenarios": {
-    "alternative": "alt",
-    "baseline": "base",
-    "months": 2
+  "compose-life-events": {
+    "asOf": "2026-06-15",
+    "eventIds": [
+      "ev-parental-leave-2027"
+    ],
+    "includeStatuses": [
+      "planned"
+    ],
+    "horizonMonths": 24
   },
   "create-scenario": {
     "plan": {
@@ -955,19 +1226,207 @@
     "from": "2026-01-31",
     "through": "2026-02-28"
   },
+  "delete-category-spending-target": {
+    "month": "2026-01",
+    "category": "groceries",
+    "revision": "rev-1"
+  },
   "delete-entry": {
     "id": "pay",
     "revision": "fa8a6c0faf4f937bb6d8e956de8f0644"
   },
+  "delete-merchant-rule": {
+    "id": "coffee",
+    "revision": "rev-1"
+  },
   "detect-recurring-charges": {
     "asOf": "2026-03-31",
     "lookbackMonths": 15
+  },
+  "discover-missing-evidence": {
+    "asOf": "2026-06-16",
+    "scopes": [
+      "estate_ownership",
+      "insurance_risk"
+    ]
   },
   "edit-scenario": {
     "path": "stocks.annualAppreciationRate",
     "revision": "1",
     "scenario": "alt",
     "value": 0.02
+  },
+  "evaluate-authorization": {
+    "grantId": "auth-monthly-close-2026",
+    "actorId": "agent:closer",
+    "operationClass": "monthly_close",
+    "asOf": "2026-06-15",
+    "domains": [
+      "close"
+    ],
+    "accounts": [
+      "bank:checking"
+    ]
+  },
+  "evaluate-baseline-plan": {
+    "planId": "default",
+    "asOf": "2026-06-15",
+    "includeForecastReceipt": false
+  },
+  "evaluate-composite-strategies": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "allocationBandBreachSeverity": "blocking_on_worsen",
+    "filingStatus": "married_joint",
+    "baselineTaxableOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "resourceLimits": [
+      {
+        "resourceRef": "account:checking-main",
+        "maxDebit": {
+          "currency": "USD",
+          "amount": "10000.00"
+        },
+        "timing": "upfront",
+        "description": "Synthetic operating cash deployment cap"
+      }
+    ],
+    "actions": [
+      {
+        "id": "act-prepay-loan",
+        "kind": "debt_prepayment",
+        "sourceOp": "compare-debt-payoff",
+        "title": "Extra principal payment on synthetic auto loan",
+        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "account:checking-main",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-2500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "185.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      }
+    ],
+    "strategies": [
+      {
+        "id": "strat-debt-focus",
+        "name": "Pay down synthetic loan principal",
+        "actionIds": [
+          "act-prepay-loan"
+        ]
+      }
+    ],
+    "includeBaselineOpportunityActions": false,
+    "includeDecisionDrafts": false
+  },
+  "evaluate-goal-feasibility": {
+    "asOf": "2026-06-15",
+    "planId": "default",
+    "goalIds": [
+      "goal-college-2034"
+    ],
+    "includeLifeEventIds": [
+      "ev-parental-leave-2027"
+    ],
+    "assumptionSensitivity": {
+      "returnDeltaBps": -100,
+      "inflationDeltaBps": 50,
+      "monthlySavingsDelta": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "250.00"
+        }
+      }
+    }
+  },
+  "evaluate-mandate": {
+    "asOf": "2026-06-15",
+    "liquidCashOverrideUsd": {
+      "currency": "USD",
+      "amount": "45000.00"
+    },
+    "netWorthOverrideUsd": {
+      "currency": "USD",
+      "amount": "1000000.00"
+    }
+  },
+  "evaluate-tax-loss-harvesting": {
+    "taxYear": 2026,
+    "filingStatus": "married_separate",
+    "ordinaryIncome": {
+      "currency": "USD",
+      "amount": "130000.00"
+    },
+    "otherNetInvestmentIncome": {
+      "currency": "USD",
+      "amount": "10000.00"
+    },
+    "lots": [
+      {
+        "id": "lot-1",
+        "symbol": "VTI",
+        "term": "short",
+        "costBasis": {
+          "currency": "USD",
+          "amount": "15000.00"
+        },
+        "marketValue": {
+          "currency": "USD",
+          "amount": "10000.00"
+        }
+      }
+    ]
   },
   "export-bank-journal": {
     "bankClose": {
@@ -984,6 +1443,20 @@
     },
     "through": "2024-01-31"
   },
+  "export-packet": {
+    "kind": "spouse",
+    "asOf": "2026-06-15",
+    "format": "json",
+    "viewScope": "spouse"
+  },
+  "extract-candidate-actions": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "alertMaterialityUsd": {
+      "currency": "USD",
+      "amount": "250.00"
+    }
+  },
   "extract-scenario": {
     "scenario": "base"
   },
@@ -997,6 +1470,40 @@
       },
       "date": "2024-01-01"
     }
+  },
+  "forecast": {
+    "age": 40,
+    "cash": {
+      "annualAppreciationRate": 0.01,
+      "initialValue": {
+        "amount": "5000.00",
+        "currency": "USD"
+      },
+      "monthlyContribution": {
+        "amount": "100.00",
+        "currency": "USD"
+      }
+    },
+    "desiredAnnualSpend": {
+      "amount": "36000.00",
+      "currency": "USD"
+    },
+    "inflationRate": 0.02,
+    "lifeExpectancy": 90,
+    "retirementAge": 65,
+    "safeWithdrawalRate": 0.04,
+    "stocks": {
+      "annualAppreciationRate": 0.05,
+      "initialValue": {
+        "amount": "25000.00",
+        "currency": "USD"
+      },
+      "monthlyContribution": {
+        "amount": "300.00",
+        "currency": "USD"
+      }
+    },
+    "years": 30
   },
   "forecast-summary": {
     "months": 12,
@@ -1045,54 +1552,273 @@
     "months": 2,
     "scenario": "base"
   },
-  "forecast": {
-    "age": 40,
-    "cash": {
-      "annualAppreciationRate": 0.01,
-      "initialValue": {
-        "amount": "5000.00",
-        "currency": "USD"
-      },
-      "monthlyContribution": {
-        "amount": "100.00",
-        "currency": "USD"
-      }
-    },
-    "desiredAnnualSpend": {
-      "amount": "36000.00",
-      "currency": "USD"
-    },
-    "inflationRate": 0.02,
-    "lifeExpectancy": 90,
-    "retirementAge": 65,
-    "safeWithdrawalRate": 0.04,
-    "stocks": {
-      "annualAppreciationRate": 0.05,
-      "initialValue": {
-        "amount": "25000.00",
-        "currency": "USD"
-      },
-      "monthlyContribution": {
-        "amount": "300.00",
-        "currency": "USD"
-      }
-    },
-    "years": 30
-  },
   "fork-scenario": {
     "revision": "2",
     "source": "base",
     "target": "alt"
   },
+  "generate-candidate-strategies": {
+    "asOf": "2026-06-15",
+    "cashHorizonThroughMonth": "2026-08",
+    "allocationBandBreachSeverity": "blocking_on_worsen",
+    "filingStatus": "married_joint",
+    "baselineTaxableOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "180000.00"
+    },
+    "maxCandidateActions": 8,
+    "maxActionsPerStrategy": 4,
+    "maxGeneratedStrategies": 12,
+    "maxEvaluatedCombinations": 256,
+    "customActions": [
+      {
+        "id": "act-prepay-loan",
+        "kind": "debt_prepayment",
+        "sourceOp": "compare-debt-payoff",
+        "title": "Extra principal payment on synthetic auto loan",
+        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "household-cash",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-2500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "185.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      },
+      {
+        "id": "act-fund-529",
+        "kind": "education_529_contribution",
+        "sourceOp": "compare-529-funding",
+        "title": "Contribute to synthetic 529 plan",
+        "summary": "Deploy $1,500.00 upfront cash toward synthetic education savings.",
+        "affectedAccounts": [
+          "checking-main"
+        ],
+        "affectedEntities": [
+          "alex"
+        ],
+        "resourceEffects": [
+          {
+            "resourceRef": "household-cash",
+            "amount": {
+              "currency": "USD",
+              "amount": "1500.00"
+            },
+            "timing": "upfront",
+            "direction": "debit",
+            "effectiveDate": "2026-06-20"
+          }
+        ],
+        "bucketEffects": [],
+        "cashFlowImpact": {
+          "monthlyDelta": {
+            "status": "unknown"
+          },
+          "oneTimeDelta": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "-1500.00"
+            }
+          }
+        },
+        "horizon": {
+          "startDate": "2026-06-15",
+          "endDate": "2026-12-31",
+          "horizonMonths": 12
+        },
+        "expectedNetWorthDelta": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "120.00"
+          }
+        },
+        "goalIds": [],
+        "evidenceRefs": [],
+        "dependsOn": [],
+        "incompatibleWith": [],
+        "authorization": {
+          "requirement": "explicit_human_approval"
+        },
+        "provenance": {
+          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "asOf": "2026-06-15",
+          "caveats": []
+        }
+      }
+    ],
+    "customStrategies": [
+      {
+        "id": "strat-custom-loan",
+        "name": "Custom loan-only baseline",
+        "actionIds": [
+          "act-prepay-loan"
+        ]
+      }
+    ],
+    "includeDecisionDrafts": false
+  },
+  "get-advisor-contact": {
+    "id": "cpa-pat"
+  },
+  "get-baseline-plan": {
+    "planId": "default",
+    "asOf": "2026-06-15"
+  },
+  "get-change-proposal": {
+    "id": "prop-entity-01",
+    "asOf": "2026-06-15"
+  },
+  "get-data-source": {
+    "id": "synth-checking-feed",
+    "asOf": "2026-06-15"
+  },
+  "get-decision-record": {
+    "id": "dec-401k-2026",
+    "asOf": "2026-06-15"
+  },
+  "get-document-ref": {
+    "id": "home-deed-2026"
+  },
+  "get-equity-grant": {
+    "id": "rsu-acme-2025"
+  },
+  "get-estate-instrument": {
+    "id": "elm-trust-2026"
+  },
+  "get-evidence-ref": {
+    "id": "ev-policy-death-benefit",
+    "asOf": "2026-06-15"
+  },
+  "get-exception-state": {
+    "fingerprint": "mandate:cash_reserve:warn",
+    "asOf": "2026-06-15"
+  },
+  "get-extraction-intake": {
+    "id": "intake-policy-dec-2026",
+    "asOf": "2026-06-15"
+  },
+  "get-household-entity": {
+    "id": "alex"
+  },
+  "get-household-goal": {
+    "id": "goal-college-2034",
+    "asOf": "2026-06-15"
+  },
+  "get-household-mandate": {
+    "asOf": "2026-06-15"
+  },
+  "get-insurance-policy": {
+    "id": "term-life-alex"
+  },
   "get-investment-account": {
     "account": "Former employer plan"
+  },
+  "get-life-event": {
+    "id": "ev-parental-leave-2027",
+    "asOf": "2026-06-15"
+  },
+  "get-loan-register": {
+    "date": "2024-01-31",
+    "loanId": "term-loan"
+  },
+  "get-other-asset": {
+    "id": "family-llc-stake"
+  },
+  "get-ownership-edge": {
+    "assetRef": "property:home"
+  },
+  "get-private-business-k1": {
+    "id": "k1-cedar-lp-2026"
+  },
+  "get-real-estate-property": {
+    "id": "home-oak-ave"
   },
   "get-scenario": {
     "scenario": "base"
   },
+  "get-standing-authorization": {
+    "id": "auth-monthly-close-2026",
+    "asOf": "2026-06-15"
+  },
+  "get-tax-year-position": {
+    "taxYear": 2026
+  },
+  "household-changes": {},
   "household-currency-report": {
     "asOf": "2026-01-31"
   },
+  "household-deadlines": {
+    "from": "2026-06-01",
+    "through": "2026-12-31",
+    "asOf": "2026-06-15",
+    "owners": [
+      {
+        "id": "alex",
+        "birthDate": "1953-04-15"
+      }
+    ],
+    "includeStatutoryDefaults": true,
+    "estateReviewIntervalYears": 3
+  },
+  "household-graph": {
+    "asOf": "2026-06-15",
+    "viewScope": "full",
+    "includeHealthFlags": true
+  },
+  "household-opportunity-brief": {
+    "asOf": "2026-06-15"
+  },
+  "household-state": {},
   "import-bank-statement": {
     "accountId": "0001",
     "bankId": "110",
@@ -1140,6 +1866,85 @@
     "revision": "1",
     "statement": "Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2024-06-15,opening_lot,VTI,10,$200.00,$0.00,,\"$2,000.00\",,lot-open-1\n2026-01-10,buy,VTI,5.5,$240.10,$1.07,\"($1,321.62)\",,,buy-1\n2026-02-01,dividend,VTI,,,,$42.15,,qualified,div-1\n2026-02-15,drip,VTI,0.25,$250.00,$0.00,$62.50,,qualified,drip-1\n2026-02-28,interest,,,,,$10.07,,,int-1\n2026-03-10,sell,VTI,12,$260.00,$1.20,\"$3,118.80\",,,sell-1\n"
   },
+  "ingest-normalized-batch": {
+    "sourceId": "synth-checking-feed",
+    "dryRun": false,
+    "conflictPolicy": "fail_closed",
+    "importedAt": "2026-06-15T12:05:00Z",
+    "effectiveAt": "2026-06-15",
+    "bankTransactions": [
+      {
+        "externalRecordId": "tx-posted-101",
+        "targetRef": "bank:sources-checking",
+        "status": "posted",
+        "effectiveDate": "2026-06-14",
+        "amount": {
+          "currency": "USD",
+          "amount": "-42.15"
+        },
+        "payee": "Corner Market",
+        "memo": "Weekly groceries",
+        "observedAt": "2026-06-15T12:00:00Z"
+      }
+    ],
+    "bankBalances": [
+      {
+        "externalRecordId": "bal-2026-06-15",
+        "targetRef": "bank:sources-checking",
+        "effectiveDate": "2026-06-15",
+        "balance": {
+          "currency": "USD",
+          "amount": "4957.85"
+        },
+        "observedAt": "2026-06-15T12:00:00Z"
+      }
+    ],
+    "coverageUpdate": {
+      "sourceId": "synth-checking-feed",
+      "domain": "balances",
+      "targetRef": "bank:sources-checking",
+      "status": "complete",
+      "coveredFrom": "2026-06-15",
+      "coveredThrough": "2026-06-15",
+      "lastSyncedAt": "2026-06-15T12:05:00Z",
+      "newRecordCount": 1
+    }
+  },
+  "intake-document-extraction": {
+    "id": "intake-policy-dec-2026",
+    "effectiveAt": "2026-06-15",
+    "documentRefId": "doc-policy-dec-2026",
+    "documentProfile": "insurance_policy",
+    "extractionMethod": "llm_extraction",
+    "extractionAgent": "local-extractor-v1",
+    "completeness": "partial",
+    "observedAt": "2026-06-15T12:30:00Z",
+    "facts": [
+      {
+        "targetRef": "policy:term-20y",
+        "fieldPath": "/deductibleUsd",
+        "value": {
+          "kind": "usd",
+          "usd": {
+            "currency": "USD",
+            "amount": "500.00"
+          }
+        },
+        "effectiveDate": "2026-06-15",
+        "locator": {
+          "pageStart": 1,
+          "section": "Policy Summary",
+          "lineOrBox": "Deductible"
+        },
+        "modelConfidenceBps": 9100
+      }
+    ],
+    "unextractedFields": [
+      "/beneficiaries"
+    ],
+    "dryRun": false,
+    "actorEntityId": "alex"
+  },
   "investable-surplus": {
     "accountId": "synthetic-joint",
     "date": "2024-02-01",
@@ -1163,31 +1968,123 @@
       "currency": "USD"
     }
   },
-  "list-investment-valuations": {
-    "account": "synthetic-joint"
+  "list-advisor-contacts": {
+    "role": "cpa",
+    "linkedRef": "property:home"
+  },
+  "list-bank-reconciliations": {
+    "destination": "checking"
+  },
+  "list-bank-transfers": {},
+  "list-baseline-plan-revisions": {
+    "planId": "default"
+  },
+  "list-budget-records": {},
+  "list-cards": {},
+  "list-change-proposals": {
+    "status": "pending",
+    "asOf": "2026-06-15"
+  },
+  "list-data-sources": {
+    "targetRef": "bank:sources-checking",
+    "domain": "transactions",
+    "kind": "aggregator",
+    "includeArchived": false
+  },
+  "list-decision-records": {
+    "status": "approved",
+    "category": "retirement",
+    "asOf": "2026-06-15"
+  },
+  "list-document-refs": {
+    "linkedRef": "property:home"
+  },
+  "list-equity-grants": {
+    "kind": "rsu",
+    "includeArchived": false
+  },
+  "list-estate-instruments": {},
+  "list-evidence-refs": {
+    "targetRef": "policy:term-20y",
+    "fieldPath": "/coverageUsd",
+    "asOf": "2026-06-15"
+  },
+  "list-exception-states": {
+    "status": "snoozed",
+    "prefix": "mandate:",
+    "asOf": "2026-06-15"
+  },
+  "list-extraction-intakes": {
+    "documentRefId": "doc-policy-dec-2026",
+    "documentProfile": "insurance_policy",
+    "completeness": "partial",
+    "asOf": "2026-06-15"
+  },
+  "list-household-entities": {},
+  "list-household-goals": {
+    "asOf": "2026-06-15",
+    "category": "education",
+    "status": "active",
+    "priority": "important",
+    "entityId": "alex",
+    "includeArchived": false
+  },
+  "list-hsa-receipts": {
+    "hsaAccountId": "main-hsa",
+    "unreimbursedOnly": true,
+    "includeArchived": false
+  },
+  "list-insurance-policies": {
+    "kind": "term_life",
+    "employerSponsored": false
   },
   "list-investment-accounts": {
     "owner": "Finch"
+  },
+  "list-investment-valuations": {
+    "account": "synthetic-joint"
+  },
+  "list-lender-loans": {
+    "includeArchived": false
+  },
+  "list-life-events": {
+    "asOf": "2026-06-15",
+    "kind": "parental_leave",
+    "status": "planned",
+    "entityId": "alex",
+    "goalId": "goal-college-2034",
+    "includeArchived": false
+  },
+  "list-merchant-rules": {},
+  "list-other-assets": {
+    "kind": "private_business"
+  },
+  "list-ownership-edges": {},
+  "list-private-business-k1s": {
+    "taxYear": 2026,
+    "assetId": "cedar-lp"
   },
   "list-quotes": {
     "symbols": [
       "DEMO"
     ]
   },
-  "list-scenarios": {},
-  "get-loan-register": {
-    "date": "2024-01-31",
-    "loanId": "term-loan"
+  "list-real-estate-properties": {
+    "kind": "primary_residence",
+    "includeArchived": false
   },
-  "list-merchant-rules": {},
-  "move-category-funds": {
-    "amount": {
-      "amount": "1.00",
-      "currency": "USD"
-    },
-    "date": "2024-02-01",
-    "id": "reserve-car",
-    "to": "repairs"
+  "list-reimbursement-claims": {
+    "date": "2024-01-31"
+  },
+  "list-scenarios": {},
+  "list-standing-authorizations": {
+    "actorId": "agent:closer",
+    "operationClass": "monthly_close",
+    "asOf": "2026-06-15"
+  },
+  "list-tax-year-positions": {
+    "fromTaxYear": 2025,
+    "throughTaxYear": 2026
   },
   "month-end-sweep-review": {
     "accountId": "synthetic-joint",
@@ -1198,6 +2095,27 @@
     },
     "shareBps": 5000,
     "throughDate": "2024-03-15"
+  },
+  "monthly-close-status": {
+    "month": "2026-06",
+    "asOf": "2026-07-02",
+    "quoteMaxAgeDays": 7
+  },
+  "move-category-funds": {
+    "amount": {
+      "amount": "1.00",
+      "currency": "USD"
+    },
+    "date": "2024-02-01",
+    "id": "reserve-car",
+    "to": "repairs"
+  },
+  "net-worth-bridge": {
+    "fromDate": "2026-05-31",
+    "toDate": "2026-06-30",
+    "extraTaxAndFeeCategories": [
+      "estimated-tax"
+    ]
   },
   "pair-bank-transfers": {
     "pairs": [
@@ -1353,12 +2271,26 @@
     },
     "statement": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\" SECURITY=\"NONE\" OLDFILEUID=\"NONE\" NEWFILEUID=\"NONE\"?>\n<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><TRNUID>1001</TRNUID><INVSTMTRS><DTASOF>20260331</DTASOF><CURDEF>USD</CURDEF><INVACCTFROM><BROKERID>synthetic-broker.example</BROKERID><ACCTID>OFX-1001</ACCTID></INVACCTFROM><INVTRANLIST><BUYSTOCK><INVBUY><INVTRAN><FITID>ofx-buy-1</FITID><DTTRADE>20260110</DTTRADE></INVTRAN><SECID><UNIQUEID>922908769</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><UNITS>5.5</UNITS><UNITPRICE>240.10</UNITPRICE><COMMISSION>1.00</COMMISSION><FEES>0.07</FEES><TOTAL>-1321.62</TOTAL></INVBUY><BUYTYPE>BUY</BUYTYPE></BUYSTOCK><BUYMF><INVBUY><INVTRAN><FITID>ofx-buymf-1</FITID><DTTRADE>20260115</DTTRADE></INVTRAN><SECID><UNIQUEID>921908109</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><UNITS>2</UNITS><UNITPRICE>125.00</UNITPRICE><TOTAL>-250.00</TOTAL></INVBUY><BUYTYPE>BUY</BUYTYPE></BUYMF></INVTRANLIST><INVPOSLIST><POSSTOCK><INVPOS><SECID><UNIQUEID>922908769</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><POSTYPE>LONG</POSTYPE><UNITS>5.5</UNITS><MKTVAL>1320.55</MKTVAL><DTPRICEASOF>20260331</DTPRICEASOF></INVPOS></POSSTOCK><POSMF><INVPOS><SECID><UNIQUEID>921908109</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><POSTYPE>LONG</POSTYPE><UNITS>2</UNITS><MKTVAL>250.00</MKTVAL><DTPRICEASOF>20260331</DTPRICEASOF></INVPOS></POSMF></INVPOSLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1><SECLISTMSGSRSV1><SECLIST><STOCKINFO><SECINFO><SECID><UNIQUEID>922908769</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><TICKER>VTI</TICKER></SECINFO></STOCKINFO><MFINFO><SECINFO><SECID><UNIQUEID>921908109</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID></SECINFO></MFINFO></SECLIST></SECLISTMSGSRSV1></OFX>\n"
   },
+  "preview-change-proposal": {
+    "proposalId": "prop-entity-01"
+  },
   "preview-envelope-funding": {
     "date": "2024-02-01",
     "priorities": [
       "repairs"
     ],
     "shortfallPolicy": "priority"
+  },
+  "preview-household-reconciliation": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
+    },
+    "asOf": "2026-07-02",
+    "applyMerchantRules": true,
+    "applyTransferPairing": true,
+    "syncExceptions": true,
+    "actorEntityId": "alex"
   },
   "preview-merchant-rules": {
     "destination": "checking",
@@ -1425,6 +2357,19 @@
       }
     ]
   },
+  "project-capital-loss-carryforward": {
+    "startTaxYear": 2026,
+    "years": 4,
+    "filingStatus": "single",
+    "openingShortTermLoss": {
+      "currency": "USD",
+      "amount": "4000.00"
+    },
+    "openingLongTermLoss": {
+      "currency": "USD",
+      "amount": "5000.00"
+    }
+  },
   "project-cash-calendar": {
     "entries": [
       {
@@ -1445,135 +2390,6 @@
       "amount": "100.01",
       "currency": "USD"
     }
-  },
-  "quote-envelope-priorities": {
-    "date": "2024-02-01",
-    "targets": [
-      {
-        "category": "repairs",
-        "dueDate": "2024-05-01",
-        "target": {
-          "amount": "100.01",
-          "currency": "USD"
-        }
-      }
-    ]
-  },
-  "quote-envelope-target": {
-    "category": "repairs",
-    "date": "2024-02-01",
-    "dueDate": "2024-05-01",
-    "target": {
-      "amount": "100.01",
-      "currency": "USD"
-    }
-  },
-  "rebalance-with-accounts": {
-    "accountIds": [
-      "synthetic-joint"
-    ],
-    "filingStatus": "single",
-    "ordinaryTaxableIncome": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "targets": [
-      {
-        "assetClass": "bonds",
-        "targetPct": 1
-      }
-    ]
-  },
-  "reconcile-month": {
-    "actual": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "month": "2024-02"
-  },
-  "record-escrow-disbursement": {
-    "amount": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "category": "property-tax",
-    "date": "2024-01-31",
-    "id": "tax",
-    "loanId": "term-loan"
-  },
-  "record-loan-payment": {
-    "destination": "checking",
-    "fitId": "JUN-02",
-    "interest": {
-      "amount": "5.50",
-      "currency": "USD"
-    },
-    "loanId": "term-loan",
-    "principal": {
-      "amount": "70.00",
-      "currency": "USD"
-    },
-    "revision": "021104160f1a3f05c564b4f644b61e2a"
-  },
-  "list-reimbursement-claims": {
-    "date": "2024-01-31"
-  },
-  "retirement-spending-baseline": {
-    "categories": [
-      "groceries"
-    ],
-    "destinations": [
-      "checking"
-    ],
-    "firstMonth": "2024-01",
-    "lastMonth": "2024-01"
-  },
-  "delete-merchant-rule": {
-    "id": "coffee",
-    "revision": "rev-1"
-  },
-  "delete-category-spending-target": {
-    "month": "2026-01",
-    "category": "groceries",
-    "revision": "rev-1"
-  },
-  "archive-investment-account": {
-    "id": "brokerage",
-    "revision": "1"
-  },
-  "save-equity-grant": {
-    "grant": {
-      "id": "rsu-acme-2025",
-      "kind": "rsu",
-      "symbol": "ACME",
-      "owner": "Alex",
-      "employer": "Acme Corp",
-      "grantDate": "2025-02-15",
-      "totalShares": 1000,
-      "vestingSchedule": [
-        {
-          "id": "t1",
-          "vestDate": "2026-02-15",
-          "shares": 250
-        },
-        {
-          "id": "t2",
-          "vestDate": "2027-02-15",
-          "shares": 250
-        }
-      ]
-    }
-  },
-  "get-equity-grant": {
-    "id": "rsu-acme-2025"
-  },
-  "list-equity-grants": {
-    "kind": "rsu",
-    "includeArchived": false
-  },
-  "archive-equity-grant": {
-    "id": "rsu-acme-2025",
-    "revision": "1"
   },
   "project-equity-comp": {
     "grant": {
@@ -1619,51 +2435,6 @@
         "amount": "210.03"
       }
     }
-  },
-  "archive-lender-loan": {
-    "id": "auto",
-    "revision": "rev-1"
-  },
-  "list-lender-loans": {
-    "includeArchived": false
-  },
-  "save-real-estate-property": {
-    "property": {
-      "id": "home-oak-ave",
-      "name": "Oak Avenue Residence",
-      "kind": "primary_residence",
-      "owner": "Alex",
-      "purchaseDate": "2019-06-01",
-      "purchasePrice": {
-        "currency": "USD",
-        "amount": "400000.00"
-      },
-      "closingCosts": {
-        "currency": "USD",
-        "amount": "10000.00"
-      },
-      "landValue": {
-        "currency": "USD",
-        "amount": "80000.00"
-      },
-      "capitalImprovements": {
-        "currency": "USD",
-        "amount": "40000.00"
-      },
-      "primaryResidenceStartDate": "2019-06-01",
-      "primaryResidenceEndDate": "2026-07-15"
-    }
-  },
-  "get-real-estate-property": {
-    "id": "home-oak-ave"
-  },
-  "list-real-estate-properties": {
-    "kind": "primary_residence",
-    "includeArchived": false
-  },
-  "archive-real-estate-property": {
-    "id": "home-oak-ave",
-    "revision": "1"
   },
   "project-real-estate": {
     "property": {
@@ -1719,40 +2490,215 @@
       }
     }
   },
-  "set-bill-override": {
-    "id": "electric",
-    "month": "2026-01",
-    "amount": {
-      "currency": "USD",
-      "amount": "185.00"
+  "project-tax-year-position": {
+    "taxYear": 2026,
+    "asOf": "2026-12-31"
+  },
+  "property-summary": {
+    "asOf": "2026-06-15",
+    "propertyId": "home-oak-ave"
+  },
+  "quote-envelope-priorities": {
+    "date": "2024-02-01",
+    "targets": [
+      {
+        "category": "repairs",
+        "dueDate": "2024-05-01",
+        "target": {
+          "amount": "100.01",
+          "currency": "USD"
+        }
+      }
+    ]
+  },
+  "quote-envelope-target": {
+    "category": "repairs",
+    "date": "2024-02-01",
+    "dueDate": "2024-05-01",
+    "target": {
+      "amount": "100.01",
+      "currency": "USD"
+    }
+  },
+  "rebalance-with-accounts": {
+    "accountIds": [
+      "synthetic-joint"
+    ],
+    "filingStatus": "single",
+    "ordinaryTaxableIncome": {
+      "amount": "100.01",
+      "currency": "USD"
     },
-    "revision": "rev-1"
+    "targets": [
+      {
+        "assetClass": "bonds",
+        "targetPct": 1
+      }
+    ]
   },
-  "save-manual-posting": {
-    "id": "cash-groc-1",
-    "destination": "checking",
-    "date": "2026-01-08",
-    "payee": "Farmers Market",
-    "amount": {
-      "currency": "USD",
-      "amount": "-42.15"
+  "reconcile-household": {
+    "period": {
+      "from": "2026-06-01",
+      "through": "2026-06-30"
     },
-    "category": "groceries"
+    "asOf": "2026-07-02",
+    "applyMerchantRules": true,
+    "applyTransferPairing": true,
+    "syncExceptions": true,
+    "actorEntityId": "alex"
   },
-  "void-manual-posting": {
-    "id": "cash-groc-1",
+  "reconcile-month": {
+    "actual": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "month": "2024-02"
+  },
+  "record-escrow-disbursement": {
+    "amount": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "category": "property-tax",
+    "date": "2024-01-31",
+    "id": "tax",
+    "loanId": "term-loan"
+  },
+  "record-loan-payment": {
     "destination": "checking",
-    "revision": "rev-1"
+    "fitId": "JUN-02",
+    "interest": {
+      "amount": "5.50",
+      "currency": "USD"
+    },
+    "loanId": "term-loan",
+    "principal": {
+      "amount": "70.00",
+      "currency": "USD"
+    },
+    "revision": "021104160f1a3f05c564b4f644b61e2a"
   },
-  "household-changes": {},
-  "household-opportunity-brief": {
-    "asOf": "2026-06-15"
+  "record-sync-coverage": {
+    "sourceId": "synth-checking-feed",
+    "domain": "transactions",
+    "targetRef": "bank:sources-checking",
+    "status": "complete",
+    "coveredFrom": "2026-06-01",
+    "coveredThrough": "2026-06-15",
+    "lastSyncedAt": "2026-06-15T12:00:00Z",
+    "newRecordCount": 1,
+    "unchangedRecordCount": 0,
+    "effectiveAt": "2026-06-15"
   },
-  "household-state": {},
-  "verify-household": {},
+  "reject-change-proposal": {
+    "id": "prop-reject-01",
+    "expectedRevision": "1",
+    "rejectedBy": "alex",
+    "rejectionReason": "Superseded by updated synthetic onboarding packet",
+    "effectiveAt": "2026-06-03",
+    "actorEntityId": "alex"
+  },
+  "resolve-evidence-conflict": {
+    "targetRef": "policy:term-20y",
+    "fieldPath": "/annualPremiumUsd",
+    "effectiveDate": "2026-06-15",
+    "winningEvidenceId": "ev-premium-verified",
+    "resolutionPolicy": "human_approval",
+    "resolvedByEntityId": "alex",
+    "resolvedAt": "2026-06-16T10:00:00Z",
+    "effectiveAt": "2026-06-16",
+    "promoteQualityState": "authoritative_observed",
+    "loserAction": "superseded",
+    "reason": "Verified annual premium from insurer billing statement.",
+    "expectedRevisions": {
+      "ev-premium-alt": "1",
+      "ev-premium-verified": "1"
+    },
+    "actorEntityId": "alex"
+  },
+  "retirement-spending-baseline": {
+    "categories": [
+      "groceries"
+    ],
+    "destinations": [
+      "checking"
+    ],
+    "firstMonth": "2024-01",
+    "lastMonth": "2024-01"
+  },
   "review": {
     "asOf": "2024-02-29",
     "scenario": "base"
+  },
+  "revoke-standing-authorization": {
+    "id": "auth-monthly-close-2026",
+    "expectedRevision": "1",
+    "revokedAt": "2026-06-20T12:00:00Z",
+    "revokedBy": "alex",
+    "revocationReason": "key rotation",
+    "effectiveAt": "2026-06-20"
+  },
+  "save-advisor-contact": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "cpa-pat",
+      "role": "cpa",
+      "name": "Pat Chen",
+      "firm": "Example Tax Advisory",
+      "email": "pat@example.invalid",
+      "phone": "555-0100",
+      "notes": "Annual federal return and estimated payment review.",
+      "linkedRefs": [
+        "doc:home-deed-2026",
+        "property:home"
+      ]
+    }
+  },
+  "save-baseline-plan": {
+    "effectiveAt": "2026-06-01",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "default",
+      "name": "Synthetic Household Baseline Plan",
+      "status": "active",
+      "bindings": {
+        "budgetCashMode": "none",
+        "bindAllActiveGoals": true,
+        "bindAllPlannedLifeEvents": true,
+        "incomeSource": "assumption_only",
+        "expenseSource": "assumption_only"
+      },
+      "assumptions": {
+        "assumptionsReviewedAt": "2026-06-01",
+        "maxAssumptionAgeDays": 180,
+        "maxObservationAgeDays": 45,
+        "horizonMonths": 120,
+        "inflationBps": 250,
+        "expectedReturnsBps": {
+          "cashBps": 400,
+          "taxableBrokerageBps": 700,
+          "taxDeferredBps": 700,
+          "taxFreeRothBps": 750,
+          "education529Bps": 600,
+          "realEstateAppreciationBps": 300
+        },
+        "assumedMonthlyIncome": {
+          "currency": "USD",
+          "amount": "12500.00"
+        },
+        "assumedMonthlyExpenses": {
+          "currency": "USD",
+          "amount": "8500.00"
+        },
+        "assumedMonthlyDebtService": {
+          "currency": "USD",
+          "amount": "1500.00"
+        },
+        "effectiveTaxRateBps": 2200,
+        "filingStatus": "married_joint"
+      },
+      "notes": "Synthetic baseline plan separating bindings from forward assumptions."
+    }
   },
   "save-card": {
     "closingDay": 26,
@@ -1788,747 +2734,36 @@
       }
     ]
   },
-  "save-entry": {
-    "entry": {
-      "amount": {
-        "amount": "100.01",
-        "currency": "USD"
-      },
-      "frequency": "monthly",
-      "id": "pay",
-      "kind": "income",
-      "name": "Synthetic pay",
-      "startDate": "2024-02-01"
-    }
-  },
-  "save-exchange-rates": {
-    "rates": [
-      {
-        "baseCurrency": "EUR",
-        "date": "2026-01-10",
-        "quoteCurrency": "GBP",
-        "rate": "0.80",
-        "source": "contract"
-      }
-    ]
-  },
-  "save-investment-account": {
-    "account": {
-      "asOf": "2026-01-31",
-      "balance": {
-        "status": "known",
-        "value": {
-          "amount": "5400.07",
-          "currency": "USD"
-        }
-      },
-      "employer": "Ash Works",
-      "holdings": [
+  "save-data-source": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "synth-checking-feed",
+      "name": "Synthetic Checking Feed",
+      "kind": "aggregator",
+      "providerLabel": "synthetic-aggregator",
+      "supportedDomains": [
+        "balances",
+        "transactions"
+      ],
+      "valuationPolicy": "observed",
+      "defaultMaxStaleDays": 7,
+      "bindings": [
         {
-          "name": "Synthetic Equity Fund",
-          "symbol": "SYN-A",
-          "value": {
-            "amount": "1000.05",
-            "currency": "USD"
-          }
-        },
-        {
-          "name": "Synthetic Bond Fund",
-          "value": {
-            "amount": "400.00",
-            "currency": "USD"
+          "targetRef": "bank:sources-checking",
+          "externalAccountId": "ext-checking-001",
+          "bankAccountKind": "deposit",
+          "bankId": "synth-bank",
+          "supportedDomains": [
+            "balances",
+            "transactions"
+          ],
+          "domainAuthority": {
+            "balances": 10,
+            "transactions": 10
           }
         }
-      ],
-      "id": "finch-former",
-      "institution": "Cinder Custody",
-      "kind": "401k",
-      "name": "Former employer plan",
-      "owners": [
-        "Finch"
       ]
     }
-  },
-  "save-investment-flow": {
-    "amount": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "date": "2026-02-01",
-    "id": "actual-in",
-    "toAccount": "synthetic-joint"
-  },
-  "save-lender-loan": {
-    "date": "2024-01-01",
-    "id": "term-loan",
-    "openingEscrow": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "principal": {
-      "amount": "100.01",
-      "currency": "USD"
-    }
-  },
-  "save-merchant-rule": {
-    "category": "groceries",
-    "id": "fixture-merchant",
-    "payeeContains": "Unused merchant"
-  },
-  "save-quotes": {
-    "items": [
-      {
-        "asOf": "2024-02-29T20:00:00Z",
-        "price": {
-          "amount": "42.125",
-          "currency": "USD"
-        },
-        "source": "synthetic",
-        "symbol": "DEMO"
-      }
-    ]
-  },
-  "save-reimbursement-claim": {
-    "claim": {
-      "claimedAmount": {
-        "amount": "50.00",
-        "currency": "USD"
-      },
-      "expense": {
-        "destination": "checking",
-        "fitId": "JUN-02"
-      },
-      "id": "meals",
-      "payer": "Example Employer"
-    }
-  },
-  "saved-forecast-receipt": {
-    "accountIds": [
-      "synthetic-joint"
-    ],
-    "expectedRevisions": {
-      "synthetic-joint": "1"
-    },
-    "months": 2,
-    "scenario": "base"
-  },
-  "saved-forecast-summary": {
-    "months": 2,
-    "scenario": "base"
-  },
-  "saved-backtest": {
-    "scenario": "sample",
-    "months": 12
-  },
-  "saved-spending-paths": {
-    "scenario": "sample",
-    "months": 12,
-    "seed": 42,
-    "pathCount": 4
-  },
-  "saved-forecast": {
-    "months": 2,
-    "scenario": "base"
-  },
-  "screen-tax-loss-harvesting": {
-    "asOf": "2026-12-01"
-  },
-  "evaluate-tax-loss-harvesting": {
-    "taxYear": 2026,
-    "filingStatus": "married_separate",
-    "ordinaryIncome": {
-      "currency": "USD",
-      "amount": "130000.00"
-    },
-    "otherNetInvestmentIncome": {
-      "currency": "USD",
-      "amount": "10000.00"
-    },
-    "lots": [
-      {
-        "id": "lot-1",
-        "symbol": "VTI",
-        "term": "short",
-        "costBasis": {
-          "currency": "USD",
-          "amount": "15000.00"
-        },
-        "marketValue": {
-          "currency": "USD",
-          "amount": "10000.00"
-        }
-      }
-    ]
-  },
-  "project-capital-loss-carryforward": {
-    "startTaxYear": 2026,
-    "years": 4,
-    "filingStatus": "single",
-    "openingShortTermLoss": {
-      "currency": "USD",
-      "amount": "4000.00"
-    },
-    "openingLongTermLoss": {
-      "currency": "USD",
-      "amount": "5000.00"
-    }
-  },
-  "security-report": {
-    "accountIds": [
-      "synthetic-joint"
-    ],
-    "completeRecords": true,
-    "from": "2026-01-31",
-    "through": "2026-02-28"
-  },
-  "set-opening-cash": {
-    "amount": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "date": "2024-02-01"
-  },
-  "set-reporting-currency": {
-    "currency": "GBP"
-  },
-  "simulate-spending-paths": {
-    "pathCount": 1,
-    "seed": 0,
-    "startingBalance": {
-      "amount": "180.00",
-      "currency": "USD"
-    },
-    "withdrawals": [
-      {
-        "amount": "90.00",
-        "currency": "USD"
-      }
-    ]
-  },
-  "transfer-brokerage-lot": {
-    "date": "2026-02-06",
-    "fromAccount": "trade-broker",
-    "fromRevision": "5",
-    "id": "deliver",
-    "lotId": "first-buy",
-    "price": {
-      "amount": "100.01",
-      "currency": "USD"
-    },
-    "shares": 0.25,
-    "toAccount": "receiving",
-    "toRevision": "1"
-  },
-  "upcoming-card-statements": {
-    "paymentMonth": "2031-01"
-  },
-  "use-budget-cash": {
-    "action": "link",
-    "month": "2024-02",
-    "revision": "1",
-    "scenario": "base"
-  },
-  "validate-forecast": {
-    "months": 12,
-    "plan": {
-      "age": 40,
-      "cash": {
-        "annualAppreciationRate": 0.01,
-        "initialValue": {
-          "amount": "5000.00",
-          "currency": "USD"
-        },
-        "monthlyContribution": {
-          "amount": "100.00",
-          "currency": "USD"
-        }
-      },
-      "desiredAnnualSpend": {
-        "amount": "36000.00",
-        "currency": "USD"
-      },
-      "inflationRate": 0.02,
-      "lifeExpectancy": 90,
-      "retirementAge": 65,
-      "safeWithdrawalRate": 0.04,
-      "stocks": {
-        "annualAppreciationRate": 0.05,
-        "initialValue": {
-          "amount": "25000.00",
-          "currency": "USD"
-        },
-        "monthlyContribution": {
-          "amount": "300.00",
-          "currency": "USD"
-        }
-      },
-      "years": 30
-    }
-  },
-  "compare-mortgage-refinance": {
-    "asOf": "2026-01-31",
-    "currentBalance": {
-      "currency": "USD",
-      "amount": "300000.00"
-    },
-    "currentAnnualRate": 0.07,
-    "currentRemainingMonths": 264,
-    "newAnnualRate": 0.0575,
-    "newTermMonths": 360,
-    "closingCostMode": "upfront_cash",
-    "closingCosts": {
-      "currency": "USD",
-      "amount": "5000.00"
-    },
-    "discountPoints": {
-      "currency": "USD",
-      "amount": "1000.00"
-    },
-    "currentPMI": {
-      "monthly": {
-        "currency": "USD",
-        "amount": "0.00"
-      },
-      "months": 0
-    },
-    "newPMI": {
-      "monthly": {
-        "currency": "USD",
-        "amount": "0.00"
-      },
-      "months": 0
-    },
-    "horizonMonths": 60
-  },
-  "save-hsa-receipt": {
-    "receipt": {
-      "id": "dental-2026-01",
-      "hsaAccountId": "main-hsa",
-      "serviceDate": "2026-01-15",
-      "provider": "Example Dental Clinic",
-      "description": "Qualified orthodontic care",
-      "amount": {
-        "currency": "USD",
-        "amount": "1200.00"
-      },
-      "reimbursedAmount": {
-        "currency": "USD",
-        "amount": "200.00"
-      },
-      "reimbursedOn": "2026-02-01"
-    }
-  },
-  "list-hsa-receipts": {
-    "hsaAccountId": "main-hsa",
-    "unreimbursedOnly": true,
-    "includeArchived": false
-  },
-  "archive-hsa-receipt": {
-    "id": "dental-2026-01",
-    "revision": "1"
-  },
-  "sinking-fund-targets": {
-    "date": "2026-04-01",
-    "horizonMonths": 12
-  },
-  "save-household-entity": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "alex",
-      "kind": "person",
-      "displayName": "Alex Rivera"
-    }
-  },
-  "get-household-entity": {
-    "id": "alex"
-  },
-  "list-household-entities": {},
-  "archive-household-entity": {
-    "id": "alex",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "save-estate-instrument": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "elm-trust-2026",
-      "kind": "revocable_trust",
-      "subjectRefs": [
-        "entity:elm"
-      ],
-      "appointments": [
-        {
-          "role": "grantor",
-          "entityRef": "entity:alex",
-          "priority": 1
-        },
-        {
-          "role": "grantor",
-          "entityRef": "entity:ren",
-          "priority": 1
-        },
-        {
-          "role": "trustee",
-          "entityRef": "entity:alex",
-          "priority": 1
-        },
-        {
-          "role": "trustee",
-          "entityRef": "entity:ren",
-          "priority": 1
-        },
-        {
-          "role": "successor_trustee",
-          "entityRef": "entity:jo",
-          "priority": 2
-        }
-      ]
-    }
-  },
-  "get-estate-instrument": {
-    "id": "elm-trust-2026"
-  },
-  "list-estate-instruments": {},
-  "archive-estate-instrument": {
-    "id": "elm-trust-2026",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "save-ownership-edge": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "assetRef": "property:home",
-      "currentTitling": {
-        "kind": "joint",
-        "holderRefs": [
-          "entity:alex",
-          "entity:ren"
-        ]
-      },
-      "targetTitling": {
-        "kind": "trust",
-        "holderRefs": [
-          "entity:elm"
-        ]
-      },
-      "fundingStatus": "pending",
-      "owners": [
-        {
-          "entityRef": "entity:alex",
-          "bps": 5000
-        },
-        {
-          "entityRef": "entity:ren",
-          "bps": 5000
-        }
-      ],
-      "beneficiaries": {
-        "applicability": "not_applicable",
-        "primary": [],
-        "contingent": []
-      },
-      "transferEvidence": "survivorship",
-      "verifiedAsOf": "2026-06-01"
-    }
-  },
-  "get-ownership-edge": {
-    "assetRef": "property:home"
-  },
-  "list-ownership-edges": {},
-  "archive-ownership-edge": {
-    "assetRef": "property:home",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "audit-ownership": {},
-  "save-document-ref": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "home-deed-2026",
-      "kind": "deed",
-      "title": "Elm Street Home Recorded Deed",
-      "uri": "file:///demo/home-deed.pdf",
-      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "effectiveDate": "2026-06-01",
-      "verifiedAt": "2026-06-01T15:00:00Z",
-      "linkedRefs": [
-        "property:home"
-      ]
-    }
-  },
-  "get-document-ref": {
-    "id": "home-deed-2026"
-  },
-  "list-document-refs": {
-    "linkedRef": "property:home"
-  },
-  "archive-document-ref": {
-    "id": "home-deed-2026",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "save-advisor-contact": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "cpa-pat",
-      "role": "cpa",
-      "name": "Pat Chen",
-      "firm": "Example Tax Advisory",
-      "email": "pat@example.invalid",
-      "phone": "555-0100",
-      "notes": "Annual federal return and estimated payment review.",
-      "linkedRefs": [
-        "doc:home-deed-2026",
-        "property:home"
-      ]
-    }
-  },
-  "get-advisor-contact": {
-    "id": "cpa-pat"
-  },
-  "list-advisor-contacts": {
-    "role": "cpa",
-    "linkedRef": "property:home"
-  },
-  "archive-advisor-contact": {
-    "id": "cpa-pat",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "check-documents": {
-    "asOf": "2026-06-15",
-    "requirements": [
-      {
-        "kind": "deed",
-        "linkedRef": "property:home"
-      }
-    ]
-  },
-  "audit-log": {
-    "targetRef": {
-      "domain": "document-ref",
-      "keyParts": [
-        "home-deed-2026"
-      ]
-    },
-    "limit": 10
-  },
-  "save-other-asset": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "family-llc-stake",
-      "kind": "private_business",
-      "name": "Example Family Holdings LLC",
-      "valuationUsd": {
-        "currency": "USD",
-        "amount": "25000.07"
-      },
-      "valuedAsOf": "2026-06-01",
-      "costBasisUsd": {
-        "currency": "USD",
-        "amount": "10000.00"
-      },
-      "custodyNote": "Operating agreement and K-1 schedule tracked in household vault."
-    }
-  },
-  "get-other-asset": {
-    "id": "family-llc-stake"
-  },
-  "list-other-assets": {
-    "kind": "private_business"
-  },
-  "archive-other-asset": {
-    "id": "family-llc-stake",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "list-cards": {},
-  "property-summary": {
-    "asOf": "2026-06-15",
-    "propertyId": "home-oak-ave"
-  },
-  "save-insurance-policy": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "id": "term-life-alex",
-      "kind": "term_life",
-      "carrier": "Example Mutual Life",
-      "policyNumber": "TL-2026-0001",
-      "employerSponsored": false,
-      "insuredEntityId": "alex",
-      "ownerEntityId": "alex",
-      "coverageAmount": {
-        "currency": "USD",
-        "amount": "1000000.00"
-      },
-      "deductible": {
-        "currency": "USD",
-        "amount": "0.00"
-      },
-      "annualPremium": {
-        "currency": "USD",
-        "amount": "960.00"
-      },
-      "renewalDate": "2026-06-01",
-      "termEndDate": "2028-06-15",
-      "beneficiaries": {
-        "primary": [
-          {
-            "entityId": "sam",
-            "bps": 10000
-          }
-        ]
-      }
-    }
-  },
-  "get-insurance-policy": {
-    "id": "term-life-alex"
-  },
-  "list-insurance-policies": {
-    "kind": "term_life",
-    "employerSponsored": false
-  },
-  "archive-insurance-policy": {
-    "id": "term-life-alex",
-    "effectiveAt": "2026-06-15",
-    "expectedRevision": "1"
-  },
-  "assess-household-risk": {
-    "asOf": "2026-06-15",
-    "annualHouseholdIncomeUsd": {
-      "currency": "USD",
-      "amount": "180000.00"
-    },
-    "liquidCashOverrideUsd": {
-      "currency": "USD",
-      "amount": "30000.00"
-    },
-    "baselineMonthlySpendUsd": {
-      "currency": "USD",
-      "amount": "5000.00"
-    }
-  },
-  "save-household-mandate": {
-    "effectiveAt": "2026-06-01",
-    "payload": {
-      "cashReserveFloor": {
-        "currency": "USD",
-        "amount": "30000.00"
-      },
-      "cashReserveTarget": {
-        "currency": "USD",
-        "amount": "45000.00"
-      },
-      "monthlyInvestTarget": {
-        "currency": "USD",
-        "amount": "2500.00"
-      },
-      "allocationTargets": [
-        {
-          "assetClass": "bonds",
-          "targetBps": 2000,
-          "bandBps": 400
-        },
-        {
-          "assetClass": "intl_equity",
-          "targetBps": 2000,
-          "bandBps": 400
-        },
-        {
-          "assetClass": "us_equity",
-          "targetBps": 6000,
-          "bandBps": 500
-        }
-      ],
-      "maxSingleStockBps": 1000,
-      "minUmbrellaCoverageRatioBps": 10000,
-      "taxPriorityOrder": [
-        "emergency_cash",
-        "401k_match",
-        "hsa",
-        "roth_ira",
-        "401k_max",
-        "taxable_brokerage"
-      ],
-      "alertMaterialityUsd": {
-        "currency": "USD",
-        "amount": "500.00"
-      },
-      "familyPriorities": [
-        "Maintain 6-month liquid reserve",
-        "Fund tax-advantaged accounts before taxable brokerage"
-      ]
-    }
-  },
-  "get-household-mandate": {
-    "asOf": "2026-06-15"
-  },
-  "archive-household-mandate": {
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1"
-  },
-  "evaluate-mandate": {
-    "asOf": "2026-06-15",
-    "liquidCashOverrideUsd": {
-      "currency": "USD",
-      "amount": "45000.00"
-    },
-    "netWorthOverrideUsd": {
-      "currency": "USD",
-      "amount": "1000000.00"
-    }
-  },
-  "stage-change-proposal": {
-    "id": "prop-entity-01",
-    "title": "Add spouse entity from CPA onboarding letter",
-    "summary": "Stage spouse HouseholdEntity record for human approval before committing.",
-    "sourceDocumentRefId": "doc-cpa-letter",
-    "proposedBy": "extractor:synthetic",
-    "effectiveAt": "2026-06-01",
-    "operations": [
-      {
-        "op": "save-household-entity",
-        "targetRef": {
-          "domain": "household-entity",
-          "keyParts": [
-            "ren"
-          ]
-        },
-        "payload": {
-          "id": "ren",
-          "kind": "person",
-          "displayName": "Ren Rivera"
-        }
-      }
-    ]
-  },
-  "preview-change-proposal": {
-    "proposalId": "prop-entity-01"
-  },
-  "get-change-proposal": {
-    "id": "prop-entity-01",
-    "asOf": "2026-06-15"
-  },
-  "list-change-proposals": {
-    "status": "pending",
-    "asOf": "2026-06-15"
-  },
-  "commit-change-proposal": {
-    "id": "prop-entity-01",
-    "expectedRevision": "1",
-    "approvedBy": [
-      "alex"
-    ],
-    "actorEntityId": "alex",
-    "effectiveAt": "2026-06-02"
-  },
-  "reject-change-proposal": {
-    "id": "prop-reject-01",
-    "expectedRevision": "1",
-    "rejectedBy": "alex",
-    "rejectionReason": "Superseded by updated synthetic onboarding packet",
-    "effectiveAt": "2026-06-03",
-    "actorEntityId": "alex"
   },
   "save-decision-record": {
     "effectiveAt": "2026-06-01",
@@ -2570,39 +2805,123 @@
       }
     }
   },
-  "get-decision-record": {
-    "id": "dec-401k-2026",
-    "asOf": "2026-06-15"
+  "save-document-ref": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "home-deed-2026",
+      "kind": "deed",
+      "title": "Elm Street Home Recorded Deed",
+      "uri": "file:///demo/home-deed.pdf",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "effectiveDate": "2026-06-01",
+      "verifiedAt": "2026-06-01T15:00:00Z",
+      "linkedRefs": [
+        "property:home"
+      ]
+    }
   },
-  "list-decision-records": {
-    "status": "approved",
-    "category": "retirement",
-    "asOf": "2026-06-15"
+  "save-entry": {
+    "entry": {
+      "amount": {
+        "amount": "100.01",
+        "currency": "USD"
+      },
+      "frequency": "monthly",
+      "id": "pay",
+      "kind": "income",
+      "name": "Synthetic pay",
+      "startDate": "2024-02-01"
+    }
   },
-  "archive-decision-record": {
-    "id": "dec-401k-2026",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
-  },
-  "verify-decision-execution": {
-    "asOf": "2026-06-15",
-    "decisionId": "dec-401k-2026",
-    "statuses": [
-      "approved",
-      "executed"
-    ],
-    "paycheckObservations": [
-      {
-        "earnerId": "alex",
-        "observedDate": "2026-06-12",
-        "metric": "k401_employee_per_paycheck",
-        "amount": {
-          "currency": "USD",
-          "amount": "1000.00"
+  "save-equity-grant": {
+    "grant": {
+      "id": "rsu-acme-2025",
+      "kind": "rsu",
+      "symbol": "ACME",
+      "owner": "Alex",
+      "employer": "Acme Corp",
+      "grantDate": "2025-02-15",
+      "totalShares": 1000,
+      "vestingSchedule": [
+        {
+          "id": "t1",
+          "vestDate": "2026-02-15",
+          "shares": 250
+        },
+        {
+          "id": "t2",
+          "vestDate": "2027-02-15",
+          "shares": 250
         }
-      }
-    ]
+      ]
+    }
+  },
+  "save-estate-instrument": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "elm-trust-2026",
+      "kind": "revocable_trust",
+      "subjectRefs": [
+        "entity:elm"
+      ],
+      "appointments": [
+        {
+          "role": "grantor",
+          "entityRef": "entity:alex",
+          "priority": 1
+        },
+        {
+          "role": "grantor",
+          "entityRef": "entity:ren",
+          "priority": 1
+        },
+        {
+          "role": "trustee",
+          "entityRef": "entity:alex",
+          "priority": 1
+        },
+        {
+          "role": "trustee",
+          "entityRef": "entity:ren",
+          "priority": 1
+        },
+        {
+          "role": "successor_trustee",
+          "entityRef": "entity:jo",
+          "priority": 2
+        }
+      ]
+    }
+  },
+  "save-evidence-ref": {
+    "effectiveAt": "2026-06-15",
+    "actorEntityId": "alex",
+    "payload": {
+      "id": "ev-policy-death-benefit",
+      "targetRef": "policy:term-20y",
+      "fieldPath": "/coverageUsd",
+      "value": {
+        "kind": "usd",
+        "usd": {
+          "currency": "USD",
+          "amount": "1500000.00"
+        }
+      },
+      "documentRefId": "doc-policy-dec-2026",
+      "locator": {
+        "pageStart": 1,
+        "section": "Declarations",
+        "lineOrBox": "Face Amount"
+      },
+      "effectiveDate": "2026-06-15",
+      "observedAt": "2026-06-15T12:00:00Z",
+      "extractionMethod": "ocr_extraction",
+      "qualityState": "unverified_extraction",
+      "verificationStatus": "unverified",
+      "modelConfidenceBps": 9400,
+      "extractionAgent": "local-ocr-v1",
+      "notes": "Synthetic extracted term-life face amount."
+    }
   },
   "save-exception-state": {
     "effectiveAt": "2026-06-01",
@@ -2615,182 +2934,24 @@
       "updatedBy": "alex"
     }
   },
-  "get-exception-state": {
-    "fingerprint": "mandate:cash_reserve:warn",
-    "asOf": "2026-06-15"
-  },
-  "list-exception-states": {
-    "status": "snoozed",
-    "prefix": "mandate:",
-    "asOf": "2026-06-15"
-  },
-  "archive-exception-state": {
-    "fingerprint": "mandate:cash_reserve:warn",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
-  },
-  "monthly-close-status": {
-    "month": "2026-06",
-    "asOf": "2026-07-02",
-    "quoteMaxAgeDays": 7
-  },
-  "close-month": {
-    "month": "2026-06",
-    "asOf": "2026-07-02",
-    "quoteMaxAgeDays": 7,
-    "notes": "Synthetic June 2026 monthly close after cash and brokerage reconciliation.",
-    "actorEntityId": "alex"
-  },
-  "net-worth-bridge": {
-    "fromDate": "2026-05-31",
-    "toDate": "2026-06-30",
-    "extraTaxAndFeeCategories": [
-      "estimated-tax"
+  "save-exchange-rates": {
+    "rates": [
+      {
+        "baseCurrency": "EUR",
+        "date": "2026-01-10",
+        "quoteCurrency": "GBP",
+        "rate": "0.80",
+        "source": "contract"
+      }
     ]
   },
-  "household-deadlines": {
-    "from": "2026-06-01",
-    "through": "2026-12-31",
-    "asOf": "2026-06-15",
-    "owners": [
-      {
-        "id": "alex",
-        "birthDate": "1953-04-15"
-      }
-    ],
-    "includeStatutoryDefaults": true,
-    "estateReviewIntervalYears": 3
-  },
-  "save-data-source": {
+  "save-household-entity": {
     "effectiveAt": "2026-06-01",
     "payload": {
-      "id": "synth-checking-feed",
-      "name": "Synthetic Checking Feed",
-      "kind": "aggregator",
-      "providerLabel": "synthetic-aggregator",
-      "supportedDomains": [
-        "balances",
-        "transactions"
-      ],
-      "valuationPolicy": "observed",
-      "defaultMaxStaleDays": 7,
-      "bindings": [
-        {
-          "targetRef": "bank:sources-checking",
-          "externalAccountId": "ext-checking-001",
-          "bankAccountKind": "deposit",
-          "bankId": "synth-bank",
-          "supportedDomains": [
-            "balances",
-            "transactions"
-          ],
-          "domainAuthority": {
-            "balances": 10,
-            "transactions": 10
-          }
-        }
-      ]
+      "id": "alex",
+      "kind": "person",
+      "displayName": "Alex Rivera"
     }
-  },
-  "get-data-source": {
-    "id": "synth-checking-feed",
-    "asOf": "2026-06-15"
-  },
-  "list-data-sources": {
-    "targetRef": "bank:sources-checking",
-    "domain": "transactions",
-    "kind": "aggregator",
-    "includeArchived": false
-  },
-  "record-sync-coverage": {
-    "sourceId": "synth-checking-feed",
-    "domain": "transactions",
-    "targetRef": "bank:sources-checking",
-    "status": "complete",
-    "coveredFrom": "2026-06-01",
-    "coveredThrough": "2026-06-15",
-    "lastSyncedAt": "2026-06-15T12:00:00Z",
-    "newRecordCount": 1,
-    "unchangedRecordCount": 0,
-    "effectiveAt": "2026-06-15"
-  },
-  "ingest-normalized-batch": {
-    "sourceId": "synth-checking-feed",
-    "dryRun": false,
-    "conflictPolicy": "fail_closed",
-    "importedAt": "2026-06-15T12:05:00Z",
-    "effectiveAt": "2026-06-15",
-    "bankTransactions": [
-      {
-        "externalRecordId": "tx-posted-101",
-        "targetRef": "bank:sources-checking",
-        "status": "posted",
-        "effectiveDate": "2026-06-14",
-        "amount": {
-          "currency": "USD",
-          "amount": "-42.15"
-        },
-        "payee": "Corner Market",
-        "memo": "Weekly groceries",
-        "observedAt": "2026-06-15T12:00:00Z"
-      }
-    ],
-    "bankBalances": [
-      {
-        "externalRecordId": "bal-2026-06-15",
-        "targetRef": "bank:sources-checking",
-        "effectiveDate": "2026-06-15",
-        "balance": {
-          "currency": "USD",
-          "amount": "4957.85"
-        },
-        "observedAt": "2026-06-15T12:00:00Z"
-      }
-    ],
-    "coverageUpdate": {
-      "sourceId": "synth-checking-feed",
-      "domain": "balances",
-      "targetRef": "bank:sources-checking",
-      "status": "complete",
-      "coveredFrom": "2026-06-15",
-      "coveredThrough": "2026-06-15",
-      "lastSyncedAt": "2026-06-15T12:05:00Z",
-      "newRecordCount": 1
-    }
-  },
-  "assess-source-coverage": {
-    "asOf": "2026-06-15",
-    "evaluatedAt": "2026-06-15T18:00:00Z",
-    "windowFrom": "2026-06-01",
-    "windowThrough": "2026-06-15",
-    "sourceIds": [
-      "synth-checking-feed"
-    ],
-    "targetRefs": [
-      "bank:sources-checking"
-    ],
-    "domains": [
-      "balances",
-      "transactions"
-    ],
-    "includeUnboundTargets": true
-  },
-  "archive-data-source": {
-    "id": "synth-checking-feed",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1"
-  },
-  "household-graph": {
-    "asOf": "2026-06-15",
-    "viewScope": "full",
-    "includeHealthFlags": true
-  },
-  "export-packet": {
-    "kind": "spouse",
-    "asOf": "2026-06-15",
-    "format": "json",
-    "viewScope": "spouse"
   },
   "save-household-goal": {
     "effectiveAt": "2026-06-01",
@@ -2852,23 +3013,167 @@
       "notes": "Synthetic four-year tuition plan."
     }
   },
-  "get-household-goal": {
-    "id": "goal-college-2034",
-    "asOf": "2026-06-15"
+  "save-household-mandate": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "cashReserveFloor": {
+        "currency": "USD",
+        "amount": "30000.00"
+      },
+      "cashReserveTarget": {
+        "currency": "USD",
+        "amount": "45000.00"
+      },
+      "monthlyInvestTarget": {
+        "currency": "USD",
+        "amount": "2500.00"
+      },
+      "allocationTargets": [
+        {
+          "assetClass": "bonds",
+          "targetBps": 2000,
+          "bandBps": 400
+        },
+        {
+          "assetClass": "intl_equity",
+          "targetBps": 2000,
+          "bandBps": 400
+        },
+        {
+          "assetClass": "us_equity",
+          "targetBps": 6000,
+          "bandBps": 500
+        }
+      ],
+      "maxSingleStockBps": 1000,
+      "minUmbrellaCoverageRatioBps": 10000,
+      "taxPriorityOrder": [
+        "emergency_cash",
+        "401k_match",
+        "hsa",
+        "roth_ira",
+        "401k_max",
+        "taxable_brokerage"
+      ],
+      "alertMaterialityUsd": {
+        "currency": "USD",
+        "amount": "500.00"
+      },
+      "familyPriorities": [
+        "Maintain 6-month liquid reserve",
+        "Fund tax-advantaged accounts before taxable brokerage"
+      ]
+    }
   },
-  "list-household-goals": {
-    "asOf": "2026-06-15",
-    "category": "education",
-    "status": "active",
-    "priority": "important",
-    "entityId": "alex",
-    "includeArchived": false
+  "save-hsa-receipt": {
+    "receipt": {
+      "id": "dental-2026-01",
+      "hsaAccountId": "main-hsa",
+      "serviceDate": "2026-01-15",
+      "provider": "Example Dental Clinic",
+      "description": "Qualified orthodontic care",
+      "amount": {
+        "currency": "USD",
+        "amount": "1200.00"
+      },
+      "reimbursedAmount": {
+        "currency": "USD",
+        "amount": "200.00"
+      },
+      "reimbursedOn": "2026-02-01"
+    }
   },
-  "archive-household-goal": {
-    "id": "goal-college-2034",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
+  "save-insurance-policy": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "term-life-alex",
+      "kind": "term_life",
+      "carrier": "Example Mutual Life",
+      "policyNumber": "TL-2026-0001",
+      "employerSponsored": false,
+      "insuredEntityId": "alex",
+      "ownerEntityId": "alex",
+      "coverageAmount": {
+        "currency": "USD",
+        "amount": "1000000.00"
+      },
+      "deductible": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualPremium": {
+        "currency": "USD",
+        "amount": "960.00"
+      },
+      "renewalDate": "2026-06-01",
+      "termEndDate": "2028-06-15",
+      "beneficiaries": {
+        "primary": [
+          {
+            "entityId": "sam",
+            "bps": 10000
+          }
+        ]
+      }
+    }
+  },
+  "save-investment-account": {
+    "account": {
+      "asOf": "2026-01-31",
+      "balance": {
+        "status": "known",
+        "value": {
+          "amount": "5400.07",
+          "currency": "USD"
+        }
+      },
+      "employer": "Ash Works",
+      "holdings": [
+        {
+          "name": "Synthetic Equity Fund",
+          "symbol": "SYN-A",
+          "value": {
+            "amount": "1000.05",
+            "currency": "USD"
+          }
+        },
+        {
+          "name": "Synthetic Bond Fund",
+          "value": {
+            "amount": "400.00",
+            "currency": "USD"
+          }
+        }
+      ],
+      "id": "finch-former",
+      "institution": "Cinder Custody",
+      "kind": "401k",
+      "name": "Former employer plan",
+      "owners": [
+        "Finch"
+      ]
+    }
+  },
+  "save-investment-flow": {
+    "amount": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "date": "2026-02-01",
+    "id": "actual-in",
+    "toAccount": "synthetic-joint"
+  },
+  "save-lender-loan": {
+    "date": "2024-01-01",
+    "id": "term-loan",
+    "openingEscrow": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "principal": {
+      "amount": "100.01",
+      "currency": "USD"
+    }
   },
   "save-life-event": {
     "effectiveAt": "2026-06-01",
@@ -2916,199 +3221,76 @@
       "notes": "Synthetic parental leave cash-flow adjustment."
     }
   },
-  "get-life-event": {
-    "id": "ev-parental-leave-2027",
-    "asOf": "2026-06-15"
+  "save-manual-posting": {
+    "id": "cash-groc-1",
+    "destination": "checking",
+    "date": "2026-01-08",
+    "payee": "Farmers Market",
+    "amount": {
+      "currency": "USD",
+      "amount": "-42.15"
+    },
+    "category": "groceries"
   },
-  "list-life-events": {
-    "asOf": "2026-06-15",
-    "kind": "parental_leave",
-    "status": "planned",
-    "entityId": "alex",
-    "goalId": "goal-college-2034",
-    "includeArchived": false
+  "save-merchant-rule": {
+    "category": "groceries",
+    "id": "fixture-merchant",
+    "payeeContains": "Unused merchant"
   },
-  "archive-life-event": {
-    "id": "ev-parental-leave-2027",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
-  },
-  "compose-life-events": {
-    "asOf": "2026-06-15",
-    "eventIds": [
-      "ev-parental-leave-2027"
-    ],
-    "includeStatuses": [
-      "planned"
-    ],
-    "horizonMonths": 24
-  },
-  "save-baseline-plan": {
+  "save-other-asset": {
     "effectiveAt": "2026-06-01",
-    "actorEntityId": "alex",
     "payload": {
-      "id": "default",
-      "name": "Synthetic Household Baseline Plan",
-      "status": "active",
-      "bindings": {
-        "budgetCashMode": "none",
-        "bindAllActiveGoals": true,
-        "bindAllPlannedLifeEvents": true,
-        "incomeSource": "assumption_only",
-        "expenseSource": "assumption_only"
-      },
-      "assumptions": {
-        "assumptionsReviewedAt": "2026-06-01",
-        "maxAssumptionAgeDays": 180,
-        "maxObservationAgeDays": 45,
-        "horizonMonths": 120,
-        "inflationBps": 250,
-        "expectedReturnsBps": {
-          "cashBps": 400,
-          "taxableBrokerageBps": 700,
-          "taxDeferredBps": 700,
-          "taxFreeRothBps": 750,
-          "education529Bps": 600,
-          "realEstateAppreciationBps": 300
-        },
-        "assumedMonthlyIncome": {
-          "currency": "USD",
-          "amount": "12500.00"
-        },
-        "assumedMonthlyExpenses": {
-          "currency": "USD",
-          "amount": "8500.00"
-        },
-        "assumedMonthlyDebtService": {
-          "currency": "USD",
-          "amount": "1500.00"
-        },
-        "effectiveTaxRateBps": 2200,
-        "filingStatus": "married_joint"
-      },
-      "notes": "Synthetic baseline plan separating bindings from forward assumptions."
-    }
-  },
-  "get-baseline-plan": {
-    "planId": "default",
-    "asOf": "2026-06-15"
-  },
-  "list-baseline-plan-revisions": {
-    "planId": "default"
-  },
-  "archive-baseline-plan": {
-    "id": "default",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
-  },
-  "evaluate-baseline-plan": {
-    "planId": "default",
-    "asOf": "2026-06-15",
-    "includeForecastReceipt": false
-  },
-  "evaluate-goal-feasibility": {
-    "asOf": "2026-06-15",
-    "planId": "default",
-    "goalIds": [
-      "goal-college-2034"
-    ],
-    "includeLifeEventIds": [
-      "ev-parental-leave-2027"
-    ],
-    "assumptionSensitivity": {
-      "returnDeltaBps": -100,
-      "inflationDeltaBps": 50,
-      "monthlySavingsDelta": {
-        "status": "known",
-        "value": {
-          "currency": "USD",
-          "amount": "250.00"
-        }
-      }
-    }
-  },
-  "save-tax-year-position": {
-    "effectiveAt": "2026-06-15",
-    "actorEntityId": "alex",
-    "payload": {
-      "taxYear": 2026,
-      "filingStatus": "married_joint",
-      "priorYearSafeHarbor": {
-        "returnFiled": true,
-        "totalTax": {
-          "currency": "USD",
-          "amount": "40000.00"
-        },
-        "agi": {
-          "currency": "USD",
-          "amount": "150000.01"
-        }
-      },
-      "carryforwards": {
-        "shortTermCapitalLoss": {
-          "currency": "USD",
-          "amount": "0.00"
-        },
-        "longTermCapitalLoss": {
-          "currency": "USD",
-          "amount": "2500.00"
-        }
-      },
-      "estimatedTaxPayments": [
-        {
-          "id": "fed-q1-2026",
-          "jurisdiction": "federal",
-          "quarter": 1,
-          "paymentDate": "2026-04-15",
-          "amount": {
-            "currency": "USD",
-            "amount": "3000.00"
-          }
-        }
-      ],
-      "withholdingSnapshots": [
-        {
-          "id": "w2-alex-2026",
-          "source": "w2",
-          "jurisdiction": "federal",
-          "asOf": "2026-06-15",
-          "grossIncome": {
-            "currency": "USD",
-            "amount": "110000.00"
-          },
-          "taxWithheld": {
-            "currency": "USD",
-            "amount": "18500.00"
-          }
-        }
-      ],
-      "deductionsAndCredits": {
-        "nonBrokerageCharitableCash": {
-          "currency": "USD",
-          "amount": "1000.00"
-        }
-      },
-      "estimatedCurrentYearFederalTax": {
+      "id": "family-llc-stake",
+      "kind": "private_business",
+      "name": "Example Family Holdings LLC",
+      "valuationUsd": {
         "currency": "USD",
-        "amount": "52000.00"
+        "amount": "25000.07"
       },
-      "notes": "Synthetic 2026 household tax-year position."
+      "valuedAsOf": "2026-06-01",
+      "costBasisUsd": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "custodyNote": "Operating agreement and K-1 schedule tracked in household vault."
     }
   },
-  "get-tax-year-position": {
-    "taxYear": 2026
-  },
-  "list-tax-year-positions": {
-    "fromTaxYear": 2025,
-    "throughTaxYear": 2026
-  },
-  "archive-tax-year-position": {
-    "taxYear": 2026,
-    "effectiveAt": "2026-12-31",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
+  "save-ownership-edge": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "assetRef": "property:home",
+      "currentTitling": {
+        "kind": "joint",
+        "holderRefs": [
+          "entity:alex",
+          "entity:ren"
+        ]
+      },
+      "targetTitling": {
+        "kind": "trust",
+        "holderRefs": [
+          "entity:elm"
+        ]
+      },
+      "fundingStatus": "pending",
+      "owners": [
+        {
+          "entityRef": "entity:alex",
+          "bps": 5000
+        },
+        {
+          "entityRef": "entity:ren",
+          "bps": 5000
+        }
+      ],
+      "beneficiaries": {
+        "applicability": "not_applicable",
+        "primary": [],
+        "contingent": []
+      },
+      "transferEvidence": "survivorship",
+      "verifiedAsOf": "2026-06-01"
+    }
   },
   "save-private-business-k1": {
     "effectiveAt": "2026-06-15",
@@ -3185,91 +3367,346 @@
       }
     }
   },
-  "get-private-business-k1": {
-    "id": "k1-cedar-lp-2026"
+  "save-quotes": {
+    "items": [
+      {
+        "asOf": "2024-02-29T20:00:00Z",
+        "price": {
+          "amount": "42.125",
+          "currency": "USD"
+        },
+        "source": "synthetic",
+        "symbol": "DEMO"
+      }
+    ]
   },
-  "list-private-business-k1s": {
-    "taxYear": 2026,
-    "assetId": "cedar-lp"
+  "save-real-estate-property": {
+    "property": {
+      "id": "home-oak-ave",
+      "name": "Oak Avenue Residence",
+      "kind": "primary_residence",
+      "owner": "Alex",
+      "purchaseDate": "2019-06-01",
+      "purchasePrice": {
+        "currency": "USD",
+        "amount": "400000.00"
+      },
+      "closingCosts": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "landValue": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "capitalImprovements": {
+        "currency": "USD",
+        "amount": "40000.00"
+      },
+      "primaryResidenceStartDate": "2019-06-01",
+      "primaryResidenceEndDate": "2026-07-15"
+    }
   },
-  "archive-private-business-k1": {
-    "id": "k1-cedar-lp-2026",
-    "effectiveAt": "2026-12-31",
-    "expectedRevision": "1",
-    "actorEntityId": "alex"
+  "save-reimbursement-claim": {
+    "claim": {
+      "claimedAmount": {
+        "amount": "50.00",
+        "currency": "USD"
+      },
+      "expense": {
+        "destination": "checking",
+        "fitId": "JUN-02"
+      },
+      "id": "meals",
+      "payer": "Example Employer"
+    }
   },
-  "project-tax-year-position": {
-    "taxYear": 2026,
-    "asOf": "2026-12-31"
+  "save-standing-authorization": {
+    "effectiveAt": "2026-06-01",
+    "payload": {
+      "id": "auth-monthly-close-2026",
+      "title": "Routine Monthly Close",
+      "authorizedActors": [
+        "agent:closer"
+      ],
+      "limits": {
+        "monthly_close": {}
+      },
+      "permittedDomains": [
+        "close"
+      ],
+      "permittedAccounts": [
+        "bank:checking"
+      ],
+      "requiredEvidence": {},
+      "cumulativePeriod": "monthly",
+      "effectiveFrom": "2026-06-01",
+      "expiresAt": "2026-12-31",
+      "prohibitedActions": [
+        "external_money_movement",
+        "institution_beneficiary_change",
+        "legal_arrangement_change",
+        "mutate_beneficiaries",
+        "mutate_close_policy",
+        "mutate_estate_instrument",
+        "mutate_household_entity",
+        "mutate_household_mandate",
+        "mutate_ownership_edge",
+        "mutate_standing_authorization",
+        "mutate_strategic_plan",
+        "securities_trade_execution"
+      ],
+      "approvedBy": [
+        "alex"
+      ]
+    }
   },
-  "assess-financial-completeness": {
-    "period": {
-      "from": "2026-06-01",
-      "through": "2026-06-30"
-    },
-    "asOf": "2026-07-02",
-    "quoteMaxAgeDays": 7
-  },
-  "preview-household-reconciliation": {
-    "period": {
-      "from": "2026-06-01",
-      "through": "2026-06-30"
-    },
-    "asOf": "2026-07-02",
-    "applyMerchantRules": true,
-    "applyTransferPairing": true,
-    "syncExceptions": true,
-    "actorEntityId": "alex"
-  },
-  "reconcile-household": {
-    "period": {
-      "from": "2026-06-01",
-      "through": "2026-06-30"
-    },
-    "asOf": "2026-07-02",
-    "applyMerchantRules": true,
-    "applyTransferPairing": true,
-    "syncExceptions": true,
-    "actorEntityId": "alex"
-  },
-  "save-evidence-ref": {
+  "save-tax-year-position": {
     "effectiveAt": "2026-06-15",
     "actorEntityId": "alex",
     "payload": {
-      "id": "ev-policy-death-benefit",
-      "targetRef": "policy:term-20y",
-      "fieldPath": "/coverageUsd",
-      "value": {
-        "kind": "usd",
-        "usd": {
+      "taxYear": 2026,
+      "filingStatus": "married_joint",
+      "priorYearSafeHarbor": {
+        "returnFiled": true,
+        "totalTax": {
           "currency": "USD",
-          "amount": "1500000.00"
+          "amount": "40000.00"
+        },
+        "agi": {
+          "currency": "USD",
+          "amount": "150000.01"
         }
       },
-      "documentRefId": "doc-policy-dec-2026",
-      "locator": {
-        "pageStart": 1,
-        "section": "Declarations",
-        "lineOrBox": "Face Amount"
+      "carryforwards": {
+        "shortTermCapitalLoss": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "longTermCapitalLoss": {
+          "currency": "USD",
+          "amount": "2500.00"
+        }
       },
-      "effectiveDate": "2026-06-15",
-      "observedAt": "2026-06-15T12:00:00Z",
-      "extractionMethod": "ocr_extraction",
-      "qualityState": "unverified_extraction",
-      "verificationStatus": "unverified",
-      "modelConfidenceBps": 9400,
-      "extractionAgent": "local-ocr-v1",
-      "notes": "Synthetic extracted term-life face amount."
+      "estimatedTaxPayments": [
+        {
+          "id": "fed-q1-2026",
+          "jurisdiction": "federal",
+          "quarter": 1,
+          "paymentDate": "2026-04-15",
+          "amount": {
+            "currency": "USD",
+            "amount": "3000.00"
+          }
+        }
+      ],
+      "withholdingSnapshots": [
+        {
+          "id": "w2-alex-2026",
+          "source": "w2",
+          "jurisdiction": "federal",
+          "asOf": "2026-06-15",
+          "grossIncome": {
+            "currency": "USD",
+            "amount": "110000.00"
+          },
+          "taxWithheld": {
+            "currency": "USD",
+            "amount": "18500.00"
+          }
+        }
+      ],
+      "deductionsAndCredits": {
+        "nonBrokerageCharitableCash": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      },
+      "estimatedCurrentYearFederalTax": {
+        "currency": "USD",
+        "amount": "52000.00"
+      },
+      "notes": "Synthetic 2026 household tax-year position."
     }
   },
-  "get-evidence-ref": {
-    "id": "ev-policy-death-benefit",
-    "asOf": "2026-06-15"
+  "saved-backtest": {
+    "scenario": "sample",
+    "months": 12
   },
-  "list-evidence-refs": {
-    "targetRef": "policy:term-20y",
-    "fieldPath": "/coverageUsd",
-    "asOf": "2026-06-15"
+  "saved-forecast": {
+    "months": 2,
+    "scenario": "base"
+  },
+  "saved-forecast-receipt": {
+    "accountIds": [
+      "synthetic-joint"
+    ],
+    "expectedRevisions": {
+      "synthetic-joint": "1"
+    },
+    "months": 2,
+    "scenario": "base"
+  },
+  "saved-forecast-summary": {
+    "months": 2,
+    "scenario": "base"
+  },
+  "saved-spending-paths": {
+    "scenario": "sample",
+    "months": 12,
+    "seed": 42,
+    "pathCount": 4
+  },
+  "screen-tax-loss-harvesting": {
+    "asOf": "2026-12-01"
+  },
+  "security-report": {
+    "accountIds": [
+      "synthetic-joint"
+    ],
+    "completeRecords": true,
+    "from": "2026-01-31",
+    "through": "2026-02-28"
+  },
+  "set-bill-override": {
+    "id": "electric",
+    "month": "2026-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "185.00"
+    },
+    "revision": "rev-1"
+  },
+  "set-opening-cash": {
+    "amount": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "date": "2024-02-01"
+  },
+  "set-reporting-currency": {
+    "currency": "GBP"
+  },
+  "simulate-spending-paths": {
+    "pathCount": 1,
+    "seed": 0,
+    "startingBalance": {
+      "amount": "180.00",
+      "currency": "USD"
+    },
+    "withdrawals": [
+      {
+        "amount": "90.00",
+        "currency": "USD"
+      }
+    ]
+  },
+  "sinking-fund-targets": {
+    "date": "2026-04-01",
+    "horizonMonths": 12
+  },
+  "stage-change-proposal": {
+    "id": "prop-entity-01",
+    "title": "Add spouse entity from CPA onboarding letter",
+    "summary": "Stage spouse HouseholdEntity record for human approval before committing.",
+    "sourceDocumentRefId": "doc-cpa-letter",
+    "proposedBy": "extractor:synthetic",
+    "effectiveAt": "2026-06-01",
+    "operations": [
+      {
+        "op": "save-household-entity",
+        "targetRef": {
+          "domain": "household-entity",
+          "keyParts": [
+            "ren"
+          ]
+        },
+        "payload": {
+          "id": "ren",
+          "kind": "person",
+          "displayName": "Ren Rivera"
+        }
+      }
+    ]
+  },
+  "transfer-brokerage-lot": {
+    "date": "2026-02-06",
+    "fromAccount": "trade-broker",
+    "fromRevision": "5",
+    "id": "deliver",
+    "lotId": "first-buy",
+    "price": {
+      "amount": "100.01",
+      "currency": "USD"
+    },
+    "shares": 0.25,
+    "toAccount": "receiving",
+    "toRevision": "1"
+  },
+  "upcoming-card-statements": {
+    "paymentMonth": "2031-01"
+  },
+  "use-budget-cash": {
+    "action": "link",
+    "month": "2024-02",
+    "revision": "1",
+    "scenario": "base"
+  },
+  "validate-forecast": {
+    "months": 12,
+    "plan": {
+      "age": 40,
+      "cash": {
+        "annualAppreciationRate": 0.01,
+        "initialValue": {
+          "amount": "5000.00",
+          "currency": "USD"
+        },
+        "monthlyContribution": {
+          "amount": "100.00",
+          "currency": "USD"
+        }
+      },
+      "desiredAnnualSpend": {
+        "amount": "36000.00",
+        "currency": "USD"
+      },
+      "inflationRate": 0.02,
+      "lifeExpectancy": 90,
+      "retirementAge": 65,
+      "safeWithdrawalRate": 0.04,
+      "stocks": {
+        "annualAppreciationRate": 0.05,
+        "initialValue": {
+          "amount": "25000.00",
+          "currency": "USD"
+        },
+        "monthlyContribution": {
+          "amount": "300.00",
+          "currency": "USD"
+        }
+      },
+      "years": 30
+    }
+  },
+  "verify-decision-execution": {
+    "asOf": "2026-06-15",
+    "decisionId": "dec-401k-2026",
+    "statuses": [
+      "approved",
+      "executed"
+    ],
+    "paycheckObservations": [
+      {
+        "earnerId": "alex",
+        "observedDate": "2026-06-12",
+        "metric": "k401_employee_per_paycheck",
+        "amount": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      }
+    ]
   },
   "verify-evidence-ref": {
     "id": "ev-policy-death-benefit",
@@ -3282,378 +3719,10 @@
     "expectedRevision": "1",
     "actorEntityId": "alex"
   },
-  "archive-evidence-ref": {
-    "id": "ev-policy-death-benefit",
-    "effectiveAt": "2026-06-30",
-    "expectedRevision": "2",
-    "actorEntityId": "alex"
-  },
-  "assess-evidence-conflicts": {
-    "asOf": "2026-06-16",
-    "targetRefs": [
-      "policy:term-20y"
-    ],
-    "includeSourceRecords": true,
-    "onlyConflicts": false
-  },
-  "resolve-evidence-conflict": {
-    "targetRef": "policy:term-20y",
-    "fieldPath": "/annualPremiumUsd",
-    "effectiveDate": "2026-06-15",
-    "winningEvidenceId": "ev-premium-verified",
-    "resolutionPolicy": "human_approval",
-    "resolvedByEntityId": "alex",
-    "resolvedAt": "2026-06-16T10:00:00Z",
-    "effectiveAt": "2026-06-16",
-    "promoteQualityState": "authoritative_observed",
-    "loserAction": "superseded",
-    "reason": "Verified annual premium from insurer billing statement.",
-    "expectedRevisions": {
-      "ev-premium-alt": "1",
-      "ev-premium-verified": "1"
-    },
-    "actorEntityId": "alex"
-  },
-  "intake-document-extraction": {
-    "id": "intake-policy-dec-2026",
-    "effectiveAt": "2026-06-15",
-    "documentRefId": "doc-policy-dec-2026",
-    "documentProfile": "insurance_policy",
-    "extractionMethod": "llm_extraction",
-    "extractionAgent": "local-extractor-v1",
-    "completeness": "partial",
-    "observedAt": "2026-06-15T12:30:00Z",
-    "facts": [
-      {
-        "targetRef": "policy:term-20y",
-        "fieldPath": "/deductibleUsd",
-        "value": {
-          "kind": "usd",
-          "usd": {
-            "currency": "USD",
-            "amount": "500.00"
-          }
-        },
-        "effectiveDate": "2026-06-15",
-        "locator": {
-          "pageStart": 1,
-          "section": "Policy Summary",
-          "lineOrBox": "Deductible"
-        },
-        "modelConfidenceBps": 9100
-      }
-    ],
-    "unextractedFields": [
-      "/beneficiaries"
-    ],
-    "dryRun": false,
-    "actorEntityId": "alex"
-  },
-  "get-extraction-intake": {
-    "id": "intake-policy-dec-2026",
-    "asOf": "2026-06-15"
-  },
-  "list-extraction-intakes": {
-    "documentRefId": "doc-policy-dec-2026",
-    "documentProfile": "insurance_policy",
-    "completeness": "partial",
-    "asOf": "2026-06-15"
-  },
-  "discover-missing-evidence": {
-    "asOf": "2026-06-16",
-    "scopes": [
-      "estate_ownership",
-      "insurance_risk"
-    ]
-  },
-  "extract-candidate-actions": {
-    "asOf": "2026-06-15",
-    "cashHorizonThroughMonth": "2026-08",
-    "alertMaterialityUsd": {
-      "currency": "USD",
-      "amount": "250.00"
-    }
-  },
-  "evaluate-composite-strategies": {
-    "asOf": "2026-06-15",
-    "cashHorizonThroughMonth": "2026-08",
-    "allocationBandBreachSeverity": "blocking_on_worsen",
-    "filingStatus": "married_joint",
-    "baselineTaxableOrdinaryIncome": {
-      "currency": "USD",
-      "amount": "180000.00"
-    },
-    "resourceLimits": [
-      {
-        "resourceRef": "account:checking-main",
-        "maxDebit": {
-          "currency": "USD",
-          "amount": "10000.00"
-        },
-        "timing": "upfront",
-        "description": "Synthetic operating cash deployment cap"
-      }
-    ],
-    "actions": [
-      {
-        "id": "act-prepay-loan",
-        "kind": "debt_prepayment",
-        "sourceOp": "compare-debt-payoff",
-        "title": "Extra principal payment on synthetic auto loan",
-        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
-        "affectedAccounts": [
-          "checking-main"
-        ],
-        "affectedEntities": [
-          "alex"
-        ],
-        "resourceEffects": [
-          {
-            "resourceRef": "account:checking-main",
-            "amount": {
-              "currency": "USD",
-              "amount": "2500.00"
-            },
-            "timing": "upfront",
-            "direction": "debit",
-            "effectiveDate": "2026-06-20"
-          }
-        ],
-        "bucketEffects": [],
-        "cashFlowImpact": {
-          "monthlyDelta": {
-            "status": "unknown"
-          },
-          "oneTimeDelta": {
-            "status": "known",
-            "value": {
-              "currency": "USD",
-              "amount": "-2500.00"
-            }
-          }
-        },
-        "horizon": {
-          "startDate": "2026-06-15",
-          "endDate": "2026-12-31",
-          "horizonMonths": 12
-        },
-        "expectedNetWorthDelta": {
-          "status": "known",
-          "value": {
-            "currency": "USD",
-            "amount": "185.00"
-          }
-        },
-        "goalIds": [],
-        "evidenceRefs": [],
-        "dependsOn": [],
-        "incompatibleWith": [],
-        "authorization": {
-          "requirement": "explicit_human_approval"
-        },
-        "provenance": {
-          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-          "asOf": "2026-06-15",
-          "caveats": []
-        }
-      }
-    ],
-    "strategies": [
-      {
-        "id": "strat-debt-focus",
-        "name": "Pay down synthetic loan principal",
-        "actionIds": [
-          "act-prepay-loan"
-        ]
-      }
-    ],
-    "includeBaselineOpportunityActions": false,
-    "includeDecisionDrafts": false
-  },
-  "check-strategy-staleness": {
-    "asOf": "2026-06-20",
-    "strategyId": "strat-debt-focus",
-    "reevaluateFeasibility": false,
-    "receipt": {
-      "receiptVersion": 1,
-      "engineVersion": "dev",
-      "taxRulesVersion": "2026.1",
-      "asOf": "2026-06-15",
-      "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "boundRevisions": [],
-      "actionCatalogDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "strategyDigests": {
-        "strat-debt-focus": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-      },
-      "evaluationContext": {
-        "cashHorizonThroughMonth": "2026-08",
-        "allocationBandBreachSeverity": "blocking_on_worsen",
-        "actionSource": "caller_supplied",
-        "filingStatus": "married_joint",
-        "filingStatusSource": "request",
-        "baselineTaxableOrdinaryIncome": {
-          "currency": "USD",
-          "amount": "180000.00"
-        },
-        "baselineTaxableOrdinaryIncomeSource": "request"
-      },
-      "evaluatedStrategyIds": [
-        "strat-debt-focus"
-      ],
-      "feasibleStrategyIds": [
-        "strat-debt-focus"
-      ],
-      "integrityDigest": "sha256:f850c4a9bbd535e309d0e78124260a9491291678192e88328e7b785718c461eb"
-    }
-  },
-  "generate-candidate-strategies": {
-    "asOf": "2026-06-15",
-    "cashHorizonThroughMonth": "2026-08",
-    "allocationBandBreachSeverity": "blocking_on_worsen",
-    "filingStatus": "married_joint",
-    "baselineTaxableOrdinaryIncome": {
-      "currency": "USD",
-      "amount": "180000.00"
-    },
-    "maxCandidateActions": 8,
-    "maxActionsPerStrategy": 4,
-    "maxGeneratedStrategies": 12,
-    "maxEvaluatedCombinations": 256,
-    "customActions": [
-      {
-        "id": "act-prepay-loan",
-        "kind": "debt_prepayment",
-        "sourceOp": "compare-debt-payoff",
-        "title": "Extra principal payment on synthetic auto loan",
-        "summary": "Apply $2,500.00 upfront cash toward synthetic loan principal.",
-        "affectedAccounts": [
-          "checking-main"
-        ],
-        "affectedEntities": [
-          "alex"
-        ],
-        "resourceEffects": [
-          {
-            "resourceRef": "household-cash",
-            "amount": {
-              "currency": "USD",
-              "amount": "2500.00"
-            },
-            "timing": "upfront",
-            "direction": "debit",
-            "effectiveDate": "2026-06-20"
-          }
-        ],
-        "bucketEffects": [],
-        "cashFlowImpact": {
-          "monthlyDelta": {
-            "status": "unknown"
-          },
-          "oneTimeDelta": {
-            "status": "known",
-            "value": {
-              "currency": "USD",
-              "amount": "-2500.00"
-            }
-          }
-        },
-        "horizon": {
-          "startDate": "2026-06-15",
-          "endDate": "2026-12-31",
-          "horizonMonths": 12
-        },
-        "expectedNetWorthDelta": {
-          "status": "known",
-          "value": {
-            "currency": "USD",
-            "amount": "185.00"
-          }
-        },
-        "goalIds": [],
-        "evidenceRefs": [],
-        "dependsOn": [],
-        "incompatibleWith": [],
-        "authorization": {
-          "requirement": "explicit_human_approval"
-        },
-        "provenance": {
-          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-          "asOf": "2026-06-15",
-          "caveats": []
-        }
-      },
-      {
-        "id": "act-fund-529",
-        "kind": "education_529_contribution",
-        "sourceOp": "compare-529-funding",
-        "title": "Contribute to synthetic 529 plan",
-        "summary": "Deploy $1,500.00 upfront cash toward synthetic education savings.",
-        "affectedAccounts": [
-          "checking-main"
-        ],
-        "affectedEntities": [
-          "alex"
-        ],
-        "resourceEffects": [
-          {
-            "resourceRef": "household-cash",
-            "amount": {
-              "currency": "USD",
-              "amount": "1500.00"
-            },
-            "timing": "upfront",
-            "direction": "debit",
-            "effectiveDate": "2026-06-20"
-          }
-        ],
-        "bucketEffects": [],
-        "cashFlowImpact": {
-          "monthlyDelta": {
-            "status": "unknown"
-          },
-          "oneTimeDelta": {
-            "status": "known",
-            "value": {
-              "currency": "USD",
-              "amount": "-1500.00"
-            }
-          }
-        },
-        "horizon": {
-          "startDate": "2026-06-15",
-          "endDate": "2026-12-31",
-          "horizonMonths": 12
-        },
-        "expectedNetWorthDelta": {
-          "status": "known",
-          "value": {
-            "currency": "USD",
-            "amount": "120.00"
-          }
-        },
-        "goalIds": [],
-        "evidenceRefs": [],
-        "dependsOn": [],
-        "incompatibleWith": [],
-        "authorization": {
-          "requirement": "explicit_human_approval"
-        },
-        "provenance": {
-          "householdStateDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-          "asOf": "2026-06-15",
-          "caveats": []
-        }
-      }
-    ],
-    "customStrategies": [
-      {
-        "id": "strat-custom-loan",
-        "name": "Custom loan-only baseline",
-        "actionIds": [
-          "act-prepay-loan"
-        ]
-      }
-    ],
-    "includeDecisionDrafts": false
+  "verify-household": {},
+  "void-manual-posting": {
+    "id": "cash-groc-1",
+    "destination": "checking",
+    "revision": "rev-1"
   }
 }
