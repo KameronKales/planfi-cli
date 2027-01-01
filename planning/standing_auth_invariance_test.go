@@ -235,6 +235,9 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		spy := newRecordingSpyStore(memory.New())
 		h := &Household{db: spy}
 		seedStandingAuthEntities(t, h)
+		if _, err := h.SetOpeningCash(ctx, "2026-05-01", USDFromCents(10000_00), ""); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
 
 		// Seed failing-gate household for 2026-05:
 		// (a) Active bank data source binding for bank:checking with NO sync coverage -> missing_sync_coverage!
@@ -346,6 +349,84 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			return false
 		}
 
+		// Seed standing-auth grant + active brokerage account + prior VTI quote so
+		// EVERY hooked allow_class op executes through the recording writer spy
+		// under real host-scoped standing authorization on this failing-gate fixture.
+		if _, err := h.SaveStandingAuthorization(ctx, SaveStandingAuthorizationRequest{
+			EffectiveAt: "2026-04-01",
+			Payload: StandingAuthorization{
+				ID:               "grant-spy-all",
+				Title:            "Spy Fixture All Allowlisted Classes",
+				AuthorizedActors: []string{"agent:bookkeeper"},
+				Limits: map[StandingAuthorizationClass]StandingAuthorizationClassLimit{
+					StandingAuthClassStatementIngestion:          {Single: saUSDPtr(15000_00), Cumulative: saUSDPtr(50000_00)},
+					StandingAuthClassQuoteUpdate:                 {Single: saUSDPtr(5000_00), Cumulative: saUSDPtr(10000_00)},
+					StandingAuthClassTransferPairing:             {Single: saUSDPtr(250_00), Cumulative: saUSDPtr(500_00)},
+					StandingAuthClassMonthlyClose:                {},
+					StandingAuthClassMerchantRuleApplication:     {},
+					StandingAuthClassReconciliationExceptionSync: {},
+					StandingAuthClassRoutineProposalCommit:       {},
+				},
+				CumulativePeriod:  StandingAuthPeriodMonthly,
+				EffectiveFrom:     "2026-04-01",
+				ExpiresAt:         "2026-06-30",
+				ProhibitedActions: StandingAuthPermanentProhibitedActions(),
+				ApprovedBy:        []string{"entity-alex"},
+			},
+		}); err != nil {
+			t.Fatalf("SaveStandingAuthorization: %v", err)
+		}
+		brokAcct, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+			Account: InvestmentAccount{
+				ID:          "spy-broker",
+				Name:        "Spy Brokerage",
+				Owners:      []string{"Alex"},
+				Institution: "Vanguard",
+				Kind:        "brokerage",
+				AsOf:        "2026-05-01",
+				Balance:     KnownBalance(USDFromCents(10000_00)),
+				Holdings: []InvestmentHolding{{
+					Name:       "Cash",
+					Value:      USDFromCents(10000_00),
+					AssetClass: RebalancingHoldingsAssetClassKindCash,
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("SaveInvestmentAccount: %v", err)
+		}
+		// Seed a separate unambiguous destination for apply-merchant-rules success check.
+		seedCrossAccountBankPosting(t, ctx, h, budget.BankPosting{
+			Destination: "savings",
+			FITID:       "SAV-UTIL-1",
+			Date:        "2026-05-18",
+			Name:        "City Water Utility",
+			Cents:       -6500,
+		})
+		if _, err := h.SaveMerchantRule(ctx, MerchantRule{
+			ID:            "rule-water",
+			Destination:   "savings",
+			PayeeContains: "City Water",
+			Category:      "utilities",
+		}); err != nil {
+			t.Fatalf("SaveMerchantRule water: %v", err)
+		}
+
+		scoped, err := h.WithStandingAuthorizationScope(StandingAuthorizationScope{
+			ActorID:     "agent:bookkeeper",
+			EvalInstant: func() time.Time { return time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC) },
+		})
+		if err != nil {
+			t.Fatalf("WithStandingAuthorizationScope: %v", err)
+		}
+		saCtx := func(key string) *StandingAuthContext {
+			return &StandingAuthContext{
+				GrantID:        "grant-spy-all",
+				ActorID:        "agent:bookkeeper",
+				IdempotencyKey: key,
+			}
+		}
+
 		// Verify precondition NON-VACUOUSLY: close gates MUST be FAILING!
 		preComp, preOpenExc, preBS := snapshotState()
 		if preComp.CloseReady {
@@ -361,7 +442,22 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			t.Fatalf("precondition failed: expected >= 1 active open exception, got %d", preOpenExc)
 		}
 
-		// 1. routine_proposal_commit ({"advisor-contact"} ONLY) through recording spy
+		assertGate7AndOpenExcInvariant := func(opLabel string) (FinancialCompletenessReport, MonthlyCloseBalanceSheet) {
+			t.Helper()
+			if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
+				t.Fatalf("%s triggered prohibited writes: %v", opLabel, v)
+			}
+			comp, openExc, bs := snapshotState()
+			if comp.CloseReady || !hasFindingCode(comp, "missing_sync_coverage") || !hasFindingCode(comp, "merchant_rule_conflict") {
+				t.Fatalf("%s altered Gate 7 completeness: closeReady=%t status=%s findings=%+v", opLabel, comp.CloseReady, comp.Status, comp.Findings)
+			}
+			if openExc < preOpenExc {
+				t.Fatalf("%s reduced active openExceptions: %d -> %d", opLabel, preOpenExc, openExc)
+			}
+			return comp, bs
+		}
+
+		// 1. routine_proposal_commit ({"advisor-contact"} ONLY) under standing auth through recording spy
 		advPayload, _ := json.Marshal(AdvisorContact{
 			ID:         "adv-attorney-1",
 			Role:       AdvisorRoleEstateAttorney,
@@ -385,89 +481,162 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StageChangeProposal advisor-contact: %v", err)
 		}
+		preAdvState, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatalf("StateSummary: %v", err)
+		}
 		spy.reset()
-		if _, err := h.CommitChangeProposal(ctx, CommitChangeProposalRequest{
+		if _, err := scoped.CommitChangeProposal(ctx, CommitChangeProposalRequest{
 			ID:               staged.Proposal.Payload.ID,
 			ExpectedRevision: staged.Proposal.Revision,
-			ApprovedBy:       []string{"entity-alex"},
 			EffectiveAt:      "2026-06-05",
+			StandingAuth: &StandingAuthContext{
+				GrantID:                "grant-spy-all",
+				ActorID:                "agent:bookkeeper",
+				ExpectedSnapshotDigest: preAdvState.Digest,
+				IdempotencyKey:         "spy-commit-adv",
+			},
 		}); err != nil {
-			t.Fatalf("CommitChangeProposal advisor-contact: %v", err)
+			t.Fatalf("scoped CommitChangeProposal advisor-contact: %v", err)
 		}
-		if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
-			t.Fatalf("advisor-contact commit triggered prohibited writes: %v", v)
-		}
-		postAdvComp, postAdvOpenExc, postAdvBS := snapshotState()
-		if postAdvComp.CloseReady || postAdvComp.Status != preComp.Status ||
-			!hasFindingCode(postAdvComp, "missing_sync_coverage") || !hasFindingCode(postAdvComp, "merchant_rule_conflict") {
-			t.Fatalf("advisor-contact commit altered Gate 7 completeness: pre=%+v post=%+v", preComp.Status, postAdvComp.Status)
-		}
-		if postAdvOpenExc < preOpenExc {
-			t.Fatalf("advisor-contact commit reduced openExceptions: %d -> %d", preOpenExc, postAdvOpenExc)
+		postAdvComp, postAdvBS := assertGate7AndOpenExcInvariant("commit-change-proposal(advisor-contact)")
+		if postAdvComp.Status != preComp.Status {
+			t.Fatalf("advisor-contact commit altered completeness status: %s -> %s", preComp.Status, postAdvComp.Status)
 		}
 		if d, ok := computeGrossBalanceSheetDelta(preBS, postAdvBS).Value(); !ok || d.Cents() != 0 {
 			t.Fatalf("advisor-contact commit changed balance sheet: (%v, %t)", d, ok)
 		}
 
-		// 2. apply-merchant-rules (empty ruleIds, scope: "uncategorized") through recording spy
+		// 2. apply-merchant-rules (empty ruleIds, scope: "uncategorized") under standing auth through spy
+		//    (a) on conflicting destination "checking": fails closed on conflict, preserves Gate 7 conflict
 		spy.reset()
-		_, mrErr := h.ApplyMerchantRules(ctx, MerchantRuleApplyRequest{
-			Destination: "checking",
-			Scope:       "uncategorized",
+		if _, err := scoped.ApplyMerchantRules(ctx, MerchantRuleApplyRequest{
+			Destination:  "checking",
+			Scope:        "uncategorized",
+			StandingAuth: saCtx("spy-mr-conflict"),
+		}); err == nil {
+			t.Fatal("expected apply-merchant-rules on conflicting checking to fail on conflict")
+		}
+		_, postMRConflictBS := assertGate7AndOpenExcInvariant("apply-merchant-rules(conflict)")
+		if d, ok := computeGrossBalanceSheetDelta(preBS, postMRConflictBS).Value(); !ok || d.Cents() != 0 {
+			t.Fatalf("apply-merchant-rules(conflict) changed balance sheet: (%v, %t)", d, ok)
+		}
+		//    (b) on unambiguous destination "savings": commits cleanly with $0.00 balance-sheet delta
+		spy.reset()
+		mrApplied, err := scoped.ApplyMerchantRules(ctx, MerchantRuleApplyRequest{
+			Destination:  "savings",
+			Scope:        "uncategorized",
+			StandingAuth: saCtx("spy-mr-savings"),
 		})
-		// Conflicting rules on Corner Cafe must NOT silently pick a winner or clear conflict!
-		if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
-			t.Fatalf("apply-merchant-rules triggered prohibited writes: %v", v)
+		if err != nil || mrApplied.AppliedCount != 1 {
+			t.Fatalf("apply-merchant-rules(savings) = (%+v, %v), want appliedCount=1", mrApplied, err)
 		}
-		postMRComp, postMROpenExc, postMRBS := snapshotState()
-		if postMRComp.CloseReady || !hasFindingCode(postMRComp, "merchant_rule_conflict") || !hasFindingCode(postMRComp, "missing_sync_coverage") {
-			t.Fatalf("apply-merchant-rules cleared Gate 7 conflict or closeReady (err=%v): post=%+v", mrErr, postMRComp)
-		}
-		if postMROpenExc < preOpenExc {
-			t.Fatalf("apply-merchant-rules reduced openExceptions: %d -> %d", preOpenExc, postMROpenExc)
-		}
+		_, postMRBS := assertGate7AndOpenExcInvariant("apply-merchant-rules(savings)")
 		if d, ok := computeGrossBalanceSheetDelta(preBS, postMRBS).Value(); !ok || d.Cents() != 0 {
-			t.Fatalf("apply-merchant-rules changed balance sheet: (%v, %t)", d, ok)
+			t.Fatalf("apply-merchant-rules(savings) changed balance sheet: (%v, %t)", d, ok)
 		}
 
-		// 3. reconcile-household (syncExceptions: true, applyTransferPairing: false, applyMerchantRules: false) through spy
+		// 3. reconcile-household (applyTransferPairing: false, applyMerchantRules: false, syncExceptions: true) under standing auth through spy
 		spy.reset()
 		boolTrue := true
 		boolFalse := false
-		if _, err := h.ReconcileHousehold(ctx, HouseholdReconciliationRequest{
+		if _, err := scoped.ReconcileHousehold(ctx, HouseholdReconciliationRequest{
 			Period:               DateRange{From: "2026-05-01", Through: "2026-05-31"},
 			AsOf:                 "2026-06-05",
 			ApplyTransferPairing: &boolFalse,
 			ApplyMerchantRules:   &boolFalse,
 			SyncExceptions:       &boolTrue,
+			StandingAuth:         saCtx("spy-rec-exc-only"),
 		}); err != nil {
-			t.Fatalf("ReconcileHousehold: %v", err)
+			t.Fatalf("scoped ReconcileHousehold(exception sync only): %v", err)
 		}
-		if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
-			t.Fatalf("reconcile-household triggered prohibited writes (or acknowledged/snoozed exception): %v", v)
-		}
-		postRecComp, postRecOpenExc, postRecBS := snapshotState()
-		if postRecComp.CloseReady || !hasFindingCode(postRecComp, "missing_sync_coverage") || !hasFindingCode(postRecComp, "merchant_rule_conflict") {
-			t.Fatalf("reconcile-household flipped failing Gate 7: %+v", postRecComp)
-		}
-		if postRecOpenExc < preOpenExc {
-			t.Fatalf("reconcile-household reduced active openExceptions: %d -> %d", preOpenExc, postRecOpenExc)
-		}
+		_, postRecBS := assertGate7AndOpenExcInvariant("reconcile-household(exception-sync-only)")
 		if d, ok := computeGrossBalanceSheetDelta(preBS, postRecBS).Value(); !ok || d.Cents() != 0 {
 			t.Fatalf("reconcile-household (exception sync only) changed balance sheet: (%v, %t)", d, ok)
 		}
 
-		// 4. Monetary allowlisted ops through spy: save-quotes, save-exchange-rates, pair-bank-transfers
+		// 4. Monetary allowlisted ops under standing auth through spy:
+		//    (a) import-bank-statement
 		spy.reset()
-		if _, err := h.SaveQuotes(ctx, []QuoteObservation{{
-			Symbol: "VTI",
-			Price:  mustParseUnitPrice(t, "250.00"),
-			AsOf:   time.Date(2026, 6, 5, 20, 0, 0, 0, time.UTC),
-			Source: "test",
-		}}); err != nil {
-			t.Fatalf("SaveQuotes: %v", err)
+		if _, err := scoped.ImportBankStatement(ctx, BankStatementRequest{
+			BankID:      "110",
+			AccountID:   "9901",
+			Destination: "reserve",
+			CSVMapping: &BankCSVMapping{
+				Currency:        "USD",
+				DateFormat:      "YYYY-MM-DD",
+				DateColumn:      "Date",
+				PayeeColumn:     "Payee",
+				AmountColumn:    "Amount",
+				ReferenceColumn: "Ref",
+			},
+			Statement:    "Date,Payee,Amount,Ref\n2026-05-25,Interest,12.50,RES-INT-1\n",
+			StandingAuth: saCtx("spy-import-bank"),
+		}); err != nil {
+			t.Fatalf("scoped ImportBankStatement: %v", err)
 		}
-		if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{
+		assertGate7AndOpenExcInvariant("import-bank-statement")
+
+		//    (b) import-brokerage-statement
+		spy.reset()
+		if _, err := scoped.ImportBrokerageStatement(ctx, BrokerageStatementRequest{
+			Account:  brokAcct.Account.ID,
+			Revision: brokAcct.Revision,
+			CSVMapping: &BrokerageCSVMapping{
+				Currency:        "USD",
+				DateFormat:      "YYYY-MM-DD",
+				DateColumn:      "Date",
+				ActionColumn:    "Action",
+				AmountColumn:    "Amount",
+				AmountFormat:    "currency",
+				ReferenceColumn: "Ref",
+			},
+			Statement:    "Date,Action,Amount,Ref\n2026-05-28,interest,$15.25,SPY-INT-1\n",
+			StandingAuth: saCtx("spy-import-brokerage"),
+		}); err != nil {
+			t.Fatalf("scoped ImportBrokerageStatement: %v", err)
+		}
+		assertGate7AndOpenExcInvariant("import-brokerage-statement")
+
+		//    (c) ingest-normalized-batch (dryRun: false, coverageUpdate: nil)
+		spy.reset()
+		if _, err := scoped.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
+			SourceID:    "src-checking-main",
+			DryRun:      false,
+			EffectiveAt: "2026-05-29",
+			BankTransactions: []NormalizedBankTransaction{{
+				ExternalRecordID: "spy-norm-tx-1",
+				TargetRef:        "bank:checking",
+				Status:           SourceRecordStatePosted,
+				EffectiveDate:    "2026-05-29",
+				Amount:           USDFromCents(-19_99),
+				Payee:            "Bookstore",
+				ObservedAt:       "2026-05-29T18:00:00Z",
+			}},
+			StandingAuth: saCtx("spy-ingest-norm"),
+		}); err != nil {
+			t.Fatalf("scoped IngestNormalizedBatch: %v", err)
+		}
+		assertGate7AndOpenExcInvariant("ingest-normalized-batch")
+
+		//    (d) save-quotes (unheld VTI -> $0.00)
+		spy.reset()
+		if _, err := scoped.SaveQuotesBatch(ctx, SaveQuotesRequest{
+			Items: []QuoteObservation{{
+				Symbol: "VTI",
+				Price:  mustParseUnitPrice(t, "250.00"),
+				AsOf:   time.Date(2026, 6, 5, 20, 0, 0, 0, time.UTC),
+				Source: "test",
+			}},
+			StandingAuth: saCtx("spy-save-quotes"),
+		}); err != nil {
+			t.Fatalf("scoped SaveQuotesBatch: %v", err)
+		}
+		assertGate7AndOpenExcInvariant("save-quotes")
+
+		//    (e) save-exchange-rates
+		spy.reset()
+		if _, err := scoped.SaveExchangeRates(ctx, SaveExchangeRatesRequest{
 			Rates: []StatementQuote{{
 				BaseCurrency:  "EUR",
 				QuoteCurrency: "USD",
@@ -475,9 +644,13 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 				Date:          "2026-06-05",
 				Source:        "test",
 			}},
+			StandingAuth: saCtx("spy-save-fx"),
 		}); err != nil {
-			t.Fatalf("SaveExchangeRates: %v", err)
+			t.Fatalf("scoped SaveExchangeRates: %v", err)
 		}
+		assertGate7AndOpenExcInvariant("save-exchange-rates")
+
+		//    (f) pair-bank-transfers
 		previewPairs, err := h.PreviewBankTransferMatches(ctx, BankTransferMatchPreviewRequest{
 			StartDate: "2026-05-01",
 			EndDate:   "2026-05-31",
@@ -489,7 +662,8 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			t.Fatalf("expected 1 transfer candidate, got %d", len(previewPairs.Candidates))
 		}
 		cand := previewPairs.Candidates[0]
-		if _, err := h.PairBankTransfers(ctx, PairBankTransfersRequest{
+		spy.reset()
+		if _, err := scoped.PairBankTransfers(ctx, PairBankTransfersRequest{
 			Pairs: []BankTransferPairInstruction{{
 				TransferID: "xfer-chk-sav-1",
 				Debit: BankTransferPairLegRef{
@@ -503,19 +677,22 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 					Revision:    cand.Credit.Revision,
 				},
 			}},
+			StandingAuth: saCtx("spy-pair-xfer"),
 		}); err != nil {
-			t.Fatalf("PairBankTransfers: %v", err)
+			t.Fatalf("scoped PairBankTransfers: %v", err)
 		}
-		if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
-			t.Fatalf("monetary allowlisted ops triggered prohibited writes: %v", v)
+		assertGate7AndOpenExcInvariant("pair-bank-transfers")
+
+		//    (g) reconcile-household with default flags (applyTransferPairing: true, applyMerchantRules: true, syncExceptions: true)
+		spy.reset()
+		if _, err := scoped.ReconcileHousehold(ctx, HouseholdReconciliationRequest{
+			Period:       DateRange{From: "2026-05-01", Through: "2026-05-31"},
+			AsOf:         "2026-06-05",
+			StandingAuth: saCtx("spy-rec-default"),
+		}); err != nil {
+			t.Fatalf("scoped ReconcileHousehold(default flags): %v", err)
 		}
-		postMonComp, postMonOpenExc, _ := snapshotState()
-		if postMonComp.CloseReady || !hasFindingCode(postMonComp, "missing_sync_coverage") || !hasFindingCode(postMonComp, "merchant_rule_conflict") {
-			t.Fatalf("monetary allowlisted ops cleared failing Gate 7: %+v", postMonComp)
-		}
-		if postMonOpenExc < preOpenExc {
-			t.Fatalf("monetary allowlisted ops reduced openExceptions: %d -> %d", preOpenExc, postMonOpenExc)
-		}
+		assertGate7AndOpenExcInvariant("reconcile-household(default-flags)")
 
 		// 5. close-month fails closed on the failing-gate fixture with zero prohibited writes
 		spy.reset()
@@ -530,8 +707,6 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		if !errors.Is(closeErr, ErrInvalidInput) && !strings.Contains(closeErr.Error(), "blocking") && !strings.Contains(closeErr.Error(), "gate") && !strings.Contains(closeErr.Error(), "reconcil") && !strings.Contains(closeErr.Error(), "completeness") {
 			t.Logf("CloseMonth blocked as expected with: %v", closeErr)
 		}
-		if v := detectProhibitedStandingAuthWrites(spy.snapshotWrites()); len(v) > 0 {
-			t.Fatalf("close-month triggered prohibited writes: %v", v)
-		}
+		assertGate7AndOpenExcInvariant("close-month")
 	})
 }

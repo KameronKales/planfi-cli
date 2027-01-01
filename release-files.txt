@@ -1581,6 +1581,8 @@ planning/standing_auth_types.go
 planning/standing_auth.go
 planning/standing_auth_eval.go
 planning/standing_auth_eval_test.go
+planning/standing_auth_hooks.go
+planning/standing_auth_hooks_test.go
 planning/standing_auth_invariance_test.go
 planning/standing_auth_materiality.go
 planning/standing_auth_materiality_test.go

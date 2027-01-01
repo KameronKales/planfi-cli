@@ -45,16 +45,39 @@ func (q QuoteObservation) observation() (quotes.Quote, error) {
 	return row, contractjson.At("source", err)
 }
 
+// SaveQuotesRequest saves a batch of dated USD unit prices, optionally under a
+// host-scoped StandingAuthorization grant.
+type SaveQuotesRequest struct {
+	Items        []QuoteObservation   `json:"items"`
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
+}
+
+func (r *SaveQuotesRequest) UnmarshalJSON(raw []byte) error {
+	type fields SaveQuotesRequest
+	return contractjson.Object(raw, (*fields)(r))
+}
+
 // SaveQuotes atomically saves a batch of dated prices and returns the normalized
 // committed observations. A stale observation rejects the batch.
 func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) ([]QuoteObservation, error) {
-	if len(items) == 0 {
+	return h.SaveQuotesBatch(ctx, SaveQuotesRequest{Items: items})
+}
+
+// SaveQuotesBatch atomically saves a batch of dated prices with optional
+// host-scoped standing authorization and exact-cent held-position mark-to-market
+// materiality enforcement (ADR-0007 INV-0007-08).
+func (h *Household) SaveQuotesBatch(ctx context.Context, req SaveQuotesRequest) ([]QuoteObservation, error) {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, req.StandingAuth)
+	if err != nil {
+		return nil, err
+	}
+	if len(req.Items) == 0 {
 		return nil, contractjson.At("items", errors.New("supply at least one observation"))
 	}
-	rows := make([]quotes.Quote, len(items))
-	saved := make([]QuoteObservation, len(items))
+	rows := make([]quotes.Quote, len(req.Items))
+	saved := make([]QuoteObservation, len(req.Items))
 	seen := map[string]bool{}
-	for i, item := range items {
+	for i, item := range req.Items {
 		row, err := item.observation()
 		if err == nil && seen[row.Symbol] {
 			err = contractjson.At("symbol", fmt.Errorf("duplicate quote for %s", row.Symbol))
@@ -70,13 +93,87 @@ func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) ([
 		rows[i] = row
 		saved[i] = QuoteObservation{Symbol: row.Symbol, Price: price, AsOf: row.AsOf.UTC(), Source: row.Source}
 	}
-	err := h.db.Update(ctx, func(tx household.Writer) error {
+	err = h.db.Update(ctx, func(tx household.Writer) error {
+		var (
+			clock   resolvedStandingAuthClock
+			evalRes EvaluateAuthorizationResult
+			idemKey string
+			targets []string
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return err
+			}
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return stateErr
+			}
+			impact, matErr := computeQuoteUpdateMaterialityTx(tx, saved)
+			if matErr != nil {
+				return matErr
+			}
+			symbols := make([]string, 0, len(saved))
+			targets = make([]string, 0, len(saved))
+			idemParts := make([]string, 0, len(saved)*3)
+			var maxQuoteDate string
+			for _, obs := range saved {
+				symbols = append(symbols, obs.Symbol)
+				targets = append(targets, "quote:"+obs.Symbol)
+				qDate := obs.AsOf.UTC().Format(time.DateOnly)
+				maxQuoteDate = maxISOString(maxQuoteDate, qDate)
+				idemParts = append(idemParts, obs.Symbol, obs.Price.String(), obs.AsOf.UTC().Format(time.RFC3339Nano))
+			}
+			accounts, acctErr := nonArchivedAccountsHoldingSymbolsTx(tx, symbols)
+			if acctErr != nil {
+				return acctErr
+			}
+			idemKey = req.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("save-quotes", preState.Digest, idemParts...)
+			}
+			evalRes, err = evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              req.StandingAuth,
+				OperationClass:            StandingAuthClassQuoteUpdate,
+				OperationName:             "save-quotes",
+				DomainAsOf:                maxQuoteDate,
+				Domains:                   []string{"quotes"},
+				Accounts:                  accounts,
+				Impact:                    &impact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preState.Digest,
+			})
+			if err != nil {
+				return err
+			}
+		}
+
 		for i, row := range rows {
 			if err := invest.SaveDatedQuote(tx, row); err != nil {
 				if _, ok := InputPointer(err); ok {
 					return contractjson.At("items", contractjson.At(strconv.Itoa(i), err))
 				}
 				return err
+			}
+		}
+
+		if usingStandingAuth {
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassQuoteUpdate,
+				"save-quotes",
+				idemKey,
+				impactVal,
+				targets,
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return useErr
 			}
 		}
 		return nil

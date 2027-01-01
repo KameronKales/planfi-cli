@@ -87,9 +87,9 @@ func (h *Household) IngestNormalizedBatch(ctx context.Context, req IngestNormali
 	if err := req.Validate(); err != nil {
 		return IngestNormalizedBatchResult{}, err
 	}
-	now := normalizeTxNow(time.Now().UTC())
 
 	if req.DryRun {
+		now := normalizeTxNow(time.Now().UTC())
 		var res IngestNormalizedBatchResult
 		err := h.db.View(ctx, func(tx household.Reader) error {
 			eval, evalErr := evaluateIngestNormalizedBatchTx(ctx, tx, now, req)
@@ -108,8 +108,52 @@ func (h *Household) IngestNormalizedBatch(ctx context.Context, req IngestNormali
 		return res, nil
 	}
 
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, req.StandingAuth)
+	if err != nil {
+		return IngestNormalizedBatchResult{}, err
+	}
+
 	var res IngestNormalizedBatchResult
-	err := h.db.Update(ctx, func(tx household.Writer) error {
+	err = h.db.Update(ctx, func(tx household.Writer) error {
+		var (
+			now       time.Time
+			clock     resolvedStandingAuthClock
+			preDigest string
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return err
+			}
+			now = normalizeTxNow(clock.EvalNow)
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return stateErr
+			}
+			preDigest = preState.Digest
+			// Level 1 evidence-minting sub-guard: under standing authorization,
+			// coverageUpdate != nil is strictly prohibited (even if coverage-only
+			// or combined with valid/conflicting postings) with zero writes.
+			if req.CoverageUpdate != nil {
+				_, saErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+					StandingAuth:              req.StandingAuth,
+					OperationClass:            StandingAuthClassStatementIngestion,
+					OperationName:             "ingest-normalized-batch",
+					ProhibitedSubGuardCode:    StandingAuthReasonProhibitedEvidenceMinting,
+					PreMutationSnapshotDigest: preDigest,
+				})
+				if saErr != nil {
+					return saErr
+				}
+				return newStandingAuthDeniedError(StandingAuthReasonProhibitedEvidenceMinting)
+			}
+			if req.StandingAuth.ActorID != h.standingAuthScope.ActorID {
+				return newStandingAuthDeniedError(StandingAuthReasonActorIdentityMismatch)
+			}
+		} else {
+			now = normalizeTxNow(time.Now().UTC())
+		}
+
 		eval, evalErr := evaluateIngestNormalizedBatchTx(ctx, tx, now, req)
 		if evalErr != nil {
 			return evalErr
@@ -125,9 +169,172 @@ func (h *Household) IngestNormalizedBatch(ctx context.Context, req IngestNormali
 			res.Coverage = nil
 			return errIngestBatchRollback
 		}
+
+		var (
+			maxEffectiveDate string
+			bsAsOf           string
+			preBS            MonthlyCloseBalanceSheet
+			quoteDelta       Balance
+			hasQuoteDelta    bool
+		)
+		if usingStandingAuth {
+			maxEffectiveDate = req.EffectiveAt
+			for _, rec := range eval.overlay.staged {
+				maxEffectiveDate = maxISOString(maxEffectiveDate, rec.EffectiveDate)
+			}
+			for _, q := range eval.plannedQuotes {
+				maxEffectiveDate = maxISOString(maxEffectiveDate, q.AsOf.UTC().Format(time.DateOnly))
+			}
+			bsAsOf = maxISOString(clock.AuthEvalDate, maxEffectiveDate)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if err != nil {
+				return err
+			}
+			if len(eval.plannedQuotes) > 0 {
+				// Keep the final planned quote per symbol because applyIngestNormalizedBatchTx
+				// overwrites each symbol's dated quote sequentially.
+				quoteIdxBySym := make(map[string]int, len(eval.plannedQuotes))
+				quoteObs := make([]QuoteObservation, 0, len(eval.plannedQuotes))
+				for _, q := range eval.plannedQuotes {
+					price, pErr := ParseUnitPrice(strconv.FormatFloat(q.Price, 'f', -1, 64))
+					if pErr != nil {
+						quoteDelta = Balance{}
+						hasQuoteDelta = true
+						quoteObs = nil
+						break
+					}
+					obs := QuoteObservation{
+						Symbol: q.Symbol,
+						Price:  price,
+						AsOf:   q.AsOf.UTC(),
+						Source: q.Source,
+					}
+					if idx, exists := quoteIdxBySym[q.Symbol]; exists {
+						quoteObs[idx] = obs
+					} else {
+						quoteIdxBySym[q.Symbol] = len(quoteObs)
+						quoteObs = append(quoteObs, obs)
+					}
+				}
+				if len(quoteObs) > 0 {
+					quoteDelta, err = computeQuoteUpdateMaterialityTx(tx, quoteObs)
+					if err != nil {
+						return err
+					}
+					hasQuoteDelta = true
+				}
+			}
+		}
+
 		if applyErr := applyIngestNormalizedBatchTx(ctx, tx, now, req, eval); applyErr != nil {
 			return applyErr
 		}
+
+		if usingStandingAuth {
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if bsErr != nil {
+				return bsErr
+			}
+			bsDelta := computeGrossBalanceSheetDelta(preBS, postBS)
+			payloadImpact := computeIngestBatchPayloadImpact(req, eval, quoteDelta, hasQuoteDelta)
+			impact := maxStandingAuthImpact(bsDelta, payloadImpact)
+
+			domainSet := make(map[string]struct{})
+			var domains []string
+			var acctRefs []SourceTargetRef
+			var appliedAcctRefs []SourceTargetRef
+			targetSet := make(map[string]struct{})
+			var targets []string
+			targetSet["source:"+req.SourceID] = struct{}{}
+			targets = append(targets, "source:"+req.SourceID)
+			for _, item := range eval.result.Items {
+				if item.Domain != "" {
+					d := string(item.Domain)
+					if _, ok := domainSet[d]; !ok {
+						domainSet[d] = struct{}{}
+						domains = append(domains, d)
+					}
+				}
+				if !item.TargetRef.IsEmpty() {
+					acctRefs = append(acctRefs, item.TargetRef)
+					if item.Status == IngestItemStatusApplied || item.Status == IngestItemStatusPromoted {
+						appliedAcctRefs = append(appliedAcctRefs, item.TargetRef)
+					}
+					t := string(item.TargetRef)
+					if _, ok := targetSet[t]; !ok {
+						targetSet[t] = struct{}{}
+						targets = append(targets, t)
+					}
+				}
+			}
+			if len(eval.plannedQuotes) > 0 {
+				syms := make([]string, 0, len(eval.plannedQuotes))
+				for _, q := range eval.plannedQuotes {
+					syms = append(syms, q.Symbol)
+					t := "quote:" + q.Symbol
+					if _, ok := targetSet[t]; !ok {
+						targetSet[t] = struct{}{}
+						targets = append(targets, t)
+					}
+				}
+				heldRefs, heldErr := nonArchivedAccountsHoldingSymbolsTx(tx, syms)
+				if heldErr != nil {
+					return heldErr
+				}
+				acctRefs = append(acctRefs, heldRefs...)
+			}
+			acctRefs = uniqueSortedSourceTargetRefs(acctRefs)
+			appliedAcctRefs = uniqueSortedSourceTargetRefs(appliedAcctRefs)
+			if len(appliedAcctRefs) > 0 && affectedAccountsHaveUnknownBalance(preBS, postBS, appliedAcctRefs) {
+				impact = Balance{}
+			}
+			domains = sortUniqueStrings(domains)
+			if len(domains) == 0 {
+				domains = []string{"sources"}
+			}
+			idemKey := req.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemParts := make([]string, 0, len(eval.result.Items)+1)
+				idemParts = append(idemParts, req.SourceID)
+				for _, item := range eval.result.Items {
+					idemParts = append(idemParts, item.ItemType+":"+item.ExternalRecordID+":"+item.Status)
+				}
+				idemKey = standingAuthDefaultIdemKey("ingest-normalized-batch", preDigest, idemParts...)
+			}
+			evalRes, evalErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              req.StandingAuth,
+				OperationClass:            StandingAuthClassStatementIngestion,
+				OperationName:             "ingest-normalized-batch",
+				DomainAsOf:                maxEffectiveDate,
+				Domains:                   domains,
+				Accounts:                  acctRefs,
+				Impact:                    &impact,
+				SourceDocID:               req.SourceDocID,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if evalErr != nil {
+				return evalErr
+			}
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassStatementIngestion,
+				"ingest-normalized-batch",
+				idemKey,
+				impactVal,
+				targets,
+				req.ActorEntityID,
+				req.SourceDocID,
+				req.ProposalID,
+			); useErr != nil {
+				return useErr
+			}
+		}
+
 		res = eval.result
 		res.DryRun = false
 		res.Applied = true
@@ -140,6 +347,68 @@ func (h *Household) IngestNormalizedBatch(ctx context.Context, req IngestNormali
 		return IngestNormalizedBatchResult{}, err
 	}
 	return res, nil
+}
+
+func computeIngestBatchPayloadImpact(
+	req IngestNormalizedBatchRequest,
+	eval *ingestBatchEvaluation,
+	quoteDelta Balance,
+	hasQuoteDelta bool,
+) Balance {
+	var acc absCentsAccumulator
+	for _, p := range eval.bankPostings {
+		acc.addCents(p.Cents)
+	}
+	for _, stmt := range eval.savedCardStatements {
+		acc.addCents(stmt.amountCents)
+	}
+
+	appliedBrokerage := make(map[string]struct{})
+	appliedPayroll := make(map[string]struct{})
+	for _, item := range eval.result.Items {
+		if item.Status != IngestItemStatusApplied && item.Status != IngestItemStatusPromoted {
+			continue
+		}
+		switch item.ItemType {
+		case IngestItemTypeBrokerageActivity:
+			appliedBrokerage[item.ExternalRecordID] = struct{}{}
+		case IngestItemTypePayrollObservation:
+			appliedPayroll[item.ExternalRecordID] = struct{}{}
+		}
+	}
+	if len(appliedBrokerage) > 0 {
+		for _, act := range req.BrokerageActivities {
+			if _, ok := appliedBrokerage[act.ExternalRecordID]; !ok {
+				continue
+			}
+			switch {
+			case act.Amount != nil:
+				acc.addCents(act.Amount.Cents())
+			case act.Shares != nil && act.Price != nil:
+				gross, err := shareValue(*act.Shares, *act.Price)
+				if err != nil {
+					acc.unknown = true
+				} else {
+					acc.addCents(gross.Cents())
+				}
+			}
+			if act.Commission != nil {
+				acc.addCents(act.Commission.Cents())
+			}
+		}
+	}
+	if len(appliedPayroll) > 0 {
+		for _, pay := range req.PayrollObservations {
+			if _, ok := appliedPayroll[pay.ExternalRecordID]; !ok {
+				continue
+			}
+			acc.addCents(pay.GrossPay.Cents())
+		}
+	}
+	if hasQuoteDelta {
+		acc.addBalance(quoteDelta)
+	}
+	return acc.balance()
 }
 
 func evaluateIngestNormalizedBatchTx(ctx context.Context, tx household.Reader, now time.Time, req IngestNormalizedBatchRequest) (*ingestBatchEvaluation, error) {

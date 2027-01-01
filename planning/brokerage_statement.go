@@ -35,6 +35,7 @@ type BrokerageStatementRequest struct {
 	LotReliefPolicy string                             `json:"lotReliefPolicy,omitempty"`
 	LotSelections   map[string][]BrokerageLotSelection `json:"lotSelections,omitempty"`
 	RowReferences   map[string]CSVReferenceChoice      `json:"rowReferences,omitempty"`
+	StandingAuth    *StandingAuthContext               `json:"standingAuth,omitempty"`
 }
 
 func (q *BrokerageStatementRequest) UnmarshalJSON(raw []byte) error {
@@ -1760,6 +1761,11 @@ func checkBrokerageHistoryDuplicate(histIdx brokerageHistoryIndex, r parsedBroke
 // read-only transaction, resolving duplicates, IRC section 1012 tax-lot relief,
 // missing-reference reviews, and unsupported-row exclusions without writing.
 func (h *Household) PreviewBrokerageStatement(ctx context.Context, q BrokerageStatementRequest) (BrokerageStatementResult, error) {
+	if q.StandingAuth != nil {
+		if err := q.StandingAuth.Validate(); err != nil {
+			return BrokerageStatementResult{}, err
+		}
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (BrokerageStatementResult, error) {
 		report, _, _, err := reviewBrokerageStatement(tx, q)
 		return report, err
@@ -1770,7 +1776,27 @@ func (h *Household) PreviewBrokerageStatement(ctx context.Context, q BrokerageSt
 // statement inside one atomic household.Store.Update transaction. Any error or
 // unresolved row rolls back the entire batch with zero partial revisions written.
 func (h *Household) ImportBrokerageStatement(ctx context.Context, q BrokerageStatementRequest) (BrokerageStatementResult, error) {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, q.StandingAuth)
+	if err != nil {
+		return BrokerageStatementResult{}, err
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (BrokerageStatementResult, error) {
+		var (
+			clock     resolvedStandingAuthClock
+			preDigest string
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return BrokerageStatementResult{}, err
+			}
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return BrokerageStatementResult{}, stateErr
+			}
+			preDigest = preState.Digest
+		}
+
 		report, planned, pendingRefs, err := reviewBrokerageStatement(tx, q)
 		if err != nil {
 			return BrokerageStatementResult{}, err
@@ -1785,6 +1811,61 @@ func (h *Household) ImportBrokerageStatement(ctx context.Context, q BrokerageSta
 		if current.Account.Archived {
 			return BrokerageStatementResult{}, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot import statements", q.Account))
 		}
+
+		var (
+			maxEffectiveDate string
+			bsAsOf           string
+			preBS            MonthlyCloseBalanceSheet
+			payloadAcc       absCentsAccumulator
+		)
+		if usingStandingAuth {
+			for _, op := range planned {
+				switch op.kind {
+				case "opening_lot":
+					if op.openingRow != nil {
+						maxEffectiveDate = maxISOString(maxEffectiveDate, op.openingRow.date)
+						switch {
+						case op.openingRow.marketValue != nil:
+							payloadAcc.addCents(op.openingRow.marketValue.Cents())
+						case op.openingRow.hasCostBasis:
+							payloadAcc.addCents(op.openingRow.costBasis.Cents())
+						case op.openingRow.hasAmount:
+							payloadAcc.addCents(op.openingRow.amount.Cents())
+						}
+					}
+				case "buy", "sell":
+					for _, trade := range op.trades {
+						maxEffectiveDate = maxISOString(maxEffectiveDate, trade.Date)
+						gross, valErr := shareValue(trade.Quantity(), trade.Price)
+						if valErr != nil {
+							payloadAcc.unknown = true
+						} else {
+							payloadAcc.addCents(gross.Cents())
+						}
+						payloadAcc.addCents(trade.Commission.Cents())
+					}
+				case "dividend", "drip":
+					if op.dividend != nil {
+						maxEffectiveDate = maxISOString(maxEffectiveDate, op.dividend.Date)
+						payloadAcc.addCents(op.dividend.Amount.Cents())
+						if op.dividend.Reinvestment != nil {
+							payloadAcc.addCents(op.dividend.Reinvestment.Commission.Cents())
+						}
+					}
+				case "interest":
+					if op.interest != nil {
+						maxEffectiveDate = maxISOString(maxEffectiveDate, op.interest.Date)
+						payloadAcc.addCents(op.interest.Amount.Cents())
+					}
+				}
+			}
+			bsAsOf = maxISOString(clock.AuthEvalDate, maxEffectiveDate)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if err != nil {
+				return BrokerageStatementResult{}, err
+			}
+		}
+
 		for _, op := range planned {
 			if err := ctx.Err(); err != nil {
 				return BrokerageStatementResult{}, err
@@ -1835,6 +1916,59 @@ func (h *Household) ImportBrokerageStatement(ctx context.Context, q BrokerageSta
 				return BrokerageStatementResult{}, err
 			}
 		}
+
+		if usingStandingAuth {
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, tx, bsAsOf, nil)
+			if bsErr != nil {
+				return BrokerageStatementResult{}, bsErr
+			}
+			acctRef, refErr := FormatSourceTargetRef(SourceTargetAccount, current.Account.ID)
+			if refErr != nil {
+				return BrokerageStatementResult{}, refErr
+			}
+			accounts := []SourceTargetRef{acctRef}
+			bsDelta := computeGrossBalanceSheetDelta(preBS, postBS)
+			impact := maxStandingAuthImpact(bsDelta, payloadAcc.balance())
+			if len(planned) > 0 && affectedAccountsHaveUnknownBalance(preBS, postBS, accounts) {
+				impact = Balance{}
+			}
+			idemKey := q.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("import-brokerage-statement", preDigest, current.Account.ID, string(q.Revision), q.Statement)
+			}
+			evalRes, evalErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              q.StandingAuth,
+				OperationClass:            StandingAuthClassStatementIngestion,
+				OperationName:             "import-brokerage-statement",
+				DomainAsOf:                maxEffectiveDate,
+				Domains:                   []string{"brokerage"},
+				Accounts:                  accounts,
+				Impact:                    &impact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if evalErr != nil {
+				return BrokerageStatementResult{}, evalErr
+			}
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassStatementIngestion,
+				"import-brokerage-statement",
+				idemKey,
+				impactVal,
+				sourceTargetRefsToStrings(accounts),
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return BrokerageStatementResult{}, useErr
+			}
+		}
+
 		report.Revision = current.Revision
 		report.AppliedCount = len(planned)
 		return report, nil

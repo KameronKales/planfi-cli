@@ -57,7 +57,7 @@ func TestCurrencySecurityReport(t *testing.T) {
 			save("closing")
 		}
 
-		if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{rates.Rates[1:]}); err != nil {
+		if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{Rates: rates.Rates[1:]}); err != nil {
 			t.Fatal(err)
 		}
 		r, err := h.CurrencySecurityReport(ctx, q)

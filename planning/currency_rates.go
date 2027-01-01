@@ -72,7 +72,8 @@ type ReportingCurrency struct {
 	ExpectedCurrency string `json:"expectedCurrency,omitempty"`
 }
 type SaveExchangeRatesRequest struct {
-	Rates []StatementQuote `json:"rates"`
+	Rates        []StatementQuote     `json:"rates"`
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 type SaveExchangeRatesResult struct {
 	Saved     int `json:"saved"`
@@ -205,6 +206,10 @@ func currencyRecords[T any](r household.Reader, kind string) ([]T, error) {
 	return out, nil
 }
 func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bool, error) {
+	return saveCurrencyRecordAt(w, kind, id, value, time.Now().UTC())
+}
+
+func saveCurrencyRecordAt[T any](w household.Writer, kind, id string, value T, now time.Time) (bool, error) {
 	key := currencyKey(kind, id)
 	docBytes, raw, err := encodeCurrencyRecord(value)
 	if err != nil {
@@ -225,7 +230,7 @@ func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bo
 	if !errors.Is(err, household.ErrNotFound) {
 		return false, err
 	}
-	if err := writeCurrencyRecordDual(w, kind, id, docBytes, raw, nil, time.Now().UTC()); err != nil {
+	if err := writeCurrencyRecordDual(w, kind, id, docBytes, raw, nil, now); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -327,27 +332,64 @@ func validateExchangeRate(q StatementQuote) error {
 
 // SaveExchangeRates atomically appends dated provider observations. Replays are idempotent.
 func (h *Household) SaveExchangeRates(ctx context.Context, q SaveExchangeRatesRequest) (SaveExchangeRatesResult, error) {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, q.StandingAuth)
+	if err != nil {
+		return SaveExchangeRatesResult{}, err
+	}
 	if len(q.Rates) > 50000 {
 		return SaveExchangeRatesResult{}, contractjson.At("rates", errors.New("at most 50000 observations per atomic batch"))
 	}
 	if len(q.Rates) == 0 {
 		return SaveExchangeRatesResult{}, contractjson.At("rates", errors.New("supply at least one observation"))
 	}
+	var maxRateDate string
+	for i, v := range q.Rates {
+		if err := validateExchangeRate(v); err != nil {
+			return SaveExchangeRatesResult{}, atItem("rates", i, err)
+		}
+		maxRateDate = maxISOString(maxRateDate, v.Date)
+	}
 	return transaction(ctx, h.db.Update, func(w household.Writer) (SaveExchangeRatesResult, error) {
-		var out SaveExchangeRatesResult
+		var (
+			out       SaveExchangeRatesResult
+			clock     resolvedStandingAuthClock
+			preDigest string
+			bsAsOf    string
+			preBS     MonthlyCloseBalanceSheet
+			now       time.Time
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(w, evalNow)
+			if err != nil {
+				return out, err
+			}
+			now = normalizeTxNow(clock.EvalNow)
+			preState, stateErr := stateSummaryTx(w)
+			if stateErr != nil {
+				return out, stateErr
+			}
+			preDigest = preState.Digest
+			bsAsOf = maxISOString(clock.AuthEvalDate, maxRateDate)
+			preBS, err = householdBalanceSheetAsOfTx(ctx, w, bsAsOf, nil)
+			if err != nil {
+				return out, err
+			}
+		} else {
+			now = time.Now().UTC()
+		}
+
+		targets := make([]string, 0, len(q.Rates))
+		idemParts := make([]string, 0, len(q.Rates)*2)
 		for i, v := range q.Rates {
 			if err := ctx.Err(); err != nil {
 				return out, err
-			}
-			if err := validateExchangeRate(v); err != nil {
-				return out, atItem("rates", i, err)
 			}
 			a, b := v.BaseCurrency, v.QuoteCurrency
 			if a > b {
 				a, b = b, a
 			}
 			key := strings.Join([]string{v.Date, a, b, v.Source}, "/")
-			changed, err := saveCurrencyRecord(w, "rate", key, v)
+			changed, err := saveCurrencyRecordAt(w, "rate", key, v, now)
 			if err != nil {
 				return out, atItem("rates", i, err)
 			}
@@ -355,6 +397,54 @@ func (h *Household) SaveExchangeRates(ctx context.Context, q SaveExchangeRatesRe
 				out.Saved++
 			} else {
 				out.Unchanged++
+			}
+			if usingStandingAuth {
+				targets = append(targets, "rate:"+key)
+				idemParts = append(idemParts, key, v.Rate)
+			}
+		}
+
+		if usingStandingAuth {
+			postBS, bsErr := householdBalanceSheetAsOfTx(ctx, w, bsAsOf, nil)
+			if bsErr != nil {
+				return SaveExchangeRatesResult{}, bsErr
+			}
+			impact := computeGrossBalanceSheetDelta(preBS, postBS)
+			accounts := balanceSheetChangedAccountRefsTx(w, preBS, postBS)
+			idemKey := q.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("save-exchange-rates", preDigest, idemParts...)
+			}
+			evalRes, evalErr := evaluateStandingAuthForOpTx(w, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              q.StandingAuth,
+				OperationClass:            StandingAuthClassQuoteUpdate,
+				OperationName:             "save-exchange-rates",
+				DomainAsOf:                maxRateDate,
+				Domains:                   []string{"currency"},
+				Accounts:                  accounts,
+				Impact:                    &impact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if evalErr != nil {
+				return SaveExchangeRatesResult{}, evalErr
+			}
+			impactVal, _ := evalRes.SingleOpImpact.Value()
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				w,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassQuoteUpdate,
+				"save-exchange-rates",
+				idemKey,
+				impactVal,
+				targets,
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return SaveExchangeRatesResult{}, useErr
 			}
 		}
 		return out, nil

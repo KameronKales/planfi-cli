@@ -289,4 +289,131 @@ func TestStandingAuthCLIFlagValidationAndScoping(t *testing.T) {
 	if err != nil || !manualCommitEnv.OK {
 		t.Fatalf("manual unscoped CLI commit-change-proposal failed: err=%v env=%+v", err, manualCommitEnv)
 	}
+
+	// 5. End-to-end CLI standingAuth checks for hooked allowlisted ops:
+	//    save-quotes (quote_update), apply-merchant-rules (sub-guard denial on ruleIds/scope:all),
+	//    and ingest-normalized-batch (sub-guard denial on coverageUpdate != nil).
+	ctx := context.Background()
+	if _, err := withHousehold(ctx, dbPath, func(h *planning.Household) (any, error) {
+		if _, err := h.SaveStandingAuthorization(ctx, planning.SaveStandingAuthorizationRequest{
+			EffectiveAt: "2026-04-01",
+			Payload: planning.StandingAuthorization{
+				ID:               "grant-cli-hooks",
+				Title:            "CLI Hooked Ops Grant",
+				AuthorizedActors: []string{"agent:bookkeeper"},
+				Limits: map[planning.StandingAuthorizationClass]planning.StandingAuthorizationClassLimit{
+					planning.StandingAuthClassStatementIngestion:      {Single: ptrUSD(15000_00), Cumulative: ptrUSD(50000_00)},
+					planning.StandingAuthClassQuoteUpdate:             {Single: ptrUSD(5000_00), Cumulative: ptrUSD(10000_00)},
+					planning.StandingAuthClassMerchantRuleApplication: {},
+				},
+				CumulativePeriod:  planning.StandingAuthPeriodMonthly,
+				EffectiveFrom:     "2026-04-01",
+				ExpiresAt:         "2026-06-30",
+				ProhibitedActions: planning.StandingAuthPermanentProhibitedActions(),
+				ApprovedBy:        []string{"entity-alex"},
+			},
+		}); err != nil {
+			return nil, err
+		}
+		return h.SaveDataSource(ctx, planning.SaveDataSourceRequest{
+			EffectiveAt: "2026-05-01",
+			Payload: planning.DataSource{
+				ID:               "src-cli-chk",
+				Name:             "CLI Checking Feed",
+				Kind:             planning.DataSourceKindAggregator,
+				SupportedDomains: []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+				ValuationPolicy:  planning.ValuationPolicyObserved,
+				Bindings: []planning.AccountSourceBinding{{
+					TargetRef:         "bank:checking",
+					BankAccountKind:   "deposit",
+					ExternalAccountID: "ext-cli-chk",
+					SupportedDomains:  []planning.DataSourceDomain{planning.DataSourceDomainTransactions},
+					DomainAuthority:   map[planning.DataSourceDomain]int{planning.DataSourceDomainTransactions: 10},
+				}},
+			},
+		})
+	}); err != nil {
+		t.Fatalf("seed grant-cli-hooks: %v", err)
+	}
+
+	// Scoped save-quotes on unheld symbol succeeds ($0.00).
+	quoteOK, err := runStandingAuthCLIJSON(
+		t,
+		[]string{"--json", "--db", dbPath, "--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "save-quotes"},
+		`{"items":[{"symbol":"BND","price":{"currency":"USD","amount":"73.10"},"asOf":"2026-06-05T15:00:00Z","source":"cli-test"}],"standingAuth":{"grantId":"grant-cli-hooks","actorId":"agent:bookkeeper","idempotencyKey":"cli-q-1"}}`,
+	)
+	if err != nil || !quoteOK.OK {
+		t.Fatalf("scoped CLI save-quotes failed: err=%v env=%+v", err, quoteOK)
+	}
+
+	// Scoped apply-merchant-rules rejects scope:"all" with prohibited_evidence_minting.
+	mrDeny, err := runStandingAuthCLIJSON(
+		t,
+		[]string{"--json", "--db", dbPath, "--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "apply-merchant-rules"},
+		`{"scope":"all","standingAuth":{"grantId":"grant-cli-hooks","actorId":"agent:bookkeeper","idempotencyKey":"cli-mr-all"}}`,
+	)
+	if err == nil || mrDeny.OK || mrDeny.Error == nil || mrDeny.Error.Code != "write_not_permitted" || !strings.Contains(mrDeny.Error.Message, planning.StandingAuthReasonProhibitedEvidenceMinting) {
+		t.Fatalf("scoped CLI apply-merchant-rules(scope:all) = (err=%v, env=%+v), want write_not_permitted + %s", err, mrDeny, planning.StandingAuthReasonProhibitedEvidenceMinting)
+	}
+
+	// Scoped ingest-normalized-batch rejects coverageUpdate != nil with prohibited_evidence_minting.
+	covDeny, err := runStandingAuthCLIJSON(
+		t,
+		[]string{"--json", "--db", dbPath, "--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "ingest-normalized-batch"},
+		`{"sourceId":"src-cli-chk","dryRun":false,"coverageUpdate":{"sourceId":"src-cli-chk","domain":"transactions","targetRef":"bank:checking","status":"complete","coveredFrom":"2026-05-01","coveredThrough":"2026-05-31","lastSyncedAt":"2026-05-31T23:00:00Z","effectiveAt":"2026-05-31"},"standingAuth":{"grantId":"grant-cli-hooks","actorId":"agent:bookkeeper","idempotencyKey":"cli-cov-deny"}}`,
+	)
+	if err == nil || covDeny.OK || covDeny.Error == nil || covDeny.Error.Code != "write_not_permitted" || !strings.Contains(covDeny.Error.Message, planning.StandingAuthReasonProhibitedEvidenceMinting) {
+		t.Fatalf("scoped CLI ingest-normalized-batch(coverageUpdate) = (err=%v, env=%+v), want write_not_permitted + %s", err, covDeny, planning.StandingAuthReasonProhibitedEvidenceMinting)
+	}
+}
+
+func TestStandingAuthHookedOpsDraft202012Schemas(t *testing.T) {
+	ops := []string{
+		"import-bank-statement",
+		"import-brokerage-statement",
+		"ingest-normalized-batch",
+		"save-quotes",
+		"save-exchange-rates",
+		"pair-bank-transfers",
+		"apply-merchant-rules",
+		"reconcile-household",
+	}
+	for _, op := range ops {
+		env, err := runStandingAuthCLIJSON(t, []string{"--json", "ops", "schema", op}, "")
+		if err != nil || !env.OK {
+			t.Fatalf("ops schema %s failed: err=%v env=%+v", op, err, env)
+		}
+		var doc struct {
+			Request map[string]any `json:"requestSchema"`
+		}
+		if err := json.Unmarshal(env.Result, &doc); err != nil {
+			t.Fatalf("unmarshal ops schema %s: %v", op, err)
+		}
+		props, _ := doc.Request["properties"].(map[string]any)
+		saRaw, ok := props["standingAuth"].(map[string]any)
+		if !ok {
+			t.Fatalf("op %s request schema missing optional standingAuth property", op)
+		}
+		if reqFields, ok := doc.Request["required"].([]any); ok {
+			for _, f := range reqFields {
+				if f == "standingAuth" {
+					t.Fatalf("op %s request schema must keep standingAuth optional, not required", op)
+				}
+			}
+		}
+		if ap, ok := saRaw["additionalProperties"].(bool); !ok || ap {
+			t.Fatalf("op %s standingAuth schema must set additionalProperties: false, got %+v", op, saRaw["additionalProperties"])
+		}
+		saProps, _ := saRaw["properties"].(map[string]any)
+		for _, mustHave := range []string{"grantId", "actorId", "expectedSnapshotDigest", "idempotencyKey"} {
+			if _, ok := saProps[mustHave]; !ok {
+				t.Fatalf("op %s standingAuth schema missing property %q", op, mustHave)
+			}
+		}
+		for _, mustForbid := range []string{"asOf", "asOfInstant"} {
+			if _, ok := saProps[mustForbid]; ok {
+				t.Fatalf("op %s standingAuth schema must NOT expose %q", op, mustForbid)
+			}
+		}
+	}
 }

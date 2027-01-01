@@ -46,6 +46,8 @@ type MerchantRuleApplyRequest struct {
 	// preview-merchant-rules. If supplied and any in-scope posting was added,
 	// removed, or modified since preview, returns ErrRevisionConflict.
 	SnapshotRevision Revision `json:"snapshotRevision,omitempty"`
+	// StandingAuth optionally binds this merchant-rule apply to a host-scoped StandingAuthorization grant.
+	StandingAuth *StandingAuthContext `json:"standingAuth,omitempty"`
 }
 
 func (q *MerchantRuleApplyRequest) UnmarshalJSON(raw []byte) error {
@@ -334,6 +336,11 @@ func evaluateMerchantRules(plan budget.Plan, q MerchantRuleApplyRequest) (mercha
 // PreviewMerchantRules evaluates saved merchant rules against existing eligible
 // purchase postings inside a read-only transaction without modifying the household.
 func (h *Household) PreviewMerchantRules(ctx context.Context, q MerchantRuleApplyRequest) (MerchantRuleApplyResult, error) {
+	if q.StandingAuth != nil {
+		if err := q.StandingAuth.Validate(); err != nil {
+			return MerchantRuleApplyResult{}, err
+		}
+	}
 	if _, err := validateMerchantRuleApplyRequest(q); err != nil {
 		return MerchantRuleApplyResult{}, err
 	}
@@ -355,10 +362,50 @@ func (h *Household) PreviewMerchantRules(ctx context.Context, q MerchantRuleAppl
 // with zero writes if any evaluated posting matches multiple rules, or
 // ErrRevisionConflict if ruleSetRevision or snapshotRevision is stale.
 func (h *Household) ApplyMerchantRules(ctx context.Context, q MerchantRuleApplyRequest) (MerchantRuleApplyResult, error) {
-	if _, err := validateMerchantRuleApplyRequest(q); err != nil {
+	usingStandingAuth, evalNow, err := prepareStandingAuthOp(h, q.StandingAuth)
+	if err != nil {
+		return MerchantRuleApplyResult{}, err
+	}
+	scope, err := validateMerchantRuleApplyRequest(q)
+	if err != nil {
 		return MerchantRuleApplyResult{}, err
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (MerchantRuleApplyResult, error) {
+		var (
+			clock     resolvedStandingAuthClock
+			preDigest string
+			evalRes   EvaluateAuthorizationResult
+			idemKey   string
+			acctRefs  []SourceTargetRef
+		)
+		if usingStandingAuth {
+			clock, err = resolveStandingAuthClockTx(tx, evalNow)
+			if err != nil {
+				return MerchantRuleApplyResult{}, err
+			}
+			preState, stateErr := stateSummaryTx(tx)
+			if stateErr != nil {
+				return MerchantRuleApplyResult{}, stateErr
+			}
+			preDigest = preState.Digest
+			// Level 1 evidence-minting sub-guard: reject non-empty ruleIds
+			// (cherry-picking around Gate 7 conflicts) or scope == "all"
+			// (overwriting human manual attributions) with zero writes.
+			if len(q.RuleIDs) > 0 || scope == merchantRuleScopeAll {
+				_, saErr := evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+					StandingAuth:              q.StandingAuth,
+					OperationClass:            StandingAuthClassMerchantRuleApplication,
+					OperationName:             "apply-merchant-rules",
+					ProhibitedSubGuardCode:    StandingAuthReasonProhibitedEvidenceMinting,
+					PreMutationSnapshotDigest: preDigest,
+				})
+				if saErr != nil {
+					return MerchantRuleApplyResult{}, saErr
+				}
+				return MerchantRuleApplyResult{}, newStandingAuthDeniedError(StandingAuthReasonProhibitedEvidenceMinting)
+			}
+		}
+
 		plan, err := budget.Records(ctx, tx)
 		if err != nil {
 			return MerchantRuleApplyResult{}, err
@@ -367,6 +414,60 @@ func (h *Household) ApplyMerchantRules(ctx context.Context, q MerchantRuleApplyR
 		if err != nil {
 			return MerchantRuleApplyResult{}, err
 		}
+
+		if usingStandingAuth {
+			domainAsOf := q.ThroughDate
+			cardDest := make(map[string]bool)
+			for _, p := range plan.BankPostings {
+				if p.CreditCard {
+					cardDest[p.Destination] = true
+				}
+			}
+			dests := make([]string, 0)
+			if q.Destination != "" {
+				dests = append(dests, q.Destination)
+			} else {
+				for _, u := range eval.updates {
+					p := eval.candidates[u.candidateIdx]
+					dests = append(dests, p.Destination)
+					domainAsOf = maxISOString(domainAsOf, p.Date)
+				}
+				if len(dests) == 0 {
+					for _, p := range eval.candidates {
+						dests = append(dests, p.Destination)
+					}
+				}
+			}
+			for _, u := range eval.updates {
+				domainAsOf = maxISOString(domainAsOf, eval.candidates[u.candidateIdx].Date)
+			}
+			for _, d := range sortUniqueStrings(dests) {
+				if ref, rErr := resolveBankDestinationTargetRefTx(tx, d, cardDest[d]); rErr == nil && !ref.IsEmpty() {
+					acctRefs = append(acctRefs, ref)
+				}
+			}
+			acctRefs = uniqueSortedSourceTargetRefs(acctRefs)
+			idemKey = q.StandingAuth.IdempotencyKey
+			if idemKey == "" {
+				idemKey = standingAuthDefaultIdemKey("apply-merchant-rules", preDigest, q.Destination, q.FromDate, q.ThroughDate, scope)
+			}
+			zeroImpact := KnownBalance(USDFromCents(0))
+			evalRes, err = evaluateStandingAuthForOpTx(tx, h.standingAuthScope, &clock, standingAuthOpEvalParams{
+				StandingAuth:              q.StandingAuth,
+				OperationClass:            StandingAuthClassMerchantRuleApplication,
+				OperationName:             "apply-merchant-rules",
+				DomainAsOf:                domainAsOf,
+				Domains:                   []string{"bank"},
+				Accounts:                  acctRefs,
+				Impact:                    &zeroImpact,
+				IdempotencyKey:            idemKey,
+				PreMutationSnapshotDigest: preDigest,
+			})
+			if err != nil {
+				return MerchantRuleApplyResult{}, err
+			}
+		}
+
 		if eval.result.ConflictCount > 0 {
 			return MerchantRuleApplyResult{}, contractjson.Invalid(errors.New("merchant rule application has unresolved conflicts; preview and resolve conflicting rules before applying"))
 		}
@@ -395,6 +496,25 @@ func (h *Household) ApplyMerchantRules(ctx context.Context, q MerchantRuleApplyR
 			}
 		}
 		eval.result.SnapshotRevision = merchantRuleSnapshotRevision(postCandidates)
+
+		if usingStandingAuth {
+			if _, useErr := recordStandingAuthUsageIdempotentTx(
+				tx,
+				clock,
+				evalRes,
+				h.standingAuthScope.ActorID,
+				StandingAuthClassMerchantRuleApplication,
+				"apply-merchant-rules",
+				idemKey,
+				USDFromCents(0),
+				sourceTargetRefsToStrings(acctRefs),
+				"",
+				"",
+				"",
+			); useErr != nil {
+				return MerchantRuleApplyResult{}, useErr
+			}
+		}
 		return eval.result, nil
 	})
 }
