@@ -197,6 +197,7 @@ var standingAuthOpRegistry = func() map[string]StandingAuthOpEntry {
 			StandingAuthClassReconciliationExceptionSync,
 			StandingAuthClassTransferPairing,
 		}, false, "dynamic subset matching requested stages; never writes acknowledged/snoozed exceptions"),
+		allowOp("restate-month", []StandingAuthorizationClass{StandingAuthClassImmaterialRestatement}, false, "exact-cent single-counted aggregate GrossAccountDelta across target and cascaded subsequent months; requires expectedSnapshotDigest"),
 		allowOp("save-exchange-rates", []StandingAuthorizationClass{StandingAuthClassQuoteUpdate}, false, "monetary quote_update gross balance-sheet delta"),
 		allowOp("save-quotes", []StandingAuthorizationClass{StandingAuthClassQuoteUpdate}, false, "monetary quote_update held-position mark-to-market delta via math/big.Rat half-even"),
 

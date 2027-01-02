@@ -1688,7 +1688,7 @@ async function main(): Promise<void> {
     const govDb = path.join(work, "c6-governance.sqlite");
     const c6 = new PlanFiClient({ binary, db: govDb });
     const allCanonical = await c6.catalog({ excludeDeprecated: true });
-    assert.equal(allCanonical.length, 257, `expected 257 canonical ops, got ${allCanonical.length}`);
+    assert.equal(allCanonical.length, 259, `expected 259 canonical ops, got ${allCanonical.length}`);
     const govCatalog = await c6.catalog({ domain: "governance" });
     assert.deepEqual(
       govCatalog.map((op) => [op.name, op.householdAccess]),
@@ -1991,7 +1991,7 @@ async function main(): Promise<void> {
     const closeDb = path.join(work, "c7-close.sqlite");
     const c7 = new PlanFiClient({ binary, db: closeDb });
     const fullCatalogForParity = await c7.catalog();
-    assert.equal(fullCatalogForParity.length, 264, `expected 264 registered ops (257 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
+    assert.equal(fullCatalogForParity.length, 266, `expected 266 registered ops (259 canonical + 7 deprecated aliases), got ${fullCatalogForParity.length}`);
     const closeCatalog = await c7.catalog({ domain: "close" });
     assert.deepEqual(
       closeCatalog.map((op) => [op.name, op.householdAccess]),
@@ -2004,7 +2004,9 @@ async function main(): Promise<void> {
         ["monthly-close-status", "read"],
         ["net-worth-bridge", "read"],
         ["preview-household-reconciliation", "read"],
+        ["preview-restatement", "read"],
         ["reconcile-household", "write"],
+        ["restate-month", "write"],
         ["save-close-policy", "write"],
       ],
     );

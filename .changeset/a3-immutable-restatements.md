@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Implement `PreviewRestatement`, atomic cascading `RestateMonth`, additive `MonthlyClose.Restatement` metadata with byte-identical revision `1..N` immutability, and `preview-restatement` / `restate-month` CLI operations with Draft 2020-12 schemas and `immaterial_restatement` standing-authorization enforcement (`#1180`).
+
+Calculation impact: Existing revision-1 `MonthlyClose` records omit `restatement` (`nil`) and preserve byte-for-byte identical JSON payloads and storage verification behavior with zero numerical changes. `PreviewRestatement` and `RestateMonth` compute exact-cent intra-month `GrossAccountDelta = sum |post_a - pre_a|` across all five balance sheet sleeves (failing closed to `unknown` / `materiality_impact_unknown` whenever any prior or recomputed balance sheet is incomplete), single-count carried-forward balance shifts across cascaded subsequent closed months via `aggregateMaterialityImpact = max(target.GrossAccountDelta, max_{M'} M'.GrossAccountDelta)`, carry cross-revision cumulative restatement usage across `(grantId, immaterial_restatement, periodKey)`, and atomically persist linked `N+1` revisions preserving C7 `NetWorthBridge` exact-cent conservation with `$0.00` unexplained residual (Case F4: `2026-04` `$59,960.00`, `2026-05` `$62,160.00`, bridge `+$2,200.00`; Case F3: `$40.00` carried into narrowed `$45.00` cap rejects `$5.01` and authorizes `$5.00`).

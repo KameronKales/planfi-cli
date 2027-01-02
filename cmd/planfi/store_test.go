@@ -3573,8 +3573,8 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 				}
 				mcRev1 := fmt.Sprintf(`{"month":"2026-01","monthStart":"2026-01-01","monthEnd":"2026-01-31","closedAsOf":"2026-02-01","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s,"notes":"Initial close"}`,
 					mcDigest, mcDigest, mcGates, mcBS("2026-01-31", "10000.00"))
-				mcRev2 := fmt.Sprintf(`{"month":"2026-01","monthStart":"2026-01-01","monthEnd":"2026-01-31","closedAsOf":"2026-02-02","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s,"notes":"Amended close"}`,
-					mcDigest, mcDigest, mcGates, mcBS("2026-01-31", "10250.55"))
+				mcRev2 := fmt.Sprintf(`{"month":"2026-01","monthStart":"2026-01-01","monthEnd":"2026-01-31","closedAsOf":"2026-02-02","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s,"restatement":{"priorRevision":"1","priorSnapshotDigest":%q,"triggerMonth":"2026-01","reason":"Late dividend posted","grossAccountDelta":{"status":"known","value":{"currency":"USD","amount":"250.55"}},"netWorthDelta":{"status":"known","value":{"currency":"USD","amount":"250.55"}},"aggregateMaterialityImpact":{"status":"known","value":{"currency":"USD","amount":"250.55"}},"authorizationMode":"explicit_approval","approvedBy":["entity-alex"]},"notes":"Amended close"}`,
+					mcDigest, mcDigest, mcGates, mcBS("2026-01-31", "10250.55"), mcDigest)
 				mcOld := fmt.Sprintf(`{"month":"2025-12","monthStart":"2025-12-01","monthEnd":"2025-12-31","closedAsOf":"2026-01-05","snapshotDigest":%q,"domainDigests":{"budget":%q},"gates":%s,"balanceSheet":%s}`,
 					mcDigest, mcDigest, mcGates, mcBS("2025-12-31", "9500.00"))
 				if err := writeC1("v1/monthlyclose", "v1/monthlycloserev", "2026-01", 1, "2026-01-31", ts1, mcRev1); err != nil {

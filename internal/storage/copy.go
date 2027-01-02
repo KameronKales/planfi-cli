@@ -494,7 +494,7 @@ func verifyCollections(r Reader, schemaVersion int, selected []collection) (map[
 									Message:    fmt.Sprintf("invalid %s.envelope_json at %s: unsupported schemaVersion %d (max supported 1)", receipt, formatRecordKey(parts), revInfo.schemaVersion),
 								})
 							} else if revInfo.status == EnvelopeStatusActive && revInfo.schemaVersion == 1 {
-								issues = append(issues, validateMonthlyClosePayload(receipt, parts, revInfo.rawPayload)...)
+								issues = append(issues, validateMonthlyClosePayload(receipt, parts, revInfo.rev, revInfo.rawPayload)...)
 							}
 						case "datasourcerev":
 							if revInfo.schemaVersion > 1 {
@@ -1434,7 +1434,7 @@ func validateC1CurrentRow(
 		case "exceptionstate":
 			issues = append(issues, validateExceptionStatePayload(receipt, parts, trimmedPayload)...)
 		case "monthlyclose":
-			issues = append(issues, validateMonthlyClosePayload(receipt, parts, trimmedPayload)...)
+			issues = append(issues, validateMonthlyClosePayload(receipt, parts, envRev, trimmedPayload)...)
 		case "datasource":
 			issues = append(issues, validateDataSourcePayload(receipt, parts, trimmedPayload)...)
 		case "synccoverage":
@@ -6050,7 +6050,15 @@ var (
 	c7MonthlyCloseAllowedFields = map[string]struct{}{
 		"month": {}, "monthStart": {}, "monthEnd": {}, "closedAsOf": {},
 		"snapshotDigest": {}, "domainDigests": {}, "gates": {}, "balanceSheet": {},
-		"sweepSummary": {}, "mandateSummary": {}, "reviewSummary": {}, "completenessSummary": {}, "notes": {},
+		"sweepSummary": {}, "mandateSummary": {}, "reviewSummary": {}, "completenessSummary": {},
+		"restatement": {}, "notes": {},
+	}
+	c7MonthlyCloseRestatementAllowedFields = map[string]struct{}{
+		"priorRevision": {}, "priorSnapshotDigest": {}, "triggerMonth": {},
+		"cascaded": {}, "reason": {}, "grossAccountDelta": {}, "netWorthDelta": {},
+		"aggregateMaterialityImpact": {}, "authorizationMode": {}, "approvedBy": {},
+		"standingAuthGrantId": {}, "standingAuthActorId": {}, "standingAuthUsageId": {},
+		"supportingEvidenceRefs": {},
 	}
 	c7MonthlyCloseGateAllowedFields = map[string]struct{}{
 		"code": {}, "blocking": {}, "status": {}, "message": {}, "details": {},
@@ -7596,7 +7604,7 @@ func validateC7CompletenessSummary(receipt string, parts []string, raw json.RawM
 	return issues
 }
 
-func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []byte) []IntegrityIssue {
+func validateMonthlyClosePayload(receipt string, parts []string, rev int64, rawPayload []byte) []IntegrityIssue {
 	var rawFields map[string]json.RawMessage
 	if err := json.Unmarshal(rawPayload, &rawFields); err != nil || rawFields == nil {
 		return []IntegrityIssue{{
@@ -7997,6 +8005,28 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 		issues = append(issues, validateC7CompletenessSummary(receipt, parts, rawCompleteness)...)
 	}
 
+	rawRestatement, hasRestatement := rawFields["restatement"]
+	switch {
+	case rev == 1 && hasRestatement:
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement",
+			Message:    fmt.Sprintf("%s %s revision 1 monthly close must not include restatement metadata", receipt, formatRecordKey(parts)),
+		})
+	case rev >= 2 && (!hasRestatement || nullField["restatement"]):
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement",
+			Message:    fmt.Sprintf("%s %s revision %d monthly close requires restatement metadata", receipt, formatRecordKey(parts), rev),
+		})
+	case rev >= 2 && hasRestatement && !nullField["restatement"]:
+		issues = append(issues, validateC7MonthlyCloseRestatement(receipt, parts, rev, parts[0], monthValid, rawRestatement)...)
+	}
+
 	if rawNotes, ok := rawFields["notes"]; ok && !nullField["notes"] {
 		var notes string
 		if err := json.Unmarshal(rawNotes, &notes); err != nil {
@@ -8029,6 +8059,296 @@ func validateMonthlyClosePayload(receipt string, parts []string, rawPayload []by
 				}
 			}
 		}
+	}
+
+	return issues
+}
+
+func validateC7MonthlyCloseRestatement(receipt string, parts []string, rev int64, month string, monthValid bool, raw []byte) []IntegrityIssue {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return []IntegrityIssue{{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement",
+			Message:    fmt.Sprintf("%s %s field restatement must be a JSON object", receipt, formatRecordKey(parts)),
+		}}
+	}
+	nullField, issues := checkC6ObjectFields(receipt, parts, "restatement", fields, c7MonthlyCloseRestatementAllowedFields)
+
+	if rawPriorRev, ok := fields["priorRevision"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.priorRevision",
+			Message:    fmt.Sprintf("%s %s missing required field restatement.priorRevision", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["priorRevision"] {
+		var priorRevStr string
+		if err := json.Unmarshal(rawPriorRev, &priorRevStr); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.priorRevision",
+				Message:    fmt.Sprintf("%s %s field restatement.priorRevision must be a string", receipt, formatRecordKey(parts)),
+			})
+		} else if parsed, err := ParseCanonicalRevision(priorRevStr); err != nil || parsed != rev-1 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.priorRevision",
+				Message:    fmt.Sprintf("%s %s restatement.priorRevision %q must equal %d", receipt, formatRecordKey(parts), priorRevStr, rev-1),
+			})
+		}
+	}
+
+	if rawPriorDigest, ok := fields["priorSnapshotDigest"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.priorSnapshotDigest",
+			Message:    fmt.Sprintf("%s %s missing required field restatement.priorSnapshotDigest", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["priorSnapshotDigest"] {
+		var digest string
+		if err := json.Unmarshal(rawPriorDigest, &digest); err != nil || !isLowerHex64(digest) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.priorSnapshotDigest",
+				Message:    fmt.Sprintf("%s %s has invalid restatement.priorSnapshotDigest", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	var triggerMonth string
+	triggerValid := false
+	if rawTrigger, ok := fields["triggerMonth"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.triggerMonth",
+			Message:    fmt.Sprintf("%s %s missing required field restatement.triggerMonth", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["triggerMonth"] {
+		if err := json.Unmarshal(rawTrigger, &triggerMonth); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.triggerMonth",
+				Message:    fmt.Sprintf("%s %s field restatement.triggerMonth must be a string", receipt, formatRecordKey(parts)),
+			})
+		} else if _, _, ok := c7MonthBounds(triggerMonth); !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.triggerMonth",
+				Message:    fmt.Sprintf("%s %s has invalid YYYY-MM restatement.triggerMonth %q", receipt, formatRecordKey(parts), triggerMonth),
+			})
+		} else if monthValid && triggerMonth > month {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.triggerMonth",
+				Message:    fmt.Sprintf("%s %s restatement.triggerMonth %q cannot exceed month %q", receipt, formatRecordKey(parts), triggerMonth, month),
+			})
+		} else {
+			triggerValid = true
+		}
+	}
+
+	if rawCascaded, ok := fields["cascaded"]; ok && !nullField["cascaded"] {
+		var cascaded bool
+		if err := json.Unmarshal(rawCascaded, &cascaded); err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.cascaded",
+				Message:    fmt.Sprintf("%s %s field restatement.cascaded must be a boolean", receipt, formatRecordKey(parts)),
+			})
+		} else if monthValid && triggerValid && cascaded != (triggerMonth < month) {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.cascaded",
+				Message:    fmt.Sprintf("%s %s restatement.cascaded must be %t when triggerMonth is %q and month is %q", receipt, formatRecordKey(parts), triggerMonth < month, triggerMonth, month),
+			})
+		}
+	} else if monthValid && triggerValid && triggerMonth < month {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.cascaded",
+			Message:    fmt.Sprintf("%s %s restatement.cascaded must be true when triggerMonth %q precedes month %q", receipt, formatRecordKey(parts), triggerMonth, month),
+		})
+	}
+
+	if rawReason, ok := fields["reason"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.reason",
+			Message:    fmt.Sprintf("%s %s missing required field restatement.reason", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["reason"] {
+		var reason string
+		if err := json.Unmarshal(rawReason, &reason); err != nil || !utf8.ValidString(reason) || strings.TrimSpace(reason) == "" || len(reason) > 2048 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.reason",
+				Message:    fmt.Sprintf("%s %s has invalid restatement.reason", receipt, formatRecordKey(parts)),
+			})
+		}
+	}
+
+	for _, balField := range []struct {
+		name        string
+		nonNegative bool
+	}{
+		{"grossAccountDelta", true},
+		{"netWorthDelta", false},
+		{"aggregateMaterialityImpact", true},
+	} {
+		rawBal, ok := fields[balField.name]
+		if !ok {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement." + balField.name,
+				Message:    fmt.Sprintf("%s %s missing required field restatement.%s", receipt, formatRecordKey(parts), balField.name),
+			})
+			continue
+		}
+		if nullField[balField.name] {
+			continue
+		}
+		cents, known, err := parseStoredBalance(rawBal)
+		if err != nil {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement." + balField.name,
+				Message:    fmt.Sprintf("%s %s has invalid restatement.%s: %v", receipt, formatRecordKey(parts), balField.name, err),
+			})
+			continue
+		}
+		if balField.nonNegative && known && cents < 0 {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement." + balField.name,
+				Message:    fmt.Sprintf("%s %s restatement.%s must be nonnegative", receipt, formatRecordKey(parts), balField.name),
+			})
+		}
+	}
+
+	if rawMode, ok := fields["authorizationMode"]; !ok {
+		issues = append(issues, IntegrityIssue{
+			Code:       "invalid_json",
+			Collection: receipt,
+			Key:        parts,
+			Field:      "restatement.authorizationMode",
+			Message:    fmt.Sprintf("%s %s missing required field restatement.authorizationMode", receipt, formatRecordKey(parts)),
+		})
+	} else if !nullField["authorizationMode"] {
+		var mode string
+		if err := json.Unmarshal(rawMode, &mode); err != nil || (mode != "explicit_approval" && mode != "standing_auth") {
+			issues = append(issues, IntegrityIssue{
+				Code:       "invalid_json",
+				Collection: receipt,
+				Key:        parts,
+				Field:      "restatement.authorizationMode",
+				Message:    fmt.Sprintf("%s %s restatement.authorizationMode must be explicit_approval or standing_auth", receipt, formatRecordKey(parts)),
+			})
+		} else if mode == "explicit_approval" {
+			if rawApp, ok := fields["approvedBy"]; !ok || nullField["approvedBy"] {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "restatement.approvedBy",
+					Message:    fmt.Sprintf("%s %s explicit_approval restatement requires non-empty approvedBy", receipt, formatRecordKey(parts)),
+				})
+			} else if vals, sIssues := validateC7StringSlice(receipt, parts, "restatement.approvedBy", rawApp); len(sIssues) > 0 {
+				issues = append(issues, sIssues...)
+			} else if len(vals) == 0 {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "restatement.approvedBy",
+					Message:    fmt.Sprintf("%s %s explicit_approval restatement requires non-empty approvedBy", receipt, formatRecordKey(parts)),
+				})
+			}
+			for _, saField := range []string{"standingAuthGrantId", "standingAuthActorId", "standingAuthUsageId"} {
+				if _, exists := fields[saField]; exists {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "restatement." + saField,
+						Message:    fmt.Sprintf("%s %s explicit_approval restatement must omit %s", receipt, formatRecordKey(parts), saField),
+					})
+				}
+			}
+		} else {
+			if _, exists := fields["approvedBy"]; exists {
+				issues = append(issues, IntegrityIssue{
+					Code:       "invalid_json",
+					Collection: receipt,
+					Key:        parts,
+					Field:      "restatement.approvedBy",
+					Message:    fmt.Sprintf("%s %s standing_auth restatement must omit approvedBy", receipt, formatRecordKey(parts)),
+				})
+			}
+			for _, saField := range []string{"standingAuthGrantId", "standingAuthActorId", "standingAuthUsageId"} {
+				rawVal, exists := fields[saField]
+				if !exists || nullField[saField] {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "restatement." + saField,
+						Message:    fmt.Sprintf("%s %s standing_auth restatement requires %s", receipt, formatRecordKey(parts), saField),
+					})
+					continue
+				}
+				var s string
+				if err := json.Unmarshal(rawVal, &s); err != nil || strings.TrimSpace(s) == "" {
+					issues = append(issues, IntegrityIssue{
+						Code:       "invalid_json",
+						Collection: receipt,
+						Key:        parts,
+						Field:      "restatement." + saField,
+						Message:    fmt.Sprintf("%s %s restatement.%s must be a nonblank string", receipt, formatRecordKey(parts), saField),
+					})
+				}
+			}
+		}
+	}
+
+	if rawRefs, ok := fields["supportingEvidenceRefs"]; ok && !nullField["supportingEvidenceRefs"] {
+		_, rIssues := validateC7StringSlice(receipt, parts, "restatement.supportingEvidenceRefs", rawRefs)
+		issues = append(issues, rIssues...)
 	}
 
 	return issues

@@ -262,6 +262,7 @@ func closeMonthlyClosePayloadSchema() schema {
 		"mandateSummary":      closeMandateSummarySchema(),
 		"reviewSummary":       closeReviewSummarySchema(),
 		"completenessSummary": closeCompletenessSummarySchema(),
+		"restatement":         closeRestatementMetaSchema(),
 		"notes": schema{
 			"type":      "string",
 			"maxLength": planning.MonthlyCloseMaxNotesBytes,

@@ -40,6 +40,45 @@ func runCloseAutonomousOperationContracts(h *contractHarness) {
 	if archived["status"] != "tombstoned" || archived["revision"] != "2" {
 		t.Fatalf("unexpected archive-close-policy result: %+v", archived)
 	}
+
+	// 4. preview-restatement & restate-month (seed 2026-04 closed rev 1, post late fee, preview & restate rev 2).
+	h.run("save-household-entity", object{
+		"effectiveAt": "2026-01-01",
+		"payload": object{
+			"id":          "entity-alex",
+			"kind":        "person",
+			"displayName": "Alex Rivera",
+		},
+	})
+	h.run("set-opening-cash", object{
+		"date":   "2026-04-01",
+		"amount": object{"currency": "USD", "amount": "60000.00"},
+	})
+	bm := h.run("reconcile-month", object{
+		"month":  "2026-04",
+		"actual": object{"currency": "USD", "amount": "60000.00"},
+	}).(object)
+	h.run("close-month", object{
+		"month": "2026-04",
+		"asOf":  "2026-05-02",
+	})
+	// Post late -$40.00 adjustment on 2026-04-28 via budget reconciliation update.
+	rec := bm["reconciliation"].(object)
+	h.run("reconcile-month", object{
+		"month":    "2026-04",
+		"actual":   object{"currency": "USD", "amount": "59960.00"},
+		"revision": rec["revision"],
+	})
+
+	preview := h.run("preview-restatement", h.examples["preview-restatement"]).(object)
+	if preview["month"] != "2026-04" || preview["needsRestatement"] != true || preview["canRestate"] != true {
+		t.Fatalf("unexpected preview-restatement result: %+v", preview)
+	}
+	restated := h.run("restate-month", h.examples["restate-month"]).(object)
+	targetEnv := restated["target"].(object)
+	if restated["month"] != "2026-04" || targetEnv["revision"] != "2" {
+		t.Fatalf("unexpected restate-month result: %+v", restated)
+	}
 }
 
 func loadAutonomousOpSchemas(t *testing.T, cfg cli.Config, op string) (*jsonschema.Resolved, *jsonschema.Resolved) {
@@ -493,5 +532,138 @@ func TestCloseAutonomousCaseF1CLIEndToEndAndSchemas(t *testing.T) {
 	_ = json.Unmarshal(mustCommand(t, cfg, db, `{}`, "ops", "household-state"), &stateAfterRerun)
 	if stateAfterRerun.Digest != stateAfterClose.Digest {
 		t.Fatalf("CLI idempotent re-run mutated household state: %s -> %s", stateAfterClose.Digest, stateAfterRerun.Digest)
+	}
+}
+
+func TestCloseAutonomousRestatementCLIEndToEndAndSchemas(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "restatement-cli.sqlite")
+	ctx := context.Background()
+
+	// 1. Validate Draft 2020-12 schemas and read-only missing DB safety.
+	prevReqS, prevResS := loadAutonomousOpSchemas(t, cfg, "preview-restatement")
+	restReqS, restResS := loadAutonomousOpSchemas(t, cfg, "restate-month")
+
+	missingDB := filepath.Join(t.TempDir(), "missing-restatement.sqlite")
+	if _, err := command(t, cfg, missingDB, `{"month":"2026-04"}`, "ops", "preview-restatement"); err == nil {
+		t.Fatal("preview-restatement on missing DB unexpectedly succeeded")
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("preview-restatement created missing DB file %s", missingDB)
+	}
+
+	// 2. Seed two closed months (2026-04 @ $60,000.00, 2026-05 @ $62,200.00) + grant-f4.
+	h, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveHouseholdEntity(ctx, planning.SaveHouseholdEntityRequest{
+		EffectiveAt: "2026-01-01",
+		Payload:     planning.HouseholdEntity{ID: "entity-alex", Kind: planning.HouseholdEntityPerson, DisplayName: "Alex Rivera"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-04-01", planning.USDFromCents(60000_00), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-04", planning.USDFromCents(60000_00), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ReconcileMonth(ctx, "2026-05", planning.USDFromCents(62200_00), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-04", AsOf: "2026-05-02"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CloseMonth(ctx, planning.CloseMonthRequest{Month: "2026-05", AsOf: "2026-06-02"}); err != nil {
+		t.Fatal(err)
+	}
+	single50 := planning.USDFromCents(50_00)
+	cum75 := planning.USDFromCents(75_00)
+	if _, err := h.SaveStandingAuthorization(ctx, planning.SaveStandingAuthorizationRequest{
+		EffectiveAt: "2026-04-01",
+		Payload: planning.StandingAuthorization{
+			ID:               "grant-cli-restate",
+			Title:            "CLI Restatement Grant",
+			AuthorizedActors: []string{"agent:closer"},
+			Limits: map[planning.StandingAuthorizationClass]planning.StandingAuthorizationClassLimit{
+				planning.StandingAuthClassImmaterialRestatement: {Single: &single50, Cumulative: &cum75},
+			},
+			CumulativePeriod:  planning.StandingAuthPeriodMonthly,
+			EffectiveFrom:     "2026-04-01",
+			ExpiresAt:         "2026-12-31",
+			ProhibitedActions: planning.StandingAuthPermanentProhibitedActions(),
+			ApprovedBy:        []string{"entity-alex"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Apply -$40.00 shift to April ($59,960.00) and May ($62,160.00).
+	for _, mc := range []struct {
+		m string
+		c int64
+	}{{"2026-04", 59960_00}, {"2026-05", 62160_00}} {
+		bm, err := h.MonthlyBudget(ctx, mc.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ReconcileMonth(ctx, mc.m, planning.USDFromCents(mc.c), bm.Reconciliation.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = h.Close()
+
+	// 3. preview-restatement via CLI validates against Draft 2020-12 and single-counts $40.00.
+	prevReq := `{"month":"2026-04","standingAuth":{"grantId":"grant-cli-restate","actorId":"agent:closer"}}`
+	var prevReqAny any
+	_ = json.Unmarshal([]byte(prevReq), &prevReqAny)
+	if err := prevReqS.Validate(prevReqAny); err != nil {
+		t.Fatalf("preview-restatement req schema: %v", err)
+	}
+	prevRaw := mustCommand(
+		t, cfg, db, prevReq,
+		"--standing-auth-actor", "agent:closer",
+		"--standing-auth-as-of", "2026-06-03T15:00:00Z",
+		"ops", "preview-restatement",
+	)
+	var prevResAny any
+	_ = json.Unmarshal(prevRaw, &prevResAny)
+	if err := prevResS.Validate(prevResAny); err != nil {
+		t.Fatalf("preview-restatement res schema: %v\n%s", err, prevRaw)
+	}
+	var preview planning.PreviewRestatementResult
+	if err := json.Unmarshal(prevRaw, &preview); err != nil {
+		t.Fatal(err)
+	}
+	aggVal, aggOK := preview.AggregateMaterialityImpact.Value()
+	if !aggOK || aggVal.Cents() != 40_00 || len(preview.AffectedSubsequent) != 1 {
+		t.Fatalf("unexpected CLI preview: agg=%v sub=%d", preview.AggregateMaterialityImpact, len(preview.AffectedSubsequent))
+	}
+
+	// 4. restate-month via scoped CLI atomically writes rev 2 for 2026-04 & 2026-05.
+	restReq := `{"month":"2026-04","expectedRevision":"1","reason":"Late $40 fee","standingAuth":{"grantId":"grant-cli-restate","actorId":"agent:closer","expectedSnapshotDigest":"` + preview.HouseholdStateDigest + `","idempotencyKey":"cli-restate-1"}}`
+	var restReqAny any
+	_ = json.Unmarshal([]byte(restReq), &restReqAny)
+	if err := restReqS.Validate(restReqAny); err != nil {
+		t.Fatalf("restate-month req schema: %v", err)
+	}
+	restRaw := mustCommand(
+		t, cfg, db, restReq,
+		"--standing-auth-actor", "agent:closer",
+		"--standing-auth-as-of", "2026-06-03T15:00:00Z",
+		"ops", "restate-month",
+	)
+	var restResAny any
+	_ = json.Unmarshal(restRaw, &restResAny)
+	if err := restResS.Validate(restResAny); err != nil {
+		t.Fatalf("restate-month res schema: %v\n%s", err, restRaw)
+	}
+	var restated planning.RestateMonthResult
+	if err := json.Unmarshal(restRaw, &restated); err != nil {
+		t.Fatal(err)
+	}
+	if restated.Target.Revision != "2" || len(restated.Cascaded) != 1 || restated.Cascaded[0].Revision != "2" || restated.StandingAuthUsage == nil {
+		t.Fatalf("unexpected CLI restate-month result: %+v", restated)
 	}
 }

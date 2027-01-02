@@ -3621,12 +3621,12 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 	}
 
 	roCatCall, roCatObj := decodeCallToolResult(t, roResps[2])
-	if roCatCall.IsError || roCatObj["count"] != float64(6) {
-		t.Fatalf("read-only close catalog = isError:%v %+v, want count=6", roCatCall.IsError, roCatObj)
+	if roCatCall.IsError || roCatObj["count"] != float64(7) {
+		t.Fatalf("read-only close catalog = isError:%v %+v, want count=7", roCatCall.IsError, roCatObj)
 	}
 	roAllCatCall, roAllCatObj := decodeCallToolResult(t, roResps[3])
-	if roAllCatCall.IsError || roAllCatObj["count"] != float64(10) {
-		t.Fatalf("read-only close catalog(includeWrites) = isError:%v %+v, want count=10", roAllCatCall.IsError, roAllCatObj)
+	if roAllCatCall.IsError || roAllCatObj["count"] != float64(12) {
+		t.Fatalf("read-only close catalog(includeWrites) = isError:%v %+v, want count=12", roAllCatCall.IsError, roAllCatObj)
 	}
 	permittedByOp := map[string]bool{}
 	for _, rawOp := range roAllCatObj["operations"].([]any) {
@@ -3639,11 +3639,13 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 		!permittedByOp["net-worth-bridge"] ||
 		!permittedByOp["household-deadlines"] ||
 		!permittedByOp["preview-household-reconciliation"] ||
+		!permittedByOp["preview-restatement"] ||
 		permittedByOp["archive-close-policy"] ||
 		permittedByOp["close-month"] ||
 		permittedByOp["reconcile-household"] ||
+		permittedByOp["restate-month"] ||
 		permittedByOp["save-close-policy"] {
-		t.Fatalf("read-only close catalog permitted map = %+v, want 6 reads true and 4 writes false", permittedByOp)
+		t.Fatalf("read-only close catalog permitted map = %+v, want 7 reads true and 5 writes false", permittedByOp)
 	}
 
 	statusCall, statusEnv := decodeCallToolResult(t, roResps[4])
@@ -3693,8 +3695,8 @@ func TestMCPC7CloseDomainControls(t *testing.T) {
 		t.Fatalf("allow-writes C7 MCP session got %d responses, want 8", len(rwResps))
 	}
 	rwCatCall, rwCatObj := decodeCallToolResult(t, rwResps[1])
-	if rwCatCall.IsError || rwCatObj["count"] != float64(10) {
-		t.Fatalf("allow-writes close catalog = isError:%v %+v, want count=10", rwCatCall.IsError, rwCatObj)
+	if rwCatCall.IsError || rwCatObj["count"] != float64(12) {
+		t.Fatalf("allow-writes close catalog = isError:%v %+v, want count=12", rwCatCall.IsError, rwCatObj)
 	}
 	for _, idx := range []int{2, 3} {
 		closeCall, closeEnv := decodeCallToolResult(t, rwResps[idx])
