@@ -31,6 +31,7 @@ For the concise, binary-embedded domain ownership and trust-boundary reference, 
 | `ADR-0008` | Composable Household Visibility Policies and Trusted Data Projections | `Proposed` | `packets`, `documents`, `mcp`, `planning (view_scope)` | `None` | [0008-composable-household-visibility-policies.md](0008-composable-household-visibility-policies.md) |
 | `ADR-0009` | Read-Only Generic Effect-Driven Cross-Domain Strategy Composition | `Proposed` | `scenarios`, `goals`, `mandate`, `tax`, `budget`, `brokerage`, `loans`, `forecast` | `None` | [0009-cross-domain-strategy-composition.md](0009-cross-domain-strategy-composition.md) |
 | `ADR-0010` | Versioned U.S. State Income Tax Engine (`internal/statetax`) and Opt-In Roth Conversion Integration | `Accepted` | `forecast`, `planning`, `cli`, `sdk`, `docs` | `None` | [0010-versioned-state-income-tax-engine.md](0010-versioned-state-income-tax-engine.md) |
+| `ADR-0011` | External Financial Action Coordination, Scoped Drift Invalidation, and Verified Execution Lifecycle | `Proposed` | `governance`, `storage`, `mcp`, `cli`, `sdk`, `docs` | `None` | [0011-external-financial-action-coordination.md](0011-external-financial-action-coordination.md) |
 
 ## Cross-References
 
