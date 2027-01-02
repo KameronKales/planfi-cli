@@ -519,6 +519,31 @@ type AutoLoan struct {
 	TaxYear                *Integer `json:"tax_year,omitempty"`
 }
 
+type AutonomousCycleEscalation struct {
+	Stage                 string                        `json:"stage"`
+	Code                  string                        `json:"code"`
+	Severity              string                        `json:"severity"`
+	OperationClass        StandingAuthorizationClass    `json:"operationClass,omitempty"`
+	AuthorizationDecision StandingAuthorizationDecision `json:"authorizationDecision,omitempty"`
+	ReasonCodes           []string                      `json:"reasonCodes,omitempty"`
+	Message               string                        `json:"message"`
+}
+
+type AutonomousCycleStepReceipt struct {
+	Stage                 string                        `json:"stage"`
+	Status                string                        `json:"status"`
+	Mutated               bool                          `json:"mutated"`
+	OperationClasses      []StandingAuthorizationClass  `json:"operationClasses,omitempty"`
+	AuthorizationDecision StandingAuthorizationDecision `json:"authorizationDecision,omitempty"`
+	ReasonCodes           []string                      `json:"reasonCodes,omitempty"`
+	Blockers              []string                      `json:"blockers,omitempty"`
+	MaterialityImpact     *Observation[USD]             `json:"materialityImpact,omitempty"`
+	UsageIDs              []string                      `json:"usageIds,omitempty"`
+	CloseRevision         Revision                      `json:"closeRevision,omitempty"`
+	CascadedMonths        []string                      `json:"cascadedMonths,omitempty"`
+	Message               string                        `json:"message"`
+}
+
 type BacktestCohortPercentiles struct {
 	P10 USD `json:"p10"`
 	P25 USD `json:"p25"`
@@ -7735,6 +7760,48 @@ type MonthlyCloseStatusResult struct {
 	ChangedDomainsSinceClose  []string                         `json:"changedDomainsSinceClose"`
 }
 
+type MonthlyCloseSummaryRequest struct {
+	Month                         string               `json:"month"`
+	AsOf                          string               `json:"asOf,omitempty"`
+	AsOfInstant                   string               `json:"asOfInstant,omitempty"`
+	Scenario                      string               `json:"scenario,omitempty"`
+	DeadlineWindowDays            *int                 `json:"deadlineWindowDays,omitempty"`
+	QuoteMaxAgeDays               *int                 `json:"quoteMaxAgeDays,omitempty"`
+	RealEstateMarketValues        map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	OpeningRealEstateMarketValues map[string]USD       `json:"openingRealEstateMarketValues,omitempty"`
+	SymbolPrices                  map[string]UnitPrice `json:"symbolPrices,omitempty"`
+	EmployerSymbols               []string             `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols     []string             `json:"excludeDiversifiedSymbols,omitempty"`
+	ExtraTaxAndFeeCategories      []string             `json:"extraTaxAndFeeCategories,omitempty"`
+	Owners                        []RMDOwnerInput      `json:"owners,omitempty"`
+	IncludeStatutoryDefaults      *bool                `json:"includeStatutoryDefaults,omitempty"`
+}
+
+type MonthlyCloseSummaryResult struct {
+	Month                     string                           `json:"month"`
+	MonthStart                string                           `json:"monthStart"`
+	MonthEnd                  string                           `json:"monthEnd"`
+	ResolvedAsOf              string                           `json:"resolvedAsOf"`
+	ResolvedReportingTimezone string                           `json:"resolvedReportingTimezone"`
+	SnapshotDigest            string                           `json:"snapshotDigest"`
+	CloseStatus               string                           `json:"closeStatus"`
+	CloseRevision             Revision                         `json:"closeRevision,omitempty"`
+	ChangedSinceClose         bool                             `json:"changedSinceClose"`
+	ChangedDomainsSinceClose  []string                         `json:"changedDomainsSinceClose"`
+	CloseSLO                  *MonthlyCloseSLOSummary          `json:"closeSlo,omitempty"`
+	OpeningNetWorth           Observation[USD]                 `json:"openingNetWorth"`
+	ClosingNetWorth           Observation[USD]                 `json:"closingNetWorth"`
+	NetWorthBridge            NetWorthBridgeResult             `json:"netWorthBridge"`
+	BudgetStatus              BudgetMonth                      `json:"budgetStatus"`
+	MandateSummary            *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
+	CompletenessSummary       *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	Deadlines                 HouseholdDeadlinesResult         `json:"deadlines"`
+	OpenExceptions            []ExceptionState                 `json:"openExceptions"`
+	RestatementPreview        *PreviewRestatementResult        `json:"restatementPreview,omitempty"`
+	ActionRequired            bool                             `json:"actionRequired"`
+	ActionReasons             []string                         `json:"actionReasons"`
+}
+
 type MonthlyCloseSweepSummary struct {
 	Readiness            string           `json:"readiness"`
 	QuoteDate            string           `json:"quoteDate"`
@@ -10652,6 +10719,54 @@ type RothExceptionApplication struct {
 }
 
 type RothExceptionCode string
+
+type RunAutonomousCycleRequest struct {
+	Month                         string               `json:"month"`
+	DryRun                        bool                 `json:"dryRun"`
+	AsOf                          string               `json:"asOf,omitempty"`
+	AsOfInstant                   string               `json:"asOfInstant,omitempty"`
+	Scenario                      string               `json:"scenario,omitempty"`
+	DeadlineWindowDays            *int                 `json:"deadlineWindowDays,omitempty"`
+	QuoteMaxAgeDays               *int                 `json:"quoteMaxAgeDays,omitempty"`
+	RealEstateMarketValues        map[string]USD       `json:"realEstateMarketValues,omitempty"`
+	OpeningRealEstateMarketValues map[string]USD       `json:"openingRealEstateMarketValues,omitempty"`
+	SymbolPrices                  map[string]UnitPrice `json:"symbolPrices,omitempty"`
+	EmployerSymbols               []string             `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols     []string             `json:"excludeDiversifiedSymbols,omitempty"`
+	ExtraTaxAndFeeCategories      []string             `json:"extraTaxAndFeeCategories,omitempty"`
+	Owners                        []RMDOwnerInput      `json:"owners,omitempty"`
+	IncludeStatutoryDefaults      *bool                `json:"includeStatutoryDefaults,omitempty"`
+	ApplyMerchantRules            *bool                `json:"applyMerchantRules,omitempty"`
+	ApplyTransferPairing          *bool                `json:"applyTransferPairing,omitempty"`
+	SyncExceptions                *bool                `json:"syncExceptions,omitempty"`
+	AllowRestatement              *bool                `json:"allowRestatement,omitempty"`
+	CascadeSubsequent             *bool                `json:"cascadeSubsequent,omitempty"`
+	RestatementReason             string               `json:"restatementReason,omitempty"`
+	Notes                         string               `json:"notes,omitempty"`
+	ActorEntityID                 string               `json:"actorEntityId,omitempty"`
+	SourceDocID                   string               `json:"sourceDocId,omitempty"`
+	ProposalID                    string               `json:"proposalId,omitempty"`
+	EvidenceRefIDs                []string             `json:"evidenceRefIds,omitempty"`
+	SourceAuthorityRank           *int                 `json:"sourceAuthorityRank,omitempty"`
+	SupportingEvidenceRefs        []string             `json:"supportingEvidenceRefs,omitempty"`
+	StandingAuth                  *StandingAuthContext `json:"standingAuth,omitempty"`
+}
+
+type RunAutonomousCycleResult struct {
+	Month                     string                       `json:"month"`
+	DryRun                    bool                         `json:"dryRun"`
+	ResolvedAsOf              string                       `json:"resolvedAsOf"`
+	ResolvedReportingTimezone string                       `json:"resolvedReportingTimezone"`
+	AuthEvalDate              string                       `json:"authEvalDate,omitempty"`
+	PeriodKey                 string                       `json:"periodKey,omitempty"`
+	WritesPerformed           bool                         `json:"writesPerformed"`
+	TotalMaterialityConsumed  USD                          `json:"totalMaterialityConsumed"`
+	Steps                     []AutonomousCycleStepReceipt `json:"steps"`
+	Escalations               []AutonomousCycleEscalation  `json:"escalations"`
+	ActionRequired            bool                         `json:"actionRequired"`
+	Summary                   MonthlyCloseSummaryResult    `json:"summary"`
+	TrustBoundaryNotice       string                       `json:"trustBoundaryNotice"`
+}
 
 type STRTaxLoophole struct {
 	AverageStayNights                  float64       `json:"averageStayNights"`
@@ -14112,6 +14227,13 @@ func (c *Client) MonthlyCloseStatus(ctx context.Context, req MonthlyCloseStatusR
 	return res, err
 }
 
+// MonthlyCloseSummary calls the "monthly-close-summary" operation.
+func (c *Client) MonthlyCloseSummary(ctx context.Context, req MonthlyCloseSummaryRequest) (MonthlyCloseSummaryResult, error) {
+	var res MonthlyCloseSummaryResult
+	err := c.Call(ctx, "monthly-close-summary", req, &res)
+	return res, err
+}
+
 // MoveCategoryFunds calls the "move-category-funds" operation.
 func (c *Client) MoveCategoryFunds(ctx context.Context, req CategoryMove) (EnvelopeReport, error) {
 	var res EnvelopeReport
@@ -14398,6 +14520,13 @@ func (c *Client) Review(ctx context.Context, req ReviewRequest) (Review, error) 
 func (c *Client) RevokeStandingAuthorization(ctx context.Context, req RevokeStandingAuthorizationRequest) (VersionedEnvelope[StandingAuthorization], error) {
 	var res VersionedEnvelope[StandingAuthorization]
 	err := c.Call(ctx, "revoke-standing-authorization", req, &res)
+	return res, err
+}
+
+// RunAutonomousCycle calls the "run-autonomous-cycle" operation.
+func (c *Client) RunAutonomousCycle(ctx context.Context, req RunAutonomousCycleRequest) (RunAutonomousCycleResult, error) {
+	var res RunAutonomousCycleResult
+	err := c.Call(ctx, "run-autonomous-cycle", req, &res)
 	return res, err
 }
 

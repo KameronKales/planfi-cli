@@ -99,6 +99,7 @@ func isMCPPolicyEnforcedReadOp(opName string) bool {
 var mcpActionDependentReadOnlyPredicates = map[string]func([]byte) bool{
 	"use-budget-cash":         mcpUseBudgetCashReadOnly,
 	"ingest-normalized-batch": mcpIngestNormalizedBatchReadOnly,
+	"run-autonomous-cycle":    mcpRunAutonomousCycleReadOnly,
 }
 
 type mcpOptions struct {
@@ -688,7 +689,7 @@ func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
 		switch accessMode {
 		case mcpAccessAllowReadOnly:
 			execCtx = withReadOnlyHousehold(ctx)
-			if standingAuthActive && op.HouseholdAccess == "read" {
+			if standingAuthActive && (op.HouseholdAccess == "read" || op.HouseholdAccess == "action-dependent") {
 				execCtx = withStandingAuthScope(execCtx, *opts.standingAuthScope)
 			}
 		case mcpAccessAllowProposalStaging:
@@ -1341,6 +1342,15 @@ func mcpUseBudgetCashReadOnly(reqBytes []byte) bool {
 }
 
 func mcpIngestNormalizedBatchReadOnly(reqBytes []byte) bool {
+	obj, ok := decodeStrictMCPJSONObject(reqBytes)
+	if !ok {
+		return false
+	}
+	dryRun, ok := obj["dryRun"].(bool)
+	return ok && dryRun
+}
+
+func mcpRunAutonomousCycleReadOnly(reqBytes []byte) bool {
 	obj, ok := decodeStrictMCPJSONObject(reqBytes)
 	if !ok {
 		return false

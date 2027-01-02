@@ -2108,6 +2108,11 @@
     "asOf": "2026-07-02",
     "quoteMaxAgeDays": 7
   },
+  "monthly-close-summary": {
+    "month": "2026-04",
+    "asOf": "2026-06-03",
+    "deadlineWindowDays": 30
+  },
   "move-category-funds": {
     "amount": {
       "amount": "1.00",
@@ -2659,6 +2664,12 @@
     "revokedBy": "alex",
     "revocationReason": "key rotation",
     "effectiveAt": "2026-06-20"
+  },
+  "run-autonomous-cycle": {
+    "month": "2026-04",
+    "dryRun": true,
+    "asOf": "2026-06-03",
+    "deadlineWindowDays": 30
   },
   "save-advisor-contact": {
     "effectiveAt": "2026-06-01",

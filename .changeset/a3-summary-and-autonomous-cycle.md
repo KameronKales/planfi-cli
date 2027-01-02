@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add grounded `monthly-close-summary` and single-shot synchronous pull-based `run-autonomous-cycle` operations with compact `$ref`-deduplicated Draft 2020-12 JSON Schemas, single-sampled host clock threading, strict `mode=ro` MCP `dryRun` parity, zero-write idempotent re-runs, and regenerated Go SDK client bindings (#1181).
+
+Calculation impact: Strictly additive with zero numerical changes to existing C5, C6, C7, A1, A2, or A3 planning calculations. `MonthlyCloseSummary` reuses C7 `MonthlyCloseStatus`, C7 `NetWorthBridge`, budget status, C5 `EvaluateMandate`, A2 `AssessFinancialCompleteness`, C7 `HouseholdDeadlines`, and A3 `PreviewRestatement` inside a single read-only `h.db.View` snapshot, computing deterministic `actionRequired` and sorted `actionReasons` (`close_slo_escalated`, `open_blocking_exceptions`, `restatement_pending`, `overdue_critical_deadlines`, `mandate_breach`). `RunAutonomousCycle` synchronously orchestrates the 5 stages with single-sampled host clock threading (`evalNow`, `authEvalDate`, `periodKey`), enforces each executed step's exact-cent `limits[class]` and isolated `(grantId, class, periodKey)` bucket, preserves C7 `NetWorthBridge` exact-cent conservation across cascaded restatements (Case F1 closing `$98,765.44`, Case F4 single-counted `$40.00` cascade with `+$2,200.00` bridge and `$0.00` residual), and writes zero bytes / consumes `$0.00` materiality on clean idempotent re-runs.

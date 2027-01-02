@@ -184,7 +184,7 @@ func denyOp(name, reason string, actionDependent bool) StandingAuthOpEntry {
 // action-dependent CLI operation.
 var standingAuthOpRegistry = func() map[string]StandingAuthOpEntry {
 	entries := []StandingAuthOpEntry{
-		// --- allow_class (10 currently-registered routine maintenance ops) ---
+		// --- allow_class (12 currently-registered routine maintenance ops) ---
 		allowOp("apply-merchant-rules", []StandingAuthorizationClass{StandingAuthClassMerchantRuleApplication}, false, "ruleIds must be empty and scope must not be \"all\" (prohibited_evidence_minting otherwise)"),
 		allowOp("close-month", []StandingAuthorizationClass{StandingAuthClassMonthlyClose}, false, "gated by ClosePolicy completeness and expectedSnapshotDigest; $0.00 impact"),
 		allowOp("commit-change-proposal", []StandingAuthorizationClass{StandingAuthClassRoutineProposalCommit}, false, "every staged operation must target advisor-contact only (document-ref -> prohibited_evidence_minting)"),
@@ -198,6 +198,13 @@ var standingAuthOpRegistry = func() map[string]StandingAuthOpEntry {
 			StandingAuthClassTransferPairing,
 		}, false, "dynamic subset matching requested stages; never writes acknowledged/snoozed exceptions"),
 		allowOp("restate-month", []StandingAuthorizationClass{StandingAuthClassImmaterialRestatement}, false, "exact-cent single-counted aggregate GrossAccountDelta across target and cascaded subsequent months; requires expectedSnapshotDigest"),
+		allowOp("run-autonomous-cycle", []StandingAuthorizationClass{
+			StandingAuthClassImmaterialRestatement,
+			StandingAuthClassMerchantRuleApplication,
+			StandingAuthClassMonthlyClose,
+			StandingAuthClassReconciliationExceptionSync,
+			StandingAuthClassTransferPairing,
+		}, true, "dryRun:true is strictly mode=ro; dryRun:false requires standingAuth on a host-scoped handle, samples EvalInstant once, enforces per-step limits[class] and isolated (grantId, class, periodKey) buckets, and writes zero bytes on clean idempotent re-runs"),
 		allowOp("save-exchange-rates", []StandingAuthorizationClass{StandingAuthClassQuoteUpdate}, false, "monetary quote_update gross balance-sheet delta"),
 		allowOp("save-quotes", []StandingAuthorizationClass{StandingAuthClassQuoteUpdate}, false, "monetary quote_update held-position mark-to-market delta via math/big.Rat half-even"),
 
