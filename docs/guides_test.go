@@ -511,7 +511,7 @@ func TestArchitectureMapGuide(t *testing.T) {
 	requiredTokens := []string{
 		"planning/continuity",
 		"internal/packethtml",
-		"001.sql`–`025.sql",
+		"001.sql`–`027.sql",
 		"planfi --json ops catalog",
 		"`evidence`",
 		"`goals`",
@@ -1144,5 +1144,94 @@ func TestCrossDomainStrategyCompositionDocs(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Search(evaluate-composite-strategies, true) missing cross-domain-strategy-composition: %+v", matches)
+	}
+}
+
+func TestAutonomousCloseStandingAuthDocs(t *testing.T) {
+	doc, err := Read("autonomous-close", true)
+	if err != nil {
+		t.Fatalf("Read(autonomous-close, true) failed: %v", err)
+	}
+	wantTitle := "Run an autonomous monthly close, standing authorization, and immutable restatement offline"
+	if doc.Kind != "example" || doc.Topic != "autonomous-close" || doc.Title != wantTitle {
+		t.Fatalf("Read(autonomous-close, true) metadata = %+v, want kind=example topic=autonomous-close title=%q", doc, wantTitle)
+	}
+	if strings.Contains(doc.Markdown, "\r") || strings.HasPrefix(doc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("autonomous-close.md must use LF endings without BOM")
+	}
+	for _, tok := range []string{
+		"save-standing-authorization",
+		"get-standing-authorization",
+		"list-standing-authorizations",
+		"revoke-standing-authorization",
+		"evaluate-authorization",
+		"save-close-policy",
+		"get-close-policy",
+		"archive-close-policy",
+		"preview-restatement",
+		"restate-month",
+		"monthly-close-summary",
+		"run-autonomous-cycle",
+		"--standing-auth-actor",
+		"--standing-auth-as-of",
+		"mcp --standing-auth --actor",
+		"America/New_York",
+		"$98,765.44",
+		"prohibited_evidence_minting",
+	} {
+		if !strings.Contains(doc.Markdown, tok) {
+			t.Fatalf("autonomous-close.md missing required token %q", tok)
+		}
+	}
+
+	opsDoc, err := Read("operations", false)
+	if err != nil {
+		t.Fatalf("Read(operations, false) failed: %v", err)
+	}
+	for _, tok := range []string{
+		"save-standing-authorization",
+		"get-standing-authorization",
+		"list-standing-authorizations",
+		"revoke-standing-authorization",
+		"evaluate-authorization",
+		"save-close-policy",
+		"get-close-policy",
+		"archive-close-policy",
+		"preview-restatement",
+		"restate-month",
+		"monthly-close-summary",
+		"run-autonomous-cycle",
+		"--standing-auth-actor",
+		"--standing-auth-as-of",
+		"planfi mcp --standing-auth --actor",
+		"walkthroughs/autonomous-close.md",
+	} {
+		if !strings.Contains(opsDoc.Markdown, tok) {
+			t.Fatalf("operations.md missing required A3 token %q", tok)
+		}
+	}
+
+	archDoc, err := Read("architecture-map", false)
+	if err != nil {
+		t.Fatalf("Read(architecture-map, false) failed: %v", err)
+	}
+	if strings.Contains(archDoc.Markdown, "\r") || strings.HasPrefix(archDoc.Markdown, "\xef\xbb\xbf") {
+		t.Fatal("architecture-map.md must use LF endings without BOM")
+	}
+	for _, tok := range []string{
+		"cli/ops_standing_auth.go",
+		"cli/ops_close_autonomous.go",
+		"ADR-0007",
+		"--standing-auth --actor",
+		"--standing-auth-actor",
+		"--standing-auth-as-of",
+		"WithStandingAuthorizationScope",
+		"prohibited_evidence_minting",
+		"001.sql",
+		"027.sql",
+	} {
+		if !strings.Contains(archDoc.Markdown, tok) {
+			t.Fatalf("architecture-map.md missing required A3 trust-boundary token %q", tok)
+		}
 	}
 }

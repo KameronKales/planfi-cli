@@ -3,4 +3,6 @@ release-files.txt merge=union
 
 # Keep embedded Markdown guides asserted for LF line endings reproducible on Windows checkouts (core.autocrlf=true).
 docs/operations.md text eol=lf
+docs/architecture-map.md text eol=lf
+docs/walkthroughs/autonomous-close.md text eol=lf
 docs/walkthroughs/cross-domain-strategy-composition.md text eol=lf
