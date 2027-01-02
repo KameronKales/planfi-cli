@@ -235,8 +235,21 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		spy := newRecordingSpyStore(memory.New())
 		h := &Household{db: spy}
 		seedStandingAuthEntities(t, h)
-		if _, err := h.SetOpeningCash(ctx, "2026-05-01", USDFromCents(10000_00), ""); err != nil {
+		if _, err := h.SetOpeningCash(ctx, "2026-04-01", USDFromCents(10000_00), ""); err != nil {
 			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		bmApr, err := h.ReconcileMonth(ctx, "2026-04", USDFromCents(10000_00), "")
+		if err != nil {
+			t.Fatalf("ReconcileMonth 2026-04: %v", err)
+		}
+		if _, err := h.CloseMonth(ctx, CloseMonthRequest{Month: "2026-04", AsOf: "2026-05-02"}); err != nil {
+			t.Fatalf("CloseMonth 2026-04: %v", err)
+		}
+		// Introduce a -$20.00 late adjustment on closed 2026-04 so restate-month
+		// executes an actual Rev 2 restatement through the recording writer spy
+		// while 2026-05 remains actively failing Gate 7 close gates.
+		if _, err := h.ReconcileMonth(ctx, "2026-04", USDFromCents(9980_00), bmApr.Reconciliation.Revision); err != nil {
+			t.Fatalf("ReconcileMonth 2026-04 drift: %v", err)
 		}
 
 		// Seed failing-gate household for 2026-05:
@@ -362,6 +375,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 					StandingAuthClassStatementIngestion:          {Single: saUSDPtr(15000_00), Cumulative: saUSDPtr(50000_00)},
 					StandingAuthClassQuoteUpdate:                 {Single: saUSDPtr(5000_00), Cumulative: saUSDPtr(10000_00)},
 					StandingAuthClassTransferPairing:             {Single: saUSDPtr(250_00), Cumulative: saUSDPtr(500_00)},
+					StandingAuthClassImmaterialRestatement:       {Single: saUSDPtr(50_00), Cumulative: saUSDPtr(75_00)},
 					StandingAuthClassMonthlyClose:                {},
 					StandingAuthClassMerchantRuleApplication:     {},
 					StandingAuthClassReconciliationExceptionSync: {},
@@ -457,7 +471,10 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			return comp, bs
 		}
 
+		exercisedAllowOps := map[string]bool{}
+
 		// 1. routine_proposal_commit ({"advisor-contact"} ONLY) under standing auth through recording spy
+		exercisedAllowOps["commit-change-proposal"] = true
 		advPayload, _ := json.Marshal(AdvisorContact{
 			ID:         "adv-attorney-1",
 			Role:       AdvisorRoleEstateAttorney,
@@ -508,6 +525,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		}
 
 		// 2. apply-merchant-rules (empty ruleIds, scope: "uncategorized") under standing auth through spy
+		exercisedAllowOps["apply-merchant-rules"] = true
 		//    (a) on conflicting destination "checking": fails closed on conflict, preserves Gate 7 conflict
 		spy.reset()
 		if _, err := scoped.ApplyMerchantRules(ctx, MerchantRuleApplyRequest{
@@ -537,6 +555,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		}
 
 		// 3. reconcile-household (applyTransferPairing: false, applyMerchantRules: false, syncExceptions: true) under standing auth through spy
+		exercisedAllowOps["reconcile-household"] = true
 		spy.reset()
 		boolTrue := true
 		boolFalse := false
@@ -557,6 +576,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 
 		// 4. Monetary allowlisted ops under standing auth through spy:
 		//    (a) import-bank-statement
+		exercisedAllowOps["import-bank-statement"] = true
 		spy.reset()
 		if _, err := scoped.ImportBankStatement(ctx, BankStatementRequest{
 			BankID:      "110",
@@ -578,6 +598,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("import-bank-statement")
 
 		//    (b) import-brokerage-statement
+		exercisedAllowOps["import-brokerage-statement"] = true
 		spy.reset()
 		if _, err := scoped.ImportBrokerageStatement(ctx, BrokerageStatementRequest{
 			Account:  brokAcct.Account.ID,
@@ -599,6 +620,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("import-brokerage-statement")
 
 		//    (c) ingest-normalized-batch (dryRun: false, coverageUpdate: nil)
+		exercisedAllowOps["ingest-normalized-batch"] = true
 		spy.reset()
 		if _, err := scoped.IngestNormalizedBatch(ctx, IngestNormalizedBatchRequest{
 			SourceID:    "src-checking-main",
@@ -620,6 +642,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("ingest-normalized-batch")
 
 		//    (d) save-quotes (unheld VTI -> $0.00)
+		exercisedAllowOps["save-quotes"] = true
 		spy.reset()
 		if _, err := scoped.SaveQuotesBatch(ctx, SaveQuotesRequest{
 			Items: []QuoteObservation{{
@@ -635,6 +658,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("save-quotes")
 
 		//    (e) save-exchange-rates
+		exercisedAllowOps["save-exchange-rates"] = true
 		spy.reset()
 		if _, err := scoped.SaveExchangeRates(ctx, SaveExchangeRatesRequest{
 			Rates: []StatementQuote{{
@@ -651,6 +675,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 		assertGate7AndOpenExcInvariant("save-exchange-rates")
 
 		//    (f) pair-bank-transfers
+		exercisedAllowOps["pair-bank-transfers"] = true
 		previewPairs, err := h.PreviewBankTransferMatches(ctx, BankTransferMatchPreviewRequest{
 			StartDate: "2026-05-01",
 			EndDate:   "2026-05-31",
@@ -696,6 +721,7 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 
 		// 5. close-month fails closed on the failing-gate fixture with zero prohibited writes
 		//    (both manual unscoped and standing-authorized scoped paths).
+		exercisedAllowOps["close-month"] = true
 		spy.reset()
 		_, closeErr := h.CloseMonth(ctx, CloseMonthRequest{
 			Month:                        "2026-05",
@@ -722,5 +748,75 @@ func TestStandingAuthAllowlistCollectionAndGateInvariance(t *testing.T) {
 			t.Fatalf("blocked standing-authorized CloseMonth wrote %d records, want 0", len(spy.snapshotWrites()))
 		}
 		assertGate7AndOpenExcInvariant("scoped-close-month")
+
+		// 5b. restate-month through spy: succeeds on drifted closed 2026-04 (Rev 2) with
+		//     zero prohibited writes while preserving failing Gate 7 & openExceptions on 2026-05.
+		exercisedAllowOps["restate-month"] = true
+		preRestateState, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatalf("StateSummary before restate-month: %v", err)
+		}
+		spy.reset()
+		restatedApr, err := scoped.RestateMonth(ctx, RestateMonthRequest{
+			Month:            "2026-04",
+			ExpectedRevision: "1",
+			Reason:           "Spy fixture immaterial -$20.00 adjustment",
+			StandingAuth: &StandingAuthContext{
+				GrantID:                "grant-spy-all",
+				ActorID:                "agent:bookkeeper",
+				ExpectedSnapshotDigest: preRestateState.Digest,
+				IdempotencyKey:         "spy-restate-apr",
+			},
+		})
+		if err != nil {
+			t.Fatalf("scoped RestateMonth(2026-04): %v", err)
+		}
+		if restatedApr.Target.Revision != "2" {
+			t.Fatalf("scoped RestateMonth(2026-04) rev = %s, want 2", restatedApr.Target.Revision)
+		}
+		assertGate7AndOpenExcInvariant("restate-month")
+
+		// 6. run-autonomous-cycle (dryRun: true and dryRun: false) through spy on failing-gate fixture:
+		//    zero prohibited writes, zero acknowledged/snoozed exception writes, Gate 7 stays closeReady=false.
+		exercisedAllowOps["run-autonomous-cycle"] = true
+		spy.reset()
+		dryCycleRes, err := scoped.RunAutonomousCycle(ctx, RunAutonomousCycleRequest{
+			Month:        "2026-05",
+			DryRun:       true,
+			StandingAuth: saCtx("spy-cycle-dry"),
+		})
+		if err != nil {
+			t.Fatalf("scoped RunAutonomousCycle(dryRun:true): %v", err)
+		}
+		if dryCycleRes.WritesPerformed || len(spy.snapshotWrites()) != 0 {
+			t.Fatalf("dryRun RunAutonomousCycle wrote %d records, want 0", len(spy.snapshotWrites()))
+		}
+		assertGate7AndOpenExcInvariant("run-autonomous-cycle(dryRun:true)")
+
+		spy.reset()
+		writeCycleRes, err := scoped.RunAutonomousCycle(ctx, RunAutonomousCycleRequest{
+			Month:        "2026-05",
+			DryRun:       false,
+			StandingAuth: saCtx("spy-cycle-write"),
+		})
+		if err != nil {
+			t.Fatalf("scoped RunAutonomousCycle(dryRun:false): %v", err)
+		}
+		if writeCycleRes.Summary.CloseStatus == MonthlyCloseStatusClosed {
+			t.Fatalf("failing-gate RunAutonomousCycle must not close month, got status=%s", writeCycleRes.Summary.CloseStatus)
+		}
+		assertGate7AndOpenExcInvariant("run-autonomous-cycle(dryRun:false)")
+
+		// 7. Assert EVERY allow_class operation in planning/standing_auth_registry.go
+		//    was exercised through the recording writer spy above.
+		for _, opName := range StandingAuthRegisteredOps() {
+			entry, ok := StandingAuthOpRegistryEntry(opName)
+			if !ok || entry.Disposition != StandingAuthDispositionAllowClass {
+				continue
+			}
+			if !exercisedAllowOps[opName] {
+				t.Errorf("allow_class op %q was not exercised by TestStandingAuthAllowlistCollectionAndGateInvariance", opName)
+			}
+		}
 	})
 }

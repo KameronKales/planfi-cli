@@ -214,7 +214,7 @@ func requestSource(ctx context.Context) string {
 
 func typedOperation(ctx context.Context, path, op, source string, raw []byte) (any, error) {
 	ctx = withRequestSource(ctx, source)
-	if _, scoped := standingAuthScopeFromContext(ctx); scoped {
+	if _, scoped := standingAuthScopeFromContext(ctx); scoped && !isReadOnlyHousehold(ctx) {
 		if def, found := findOperation(op); found && def.HouseholdAccess != "read" && def.HouseholdAccess != "none" {
 			entry, ok := planning.StandingAuthOpRegistryEntry(op)
 			if !ok {

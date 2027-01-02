@@ -79,6 +79,16 @@ func runCloseAutonomousOperationContracts(h *contractHarness) {
 	if restated["month"] != "2026-04" || targetEnv["revision"] != "2" {
 		t.Fatalf("unexpected restate-month result: %+v", restated)
 	}
+
+	// 5. monthly-close-summary & run-autonomous-cycle (dryRun: true) on restated 2026-04.
+	summary := h.run("monthly-close-summary", h.examples["monthly-close-summary"]).(object)
+	if summary["month"] != "2026-04" || summary["closeStatus"] != "closed" || summary["closeRevision"] != "2" {
+		t.Fatalf("unexpected monthly-close-summary result: %+v", summary)
+	}
+	cycleDry := h.run("run-autonomous-cycle", h.examples["run-autonomous-cycle"]).(object)
+	if cycleDry["month"] != "2026-04" || cycleDry["dryRun"] != true || cycleDry["writesPerformed"] != false {
+		t.Fatalf("unexpected run-autonomous-cycle result: %+v", cycleDry)
+	}
 }
 
 func loadAutonomousOpSchemas(t *testing.T, cfg cli.Config, op string) (*jsonschema.Resolved, *jsonschema.Resolved) {
@@ -666,4 +676,187 @@ func TestCloseAutonomousRestatementCLIEndToEndAndSchemas(t *testing.T) {
 	if restated.Target.Revision != "2" || len(restated.Cascaded) != 1 || restated.Cascaded[0].Revision != "2" || restated.StandingAuthUsage == nil {
 		t.Fatalf("unexpected CLI restate-month result: %+v", restated)
 	}
+}
+
+func TestMonthlyCloseSummaryAndAutonomousCycleCLIMCPParity(t *testing.T) {
+	requireSQLite(t)
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "autonomous-cycle-cli.sqlite")
+	ctx := context.Background()
+
+	// 1. Validate Draft 2020-12 full and -compact schemas for both ops and assert
+	//    compact schema sizes remain well under the 25,000-byte compact ceiling.
+	sumReqS, sumResS := loadAutonomousOpSchemas(t, cfg, "monthly-close-summary")
+	cycReqS, cycResS := loadAutonomousOpSchemas(t, cfg, "run-autonomous-cycle")
+
+	for _, op := range []string{"monthly-close-summary", "run-autonomous-cycle"} {
+		compactRaw := mustCommand(t, cfg, "", "", "ops", "schema", "-compact", op)
+		var spec struct {
+			RequestSchema json.RawMessage `json:"requestSchema"`
+			ResultSchema  json.RawMessage `json:"resultSchema"`
+		}
+		if err := json.Unmarshal(compactRaw, &spec); err != nil {
+			t.Fatalf("compact schema %s: %v", op, err)
+		}
+		totalCompact := len(spec.RequestSchema) + len(spec.ResultSchema)
+		if totalCompact >= 25_000 {
+			t.Fatalf("%s compact schema size = %d bytes, must be < 25000", op, totalCompact)
+		}
+	}
+
+	// 2. Read-only monthly-close-summary & dryRun run-autonomous-cycle must not auto-create missing DB.
+	missingDB := filepath.Join(t.TempDir(), "missing-cycle.sqlite")
+	if _, err := command(t, cfg, missingDB, `{"month":"2026-05","asOf":"2026-06-02"}`, "ops", "monthly-close-summary"); err == nil {
+		t.Fatal("monthly-close-summary on missing DB unexpectedly succeeded")
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("monthly-close-summary created missing DB file %s", missingDB)
+	}
+	if _, err := command(t, cfg, missingDB, `{"month":"2026-05","dryRun":true,"asOf":"2026-06-02"}`, "ops", "run-autonomous-cycle"); err == nil {
+		t.Fatal("run-autonomous-cycle dryRun on missing DB unexpectedly succeeded")
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("run-autonomous-cycle dryRun created missing DB file %s", missingDB)
+	}
+
+	// 3. Seed clean May 2026 household ($98,765.44) + ClosePolicy + StandingAuthorization grant.
+	mustCommand(t, cfg, db, `{"effectiveAt":"2026-01-01","payload":{"id":"entity-alex","kind":"person","displayName":"Alex Rivera"}}`, "ops", "save-household-entity")
+	mustCommand(t, cfg, db, `{"date":"2026-05-01","amount":{"currency":"USD","amount":"98765.44"}}`, "ops", "set-opening-cash")
+	mustCommand(t, cfg, db, `{"month":"2026-05","actual":{"currency":"USD","amount":"98765.44"}}`, "ops", "reconcile-month")
+	mustCommand(t, cfg, db, `{"effectiveAt":"2026-05-01","payload":{"reportingTimezone":"America/New_York","earliestEligibleDay":2,"targetCloseDay":5,"escalationDay":10}}`, "ops", "save-close-policy")
+	mustCommand(t, cfg, db, `{"effectiveAt":"2026-05-01","payload":{"id":"auth-cli-closer","title":"CLI Closer","authorizedActors":["agent:closer"],"limits":{"monthly_close":{},"reconciliation_exception_sync":{}},"requiredEvidence":{},"cumulativePeriod":"monthly","effectiveFrom":"2026-05-01","expiresAt":"2026-12-31","prohibitedActions":["mutate_standing_authorization","mutate_close_policy","mutate_household_mandate","mutate_ownership_edge","mutate_beneficiaries","mutate_estate_instrument","mutate_household_entity","mutate_strategic_plan","external_money_movement","securities_trade_execution","institution_beneficiary_change","legal_arrangement_change"],"approvedBy":["entity-alex"]}}`, "ops", "save-standing-authorization")
+
+	// 4. monthly-close-summary schema validation + Go/CLI parity.
+	sumReq := `{"month":"2026-05","asOfInstant":"2026-06-02T04:00:00Z","deadlineWindowDays":30}`
+	var sumReqAny any
+	_ = json.Unmarshal([]byte(sumReq), &sumReqAny)
+	if err := sumReqS.Validate(sumReqAny); err != nil {
+		t.Fatalf("monthly-close-summary req schema: %v", err)
+	}
+	sumRaw := mustCommand(t, cfg, db, sumReq, "ops", "monthly-close-summary")
+	var sumResAny any
+	_ = json.Unmarshal(sumRaw, &sumResAny)
+	if err := sumResS.Validate(sumResAny); err != nil {
+		t.Fatalf("monthly-close-summary res schema: %v\n%s", err, sumRaw)
+	}
+	hRead, err := planning.OpenReadOnly(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSummary, err := hRead.MonthlyCloseSummary(ctx, planning.MonthlyCloseSummaryRequest{
+		Month:       "2026-05",
+		AsOfInstant: "2026-06-02T04:00:00Z",
+	})
+	_ = hRead.Close()
+	if err != nil {
+		t.Fatalf("Go MonthlyCloseSummary: %v", err)
+	}
+	assertCloseJSONParity(t, "monthly-close-summary", sumRaw, goSummary)
+
+	// 5. MCP default read-only mode: monthly-close-summary & run-autonomous-cycle(dryRun:true) succeed mode=ro,
+	//    while run-autonomous-cycle(dryRun:false) is blocked with write_not_permitted!
+	roResps := runAutonomousMCPSession(t, []string{"--db", db, "mcp"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"monthly-close-summary","request":{"month":"2026-05","asOfInstant":"2026-06-02T04:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"run-autonomous-cycle","request":{"month":"2026-05","dryRun":true,"asOfInstant":"2026-06-02T04:00:00Z"}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"run-autonomous-cycle","request":{"month":"2026-05","dryRun":false,"standingAuth":{"grantId":"auth-cli-closer","actorId":"agent:closer"}}}}}`,
+	)
+	if len(roResps) != 4 {
+		t.Fatalf("RO MCP session got %d responses, want 4", len(roResps))
+	}
+	if roResps[1].IsError || roResps[2].IsError {
+		t.Fatalf("expected RO MCP summary & dryRun cycle to succeed, got sum=%+v dry=%+v", roResps[1], roResps[2])
+	}
+	if !roResps[3].IsError || roResps[3].Payload["code"] != "write_not_permitted" {
+		t.Fatalf("expected RO MCP dryRun:false cycle to be blocked with write_not_permitted, got %+v", roResps[3])
+	}
+
+	// 6. MCP --standing-auth --actor agent:closer --standing-auth-as-of 2026-06-02T04:00:00Z:
+	//    dryRun:true -> mode=ro; dryRun:false -> closes Rev 1; immediate rerun -> skipped_idempotent + zero writes.
+	saResps := runAutonomousMCPSession(t, []string{"--db", db, "mcp", "--standing-auth", "--actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T04:00:00Z"},
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"run-autonomous-cycle","request":{"month":"2026-05","dryRun":true}}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"run-autonomous-cycle","request":{"month":"2026-05","dryRun":false,"standingAuth":{"grantId":"auth-cli-closer","actorId":"agent:closer"}}}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_run_op","arguments":{"operation":"run-autonomous-cycle","request":{"month":"2026-05","dryRun":false,"standingAuth":{"grantId":"auth-cli-closer","actorId":"agent:closer"}}}}}`,
+	)
+	if len(saResps) != 4 {
+		t.Fatalf("standing-auth MCP session got %d responses, want 4", len(saResps))
+	}
+	for i := 1; i <= 3; i++ {
+		if saResps[i].IsError {
+			t.Fatalf("standing-auth MCP step %d failed: %+v", i, saResps[i])
+		}
+	}
+	dryResult := saResps[1].Payload["result"].(map[string]any)
+	if dryResult["dryRun"] != true || dryResult["writesPerformed"] != false {
+		t.Fatalf("MCP dryRun cycle unexpected: %+v", dryResult)
+	}
+	closeResult := saResps[2].Payload["result"].(map[string]any)
+	if closeResult["writesPerformed"] != true || closeResult["summary"].(map[string]any)["closeRevision"] != "1" {
+		t.Fatalf("MCP write cycle unexpected: %+v", closeResult)
+	}
+	rerunResult := saResps[3].Payload["result"].(map[string]any)
+	if rerunResult["writesPerformed"] != false {
+		t.Fatalf("MCP idempotent rerun unexpectedly wrote: %+v", rerunResult)
+	}
+
+	// 7. Validate live write-cycle CLI result against Draft 2020-12 request/result schemas.
+	cycReq := `{"month":"2026-05","dryRun":false,"standingAuth":{"grantId":"auth-cli-closer","actorId":"agent:closer"}}`
+	var cycReqAny any
+	_ = json.Unmarshal([]byte(cycReq), &cycReqAny)
+	if err := cycReqS.Validate(cycReqAny); err != nil {
+		t.Fatalf("run-autonomous-cycle req schema: %v", err)
+	}
+	cycRaw := mustCommand(t, cfg, db, cycReq, "--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T04:00:00Z", "ops", "run-autonomous-cycle")
+	var cycResAny any
+	_ = json.Unmarshal(cycRaw, &cycResAny)
+	if err := cycResS.Validate(cycResAny); err != nil {
+		t.Fatalf("run-autonomous-cycle res schema: %v\n%s", err, cycRaw)
+	}
+}
+
+type autonomousMCPToolReply struct {
+	IsError bool
+	Payload map[string]any
+}
+
+func runAutonomousMCPSession(t *testing.T, args []string, frames ...string) []autonomousMCPToolReply {
+	t.Helper()
+	var in strings.Builder
+	for _, f := range frames {
+		in.WriteString(f)
+		in.WriteByte('\n')
+	}
+	var out strings.Builder
+	if err := (cli.Config{}).Run(context.Background(), args, strings.NewReader(in.String()), &out); err != nil {
+		t.Fatalf("mcp %v failed: %v\nout=%s", args, err, out.String())
+	}
+	var replies []autonomousMCPToolReply
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var rpc struct {
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &rpc); err != nil {
+			t.Fatalf("decode MCP frame %q: %v", line, err)
+		}
+		var payload map[string]any
+		if len(rpc.Result.Content) > 0 {
+			_ = json.Unmarshal([]byte(rpc.Result.Content[0].Text), &payload)
+		}
+		replies = append(replies, autonomousMCPToolReply{
+			IsError: rpc.Result.IsError,
+			Payload: payload,
+		})
+	}
+	return replies
 }

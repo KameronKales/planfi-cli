@@ -918,8 +918,8 @@ func TestOperationPython(t *testing.T) {
 		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "close"), &closeCatalog); err != nil {
 			t.Fatal(err)
 		}
-		if len(closeCatalog) != 12 {
-			t.Fatalf("close catalog len = %d, want 12", len(closeCatalog))
+		if len(closeCatalog) != 14 {
+			t.Fatalf("close catalog len = %d, want 14", len(closeCatalog))
 		}
 		var closeOut bytes.Buffer
 		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "close"}, nil, &closeOut); err != nil {
