@@ -72,7 +72,7 @@ go list -m github.com/KameronKales/planfi-cli
 Go records the selected version in `go.mod`. Repeat the `go get` command to upgrade. To reproduce this particular guide edition, select the matching release explicitly.
 
 ```sh
-go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.28
+go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.29
 ```
 
 To try an unpublished checkout, use its local path in your application's `go.mod`. From your application directory, run `go mod edit -require=github.com/KameronKales/planfi-cli@v0.0.0 -replace=github.com/KameronKales/planfi-cli=/absolute/path/to/planfi-cli`. After adding your import, run `go mod tidy`. An offline build needs the checkout’s dependencies in your Go module cache.

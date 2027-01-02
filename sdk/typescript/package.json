@@ -1,6 +1,6 @@
 {
   "name": "planfi-client",
-  "version": "0.1.0-rc.28",
+  "version": "0.1.0-rc.29",
   "description": "Thin, zero-dependency TypeScript subprocess client for planfi --json ops.",
   "type": "module",
   "license": "MIT",
