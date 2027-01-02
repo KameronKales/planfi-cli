@@ -192,6 +192,7 @@ cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/roth_conversion_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
+cmd/planfi/autonomous_lifecycle_fixture_test.go
 cmd/planfi/backtest_ops_test.go
 cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
