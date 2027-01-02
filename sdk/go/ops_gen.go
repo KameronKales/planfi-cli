@@ -7552,6 +7552,7 @@ type MonthlyClose struct {
 	MandateSummary      *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
 	ReviewSummary       *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
 	CompletenessSummary *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	Restatement         *MonthlyCloseRestatementMeta     `json:"restatement,omitempty"`
 	Notes               string                           `json:"notes,omitempty"`
 }
 
@@ -7616,6 +7617,51 @@ type MonthlyCloseMandateSummary struct {
 	OverallStatus   string                   `json:"overallStatus"`
 	Complete        bool                     `json:"complete"`
 	Summary         MandateComplianceSummary `json:"summary"`
+}
+
+type MonthlyCloseRestatementAccountDelta struct {
+	Sleeve          string           `json:"sleeve"`
+	Source          string           `json:"source"`
+	ID              string           `json:"id"`
+	PriorValue      Observation[USD] `json:"priorValue"`
+	RecomputedValue Observation[USD] `json:"recomputedValue"`
+	Delta           Observation[USD] `json:"delta"`
+}
+
+type MonthlyCloseRestatementMeta struct {
+	PriorRevision              Revision         `json:"priorRevision"`
+	PriorSnapshotDigest        string           `json:"priorSnapshotDigest"`
+	TriggerMonth               string           `json:"triggerMonth"`
+	Cascaded                   bool             `json:"cascaded,omitempty"`
+	Reason                     string           `json:"reason"`
+	GrossAccountDelta          Observation[USD] `json:"grossAccountDelta"`
+	NetWorthDelta              Observation[USD] `json:"netWorthDelta"`
+	AggregateMaterialityImpact Observation[USD] `json:"aggregateMaterialityImpact"`
+	AuthorizationMode          string           `json:"authorizationMode"`
+	ApprovedBy                 []string         `json:"approvedBy,omitempty"`
+	StandingAuthGrantID        string           `json:"standingAuthGrantId,omitempty"`
+	StandingAuthActorID        string           `json:"standingAuthActorId,omitempty"`
+	StandingAuthUsageID        string           `json:"standingAuthUsageId,omitempty"`
+	SupportingEvidenceRefs     []string         `json:"supportingEvidenceRefs,omitempty"`
+}
+
+type MonthlyCloseRestatementMonthImpact struct {
+	Month                    string                                `json:"month"`
+	PriorRevision            Revision                              `json:"priorRevision"`
+	NextRevision             Revision                              `json:"nextRevision"`
+	PriorSnapshotDigest      string                                `json:"priorSnapshotDigest"`
+	ChangedSinceClose        bool                                  `json:"changedSinceClose"`
+	ChangedDomainsSinceClose []string                              `json:"changedDomainsSinceClose"`
+	PriorNetWorth            Observation[USD]                      `json:"priorNetWorth"`
+	RecomputedNetWorth       Observation[USD]                      `json:"recomputedNetWorth"`
+	NetWorthDelta            Observation[USD]                      `json:"netWorthDelta"`
+	GrossAccountDelta        Observation[USD]                      `json:"grossAccountDelta"`
+	AccountDeltas            []MonthlyCloseRestatementAccountDelta `json:"accountDeltas"`
+	CanRestate               bool                                  `json:"canRestate"`
+	Blockers                 []string                              `json:"blockers"`
+	Gates                    []MonthlyCloseGateResult              `json:"gates"`
+	PriorBalanceSheet        MonthlyCloseBalanceSheet              `json:"priorBalanceSheet"`
+	RecomputedBalanceSheet   MonthlyCloseBalanceSheet              `json:"recomputedBalanceSheet"`
 }
 
 type MonthlyCloseReviewSummary struct {
@@ -9092,6 +9138,50 @@ type PreviewChangeProposalRequest struct {
 	Draft      *StageChangeProposalRequest `json:"draft,omitempty"`
 }
 
+type PreviewRestatementRequest struct {
+	Month                        string                `json:"month"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
+	CascadeSubsequent            *bool                 `json:"cascadeSubsequent,omitempty"`
+	StandingAuth                 *StandingAuthContext  `json:"standingAuth,omitempty"`
+	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+	Scenario                     string                `json:"scenario,omitempty"`
+	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
+	SweepThroughDate             string                `json:"sweepThroughDate,omitempty"`
+	SweepAccountID               string                `json:"sweepAccountId,omitempty"`
+	SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+	SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+	SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+	SymbolPrices                 map[string]UnitPrice  `json:"symbolPrices,omitempty"`
+	EmployerSymbols              []string              `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols    []string              `json:"excludeDiversifiedSymbols,omitempty"`
+	IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+	RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+	AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+	CompletenessExcludedTargets  []SourceTargetRef     `json:"completenessExcludedTargets,omitempty"`
+	CompletenessExcludedDomains  []string              `json:"completenessExcludedDomains,omitempty"`
+	SourceDocID                  string                `json:"sourceDocId,omitempty"`
+	EvidenceRefIDs               []string              `json:"evidenceRefIds,omitempty"`
+	SourceAuthorityRank          *int                  `json:"sourceAuthorityRank,omitempty"`
+}
+
+type PreviewRestatementResult struct {
+	Month                      string                               `json:"month"`
+	ResolvedAsOf               string                               `json:"resolvedAsOf"`
+	ResolvedReportingTimezone  string                               `json:"resolvedReportingTimezone"`
+	CurrentSnapshotDigest      string                               `json:"currentSnapshotDigest"`
+	HouseholdStateDigest       string                               `json:"householdStateDigest"`
+	NeedsRestatement           bool                                 `json:"needsRestatement"`
+	CanRestate                 bool                                 `json:"canRestate"`
+	CascadeSubsequent          bool                                 `json:"cascadeSubsequent"`
+	Blockers                   []string                             `json:"blockers"`
+	Target                     MonthlyCloseRestatementMonthImpact   `json:"target"`
+	AffectedSubsequent         []MonthlyCloseRestatementMonthImpact `json:"affectedSubsequent"`
+	AggregateMaterialityImpact Observation[USD]                     `json:"aggregateMaterialityImpact"`
+	Authorization              *EvaluateAuthorizationResult         `json:"authorization,omitempty"`
+}
+
 type PriorYearSafeHarborAnchor struct {
 	ReturnFiled         bool   `json:"returnFiled"`
 	TotalTax            USD    `json:"totalTax"`
@@ -10001,6 +10091,52 @@ type ResourceAllocationEntry struct {
 	Remaining     Observation[USD]                `json:"remaining"`
 	Overallocated bool                            `json:"overallocated"`
 	Allocations   []ResourceAllocationActionShare `json:"allocations"`
+}
+
+type RestateMonthRequest struct {
+	Month                        string                `json:"month"`
+	ExpectedRevision             Revision              `json:"expectedRevision"`
+	Reason                       string                `json:"reason"`
+	ApprovedBy                   []string              `json:"approvedBy,omitempty"`
+	StandingAuth                 *StandingAuthContext  `json:"standingAuth,omitempty"`
+	CascadeSubsequent            *bool                 `json:"cascadeSubsequent,omitempty"`
+	SupportingEvidenceRefs       []string              `json:"supportingEvidenceRefs,omitempty"`
+	AsOf                         string                `json:"asOf,omitempty"`
+	AsOfInstant                  string                `json:"asOfInstant,omitempty"`
+	ApplyClosePolicy             bool                  `json:"applyClosePolicy,omitempty"`
+	QuoteMaxAgeDays              *int                  `json:"quoteMaxAgeDays,omitempty"`
+	Scenario                     string                `json:"scenario,omitempty"`
+	RealEstateMarketValues       map[string]USD        `json:"realEstateMarketValues,omitempty"`
+	SweepThroughDate             string                `json:"sweepThroughDate,omitempty"`
+	SweepAccountID               string                `json:"sweepAccountId,omitempty"`
+	SweepReserveFloor            *USD                  `json:"sweepReserveFloor,omitempty"`
+	SweepShareBps                *int                  `json:"sweepShareBps,omitempty"`
+	SweepFundingSource           *SurplusFundingSource `json:"sweepFundingSource,omitempty"`
+	SymbolPrices                 map[string]UnitPrice  `json:"symbolPrices,omitempty"`
+	EmployerSymbols              []string              `json:"employerSymbols,omitempty"`
+	ExcludeDiversifiedSymbols    []string              `json:"excludeDiversifiedSymbols,omitempty"`
+	IncludeCompleteness          bool                  `json:"includeCompleteness,omitempty"`
+	RequireFinancialCompleteness bool                  `json:"requireFinancialCompleteness,omitempty"`
+	AllowAuthorizedExceptions    *bool                 `json:"allowAuthorizedExceptions,omitempty"`
+	CompletenessExcludedTargets  []SourceTargetRef     `json:"completenessExcludedTargets,omitempty"`
+	CompletenessExcludedDomains  []string              `json:"completenessExcludedDomains,omitempty"`
+	Notes                        string                `json:"notes,omitempty"`
+	ActorEntityID                string                `json:"actorEntityId,omitempty"`
+	SourceDocID                  string                `json:"sourceDocId,omitempty"`
+	ProposalID                   string                `json:"proposalId,omitempty"`
+	EvidenceRefIDs               []string              `json:"evidenceRefIds,omitempty"`
+	SourceAuthorityRank          *int                  `json:"sourceAuthorityRank,omitempty"`
+}
+
+type RestateMonthResult struct {
+	Month                      string                                         `json:"month"`
+	ResolvedAsOf               string                                         `json:"resolvedAsOf"`
+	ResolvedReportingTimezone  string                                         `json:"resolvedReportingTimezone"`
+	CascadeSubsequent          bool                                           `json:"cascadeSubsequent"`
+	AggregateMaterialityImpact Observation[USD]                               `json:"aggregateMaterialityImpact"`
+	Target                     VersionedEnvelope[MonthlyClose]                `json:"target"`
+	Cascaded                   []VersionedEnvelope[MonthlyClose]              `json:"cascaded"`
+	StandingAuthUsage          *VersionedEnvelope[StandingAuthorizationUsage] `json:"standingAuthUsage,omitempty"`
 }
 
 type RetirementAccountMonth struct {
@@ -11650,6 +11786,21 @@ type StandingAuthorizationEvidence struct {
 	RequireVerifiedEvidenceRefs   bool               `json:"requireVerifiedEvidenceRefs,omitempty"`
 	MinAuthorityRank              *int               `json:"minAuthorityRank,omitempty"`
 	RequiredSourceDomains         []DataSourceDomain `json:"requiredSourceDomains,omitempty"`
+}
+
+type StandingAuthorizationUsage struct {
+	ID             string                     `json:"id"`
+	GrantID        string                     `json:"grantId"`
+	GrantRevision  Revision                   `json:"grantRevision"`
+	PeriodKey      string                     `json:"periodKey"`
+	ActorID        string                     `json:"actorId"`
+	OperationClass StandingAuthorizationClass `json:"operationClass"`
+	OperationName  string                     `json:"operationName"`
+	IdempotencyKey string                     `json:"idempotencyKey"`
+	AbsImpact      USD                        `json:"absImpact"`
+	EvidenceDigest string                     `json:"evidenceDigest"`
+	TargetRefs     []string                   `json:"targetRefs,omitempty"`
+	RecordedAsOf   string                     `json:"recordedAsOf"`
 }
 
 type StartupEquity struct {
@@ -14080,6 +14231,13 @@ func (c *Client) PreviewMerchantRules(ctx context.Context, req MerchantRuleApply
 	return res, err
 }
 
+// PreviewRestatement calls the "preview-restatement" operation.
+func (c *Client) PreviewRestatement(ctx context.Context, req PreviewRestatementRequest) (PreviewRestatementResult, error) {
+	var res PreviewRestatementResult
+	err := c.Call(ctx, "preview-restatement", req, &res)
+	return res, err
+}
+
 // ProjectAccountCash calls the "project-account-cash" operation.
 func (c *Client) ProjectAccountCash(ctx context.Context, req AccountCashRequest) (AccountCashForecast, error) {
 	var res AccountCashForecast
@@ -14212,6 +14370,13 @@ func (c *Client) ReplayForecast(ctx context.Context, req ForecastReceipt) ([]Mon
 func (c *Client) ResolveEvidenceConflict(ctx context.Context, req ResolveEvidenceConflictRequest) (ResolveEvidenceConflictResult, error) {
 	var res ResolveEvidenceConflictResult
 	err := c.Call(ctx, "resolve-evidence-conflict", req, &res)
+	return res, err
+}
+
+// RestateMonth calls the "restate-month" operation.
+func (c *Client) RestateMonth(ctx context.Context, req RestateMonthRequest) (RestateMonthResult, error) {
+	var res RestateMonthResult
+	err := c.Call(ctx, "restate-month", req, &res)
 	return res, err
 }
 

@@ -1465,6 +1465,9 @@ planning/change_proposal_overlay.go
 planning/change_proposal_overlay_test.go
 planning/monthly_close.go
 planning/monthly_close_autonomous_test.go
+planning/monthly_close_restatement.go
+planning/monthly_close_restatement_test.go
+planning/monthly_close_restatement_types.go
 planning/monthly_close_test.go
 planning/monthly_close_types.go
 planning/monthly_close_types_test.go

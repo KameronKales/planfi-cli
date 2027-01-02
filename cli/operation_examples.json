@@ -2305,6 +2305,11 @@
     "scope": "uncategorized",
     "throughDate": "2024-01-31"
   },
+  "preview-restatement": {
+    "month": "2026-04",
+    "asOf": "2026-06-03",
+    "cascadeSubsequent": true
+  },
   "project-account-cash": {
     "accounts": [
       {
@@ -2622,6 +2627,16 @@
       "ev-premium-verified": "1"
     },
     "actorEntityId": "alex"
+  },
+  "restate-month": {
+    "month": "2026-04",
+    "expectedRevision": "1",
+    "reason": "Late-arriving bank fee posted after April close",
+    "approvedBy": [
+      "entity-alex"
+    ],
+    "cascadeSubsequent": true,
+    "asOf": "2026-06-03"
   },
   "retirement-spending-baseline": {
     "categories": [

@@ -196,8 +196,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog", "-exclude-deprecated"), &canonicalCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(canonicalCatalog) != 257 {
-		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 257", len(canonicalCatalog))
+	if len(canonicalCatalog) != 259 {
+		t.Fatalf("canonical catalog (-exclude-deprecated) len = %d, want 259", len(canonicalCatalog))
 	}
 	var fullCatalog []struct {
 		Name            string `json:"name"`
@@ -207,8 +207,8 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &fullCatalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(fullCatalog) != 264 {
-		t.Fatalf("full catalog len = %d, want 264 (257 canonical + 7 deprecated aliases)", len(fullCatalog))
+	if len(fullCatalog) != 266 {
+		t.Fatalf("full catalog len = %d, want 266 (259 canonical + 7 deprecated aliases)", len(fullCatalog))
 	}
 
 	var closeCatalog []struct {
@@ -231,7 +231,9 @@ func TestReconciliationOpsCatalogSchemasWireAndAdditiveContracts(t *testing.T) {
 		{"monthly-close-status", "read"},
 		{"net-worth-bridge", "read"},
 		{"preview-household-reconciliation", "read"},
+		{"preview-restatement", "read"},
 		{"reconcile-household", "write"},
+		{"restate-month", "write"},
 		{"save-close-policy", "write"},
 	}
 	if len(closeCatalog) != len(wantClose) {

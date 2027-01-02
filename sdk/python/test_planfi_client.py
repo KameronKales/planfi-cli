@@ -1225,7 +1225,7 @@ def main() -> None:
         # C6 Governance domain end-to-end integration (15 ops + HouseholdState/AuditLog/OpportunityBrief parity).
         gov_db = Path(work) / "c6_governance.sqlite"
         c6 = PlanFiClient(binary=binary, db=str(gov_db))
-        assert len(c6.catalog(exclude_deprecated=True)) == 257
+        assert len(c6.catalog(exclude_deprecated=True)) == 259
         gov_catalog = c6.catalog(domain="governance")
         assert [(op["name"], op["householdAccess"]) for op in gov_catalog] == [
             ("archive-decision-record", "write"),
@@ -1436,7 +1436,7 @@ def main() -> None:
         close_db = Path(work) / "c7_close.sqlite"
         c7 = PlanFiClient(binary=binary, db=str(close_db))
         full_catalog_parity = c7.catalog()
-        assert len(full_catalog_parity) == 264, f"expected 264 registered ops (257 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
+        assert len(full_catalog_parity) == 266, f"expected 266 registered ops (259 canonical + 7 deprecated aliases), got {len(full_catalog_parity)}"
         close_catalog = c7.catalog(domain="close")
         assert [(op["name"], op["householdAccess"]) for op in close_catalog] == [
             ("archive-close-policy", "write"),
@@ -1447,7 +1447,9 @@ def main() -> None:
             ("monthly-close-status", "read"),
             ("net-worth-bridge", "read"),
             ("preview-household-reconciliation", "read"),
+            ("preview-restatement", "read"),
             ("reconcile-household", "write"),
+            ("restate-month", "write"),
             ("save-close-policy", "write"),
         ]
         close_py = subprocess.check_output(

@@ -142,6 +142,17 @@ func decodeMonthlyCloseStoredEnvelope(rawRow []byte) (int64, VersionedEnvelope[M
 	if err != nil {
 		return 0, zero, fmt.Errorf("invalid stored monthly close payload: %w", err)
 	}
+	if stored.Revision == 1 && canon.Restatement != nil {
+		return 0, zero, errors.New("stored revision 1 monthly close must not include restatement metadata")
+	}
+	if stored.Revision >= 2 {
+		if canon.Restatement == nil {
+			return 0, zero, fmt.Errorf("stored revision %d monthly close requires restatement metadata", stored.Revision)
+		}
+		if canon.Restatement.PriorRevision != RevisionFromInt64(stored.Revision-1) {
+			return 0, zero, fmt.Errorf("stored revision %d monthly close restatement priorRevision %q does not equal %d", stored.Revision, canon.Restatement.PriorRevision, stored.Revision-1)
+		}
+	}
 	env.Payload = canon
 	return stored.Revision, env, nil
 }
@@ -578,6 +589,26 @@ func monthlyCloseStatusTx(
 	}
 
 	// Optional scenario resolution (explicit scenario, or sole / "default" active scenario).
+	return evaluateLiveMonthlyCloseTx(ctx, tx, path, canon, monthStart, monthEnd, resolvedAsOf, resolvedTZ, closeSLO, sloStatus, recentClosedMonths, currentSnapshotDigest, liveDomainDigests, state.Digest)
+}
+
+func evaluateLiveMonthlyCloseTx(
+	ctx context.Context,
+	tx household.Reader,
+	path string,
+	canon MonthlyCloseStatusRequest,
+	monthStart string,
+	monthEnd string,
+	resolvedAsOf string,
+	resolvedTZ string,
+	closeSLO *MonthlyCloseSLOSummary,
+	sloStatus string,
+	recentClosedMonths []string,
+	currentSnapshotDigest string,
+	liveDomainDigests map[string]string,
+	stateDigest string,
+) (MonthlyCloseStatusResult, map[string]string, string, error) {
+	var zero MonthlyCloseStatusResult
 	scenarioID, scenarioPlan, hasScenario, err := resolveMonthlyCloseScenarioTx(tx, canon.Scenario)
 	if err != nil {
 		return zero, nil, "", err
@@ -731,7 +762,7 @@ func monthlyCloseStatusTx(
 		CurrentSnapshotDigest:     currentSnapshotDigest,
 		ChangedSinceClose:         false,
 		ChangedDomainsSinceClose:  []string{},
-	}, liveDomainDigests, state.Digest, nil
+	}, liveDomainDigests, stateDigest, nil
 }
 
 func closeMonthTx(
@@ -1759,5 +1790,6 @@ func cloneMonthlyCloseEnvelope(env VersionedEnvelope[MonthlyClose]) VersionedEnv
 	out.Payload.MandateSummary = cloneMonthlyCloseMandateSummary(env.Payload.MandateSummary)
 	out.Payload.ReviewSummary = cloneMonthlyCloseReviewSummary(env.Payload.ReviewSummary)
 	out.Payload.CompletenessSummary = cloneMonthlyCloseCompletenessSummary(env.Payload.CompletenessSummary)
+	out.Payload.Restatement = cloneMonthlyCloseRestatementMeta(env.Payload.Restatement)
 	return out
 }

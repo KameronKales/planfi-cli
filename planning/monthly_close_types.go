@@ -81,6 +81,10 @@ const (
 
 	monthlyCloseMinCivilYear = 1900
 	monthlyCloseMaxCivilYear = 2199
+
+	// Canonical MonthlyClose restatement authorization mode tokens.
+	MonthlyCloseRestatementAuthExplicitApproval = "explicit_approval"
+	MonthlyCloseRestatementAuthStandingAuth     = "standing_auth"
 )
 
 // IsValidMonthlyCloseStatus reports whether status is one of the 4 canonical
@@ -818,6 +822,7 @@ type MonthlyClose struct {
 	MandateSummary      *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
 	ReviewSummary       *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
 	CompletenessSummary *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+	Restatement         *MonthlyCloseRestatementMeta     `json:"restatement,omitempty"`
 	Notes               string                           `json:"notes,omitempty"`
 }
 
@@ -838,6 +843,7 @@ func (m *MonthlyClose) UnmarshalJSON(raw []byte) error {
 		MandateSummary      *MonthlyCloseMandateSummary      `json:"mandateSummary,omitempty"`
 		ReviewSummary       *MonthlyCloseReviewSummary       `json:"reviewSummary,omitempty"`
 		CompletenessSummary *MonthlyCloseCompletenessSummary `json:"completenessSummary,omitempty"`
+		Restatement         *MonthlyCloseRestatementMeta     `json:"restatement,omitempty"`
 		Notes               string                           `json:"notes,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
@@ -864,6 +870,7 @@ func (m *MonthlyClose) UnmarshalJSON(raw []byte) error {
 		MandateSummary:      wire.MandateSummary,
 		ReviewSummary:       wire.ReviewSummary,
 		CompletenessSummary: wire.CompletenessSummary,
+		Restatement:         wire.Restatement,
 		Notes:               wire.Notes,
 	}
 	canon, err := decoded.Canonical()
@@ -931,6 +938,14 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 			return MonthlyClose{}, contractjson.At("completenessSummary", err)
 		}
 	}
+	var restatement *MonthlyCloseRestatementMeta
+	if m.Restatement != nil {
+		canonRest, err := m.Restatement.CanonicalForMonth(m.Month)
+		if err != nil {
+			return MonthlyClose{}, contractjson.At("restatement", err)
+		}
+		restatement = &canonRest
+	}
 	notes, err := normalizeMonthlyCloseNotes(m.Notes)
 	if err != nil {
 		return MonthlyClose{}, err
@@ -940,6 +955,7 @@ func (m MonthlyClose) Canonical() (MonthlyClose, error) {
 	out.DomainDigests = maps.Clone(m.DomainDigests)
 	out.Gates = slices.Clone(m.Gates)
 	out.CompletenessSummary = cloneMonthlyCloseCompletenessSummary(m.CompletenessSummary)
+	out.Restatement = restatement
 	out.Notes = notes
 	return out, nil
 }

@@ -2020,7 +2020,8 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 	}
 
 	mcRev1 := sampleC7MonthlyClosePayloadJSON("2026-06", "2026-06-01", "2026-06-30", "2026-07-01", "10000.00")
-	mcRev2 := sampleC7MonthlyClosePayloadJSON("2026-06", "2026-06-01", "2026-06-30", "2026-07-02", "10123.45")
+	mcRev2 := strings.TrimSuffix(sampleC7MonthlyClosePayloadJSON("2026-06", "2026-06-01", "2026-06-30", "2026-07-02", "10123.45"), "}") +
+		`,"restatement":{"priorRevision":"1","priorSnapshotDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","triggerMonth":"2026-06","reason":"Late dividend posted","grossAccountDelta":{"status":"known","value":{"currency":"USD","amount":"123.45"}},"netWorthDelta":{"status":"known","value":{"currency":"USD","amount":"123.45"}},"aggregateMaterialityImpact":{"status":"known","value":{"currency":"USD","amount":"123.45"}},"authorizationMode":"explicit_approval","approvedBy":["entity-alex"]}}`
 	mcOld := sampleC7MonthlyClosePayloadJSON("2026-05", "2026-05-01", "2026-05-31", "2026-06-01", "9500.00")
 
 	srcTarget, srcMem := registerMemoryStore(t)
@@ -2280,13 +2281,34 @@ func TestSnapshotAndCopyC7MonthlyCloseRoundTripAndLegacyPreV20Import(t *testing.
 
 		// Malformed completenessSummary (closeReady mismatch for status) must fail validation.
 		badPayload := strings.Replace(payload7, `"closeReady":true`, `"closeReady":false`, 1)
-		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, []byte(badPayload)); len(issues) == 0 {
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 1, []byte(badPayload)); len(issues) == 0 {
 			t.Fatal("expected validateMonthlyClosePayload to reject mismatched completenessSummary.closeReady")
 		}
 		// Null element in missingCoverageRefs must fail validation.
 		nullRefPayload := strings.Replace(payload7, `"missingCoverageRefs":[]`, `"missingCoverageRefs":[null]`, 1)
-		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, []byte(nullRefPayload)); len(issues) == 0 {
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 1, []byte(nullRefPayload)); len(issues) == 0 {
 			t.Fatal("expected validateMonthlyClosePayload to reject null missingCoverageRefs element")
+		}
+
+		// Revision 1 forbids restatement metadata; Revision >= 2 requires it.
+		validRestatementJSON := `{"priorRevision":"1","priorSnapshotDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","triggerMonth":"2026-06","reason":"Late bank fee posted","grossAccountDelta":{"status":"known","value":{"currency":"USD","amount":"40.00"}},"netWorthDelta":{"status":"known","value":{"currency":"USD","amount":"-40.00"}},"aggregateMaterialityImpact":{"status":"known","value":{"currency":"USD","amount":"40.00"}},"authorizationMode":"explicit_approval","approvedBy":["entity-alex"]}`
+		payloadWithRestatement := strings.TrimSuffix(payload7, "}") + `,"restatement":` + validRestatementJSON + `}`
+
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 1, []byte(payload7)); len(issues) != 0 {
+			t.Fatalf("expected rev 1 without restatement to pass, got %+v", issues)
+		}
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 1, []byte(payloadWithRestatement)); len(issues) == 0 {
+			t.Fatal("expected validateMonthlyClosePayload to reject restatement metadata on revision 1")
+		}
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 2, []byte(payload7)); len(issues) == 0 {
+			t.Fatal("expected validateMonthlyClosePayload to reject revision 2 without restatement metadata")
+		}
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 2, []byte(payloadWithRestatement)); len(issues) != 0 {
+			t.Fatalf("expected rev 2 with valid restatement to pass, got %+v", issues)
+		}
+		badPriorRev := strings.Replace(payloadWithRestatement, `"priorRevision":"1"`, `"priorRevision":"2"`, 1)
+		if issues := validateMonthlyClosePayload("monthly_close", []string{"2026-06"}, 2, []byte(badPriorRev)); len(issues) == 0 {
+			t.Fatal("expected validateMonthlyClosePayload to reject mismatched priorRevision on revision 2")
 		}
 	})
 }

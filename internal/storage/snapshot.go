@@ -766,7 +766,7 @@ func validateSnapshotCollections(cols []SnapshotCollection) (map[string][]Snapsh
 							case "exceptionstaterev":
 								revPayloadIssues = validateExceptionStatePayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "monthlycloserev":
-								revPayloadIssues = validateMonthlyClosePayload(c.receipt, rec.Parts, revInfo.rawPayload)
+								revPayloadIssues = validateMonthlyClosePayload(c.receipt, rec.Parts, revInfo.rev, revInfo.rawPayload)
 							case "datasourcerev":
 								revPayloadIssues = validateDataSourcePayload(c.receipt, rec.Parts, revInfo.rawPayload)
 							case "synccoveragerev":
