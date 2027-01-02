@@ -1648,5 +1648,6 @@ cmd/planfi/roth_conversion_state_test.go
 examples/compare-roth-conversions-ma-2026.json
 examples/financial-cases/groups/compare-roth-conversions-state-tax-2026.json
 docs/adr/0010-versioned-state-income-tax-engine.md
+docs/adr/0011-external-financial-action-coordination.md
 examples/financial-cases/groups/autonomous-close-standing-auth.json
 docs/walkthroughs/autonomous-close.md
