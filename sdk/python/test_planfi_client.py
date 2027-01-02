@@ -2311,6 +2311,163 @@ def main() -> None:
         except PlanFiError as err:
             assert err.code == "invalid_input"
 
+        # 14. A3 Standing Authorization, ClosePolicy, Immutable Restatement, Summary & Autonomous Cycle smoke parity (all 12 ops).
+        a3_db = Path(work) / "a3-sdk.sqlite"
+        a3_client = PlanFiClient(binary=binary, db=a3_db)
+        a3_client.call("save-household-entity", {
+            "effectiveAt": "2026-01-01",
+            "payload": {"id": "alex", "kind": "person", "displayName": "Alex Rivera"},
+        })
+        prohibited_actions = [
+            "external_money_movement",
+            "institution_beneficiary_change",
+            "legal_arrangement_change",
+            "mutate_beneficiaries",
+            "mutate_close_policy",
+            "mutate_estate_instrument",
+            "mutate_household_entity",
+            "mutate_household_mandate",
+            "mutate_ownership_edge",
+            "mutate_standing_authorization",
+            "mutate_strategic_plan",
+            "securities_trade_execution",
+        ]
+        saved_grant = a3_client.call("save-standing-authorization", {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+                "id": "auth-a3-sdk",
+                "title": "A3 SDK Close & Restatement Grant",
+                "authorizedActors": ["agent:closer"],
+                "limits": {
+                    "monthly_close": {},
+                    "immaterial_restatement": {"single": usd("50.00"), "cumulative": usd("75.00")},
+                },
+                "requiredEvidence": {},
+                "cumulativePeriod": "monthly",
+                "effectiveFrom": "2026-04-01",
+                "expiresAt": "2026-12-31",
+                "prohibitedActions": prohibited_actions,
+                "approvedBy": ["alex"],
+            },
+        })
+        assert saved_grant["revision"] == "1" and saved_grant["payload"]["id"] == "auth-a3-sdk"
+
+        got_grant = a3_client.call("get-standing-authorization", {"id": "auth-a3-sdk", "asOf": "2026-06-05"})
+        assert got_grant["revision"] == "1" and got_grant["payload"]["id"] == "auth-a3-sdk"
+
+        listed_grants = a3_client.call("list-standing-authorizations", {
+            "actorId": "agent:closer",
+            "operationClass": "immaterial_restatement",
+            "asOf": "2026-06-05",
+        })
+        assert len(listed_grants) == 1
+
+        eval_ok = a3_client.call("evaluate-authorization", {
+            "grantId": "auth-a3-sdk",
+            "actorId": "agent:closer",
+            "operationClass": "immaterial_restatement",
+            "asOf": "2026-06-05",
+            "impact": {"status": "known", "value": usd("-50.00")},
+        })
+        assert eval_ok["decision"] == "authorized" and eval_ok["trustBoundaryNotice"]
+
+        eval_over = a3_client.call("evaluate-authorization", {
+            "grantId": "auth-a3-sdk",
+            "actorId": "agent:closer",
+            "operationClass": "immaterial_restatement",
+            "asOf": "2026-06-05",
+            "impact": {"status": "known", "value": usd("-50.01")},
+        })
+        assert eval_over["decision"] == "requires_explicit_approval"
+        assert "exceeds_single_op_materiality" in eval_over["reasonCodes"]
+
+        revoked_grant = a3_client.call("revoke-standing-authorization", {
+            "id": "auth-a3-sdk",
+            "expectedRevision": "1",
+            "revokedAt": "2026-06-06T12:00:00Z",
+            "revokedBy": "alex",
+            "revocationReason": "SDK smoke revocation",
+            "effectiveAt": "2026-06-06",
+        })
+        assert revoked_grant["revision"] == "2" and revoked_grant["payload"]["revokedAt"] == "2026-06-06T12:00:00Z"
+
+        eval_revoked = a3_client.call("evaluate-authorization", {
+            "grantId": "auth-a3-sdk",
+            "actorId": "agent:closer",
+            "operationClass": "monthly_close",
+            "asOf": "2026-06-06",
+        })
+        assert eval_revoked["decision"] == "denied" and "grant_revoked" in eval_revoked["reasonCodes"]
+
+        saved_policy = a3_client.call("save-close-policy", {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+                "reportingTimezone": "America/New_York",
+                "earliestEligibleDay": 2,
+                "targetCloseDay": 5,
+                "escalationDay": 10,
+                "requireFinancialCompleteness": False,
+                "allowAuthorizedExceptions": True,
+                "quoteMaxAgeDays": 7,
+            },
+        })
+        assert saved_policy["revision"] == "1" and saved_policy["payload"]["reportingTimezone"] == "America/New_York"
+
+        got_policy = a3_client.call("get-close-policy", {"asOf": "2026-06-05"})
+        assert got_policy["revision"] == "1" and got_policy["payload"]["targetCloseDay"] == 5
+
+        a3_client.call("set-opening-cash", {"date": "2026-04-01", "amount": usd("60000.00")})
+        apr_rec = a3_client.call("reconcile-month", {"month": "2026-04", "actual": usd("60000.00")})
+        a3_client.call("close-month", {"month": "2026-04", "asOf": "2026-05-02"})
+        a3_client.call("reconcile-month", {
+            "month": "2026-04",
+            "actual": usd("59960.00"),
+            "revision": apr_rec["reconciliation"]["revision"],
+        })
+
+        preview_rest = a3_client.call("preview-restatement", {
+            "month": "2026-04",
+            "asOf": "2026-06-03",
+            "cascadeSubsequent": True,
+        })
+        assert preview_rest["needsRestatement"] is True and preview_rest["canRestate"] is True
+        assert is_known(preview_rest["aggregateMaterialityImpact"])
+        assert unwrap_observation(preview_rest["aggregateMaterialityImpact"])["amount"] == "40.00"
+
+        restated = a3_client.call("restate-month", {
+            "month": "2026-04",
+            "expectedRevision": "1",
+            "reason": "Late -$40.00 bank fee",
+            "approvedBy": ["alex"],
+            "cascadeSubsequent": True,
+            "asOf": "2026-06-03",
+        })
+        assert restated["target"]["revision"] == "2"
+
+        summary = a3_client.call("monthly-close-summary", {
+            "month": "2026-04",
+            "asOfInstant": "2026-06-03T15:00:00Z",
+            "deadlineWindowDays": 30,
+        })
+        assert summary["closeStatus"] == "closed" and summary["closeRevision"] == "2"
+        assert summary["resolvedReportingTimezone"] == "America/New_York"
+        assert is_known(summary["closingNetWorth"])
+        assert unwrap_observation(summary["closingNetWorth"])["amount"] == "59960.00"
+
+        cycle_dry = a3_client.call("run-autonomous-cycle", {
+            "month": "2026-04",
+            "dryRun": True,
+            "asOfInstant": "2026-06-03T15:00:00Z",
+        })
+        assert cycle_dry["dryRun"] is True and cycle_dry["writesPerformed"] is False
+        assert cycle_dry["summary"]["closeRevision"] == "2"
+
+        archived_policy = a3_client.call("archive-close-policy", {
+            "effectiveAt": "2026-06-30",
+            "expectedRevision": "1",
+        })
+        assert archived_policy["revision"] == "2" and archived_policy["status"] == "tombstoned"
+
         print("PASS Python SDK end-to-end integration")
 
 

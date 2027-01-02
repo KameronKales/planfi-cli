@@ -1076,6 +1076,204 @@ func TestGoSDKFinancialBoundaries(t *testing.T) {
 			t.Fatalf("stale ExpectedRevision=\"1\" error = %+v, want revision_conflict", err)
 		}
 	})
+
+	// A3: Smoke parity across all 12 StandingAuthorization, ClosePolicy, Restatement, Summary, and AutonomousCycle ops.
+	t.Run("A3_standing_auth_and_autonomous_close_12_ops_smoke", func(t *testing.T) {
+		c, _ := newCLITestClient(t)
+
+		if _, err := c.SaveHouseholdEntity(ctx, SaveHouseholdEntityRequest{
+			EffectiveAt: "2026-01-01",
+			Payload: HouseholdEntity{
+				ID:          "alex",
+				Kind:        "person",
+				DisplayName: "Alex Rivera",
+			},
+		}); err != nil {
+			t.Fatalf("SaveHouseholdEntity: %v", err)
+		}
+
+		prohibited := []string{
+			"external_money_movement",
+			"institution_beneficiary_change",
+			"legal_arrangement_change",
+			"mutate_beneficiaries",
+			"mutate_close_policy",
+			"mutate_estate_instrument",
+			"mutate_household_entity",
+			"mutate_household_mandate",
+			"mutate_ownership_edge",
+			"mutate_standing_authorization",
+			"mutate_strategic_plan",
+			"securities_trade_execution",
+		}
+		s50 := NewUSD("50.00")
+		c75 := NewUSD("75.00")
+		savedGrant, err := c.SaveStandingAuthorization(ctx, SaveStandingAuthorizationRequest{
+			EffectiveAt: "2026-04-01",
+			Payload: StandingAuthorization{
+				ID:               "auth-a3-go-sdk",
+				Title:            "Go SDK Close & Restatement Grant",
+				AuthorizedActors: []string{"agent:closer"},
+				Limits: map[StandingAuthorizationClass]StandingAuthorizationClassLimit{
+					"monthly_close":          {},
+					"immaterial_restatement": {Single: &s50, Cumulative: &c75},
+				},
+				RequiredEvidence:  StandingAuthorizationEvidence{},
+				CumulativePeriod:  "monthly",
+				EffectiveFrom:     "2026-04-01",
+				ExpiresAt:         "2026-12-31",
+				ProhibitedActions: prohibited,
+				ApprovedBy:        []string{"alex"},
+			},
+		})
+		if err != nil || savedGrant.Revision != "1" || savedGrant.Payload.ID != "auth-a3-go-sdk" {
+			t.Fatalf("SaveStandingAuthorization = (%+v, %v)", savedGrant, err)
+		}
+
+		gotGrant, err := c.GetStandingAuthorization(ctx, GetStandingAuthorizationRequest{ID: "auth-a3-go-sdk", AsOf: "2026-06-05"})
+		if err != nil || gotGrant.Revision != "1" || gotGrant.Payload.ID != "auth-a3-go-sdk" {
+			t.Fatalf("GetStandingAuthorization = (%+v, %v)", gotGrant, err)
+		}
+
+		listedGrants, err := c.ListStandingAuthorizations(ctx, ListStandingAuthorizationsRequest{
+			ActorID:        "agent:closer",
+			OperationClass: "immaterial_restatement",
+			AsOf:           "2026-06-05",
+		})
+		if err != nil || len(listedGrants) != 1 {
+			t.Fatalf("ListStandingAuthorizations = (%d, %v)", len(listedGrants), err)
+		}
+
+		impactOK := Known(NewUSD("-50.00"))
+		evalOK, err := c.EvaluateAuthorization(ctx, EvaluateAuthorizationRequest{
+			GrantID:        "auth-a3-go-sdk",
+			ActorID:        "agent:closer",
+			OperationClass: "immaterial_restatement",
+			AsOf:           "2026-06-05",
+			Impact:         &impactOK,
+		})
+		if err != nil || evalOK.Decision != "authorized" || evalOK.TrustBoundaryNotice == "" {
+			t.Fatalf("EvaluateAuthorization(-50.00) = (%+v, %v)", evalOK, err)
+		}
+
+		impactOver := Known(NewUSD("-50.01"))
+		evalOver, err := c.EvaluateAuthorization(ctx, EvaluateAuthorizationRequest{
+			GrantID:        "auth-a3-go-sdk",
+			ActorID:        "agent:closer",
+			OperationClass: "immaterial_restatement",
+			AsOf:           "2026-06-05",
+			Impact:         &impactOver,
+		})
+		if err != nil || evalOver.Decision != "requires_explicit_approval" {
+			t.Fatalf("EvaluateAuthorization(-50.01) = (%+v, %v)", evalOver, err)
+		}
+
+		revokedGrant, err := c.RevokeStandingAuthorization(ctx, RevokeStandingAuthorizationRequest{
+			ID:               "auth-a3-go-sdk",
+			ExpectedRevision: "1",
+			RevokedAt:        "2026-06-06T12:00:00Z",
+			RevokedBy:        "alex",
+			RevocationReason: "Go SDK smoke revocation",
+			EffectiveAt:      "2026-06-06",
+		})
+		if err != nil || revokedGrant.Revision != "2" || revokedGrant.Payload.RevokedAt != "2026-06-06T12:00:00Z" {
+			t.Fatalf("RevokeStandingAuthorization = (%+v, %v)", revokedGrant, err)
+		}
+
+		savedPolicy, err := c.SaveClosePolicy(ctx, SaveClosePolicyRequest{
+			EffectiveAt: "2026-04-01",
+			Payload: ClosePolicy{
+				ReportingTimezone:            "America/New_York",
+				EarliestEligibleDay:          2,
+				TargetCloseDay:               5,
+				EscalationDay:                10,
+				RequireFinancialCompleteness: false,
+				AllowAuthorizedExceptions:    true,
+				QuoteMaxAgeDays:              7,
+			},
+		})
+		if err != nil || savedPolicy.Revision != "1" || savedPolicy.Payload.ReportingTimezone != "America/New_York" {
+			t.Fatalf("SaveClosePolicy = (%+v, %v)", savedPolicy, err)
+		}
+
+		gotPolicy, err := c.GetClosePolicy(ctx, GetClosePolicyRequest{AsOf: "2026-06-05"})
+		if err != nil || gotPolicy.Revision != "1" || gotPolicy.Payload.TargetCloseDay != 5 {
+			t.Fatalf("GetClosePolicy = (%+v, %v)", gotPolicy, err)
+		}
+
+		if _, err := c.SetOpeningCash(ctx, CashRequest{Date: "2026-04-01", Amount: NewUSD("60000.00")}); err != nil {
+			t.Fatalf("SetOpeningCash: %v", err)
+		}
+		aprRec, err := c.ReconcileMonth(ctx, ReconcileMonthRequest{Month: "2026-04", Actual: NewUSD("60000.00")})
+		if err != nil {
+			t.Fatalf("ReconcileMonth(init): %v", err)
+		}
+		if _, err := c.CloseMonth(ctx, CloseMonthRequest{Month: "2026-04", AsOf: "2026-05-02"}); err != nil {
+			t.Fatalf("CloseMonth: %v", err)
+		}
+		if _, err := c.ReconcileMonth(ctx, ReconcileMonthRequest{
+			Month:    "2026-04",
+			Actual:   NewUSD("59960.00"),
+			Revision: aprRec.Reconciliation.Revision,
+		}); err != nil {
+			t.Fatalf("ReconcileMonth(drift): %v", err)
+		}
+
+		cascadeTrue := true
+		previewRest, err := c.PreviewRestatement(ctx, PreviewRestatementRequest{
+			Month:             "2026-04",
+			AsOf:              "2026-06-03",
+			CascadeSubsequent: &cascadeTrue,
+		})
+		if err != nil || !previewRest.NeedsRestatement || !previewRest.CanRestate {
+			t.Fatalf("PreviewRestatement = (%+v, %v)", previewRest, err)
+		}
+		if agg, ok := previewRest.AggregateMaterialityImpact.Unwrap(); !ok || agg.Amount != "40.00" {
+			t.Fatalf("PreviewRestatement aggregateMaterialityImpact = (%+v, %v), want 40.00", agg, ok)
+		}
+
+		restated, err := c.RestateMonth(ctx, RestateMonthRequest{
+			Month:             "2026-04",
+			ExpectedRevision:  "1",
+			Reason:            "Late -$40.00 bank fee",
+			ApprovedBy:        []string{"alex"},
+			CascadeSubsequent: &cascadeTrue,
+			AsOf:              "2026-06-03",
+		})
+		if err != nil || restated.Target.Revision != "2" {
+			t.Fatalf("RestateMonth = (%+v, %v)", restated, err)
+		}
+
+		days30 := 30
+		summary, err := c.MonthlyCloseSummary(ctx, MonthlyCloseSummaryRequest{
+			Month:              "2026-04",
+			AsOfInstant:        "2026-06-03T15:00:00Z",
+			DeadlineWindowDays: &days30,
+		})
+		if err != nil || summary.CloseStatus != "closed" || summary.CloseRevision != "2" || summary.ResolvedReportingTimezone != "America/New_York" {
+			t.Fatalf("MonthlyCloseSummary = (%+v, %v)", summary, err)
+		}
+		if nw, ok := summary.ClosingNetWorth.Unwrap(); !ok || nw.Amount != "59960.00" {
+			t.Fatalf("MonthlyCloseSummary closingNetWorth = (%+v, %v), want 59960.00", nw, ok)
+		}
+
+		cycleDry, err := c.RunAutonomousCycle(ctx, RunAutonomousCycleRequest{
+			Month:       "2026-04",
+			DryRun:      true,
+			AsOfInstant: "2026-06-03T15:00:00Z",
+		})
+		if err != nil || !cycleDry.DryRun || cycleDry.WritesPerformed || cycleDry.Summary.CloseRevision != "2" {
+			t.Fatalf("RunAutonomousCycle(dryRun) = (%+v, %v)", cycleDry, err)
+		}
+
+		archivedPolicy, err := c.ArchiveClosePolicy(ctx, ArchiveClosePolicyRequest{
+			EffectiveAt:      "2026-06-30",
+			ExpectedRevision: "1",
+		})
+		if err != nil || archivedPolicy.Revision != "2" || archivedPolicy.Status != "tombstoned" {
+			t.Fatalf("ArchiveClosePolicy = (%+v, %v)", archivedPolicy, err)
+		}
+	})
 }
 
 func TestGoSDKStdlibOnlyImports(t *testing.T) {

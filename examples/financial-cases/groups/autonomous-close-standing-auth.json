@@ -1,0 +1,2102 @@
+{
+  "groups": [
+    {
+      "id": "a3-autonomous-close-f1-f2",
+      "kind": "household_policy",
+      "edition": "PlanFi A3 Autonomous ClosePolicy, Offline IANA reportingTimezone Cutoffs, Standing-Authorized CloseMonth, Grounded MonthlyCloseSummary, and Single-Shot RunAutonomousCycle (v1 / ADR-0007)",
+      "scope": "Verify PRD v5 Section 5 Cases F1 and F2 across save-close-policy, save-standing-authorization, monthly-close-status, close-month, monthly-close-summary, and run-autonomous-cycle: exact-cent $98,765.44 zero-touch close, America/New_York UTC-4 instant cutoffs (2026-06-02T01:30:00Z -> 2026-06-01 not_yet_eligible vs 2026-06-02T04:00:00Z -> 2026-06-02 met), idempotent re-run zero writes, non-blocking budget overruns/sweep/mandate warnings, and blocking missing bank reconciliation or A1/A2 sync coverage escalation past escalationDay.",
+      "authority": [
+        "PlanFi capability #930 PRD v5 Section 5 (Cases F1 and F2) and AC-4/AC-6/AC-7",
+        "docs/adr/0007-standing-authorization-and-autonomous-close.md (INV-0007-05, INV-0007-07)",
+        "docs/operations.md#close"
+      ],
+      "assumptions": "Synthetic May 2026 household: checking $12,345.67, brokerage brok-1 $87,654.33 (VTI $80,000.00 + cash $7,654.33 with 2026-05-29 VTI quote $250.00), credit card visa -$1,234.56 (card statement for 2026-06 and reconciled through 2026-05-31). ClosePolicy uses America/New_York (UTC-4 in June), earliestEligibleDay 2 (2026-06-02), targetCloseDay 5 (2026-06-05), escalationDay 10 (2026-06-10), requireFinancialCompleteness true. StandingAuthorization grant-f1 authorizes agent:closer for monthly_close and reconciliation_exception_sync.",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM month keys, YYYY-MM-DD civil dates, RFC 3339 UTC instants, and canonical string revisions.",
+      "derivation": "Case F1: $12,345.67 + $87,654.33 - $1,234.56 = $98,765.44 (9,876,544 cents). 2026-06-02T01:30:00Z in America/New_York (UTC-4) is 2026-06-01 21:30:00 EDT (< 2026-06-02 earliestEligibleDate) -> sloStatus not_yet_eligible, close-month rejected at /asOf, run-autonomous-cycle writesPerformed false. 2026-06-02T04:00:00Z in America/New_York is 2026-06-02 00:00:00 EDT (>= 2026-06-02, <= 2026-06-05) -> Rev 1 closes atomically at $98,765.44, sloStatus met, actionRequired false, totalMaterialityConsumed $0.00; immediate re-run skips idempotently with writesPerformed false and identical snapshotDigest. Case F2: dining spend $950.00 vs $600.00 target ($11,395.67 checking + $87,654.33 brokerage - $1,234.56 card = $97,815.44), sweep reserve floor $1,000.00, and mandate floor $50,000.00 (warn) are non-blocking so CloseMonth succeeds on 2026-06-04; omitting checking bank reconciliation or May sync coverage blocks CloseMonth (on_track on 2026-06-04; escalated + actionRequired true + close_slo_escalated on 2026-06-11).",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "entity-alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-05-01",
+            "amount": {"currency": "USD", "amount": "12345.67"}
+          }
+        },
+        {
+          "operation": "reconcile-month",
+          "input": {
+            "month": "2026-05",
+            "actual": {"currency": "USD", "amount": "12345.67"}
+          },
+          "saveAs": "mayBudgetRec"
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "100",
+            "accountId": "chk-001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-05-15,Payroll Deposit,12345.67,PAY-202605\n"
+          }
+        },
+        {
+          "operation": "save-card",
+          "input": {
+            "id": "visa",
+            "name": "Primary Visa",
+            "closingDay": 25,
+            "paymentDay": 20
+          }
+        },
+        {
+          "operation": "save-card-statement",
+          "input": {
+            "cardId": "visa",
+            "paymentMonth": "2026-06",
+            "amount": {"currency": "USD", "amount": "1234.56"}
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "200",
+            "accountId": "visa-001",
+            "destination": "visa",
+            "csvMapping": {
+              "accountType": "credit-card",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-05-20,Grocery Market,-1234.56,VISA-202605\n"
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "visa",
+            "date": "2026-05-31",
+            "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+            "bankClose": {"currency": "USD", "amount": "-1234.56"}
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brok-1",
+              "name": "Primary Brokerage",
+              "owners": ["Alex"],
+              "institution": "Vanguard",
+              "kind": "brokerage",
+              "asOf": "2026-05-31",
+              "balance": {"status": "known", "value": {"currency": "USD", "amount": "87654.33"}},
+              "holdings": [
+                {
+                  "name": "Vanguard Total Stock ETF",
+                  "symbol": "VTI",
+                  "value": {"currency": "USD", "amount": "80000.00"},
+                  "assetClass": "us_equity"
+                },
+                {
+                  "name": "Settlement Cash",
+                  "value": {"currency": "USD", "amount": "7654.33"},
+                  "assetClass": "cash"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "VTI",
+                "price": {"currency": "USD", "amount": "250.00"},
+                "asOf": "2026-05-29T20:00:00Z",
+                "source": "synthetic"
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "src-f1",
+              "name": "F1 Aggregator",
+              "kind": "aggregator",
+              "supportedDomains": ["transactions", "holdings"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "bank:checking",
+                  "bankAccountKind": "deposit",
+                  "externalAccountId": "chk",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 10}
+                },
+                {
+                  "targetRef": "card:visa",
+                  "externalAccountId": "visa",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 10}
+                },
+                {
+                  "targetRef": "account:brok-1",
+                  "externalAccountId": "brok",
+                  "supportedDomains": ["holdings"],
+                  "domainAuthority": {"holdings": 10}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-close-policy",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "reportingTimezone": "America/New_York",
+              "earliestEligibleDay": 2,
+              "targetCloseDay": 5,
+              "escalationDay": 10,
+              "requireFinancialCompleteness": true,
+              "allowAuthorizedExceptions": true,
+              "quoteMaxAgeDays": 7
+            }
+          }
+        },
+        {
+          "operation": "save-standing-authorization",
+          "input": {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+              "id": "grant-f1",
+              "title": "Autonomous Monthly Close Grant",
+              "authorizedActors": ["agent:closer"],
+              "limits": {
+                "monthly_close": {},
+                "reconciliation_exception_sync": {}
+              },
+              "requiredEvidence": {},
+              "cumulativePeriod": "monthly",
+              "effectiveFrom": "2026-04-01",
+              "expiresAt": "2026-06-30",
+              "prohibitedActions": [
+                "external_money_movement",
+                "institution_beneficiary_change",
+                "legal_arrangement_change",
+                "mutate_beneficiaries",
+                "mutate_close_policy",
+                "mutate_estate_instrument",
+                "mutate_household_entity",
+                "mutate_household_mandate",
+                "mutate_ownership_edge",
+                "mutate_standing_authorization",
+                "mutate_strategic_plan",
+                "securities_trade_execution"
+              ],
+              "approvedBy": ["entity-alex"]
+            }
+          }
+        }
+      ],
+      "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T04:00:00Z", "ops", "run-autonomous-cycle"],
+      "input": {
+        "month": "2026-05",
+        "dryRun": false,
+        "standingAuth": {
+          "grantId": "grant-f1",
+          "actorId": "agent:closer"
+        }
+      },
+      "cases": [
+        {
+          "id": "f1-early-cutoff-not-yet-eligible-zero-writes",
+          "setup": [
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "12345.67"}
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "card:visa",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "holdings",
+                "targetRef": "account:brok-1",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T01:30:00Z", "ops", "close-month"],
+              "input": {
+                "month": "2026-05",
+                "idempotent": true,
+                "standingAuth": {
+                  "grantId": "grant-f1",
+                  "actorId": "agent:closer",
+                  "idempotencyKey": "f1-early-direct-close"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input",
+                "/pointer": "/asOf"
+              }
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T01:30:00Z", "ops", "run-autonomous-cycle"],
+          "changes": {},
+          "expected": {
+            "/month": "2026-05",
+            "/dryRun": false,
+            "/resolvedAsOf": "2026-06-01",
+            "/resolvedReportingTimezone": "America/New_York",
+            "/writesPerformed": false,
+            "/totalMaterialityConsumed/amount": "0.00",
+            "/actionRequired": false,
+            "/summary/closeStatus": "open",
+            "/summary/closeSlo/sloStatus": "not_yet_eligible",
+            "/summary/closingNetWorth/status": "known",
+            "/summary/closingNetWorth/value/amount": "98765.44"
+          }
+        },
+        {
+          "id": "f1-eligible-cutoff-zero-touch-close-98765-44",
+          "setup": [
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "12345.67"}
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "card:visa",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "holdings",
+                "targetRef": "account:brok-1",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-05",
+            "/dryRun": false,
+            "/resolvedAsOf": "2026-06-02",
+            "/resolvedReportingTimezone": "America/New_York",
+            "/writesPerformed": true,
+            "/totalMaterialityConsumed/amount": "0.00",
+            "/actionRequired": false,
+            "/summary/closeStatus": "closed",
+            "/summary/closeRevision": "1",
+            "/summary/closeSlo/sloStatus": "met",
+            "/summary/closingNetWorth/status": "known",
+            "/summary/closingNetWorth/value/amount": "98765.44"
+          }
+        },
+        {
+          "id": "f1-idempotent-rerun-zero-writes-identical-digest",
+          "setup": [
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "12345.67"}
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "card:visa",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "holdings",
+                "targetRef": "account:brok-1",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-02T04:00:00Z", "ops", "run-autonomous-cycle"],
+              "input": {
+                "month": "2026-05",
+                "dryRun": false,
+                "standingAuth": {
+                  "grantId": "grant-f1",
+                  "actorId": "agent:closer"
+                }
+              },
+              "saveAs": "firstClose"
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/resolvedAsOf": "2026-06-02",
+            "/writesPerformed": false,
+            "/totalMaterialityConsumed/amount": "0.00",
+            "/actionRequired": false,
+            "/steps/3/status": "skipped_idempotent",
+            "/summary/closeStatus": "closed",
+            "/summary/closeRevision": "1",
+            "/summary/closeSlo/sloStatus": "met",
+            "/summary/closingNetWorth/value/amount": "98765.44"
+          },
+          "equals_saved": {
+            "firstClose": {
+              "/summary/snapshotDigest": "/summary/snapshotDigest"
+            }
+          }
+        },
+        {
+          "id": "f2-non-blocking-dining-overrun-sweep-and-mandate-warn-still-close",
+          "setup": [
+            {
+              "operation": "save-category-spending-target",
+              "input": {
+                "month": "2026-05",
+                "category": "dining",
+                "target": {"currency": "USD", "amount": "600.00"}
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "chk-dining-over",
+                "destination": "checking",
+                "date": "2026-05-22",
+                "payee": "Bistro Overrun",
+                "amount": {"currency": "USD", "amount": "-950.00"},
+                "category": "dining"
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-05",
+                "actual": {"currency": "USD", "amount": "11395.67"}
+              },
+              "fromSaved": {
+                "revision": ["mayBudgetRec", "/reconciliation/revision"]
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "11395.67"}
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "card:visa",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "holdings",
+                "targetRef": "account:brok-1",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "save-household-mandate",
+              "input": {
+                "effectiveAt": "2026-05-01",
+                "payload": {
+                  "cashReserveFloor": {"currency": "USD", "amount": "50000.00"},
+                  "cashReserveTarget": {"currency": "USD", "amount": "60000.00"},
+                  "monthlyInvestTarget": {"currency": "USD", "amount": "1500.00"},
+                  "allocationTargets": [
+                    {"assetClass": "us_equity", "targetBps": 6000, "bandBps": 500},
+                    {"assetClass": "bonds", "targetBps": 4000, "bandBps": 500}
+                  ],
+                  "maxSingleStockBps": 2000,
+                  "minUmbrellaCoverageRatioBps": 10000,
+                  "taxPriorityOrder": ["emergency_cash", "taxable_brokerage"],
+                  "alertMaterialityUsd": {"currency": "USD", "amount": "500.00"},
+                  "familyPriorities": ["Maintain reserve"]
+                }
+              }
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-04T15:00:00Z", "ops", "close-month"],
+          "input": {
+            "month": "2026-05",
+            "idempotent": true,
+            "sweepReserveFloor": {"currency": "USD", "amount": "1000.00"},
+            "standingAuth": {
+              "grantId": "grant-f1",
+              "actorId": "agent:closer",
+              "idempotencyKey": "f2-close-with-overruns"
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/revision": "1",
+            "/payload/closedAsOf": "2026-06-04",
+            "/payload/balanceSheet/netWorth/status": "known",
+            "/payload/balanceSheet/netWorth/value/amount": "97815.44",
+            "/payload/gates/4/code": "sweep_review",
+            "/payload/gates/4/blocking": false,
+            "/payload/gates/5/code": "mandate_compliance",
+            "/payload/gates/5/blocking": false,
+            "/payload/gates/5/status": "warn"
+          }
+        },
+        {
+          "id": "f2-missing-bank-reconciliation-blocks-and-escalates",
+          "setup": [
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "transactions",
+                "targetRef": "card:visa",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "record-sync-coverage",
+              "input": {
+                "sourceId": "src-f1",
+                "domain": "holdings",
+                "targetRef": "account:brok-1",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:30:00Z",
+                "effectiveAt": "2026-05-31"
+              }
+            },
+            {
+              "operation": "monthly-close-status",
+              "input": {
+                "month": "2026-05",
+                "asOf": "2026-06-04",
+                "applyClosePolicy": true
+              },
+              "saveAs": "onTrackStatus"
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-11T15:00:00Z", "ops", "close-month"],
+              "input": {
+                "month": "2026-05",
+                "standingAuth": {
+                  "grantId": "grant-f1",
+                  "actorId": "agent:closer",
+                  "idempotencyKey": "f2-missing-bank-rec"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            }
+          ],
+          "command": ["ops", "monthly-close-summary"],
+          "input": {
+            "month": "2026-05",
+            "asOf": "2026-06-11"
+          },
+          "changes": {},
+          "expected": {
+            "/closeStatus": "needs_reconciliation",
+            "/closeSlo/sloStatus": "escalated",
+            "/actionRequired": true,
+            "/actionReasons/0": "close_slo_escalated"
+          }
+        },
+        {
+          "id": "f2-missing-sync-coverage-blocks-and-escalates",
+          "setup": [
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "12345.67"}
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-11T15:00:00Z", "ops", "close-month"],
+              "input": {
+                "month": "2026-05",
+                "standingAuth": {
+                  "grantId": "grant-f1",
+                  "actorId": "agent:closer",
+                  "idempotencyKey": "f2-missing-sync-cov"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-11T15:00:00Z", "ops", "close-month"],
+              "input": {
+                "month": "2026-05",
+                "completenessExcludedDomains": ["checking_savings", "credit_cards", "brokerage"],
+                "standingAuth": {
+                  "grantId": "grant-f1",
+                  "actorId": "agent:closer",
+                  "idempotencyKey": "f2-bypass-exclusions"
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            }
+          ],
+          "command": ["ops", "monthly-close-summary"],
+          "input": {
+            "month": "2026-05",
+            "asOf": "2026-06-11"
+          },
+          "changes": {},
+          "expected": {
+            "/closeStatus": "needs_reconciliation",
+            "/closeSlo/sloStatus": "escalated",
+            "/completenessSummary/closeReady": false,
+            "/actionRequired": true,
+            "/actionReasons/0": "close_slo_escalated"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a3-materiality-restatement-f3-f4",
+      "kind": "household_policy",
+      "edition": "PlanFi A3 Per-Class Exact-Cent Materiality, Cross-Revision Narrowing Carryover, Gross Cross-Account Delta, Unknown Fail-Closed, and Immutable Cascading MonthlyClose Restatements (v1 / ADR-0007)",
+      "scope": "Verify PRD v5 Section 5 Cases F3 and F4 across save-standing-authorization, evaluate-authorization, preview-restatement, restate-month, audit-log, and net-worth-bridge: $50.00/$50.01 single-op boundary, -$40.00 + +$35.00/$35.01 gross cumulative boundary, Rev 2 narrowing carryover to $45.00 ($5.00 vs $5.01), Checking +$200.00 / Brokerage -$195.00 cross-account grossAccountDelta $395.00, unknown materiality fail-closed, and Case F4 $60,000.00/$62,200.00 -> $59,960.00/$62,160.00 atomic cascading restatement with byte-identical Rev 1 and preserved +$2,200.00 NetWorthBridge.",
+      "authority": [
+        "PlanFi capability #930 PRD v5 Section 5 (Cases F3 and F4) and AC-2/AC-5/AC-7",
+        "docs/adr/0007-standing-authorization-and-autonomous-close.md (INV-0007-04, INV-0007-06)",
+        "docs/operations.md#governance",
+        "docs/operations.md#close"
+      ],
+      "assumptions": "Synthetic household with active entity-alex, ClosePolicy (America/New_York, requireFinancialCompleteness false so restatement math is isolated), closed 2026-04 Rev 1 ($60,000.00) and closed 2026-05 Rev 1 ($62,200.00 with +$2,200.00 May payroll), and grant auth-restat (immaterial_restatement single $50.00, cumulative $75.00, monthly).",
+      "units": "Exact integer USD cents formatted as decimal strings, YYYY-MM month keys, YYYY-MM-DD civil dates, and canonical string revisions.",
+      "derivation": "Case F3: |$50.00| <= $50.00 authorized; |$50.01| > $50.00 requires_explicit_approval (exceeds_single_op_materiality). After Op 1 -$40.00 restatement, priorCumulativeUsed = $40.00 in (auth-restat, immaterial_restatement, 2026-06): +$35.00 gives $75.00 <= $75.00 authorized, +$35.01 gives $75.01 > $75.00 exceeds_cumulative_materiality. Narrowing Rev 2 cumulative to $45.00 carries $40.00 forward: $5.00 -> $45.00 authorized, $5.01 -> $45.01 exceeds_cumulative_materiality. Offset Checking +$200.00 / Brokerage -$195.00 yields netWorthDelta +$5.00 but grossAccountDelta = |$200.00| + |-$195.00| = $395.00 > $50.00 -> requires_explicit_approval. Unknown impact -> materiality_impact_unknown. Case F4: Late 2026-04-28 -$40.00 posting shifts 2026-04 to $59,960.00 and 2026-05 to $62,160.00; single-counted aggregateMaterialityImpact = max($40.00, $40.00) = $40.00 <= $50.00; cascadeSubsequent: false fails closed; cascadeSubsequent: true atomically writes 2026-04 Rev 2 and 2026-05 Rev 2 (cascadedFromMonth 2026-04), leaves Rev 1 audit-log entries identical, and keeps May NetWorthBridge at +$2,200.00 with $0.00 unexplainedResidual.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "entity-alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-close-policy",
+          "input": {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+              "reportingTimezone": "America/New_York",
+              "earliestEligibleDay": 2,
+              "targetCloseDay": 5,
+              "escalationDay": 10,
+              "requireFinancialCompleteness": false,
+              "allowAuthorizedExceptions": true,
+              "quoteMaxAgeDays": 7
+            }
+          }
+        },
+        {
+          "operation": "save-standing-authorization",
+          "input": {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+              "id": "auth-restat",
+              "title": "Immaterial Restatement Grant",
+              "authorizedActors": ["agent:closer"],
+              "limits": {
+                "immaterial_restatement": {
+                  "single": {"currency": "USD", "amount": "50.00"},
+                  "cumulative": {"currency": "USD", "amount": "75.00"}
+                }
+              },
+              "requiredEvidence": {},
+              "cumulativePeriod": "monthly",
+              "effectiveFrom": "2026-04-01",
+              "expiresAt": "2026-12-31",
+              "prohibitedActions": [
+                "external_money_movement",
+                "institution_beneficiary_change",
+                "legal_arrangement_change",
+                "mutate_beneficiaries",
+                "mutate_close_policy",
+                "mutate_estate_instrument",
+                "mutate_household_entity",
+                "mutate_household_mandate",
+                "mutate_ownership_edge",
+                "mutate_standing_authorization",
+                "mutate_strategic_plan",
+                "securities_trade_execution"
+              ],
+              "approvedBy": ["entity-alex"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "evaluate-authorization"],
+      "input": {
+        "grantId": "auth-restat",
+        "actorId": "agent:closer",
+        "operationClass": "immaterial_restatement",
+        "asOf": "2026-06-05",
+        "impact": {"status": "known", "value": {"currency": "USD", "amount": "-50.01"}}
+      },
+      "cases": [
+        {
+          "id": "f3-single-op-50-00-vs-50-01-boundary",
+          "setup": [
+            {
+              "operation": "evaluate-authorization",
+              "input": {
+                "grantId": "auth-restat",
+                "actorId": "agent:closer",
+                "operationClass": "immaterial_restatement",
+                "asOf": "2026-06-05",
+                "impact": {"status": "known", "value": {"currency": "USD", "amount": "-50.00"}}
+              },
+              "saveAs": "atLimit"
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/decision": "requires_explicit_approval",
+            "/reasonCodes/0": "exceeds_single_op_materiality",
+            "/singleOpLimit/amount": "50.00",
+            "/cumulativePeriodLimit/amount": "75.00"
+          }
+        },
+        {
+          "id": "f3-single-op-exact-50-00-authorized",
+          "changes": {
+            "/impact/value/amount": "-50.00"
+          },
+          "expected": {
+            "/decision": "authorized",
+            "/singleOpLimit/amount": "50.00",
+            "/cumulativePeriodLimit/amount": "75.00",
+            "/priorCumulativeUsed/amount": "0.00",
+            "/projectedCumulativeUsed/value/amount": "50.00"
+          }
+        },
+        {
+          "id": "f3-unknown-materiality-fails-closed",
+          "changes": {
+            "/impact": {"status": "unknown"}
+          },
+          "expected": {
+            "/decision": "requires_explicit_approval",
+            "/reasonCodes/0": "materiality_impact_unknown"
+          }
+        },
+        {
+          "id": "f3-cumulative-75-and-cross-revision-narrowing-carryover-45",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-04-01",
+                "amount": {"currency": "USD", "amount": "60000.00"}
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "60000.00"}
+              },
+              "saveAs": "aprRec"
+            },
+            {
+              "operation": "close-month",
+              "input": {"month": "2026-04", "asOf": "2026-05-02"}
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "59960.00"}
+              },
+              "fromSaved": {
+                "revision": ["aprRec", "/reconciliation/revision"]
+              }
+            },
+            {
+              "operation": "household-state",
+              "input": {},
+              "saveAs": "stateBeforeRestate"
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-05T12:00:00Z", "ops", "restate-month"],
+              "input": {
+                "month": "2026-04",
+                "expectedRevision": "1",
+                "reason": "Late -$40.00 April bank fee",
+                "standingAuth": {
+                  "grantId": "auth-restat",
+                  "actorId": "agent:closer",
+                  "expectedSnapshotDigest": "",
+                  "idempotencyKey": "f3-op1-40"
+                }
+              },
+              "fromSaved": {
+                "/standingAuth/expectedSnapshotDigest": ["stateBeforeRestate", "/digest"]
+              }
+            },
+            {
+              "operation": "evaluate-authorization",
+              "input": {
+                "grantId": "auth-restat",
+                "actorId": "agent:closer",
+                "operationClass": "immaterial_restatement",
+                "asOf": "2026-06-05",
+                "impact": {"status": "known", "value": {"currency": "USD", "amount": "35.00"}}
+              },
+              "saveAs": "op2At75"
+            },
+            {
+              "operation": "save-standing-authorization",
+              "input": {
+                "effectiveAt": "2026-06-05",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "auth-restat",
+                  "title": "Immaterial Restatement Grant (Narrowed Rev 2)",
+                  "authorizedActors": ["agent:closer"],
+                  "limits": {
+                    "immaterial_restatement": {
+                      "single": {"currency": "USD", "amount": "45.00"},
+                      "cumulative": {"currency": "USD", "amount": "45.00"}
+                    }
+                  },
+                  "requiredEvidence": {},
+                  "cumulativePeriod": "monthly",
+                  "effectiveFrom": "2026-04-01",
+                  "expiresAt": "2026-12-31",
+                  "prohibitedActions": [
+                    "external_money_movement",
+                    "institution_beneficiary_change",
+                    "legal_arrangement_change",
+                    "mutate_beneficiaries",
+                    "mutate_close_policy",
+                    "mutate_estate_instrument",
+                    "mutate_household_entity",
+                    "mutate_household_mandate",
+                    "mutate_ownership_edge",
+                    "mutate_standing_authorization",
+                    "mutate_strategic_plan",
+                    "securities_trade_execution"
+                  ],
+                  "approvedBy": ["entity-alex"]
+                }
+              }
+            }
+          ],
+          "changes": {
+            "/impact/value/amount": "5.01"
+          },
+          "expected": {
+            "/decision": "requires_explicit_approval",
+            "/policyVersion": "2",
+            "/reasonCodes/0": "exceeds_cumulative_materiality",
+            "/cumulativePeriodLimit/amount": "45.00",
+            "/priorCumulativeUsed/amount": "40.00",
+            "/projectedCumulativeUsed/value/amount": "45.01"
+          }
+        },
+        {
+          "id": "f3-cross-account-offset-gross-delta-395-rejected",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-04-01",
+                "amount": {"currency": "USD", "amount": "10000.00"}
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "10000.00"}
+              },
+              "saveAs": "offsetAprRec"
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-offset",
+                  "name": "Offset Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-04-30",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "50000.00"}},
+                  "holdings": [
+                    {
+                      "name": "Settlement Cash",
+                      "value": {"currency": "USD", "amount": "50000.00"},
+                      "assetClass": "cash"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {"month": "2026-04", "asOf": "2026-05-02"}
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "10200.00"}
+              },
+              "fromSaved": {
+                "revision": ["offsetAprRec", "/reconciliation/revision"]
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "revision": "1",
+                "account": {
+                  "id": "brok-offset",
+                  "name": "Offset Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-04-30",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "49805.00"}},
+                  "holdings": [
+                    {
+                      "name": "Settlement Cash",
+                      "value": {"currency": "USD", "amount": "49805.00"},
+                      "assetClass": "cash"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-05T12:00:00Z", "ops", "preview-restatement"],
+          "input": {
+            "month": "2026-04",
+            "standingAuth": {
+              "grantId": "auth-restat",
+              "actorId": "agent:closer"
+            }
+          },
+          "changes": {},
+          "expected": {
+            "/needsRestatement": true,
+            "/target/netWorthDelta/value/amount": "5.00",
+            "/target/grossAccountDelta/value/amount": "395.00",
+            "/aggregateMaterialityImpact/value/amount": "395.00",
+            "/authorization/decision": "requires_explicit_approval",
+            "/authorization/reasonCodes/0": "exceeds_cumulative_materiality",
+            "/authorization/reasonCodes/1": "exceeds_single_op_materiality"
+          }
+        },
+        {
+          "id": "f4-cascading-restatement-rev1-preserved-and-bridge-2200",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-04-01",
+                "amount": {"currency": "USD", "amount": "60000.00"}
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "60000.00"}
+              },
+              "saveAs": "f4AprRec"
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-05",
+                "actual": {"currency": "USD", "amount": "62200.00"}
+              },
+              "saveAs": "f4MayRec"
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "pay-202605-01",
+                "destination": "checking",
+                "date": "2026-05-15",
+                "payee": "May Payroll",
+                "amount": {"currency": "USD", "amount": "2200.00"},
+                "category": "income"
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-04-30",
+                "opening": {"date": "2026-04-01", "amount": {"currency": "USD", "amount": "60000.00"}},
+                "bankClose": {"currency": "USD", "amount": "60000.00"}
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "bankClose": {"currency": "USD", "amount": "62200.00"}
+              }
+            },
+            {
+              "operation": "close-month",
+              "input": {"month": "2026-04", "asOf": "2026-05-02"}
+            },
+            {
+              "operation": "close-month",
+              "input": {"month": "2026-05", "asOf": "2026-06-02"}
+            },
+            {
+              "operation": "audit-log",
+              "input": {"targetRef": {"domain": "monthly-close", "keyParts": ["2026-04"]}},
+              "saveAs": "rev1Audit"
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "late-fee-40",
+                "destination": "checking",
+                "date": "2026-04-28",
+                "payee": "Late Bank Fee",
+                "amount": {"currency": "USD", "amount": "-40.00"},
+                "category": "fees"
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-04",
+                "actual": {"currency": "USD", "amount": "59960.00"}
+              },
+              "fromSaved": {
+                "revision": ["f4AprRec", "/reconciliation/revision"]
+              }
+            },
+            {
+              "operation": "reconcile-month",
+              "input": {
+                "month": "2026-05",
+                "actual": {"currency": "USD", "amount": "62160.00"}
+              },
+              "fromSaved": {
+                "revision": ["f4MayRec", "/reconciliation/revision"]
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-03T15:00:00Z", "ops", "preview-restatement"],
+              "input": {
+                "month": "2026-04",
+                "standingAuth": {
+                  "grantId": "auth-restat",
+                  "actorId": "agent:closer"
+                }
+              },
+              "saveAs": "f4Preview"
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-03T15:00:00Z", "ops", "restate-month"],
+              "input": {
+                "month": "2026-04",
+                "expectedRevision": "1",
+                "reason": "Late April fee without cascade",
+                "cascadeSubsequent": false,
+                "standingAuth": {
+                  "grantId": "auth-restat",
+                  "actorId": "agent:closer",
+                  "expectedSnapshotDigest": "",
+                  "idempotencyKey": "f4-no-cascade"
+                }
+              },
+              "fromSaved": {
+                "/standingAuth/expectedSnapshotDigest": ["f4Preview", "/householdStateDigest"]
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:closer", "--standing-auth-as-of", "2026-06-03T15:00:00Z", "ops", "restate-month"],
+              "input": {
+                "month": "2026-04",
+                "expectedRevision": "1",
+                "reason": "Late -$40.00 April bank fee",
+                "cascadeSubsequent": true,
+                "standingAuth": {
+                  "grantId": "auth-restat",
+                  "actorId": "agent:closer",
+                  "expectedSnapshotDigest": "",
+                  "idempotencyKey": "f4-cascade-ok"
+                }
+              },
+              "fromSaved": {
+                "/standingAuth/expectedSnapshotDigest": ["f4Preview", "/householdStateDigest"]
+              },
+              "saveAs": "f4Restated"
+            }
+          ],
+          "command": ["ops", "net-worth-bridge"],
+          "input": {
+            "fromCloseMonth": "2026-04",
+            "toCloseMonth": "2026-05"
+          },
+          "changes": {},
+          "expected": {
+            "/openingNetWorth/status": "known",
+            "/openingNetWorth/value/amount": "59960.00",
+            "/closingNetWorth/status": "known",
+            "/closingNetWorth/value/amount": "62160.00",
+            "/netWorthChange/status": "known",
+            "/netWorthChange/value/amount": "2200.00",
+            "/unexplainedResidual/amount": "0.00",
+            "/reconciledToCent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "a3-evidence-minting-fence-clock-multiclass-f5-f6",
+      "kind": "household_policy",
+      "edition": "PlanFi A3 Total Evidence-Minting Prohibition, Monotonic Narrowing, Terminal Revocation, Host-Clock Anti-Replay, MCP Cooperative Write Fence, and Multi-Class Isolated Buckets (v1 / ADR-0007)",
+      "scope": "Verify PRD v5 Section 5 Cases F5 and F6 across standing-auth CLI ops, C6 ChangeProposal, bank/quote/transfer ops, and planfi mcp --standing-auth --actor: total denial of record-sync-coverage, ingest-normalized-batch.coverageUpdate (atomic rollback), document-ref proposals, and apply-merchant-rules ruleIds/scope:all; advisor-contact commit authorization; grant widening rejection; terminal revocation; host-clock anti-replay and expiry enforcement; and Case F6 multi-class shared grant isolated cumulative buckets across statement_ingestion, quote_update, transfer_pairing, and immaterial_restatement.",
+      "authority": [
+        "PlanFi capability #930 PRD v5 Section 5 (Cases F5 and F6) and AC-2/AC-3/AC-7",
+        "docs/adr/0007-standing-authorization-and-autonomous-close.md (INV-0007-02, INV-0007-03, INV-0007-04, INV-0007-08)",
+        "docs/architecture-map.md#3-consolidated-trust-boundaries-planfi-enforces-vs-hostoperator-owns"
+      ],
+      "assumptions": "Synthetic household with active entity-alex, DataSource src-chk bound to bank:checking, checking + savings + brokerage accounts, conflicting merchant rules (rule-cafe-a, rule-cafe-b), and multi-class grant auth-monthly-ops (statement_ingestion {15000, 50000}, quote_update {5000, 10000}, transfer_pairing {25, 50}, immaterial_restatement {50, 75}, and all 4 ungated classes {}).",
+      "units": "Exact integer USD cents formatted as decimal strings, exact 6-decimal share quantities, YYYY-MM-DD civil dates, RFC 3339 UTC instants, and canonical string revisions.",
+      "derivation": "Case F5: Under --standing-auth-actor / mcp --standing-auth --actor, record-sync-coverage, ingest-normalized-batch.coverageUpdate (coverage-only and -$25 posting+coverageUpdate rollback), document-ref ChangeProposal commit, household-mandate ChangeProposal commit, and apply-merchant-rules with ruleIds or scope=all all fail closed with write_not_permitted and zero state drift; advisor-contact commits cleanly at $0.00; grant widening fails with invalid_input; revocation immediately denies subsequent evaluations (grant_revoked) and blocks re-save (revision_conflict); host clock 2026-06-05 rejects future domain asOf 2026-07-01 and scoped evaluate-authorization date overrides (evaluation_date_override_prohibited), and host 2026-07-01 denies expired grant even when replaying asOf 2026-06-15 (grant_expired). Case F6: On shared grant auth-monthly-ops, $12,000.00 import-bank-statement charges statement_ingestion ($12,000.00) without affecting immaterial_restatement (priorCumulativeUsed $0.00); $16,000.00 deposit and offsetting +$10,000/-$10,000 ($20,000.00 gross) roll back; 100 VTI $250 -> $350 ($10,000 > $5,000) rolls back while $250.30 ($30.00) charges quote_update; first quote on held VXUS rolls back (materiality_impact_unknown); unheld BND records $0.00; exact -$500/+$500 transfer pairing records $0.00.",
+      "setup": [
+        {
+          "operation": "save-household-entity",
+          "input": {
+            "effectiveAt": "2026-01-01",
+            "payload": {
+              "id": "entity-alex",
+              "kind": "person",
+              "displayName": "Alex Rivera"
+            }
+          }
+        },
+        {
+          "operation": "save-data-source",
+          "input": {
+            "effectiveAt": "2026-05-01",
+            "payload": {
+              "id": "src-chk",
+              "name": "Checking Feed",
+              "kind": "aggregator",
+              "supportedDomains": ["transactions"],
+              "valuationPolicy": "observed",
+              "bindings": [
+                {
+                  "targetRef": "bank:checking",
+                  "bankAccountKind": "deposit",
+                  "externalAccountId": "ext-chk-1",
+                  "supportedDomains": ["transactions"],
+                  "domainAuthority": {"transactions": 10}
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-standing-authorization",
+          "input": {
+            "effectiveAt": "2026-04-01",
+            "payload": {
+              "id": "auth-monthly-ops",
+              "title": "Multi-Class Monthly Bookkeeping Grant",
+              "authorizedActors": ["agent:bookkeeper"],
+              "limits": {
+                "statement_ingestion": {
+                  "single": {"currency": "USD", "amount": "15000.00"},
+                  "cumulative": {"currency": "USD", "amount": "50000.00"}
+                },
+                "quote_update": {
+                  "single": {"currency": "USD", "amount": "5000.00"},
+                  "cumulative": {"currency": "USD", "amount": "10000.00"}
+                },
+                "transfer_pairing": {
+                  "single": {"currency": "USD", "amount": "25.00"},
+                  "cumulative": {"currency": "USD", "amount": "50.00"}
+                },
+                "immaterial_restatement": {
+                  "single": {"currency": "USD", "amount": "50.00"},
+                  "cumulative": {"currency": "USD", "amount": "75.00"}
+                },
+                "monthly_close": {},
+                "merchant_rule_application": {},
+                "reconciliation_exception_sync": {},
+                "routine_proposal_commit": {}
+              },
+              "requiredEvidence": {},
+              "cumulativePeriod": "monthly",
+              "effectiveFrom": "2026-04-01",
+              "expiresAt": "2026-06-30",
+              "prohibitedActions": [
+                "external_money_movement",
+                "institution_beneficiary_change",
+                "legal_arrangement_change",
+                "mutate_beneficiaries",
+                "mutate_close_policy",
+                "mutate_estate_instrument",
+                "mutate_household_entity",
+                "mutate_household_mandate",
+                "mutate_ownership_edge",
+                "mutate_standing_authorization",
+                "mutate_strategic_plan",
+                "securities_trade_execution"
+              ],
+              "approvedBy": ["entity-alex"]
+            }
+          }
+        }
+      ],
+      "command": ["ops", "household-state"],
+      "input": {},
+      "cases": [
+        {
+          "id": "f5-evidence-minting-prohibited-and-advisor-contact-allowed",
+          "setup": [
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "f5-cafe-conflict",
+                "destination": "checking",
+                "date": "2026-05-15",
+                "payee": "Corner Cafe Downtown",
+                "amount": {"currency": "USD", "amount": "-18.50"}
+              }
+            },
+            {
+              "operation": "save-merchant-rule",
+              "input": {
+                "id": "rule-cafe-a",
+                "destination": "checking",
+                "payeeContains": "Corner Cafe",
+                "category": "dining"
+              }
+            },
+            {
+              "operation": "save-merchant-rule",
+              "input": {
+                "id": "rule-cafe-b",
+                "destination": "checking",
+                "payeeContains": "Corner Cafe",
+                "category": "coffee"
+              }
+            },
+            {
+              "operation": "stage-change-proposal",
+              "input": {
+                "id": "prop-doc-f5",
+                "title": "Mint statement doc ref",
+                "proposedBy": "agent:bookkeeper",
+                "effectiveAt": "2026-06-05",
+                "operations": [
+                  {
+                    "op": "save-document-ref",
+                    "targetRef": {"domain": "document-ref", "keyParts": ["doc-f5"]},
+                    "payload": {
+                      "id": "doc-f5",
+                      "title": "May Statement",
+                      "kind": "statement",
+                      "uri": "file:///vault/may.pdf",
+                      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "effectiveDate": "2026-05-31",
+                      "verifiedAt": "2026-06-05T12:00:00Z",
+                      "linkedRefs": ["entity:entity-alex"]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "stage-change-proposal",
+              "input": {
+                "id": "prop-adv-f5",
+                "title": "Update CPA contact",
+                "proposedBy": "agent:bookkeeper",
+                "effectiveAt": "2026-06-05",
+                "operations": [
+                  {
+                    "op": "save-advisor-contact",
+                    "targetRef": {"domain": "advisor-contact", "keyParts": ["cpa-f5"]},
+                    "payload": {
+                      "id": "cpa-f5",
+                      "name": "Jordan CPA",
+                      "role": "cpa",
+                      "firm": "Rivera Tax LLC",
+                      "linkedRefs": []
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "operation": "household-state",
+              "input": {},
+              "saveAs": "beforeProhibited"
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "record-sync-coverage"],
+              "input": {
+                "sourceId": "src-chk",
+                "domain": "transactions",
+                "targetRef": "bank:checking",
+                "status": "complete",
+                "coveredFrom": "2026-05-01",
+                "coveredThrough": "2026-05-31",
+                "lastSyncedAt": "2026-05-31T23:00:00Z",
+                "effectiveAt": "2026-05-31"
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "ingest-normalized-batch"],
+              "input": {
+                "sourceId": "src-chk",
+                "dryRun": false,
+                "effectiveAt": "2026-05-20",
+                "bankTransactions": [
+                  {
+                    "externalRecordId": "f5-combo-tx-1",
+                    "targetRef": "bank:checking",
+                    "status": "posted",
+                    "effectiveDate": "2026-05-20",
+                    "amount": {"currency": "USD", "amount": "-10.00"},
+                    "payee": "Valid Merchant",
+                    "observedAt": "2026-05-20T12:00:00Z"
+                  }
+                ],
+                "coverageUpdate": {
+                  "sourceId": "src-chk",
+                  "domain": "transactions",
+                  "targetRef": "bank:checking",
+                  "status": "complete",
+                  "coveredFrom": "2026-05-01",
+                  "coveredThrough": "2026-05-31",
+                  "lastSyncedAt": "2026-05-31T23:00:00Z",
+                  "effectiveAt": "2026-05-31"
+                },
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f5-cov-combo"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "commit-change-proposal"],
+              "input": {
+                "id": "prop-doc-f5",
+                "expectedRevision": "1",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "expectedSnapshotDigest": ""
+                }
+              },
+              "fromSaved": {
+                "/standingAuth/expectedSnapshotDigest": ["beforeProhibited", "/digest"]
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "apply-merchant-rules"],
+              "input": {
+                "destination": "checking",
+                "ruleIds": ["rule-cafe-a"],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f5-mr-ruleids"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "apply-merchant-rules"],
+              "input": {
+                "destination": "checking",
+                "scope": "all",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f5-mr-scope-all"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "operation": "household-state",
+              "input": {},
+              "saveAs": "afterProhibited"
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "commit-change-proposal"],
+          "input": {
+            "id": "prop-adv-f5",
+            "expectedRevision": "1",
+            "standingAuth": {
+              "grantId": "auth-monthly-ops",
+              "actorId": "agent:bookkeeper",
+              "expectedSnapshotDigest": "",
+              "idempotencyKey": "f5-adv-commit"
+            }
+          },
+          "fromSaved": {
+            "/standingAuth/expectedSnapshotDigest": ["afterProhibited", "/digest"]
+          },
+          "changes": {},
+          "expected": {
+            "/proposal/payload/status": "committed",
+            "/proposal/payload/standingAuthId": "auth-monthly-ops",
+            "/proposal/payload/standingAuthRevision": "1",
+            "/committedRevisions/0/targetRef/domain": "advisor-contact"
+          }
+        },
+        {
+          "id": "f5-widening-revocation-and-mcp-standing-auth-fence",
+          "setup": [
+            {
+              "operation": "save-standing-authorization",
+              "input": {
+                "effectiveAt": "2026-06-05",
+                "expectedRevision": "1",
+                "payload": {
+                  "id": "auth-monthly-ops",
+                  "title": "Widened Grant Attempt",
+                  "authorizedActors": ["agent:bookkeeper"],
+                  "limits": {
+                    "statement_ingestion": {
+                      "single": {"currency": "USD", "amount": "20000.00"},
+                      "cumulative": {"currency": "USD", "amount": "50000.00"}
+                    }
+                  },
+                  "requiredEvidence": {},
+                  "cumulativePeriod": "monthly",
+                  "effectiveFrom": "2026-04-01",
+                  "expiresAt": "2026-06-30",
+                  "prohibitedActions": [
+                    "external_money_movement",
+                    "institution_beneficiary_change",
+                    "legal_arrangement_change",
+                    "mutate_beneficiaries",
+                    "mutate_close_policy",
+                    "mutate_estate_instrument",
+                    "mutate_household_entity",
+                    "mutate_household_mandate",
+                    "mutate_ownership_edge",
+                    "mutate_standing_authorization",
+                    "mutate_strategic_plan",
+                    "securities_trade_execution"
+                  ],
+                  "approvedBy": ["entity-alex"]
+                }
+              },
+              "expect_error": {
+                "/code": "invalid_input"
+              }
+            },
+            {
+              "operation": "revoke-standing-authorization",
+              "input": {
+                "id": "auth-monthly-ops",
+                "expectedRevision": "1",
+                "revokedAt": "2026-06-05T10:00:00Z",
+                "revokedBy": "entity-alex",
+                "revocationReason": "key rotation",
+                "effectiveAt": "2026-06-05"
+              }
+            },
+            {
+              "operation": "save-standing-authorization",
+              "input": {
+                "effectiveAt": "2026-06-05",
+                "expectedRevision": "2",
+                "payload": {
+                  "id": "auth-monthly-ops",
+                  "title": "Re-save revoked grant",
+                  "authorizedActors": ["agent:bookkeeper"],
+                  "limits": {"monthly_close": {}},
+                  "requiredEvidence": {},
+                  "cumulativePeriod": "monthly",
+                  "effectiveFrom": "2026-04-01",
+                  "expiresAt": "2026-06-30",
+                  "prohibitedActions": [
+                    "external_money_movement",
+                    "institution_beneficiary_change",
+                    "legal_arrangement_change",
+                    "mutate_beneficiaries",
+                    "mutate_close_policy",
+                    "mutate_estate_instrument",
+                    "mutate_household_entity",
+                    "mutate_household_mandate",
+                    "mutate_ownership_edge",
+                    "mutate_standing_authorization",
+                    "mutate_strategic_plan",
+                    "securities_trade_execution"
+                  ],
+                  "approvedBy": ["entity-alex"]
+                }
+              },
+              "expect_error": {
+                "/code": "revision_conflict"
+              }
+            }
+          ],
+          "command": ["mcp", "--standing-auth", "--actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05"],
+          "input": [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "record-sync-coverage",
+                  "request": {
+                    "sourceId": "src-chk",
+                    "domain": "transactions",
+                    "targetRef": "bank:checking",
+                    "status": "complete",
+                    "coveredFrom": "2026-05-01",
+                    "coveredThrough": "2026-05-31",
+                    "lastSyncedAt": "2026-05-31T23:00:00Z",
+                    "effectiveAt": "2026-05-31"
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "evaluate-authorization",
+                  "request": {
+                    "grantId": "auth-monthly-ops",
+                    "actorId": "agent:bookkeeper",
+                    "operationClass": "monthly_close"
+                  }
+                }
+              }
+            },
+            {
+              "jsonrpc": "2.0",
+              "id": 4,
+              "method": "tools/call",
+              "params": {
+                "name": "planfi_run_op",
+                "arguments": {
+                  "operation": "evaluate-authorization",
+                  "request": {
+                    "grantId": "auth-monthly-ops",
+                    "actorId": "agent:bookkeeper",
+                    "operationClass": "monthly_close",
+                    "asOf": "2026-05-15"
+                  }
+                }
+              }
+            }
+          ],
+          "changes": {},
+          "expected": {
+            "/1/result/isError": true,
+            "/1/result/decoded/code": "write_not_permitted",
+            "/2/result/isError": false,
+            "/2/result/decoded/result/decision": "denied",
+            "/2/result/decoded/result/reasonCodes/0": "grant_revoked",
+            "/3/result/isError": false,
+            "/3/result/decoded/result/decision": "denied",
+            "/3/result/decoded/result/reasonCodes/0": "evaluation_date_override_prohibited"
+          }
+        },
+        {
+          "id": "f5-host-clock-anti-replay-and-expiry",
+          "setup": [
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "save-exchange-rates"],
+              "input": {
+                "rates": [
+                  {
+                    "baseCurrency": "GBP",
+                    "quoteCurrency": "USD",
+                    "rate": "1.27",
+                    "date": "2026-07-01",
+                    "source": "boe"
+                  }
+                ],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f5-future-fx"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-07-01", "ops", "evaluate-authorization"],
+          "input": {
+            "grantId": "auth-monthly-ops",
+            "actorId": "agent:bookkeeper",
+            "operationClass": "monthly_close"
+          },
+          "changes": {},
+          "expected": {
+            "/decision": "denied",
+            "/resolvedAsOf": "2026-07-01",
+            "/reasonCodes/0": "grant_expired"
+          }
+        },
+        {
+          "id": "f6-multiclass-isolated-buckets-statements-quotes-transfers",
+          "setup": [
+            {
+              "operation": "set-opening-cash",
+              "input": {
+                "date": "2026-05-01",
+                "amount": {"currency": "USD", "amount": "5000.00"}
+              }
+            },
+            {
+              "operation": "import-bank-statement",
+              "input": {
+                "bankId": "100",
+                "accountId": "chk-f6",
+                "destination": "checking",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-05-15,May Payroll,5000.00,F6-MAY-CHK\n"
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "checking",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "5000.00"}
+              }
+            },
+            {
+              "operation": "import-bank-statement",
+              "input": {
+                "bankId": "101",
+                "accountId": "sav-f6",
+                "destination": "savings",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-05-15,May Transfer,1000.00,F6-MAY-SAV\n"
+              }
+            },
+            {
+              "operation": "finish-bank-reconciliation",
+              "input": {
+                "destination": "savings",
+                "date": "2026-05-31",
+                "opening": {"date": "2026-05-01", "amount": {"currency": "USD", "amount": "0.00"}},
+                "bankClose": {"currency": "USD", "amount": "1000.00"}
+              }
+            },
+            {
+              "operation": "save-investment-account",
+              "input": {
+                "account": {
+                  "id": "brok-f6",
+                  "name": "F6 Brokerage",
+                  "owners": ["Alex"],
+                  "institution": "Vanguard",
+                  "kind": "brokerage",
+                  "asOf": "2026-06-01",
+                  "balance": {"status": "known", "value": {"currency": "USD", "amount": "35000.00"}},
+                  "holdings": [
+                    {
+                      "name": "Vanguard Total Stock ETF",
+                      "symbol": "VTI",
+                      "value": {"currency": "USD", "amount": "25000.00"},
+                      "costBasis": {"currency": "USD", "amount": "20000.00"},
+                      "assetClass": "us_equity",
+                      "lot": {"id": "lot-vti", "acquired": "2025-01-15", "shares": 100}
+                    },
+                    {
+                      "name": "Vanguard Total Intl ETF",
+                      "symbol": "VXUS",
+                      "value": {"currency": "USD", "amount": "10000.00"},
+                      "costBasis": {"currency": "USD", "amount": "9000.00"},
+                      "assetClass": "us_equity",
+                      "lot": {"id": "lot-vxus", "acquired": "2025-01-15", "shares": 50}
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "operation": "save-quotes",
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "250.00"},
+                    "asOf": "2026-06-01T20:00:00Z",
+                    "source": "seed"
+                  }
+                ]
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "import-bank-statement"],
+              "input": {
+                "bankId": "100",
+                "accountId": "chk-f6",
+                "destination": "checking",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-06-02,Consulting Fee,12000.00,F6-DEP-12K\n",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-stmt-12k"
+                }
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "import-bank-statement"],
+              "input": {
+                "bankId": "100",
+                "accountId": "chk-f6",
+                "destination": "checking",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-06-02,Consulting Fee,12000.00,F6-DEP-12K\n",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-stmt-12k-replay"
+                }
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "import-bank-statement"],
+              "input": {
+                "bankId": "100",
+                "accountId": "chk-f6",
+                "destination": "checking",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-06-03,Large Wire,16000.00,F6-DEP-16K\n",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-stmt-16k-over"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "import-bank-statement"],
+              "input": {
+                "bankId": "100",
+                "accountId": "chk-f6",
+                "destination": "checking",
+                "csvMapping": {
+                  "currency": "USD",
+                  "dateFormat": "YYYY-MM-DD",
+                  "dateColumn": "Date",
+                  "payeeColumn": "Payee",
+                  "amountColumn": "Amount",
+                  "referenceColumn": "Ref"
+                },
+                "statement": "Date,Payee,Amount,Ref\n2026-06-03,Offset In,10000.00,F6-OFF-IN\n2026-06-03,Offset Out,-10000.00,F6-OFF-OUT\n",
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-stmt-offset-20k"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "save-quotes"],
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "350.00"},
+                    "asOf": "2026-06-05T12:00:00Z",
+                    "source": "feed"
+                  }
+                ],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-quote-vti-10k"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "save-quotes"],
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VXUS",
+                    "price": {"currency": "USD", "amount": "100.00"},
+                    "asOf": "2026-06-05T12:00:00Z",
+                    "source": "feed"
+                  }
+                ],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-quote-vxus-first"
+                }
+              },
+              "expect_error": {
+                "/code": "write_not_permitted"
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "save-quotes"],
+              "input": {
+                "items": [
+                  {
+                    "symbol": "VTI",
+                    "price": {"currency": "USD", "amount": "250.30"},
+                    "asOf": "2026-06-05T12:00:00Z",
+                    "source": "feed"
+                  },
+                  {
+                    "symbol": "BND",
+                    "price": {"currency": "USD", "amount": "73.25"},
+                    "asOf": "2026-06-05T12:00:00Z",
+                    "source": "feed"
+                  }
+                ],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-quote-vti-30"
+                }
+              }
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "f6-xfer-out",
+                "destination": "checking",
+                "date": "2026-06-04",
+                "payee": "Transfer to Savings",
+                "amount": {"currency": "USD", "amount": "-500.00"}
+              },
+              "saveAs": "xferOut"
+            },
+            {
+              "operation": "save-manual-posting",
+              "input": {
+                "id": "f6-xfer-in",
+                "destination": "savings",
+                "date": "2026-06-04",
+                "payee": "Transfer from Checking",
+                "amount": {"currency": "USD", "amount": "500.00"}
+              },
+              "saveAs": "xferIn"
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "pair-bank-transfers"],
+              "input": {
+                "pairs": [
+                  {
+                    "transferId": "f6-pair-500",
+                    "debit": {"destination": "checking", "fitId": "f6-xfer-out", "revision": ""},
+                    "credit": {"destination": "savings", "fitId": "f6-xfer-in", "revision": ""}
+                  }
+                ],
+                "standingAuth": {
+                  "grantId": "auth-monthly-ops",
+                  "actorId": "agent:bookkeeper",
+                  "idempotencyKey": "f6-pair-1"
+                }
+              },
+              "fromSaved": {
+                "/pairs/0/debit/revision": ["xferOut", "/revision"],
+                "/pairs/0/credit/revision": ["xferIn", "/revision"]
+              }
+            },
+            {
+              "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "evaluate-authorization"],
+              "input": {
+                "grantId": "auth-monthly-ops",
+                "actorId": "agent:bookkeeper",
+                "operationClass": "immaterial_restatement",
+                "impact": {"status": "known", "value": {"currency": "USD", "amount": "40.00"}}
+              },
+              "saveAs": "evalRestatIsolated"
+            }
+          ],
+          "command": ["--standing-auth-actor", "agent:bookkeeper", "--standing-auth-as-of", "2026-06-05", "ops", "evaluate-authorization"],
+          "input": {
+            "grantId": "auth-monthly-ops",
+            "actorId": "agent:bookkeeper",
+            "operationClass": "quote_update",
+            "impact": {"status": "known", "value": {"currency": "USD", "amount": "10.00"}}
+          },
+          "changes": {},
+          "expected": {
+            "/decision": "authorized",
+            "/cumulativePeriodKey": "2026-06",
+            "/singleOpLimit/amount": "5000.00",
+            "/cumulativePeriodLimit/amount": "10000.00",
+            "/priorCumulativeUsed/amount": "30.00",
+            "/projectedCumulativeUsed/value/amount": "40.00"
+          }
+        }
+      ]
+    }
+  ]
+}

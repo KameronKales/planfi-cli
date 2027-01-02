@@ -3038,6 +3038,202 @@ async function main(): Promise<void> {
       "invalid_input",
     );
 
+    // 14. A3 Standing Authorization, ClosePolicy, Immutable Restatement, Summary & Autonomous Cycle smoke parity (all 12 ops).
+    {
+    const a3Db = path.join(work, "a3-sdk.sqlite");
+    const a3Client = new PlanFiClient({ binary, db: a3Db });
+    await a3Client.call("save-household-entity", {
+      effectiveAt: "2026-01-01",
+      payload: { id: "alex", kind: "person", displayName: "Alex Rivera" },
+    });
+    const prohibitedActions = [
+      "external_money_movement",
+      "institution_beneficiary_change",
+      "legal_arrangement_change",
+      "mutate_beneficiaries",
+      "mutate_close_policy",
+      "mutate_estate_instrument",
+      "mutate_household_entity",
+      "mutate_household_mandate",
+      "mutate_ownership_edge",
+      "mutate_standing_authorization",
+      "mutate_strategic_plan",
+      "securities_trade_execution",
+    ];
+    const savedGrant = await a3Client.call<Record<string, unknown>, { revision: string; payload: { id: string } }>(
+      "save-standing-authorization",
+      {
+        effectiveAt: "2026-04-01",
+        payload: {
+          id: "auth-a3-sdk",
+          title: "A3 SDK Close & Restatement Grant",
+          authorizedActors: ["agent:closer"],
+          limits: {
+            monthly_close: {},
+            immaterial_restatement: { single: usd("50.00"), cumulative: usd("75.00") },
+          },
+          requiredEvidence: {},
+          cumulativePeriod: "monthly",
+          effectiveFrom: "2026-04-01",
+          expiresAt: "2026-12-31",
+          prohibitedActions,
+          approvedBy: ["alex"],
+        },
+      },
+    );
+    assert.equal(savedGrant.revision, "1");
+    assert.equal(savedGrant.payload.id, "auth-a3-sdk");
+
+    const gotGrant = await a3Client.call<Record<string, unknown>, { revision: string; payload: { id: string } }>(
+      "get-standing-authorization",
+      { id: "auth-a3-sdk", asOf: "2026-06-05" },
+    );
+    assert.equal(gotGrant.revision, "1");
+    assert.equal(gotGrant.payload.id, "auth-a3-sdk");
+
+    const listedGrants = await a3Client.call<Record<string, unknown>, unknown[]>(
+      "list-standing-authorizations",
+      { actorId: "agent:closer", operationClass: "immaterial_restatement", asOf: "2026-06-05" },
+    );
+    assert.equal(listedGrants.length, 1);
+
+    const evalOk = await a3Client.call<Record<string, unknown>, { decision: string; trustBoundaryNotice: string }>(
+      "evaluate-authorization",
+      {
+        grantId: "auth-a3-sdk",
+        actorId: "agent:closer",
+        operationClass: "immaterial_restatement",
+        asOf: "2026-06-05",
+        impact: { status: "known", value: usd("-50.00") },
+      },
+    );
+    assert.equal(evalOk.decision, "authorized");
+    assert.ok(evalOk.trustBoundaryNotice.length > 0);
+
+    const evalOver = await a3Client.call<Record<string, unknown>, { decision: string; reasonCodes: string[] }>(
+      "evaluate-authorization",
+      {
+        grantId: "auth-a3-sdk",
+        actorId: "agent:closer",
+        operationClass: "immaterial_restatement",
+        asOf: "2026-06-05",
+        impact: { status: "known", value: usd("-50.01") },
+      },
+    );
+    assert.equal(evalOver.decision, "requires_explicit_approval");
+    assert(evalOver.reasonCodes.includes("exceeds_single_op_materiality"));
+
+    const revokedGrant = await a3Client.call<Record<string, unknown>, { revision: string; payload: { revokedAt?: string } }>(
+      "revoke-standing-authorization",
+      {
+        id: "auth-a3-sdk",
+        expectedRevision: "1",
+        revokedAt: "2026-06-06T12:00:00Z",
+        revokedBy: "alex",
+        revocationReason: "SDK smoke revocation",
+        effectiveAt: "2026-06-06",
+      },
+    );
+    assert.equal(revokedGrant.revision, "2");
+    assert.equal(revokedGrant.payload.revokedAt, "2026-06-06T12:00:00Z");
+
+    const evalRevoked = await a3Client.call<Record<string, unknown>, { decision: string; reasonCodes: string[] }>(
+      "evaluate-authorization",
+      {
+        grantId: "auth-a3-sdk",
+        actorId: "agent:closer",
+        operationClass: "monthly_close",
+        asOf: "2026-06-06",
+      },
+    );
+    assert.equal(evalRevoked.decision, "denied");
+    assert(evalRevoked.reasonCodes.includes("grant_revoked"));
+
+    const savedPolicy = await a3Client.call<Record<string, unknown>, { revision: string; payload: { reportingTimezone: string } }>(
+      "save-close-policy",
+      {
+        effectiveAt: "2026-04-01",
+        payload: {
+          reportingTimezone: "America/New_York",
+          earliestEligibleDay: 2,
+          targetCloseDay: 5,
+          escalationDay: 10,
+          requireFinancialCompleteness: false,
+          allowAuthorizedExceptions: true,
+          quoteMaxAgeDays: 7,
+        },
+      },
+    );
+    assert.equal(savedPolicy.revision, "1");
+    assert.equal(savedPolicy.payload.reportingTimezone, "America/New_York");
+
+    const gotPolicy = await a3Client.call<Record<string, unknown>, { revision: string; payload: { targetCloseDay: number } }>(
+      "get-close-policy",
+      { asOf: "2026-06-05" },
+    );
+    assert.equal(gotPolicy.revision, "1");
+    assert.equal(gotPolicy.payload.targetCloseDay, 5);
+
+    await a3Client.call("set-opening-cash", { date: "2026-04-01", amount: usd("60000.00") });
+    const aprRec = await a3Client.call<Record<string, unknown>, { reconciliation: { revision: string } }>(
+      "reconcile-month",
+      { month: "2026-04", actual: usd("60000.00") },
+    );
+    await a3Client.call("close-month", { month: "2026-04", asOf: "2026-05-02" });
+    await a3Client.call("reconcile-month", {
+      month: "2026-04",
+      actual: usd("59960.00"),
+      revision: aprRec.reconciliation.revision,
+    });
+
+    const previewRest = await a3Client.call<
+      Record<string, unknown>,
+      { needsRestatement: boolean; canRestate: boolean; aggregateMaterialityImpact: Observation<USD> }
+    >("preview-restatement", { month: "2026-04", asOf: "2026-06-03", cascadeSubsequent: true });
+    assert.equal(previewRest.needsRestatement, true);
+    assert.equal(previewRest.canRestate, true);
+    assert(isKnown(previewRest.aggregateMaterialityImpact));
+    assert.equal(previewRest.aggregateMaterialityImpact.value.amount, "40.00");
+
+    const restated = await a3Client.call<Record<string, unknown>, { target: { revision: string } }>(
+      "restate-month",
+      {
+        month: "2026-04",
+        expectedRevision: "1",
+        reason: "Late -$40.00 bank fee",
+        approvedBy: ["alex"],
+        cascadeSubsequent: true,
+        asOf: "2026-06-03",
+      },
+    );
+    assert.equal(restated.target.revision, "2");
+
+    const summary = await a3Client.call<
+      Record<string, unknown>,
+      { closeStatus: string; closeRevision: string; closingNetWorth: Observation<USD>; resolvedReportingTimezone: string }
+    >("monthly-close-summary", { month: "2026-04", asOfInstant: "2026-06-03T15:00:00Z", deadlineWindowDays: 30 });
+    assert.equal(summary.closeStatus, "closed");
+    assert.equal(summary.closeRevision, "2");
+    assert.equal(summary.resolvedReportingTimezone, "America/New_York");
+    assert(isKnown(summary.closingNetWorth));
+    assert.equal(summary.closingNetWorth.value.amount, "59960.00");
+
+    const cycleDry = await a3Client.call<
+      Record<string, unknown>,
+      { dryRun: boolean; writesPerformed: boolean; summary: { closeRevision: string } }
+    >("run-autonomous-cycle", { month: "2026-04", dryRun: true, asOfInstant: "2026-06-03T15:00:00Z" });
+    assert.equal(cycleDry.dryRun, true);
+    assert.equal(cycleDry.writesPerformed, false);
+    assert.equal(cycleDry.summary.closeRevision, "2");
+
+    const archivedPolicy = await a3Client.call<Record<string, unknown>, { revision: string; status: string }>(
+      "archive-close-policy",
+      { effectiveAt: "2026-06-30", expectedRevision: "1" },
+    );
+    assert.equal(archivedPolicy.revision, "2");
+    assert.equal(archivedPolicy.status, "tombstoned");
+    }
+
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });
